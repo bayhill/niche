@@ -22,6 +22,8 @@ public final class BuildsModule: NotchModule {
     public let title = "Builds"
     public let symbol = "hammer"
     public let placement: PanelPlacement = .page(order: 60)
+    /// The page across all of Home first, as before Home could be arranged; then the compact boxes.
+    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall]
 
     public enum Status: Sendable, Equatable {
         /// Nothing picked yet: the page points to Settings.
@@ -422,7 +424,7 @@ public final class BuildsModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(BuildsPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(BuildsPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings else { return nil }

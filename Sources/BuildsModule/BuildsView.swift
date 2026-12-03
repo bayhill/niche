@@ -228,7 +228,7 @@ struct BuildRowView: View {
 }
 
 /// The run's state at a glance: a spinner while running, a pulsing dot while waiting, a symbol once finished.
-private struct StatusMark: View {
+struct StatusMark: View {
     let content: BuildRow.Content
 
     var body: some View {
@@ -269,7 +269,7 @@ private struct StatusMark: View {
     }
 }
 
-private struct BranchLabel: View {
+struct BranchLabel: View {
     let branch: String
 
     var body: some View {
@@ -283,7 +283,7 @@ private struct BranchLabel: View {
 }
 
 /// "now", "4m", "1h", kept fresh.
-private struct AgeText: View {
+struct AgeText: View {
     let date: Date
 
     var body: some View {
@@ -299,7 +299,7 @@ private struct AgeText: View {
 }
 
 /// `.notchHero(.builds)` on one status mark only.
-private struct HeroIf: ViewModifier {
+struct HeroIf: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
         if active { content.notchHero(.builds) } else { content }
