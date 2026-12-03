@@ -1,25 +1,48 @@
 import NotchCore
 import SwiftUI
 
-/// The Screenshots page: a header and one row of tiles, newest first. Four tiles fit the page;
-/// older screenshots scroll in from the right. Same card language as the Shelf and Clipboard pages.
+/// How many whole tiles fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
+/// three in a 2×2 box. The tiles share the width, so none is cut at the edge; the rest scroll in from the right.
+nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
+    /// The narrowest a tile gets before one fewer fits: room for the age and all four actions above the picture.
+    static let minimumWidth: CGFloat = 130
+    /// The scroll view's content margin on each side, which the row has to leave room for.
+    static let margin: CGFloat = 1
+
+    let count: Int
+    let width: CGFloat
+
+    init(width available: CGFloat) {
+        let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
+        count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
+        width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
+    }
+
+    /// The fit for a Home box of `size`, or the page with `nil`.
+    init(_ size: HomeSize?) {
+        self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
+    }
+}
+
+/// The Screenshots page: a header and one row of tiles, newest first. As many whole tiles as the width holds (four
+/// on the page, three in a 2×2 box); older screenshots scroll in from the right. Same card language as the Shelf and
+/// Clipboard pages.
 struct ScreenshotsPage: View {
     let module: ScreenshotsModule
     /// `false` lays the row out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
-
-    /// Four tiles across the page.
-    static let tileWidth = ((PanelLayout.pageSize.width - 3 * Tokens.Spacing.s) / 4).rounded(.down)
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         let shots = module.screenshots
+        let fit = ScreenshotsTileFit(size)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Screenshots", symbol: "camera.viewfinder") {
                 if module.status == .watching, !shots.isEmpty {
                     Group {
                         if module.needsAccess {
                             HStack(spacing: Tokens.Spacing.xs) {
-                                Text("Allow folder access in Privacy & Security to show previews").notchStyle(.caption).lineLimit(1)
+                                Text(ScreenshotsCopy.previewsCaption).notchStyle(.caption).lineLimit(1)
                                 GlassIconButton("gear", label: "Open Privacy & Security", kind: .plain, size: 20) {
                                     module.openPrivacySettings()
                                 }
@@ -40,7 +63,7 @@ struct ScreenshotsPage: View {
                 case .watching where shots.isEmpty && module.folderAccess == .denied:
                     StatusMessage(
                         symbol: "lock", title: "Allow access to the screenshot folder",
-                        message: "Privacy & Security › Files and Folders lists Niche."
+                        message: ScreenshotsCopy.deniedMessage
                     ) {
                         HStack(spacing: Tokens.Spacing.s) {
                             GlassButton("Open Settings", symbol: "gear") { module.openPrivacySettings() }
@@ -51,14 +74,14 @@ struct ScreenshotsPage: View {
                 case .watching where shots.isEmpty:
                     EmptyState(
                         symbol: "camera.viewfinder", title: "Take a screenshot with ⇧⌘4",
-                        message: "Screenshots from the last 24 hours collect here."
+                        message: ScreenshotsCopy.emptyMessage
                     )
                     .transition(.opacity)
                 case .watching:
                     TileRow(scrolls: scrolls) {
                         ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
                             ScreenshotTile(shot: shot, module: module, isHero: index == 0)
-                                .frame(width: Self.tileWidth)
+                                .frame(width: fit.width)
                                 .motionAppear(min(index, 6))
                                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
                         }
@@ -79,9 +102,9 @@ private struct ShowPrompt: View {
 
     var body: some View {
         VStack(spacing: Tokens.Spacing.s) {
-            Text("Recent screenshots, ready to drag out, convert or shelve").notchStyle(.caption).lineLimit(1)
+            Text(ScreenshotsCopy.offTitle).notchStyle(.caption).lineLimit(1)
             GlassButton("Show screenshots", symbol: "camera.viewfinder", prominence: .accent, action: action).fixedSize()
-            Text("macOS may ask for access to the folder they are saved in.")
+            Text(ScreenshotsCopy.offMessage)
                 .font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary).lineLimit(1)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -115,7 +138,7 @@ private struct TileRow<Content: View>: View {
         if scrolls {
             ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
                 // One point of room so the first and last tiles' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, 1, for: .scrollContent)
+                .contentMargins(.horizontal, ScreenshotsTileFit.margin, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollEdgeEffectStyle(.soft, for: .horizontal)
         } else {
@@ -147,10 +170,15 @@ struct ScreenshotTile: View {
                 }
                 .frame(height: Self.actionSize)
                 picture(result)
-                HStack(spacing: Tokens.Spacing.xs) {
+                // The pixel size tells screenshots apart, so a narrow tile (2×2) drops the file size rather than cut it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: Tokens.Spacing.xs) {
+                        Text(shot.pixelSize?.text ?? "").notchStyle(.caption).lineLimit(1).fixedSize()
+                        Spacer(minLength: Tokens.Spacing.xs)
+                        Text(shot.bytes.map(Format.bytes) ?? "").notchStyle(.caption).lineLimit(1).fixedSize()
+                    }
                     Text(shot.pixelSize?.text ?? "").notchStyle(.caption).lineLimit(1)
-                    Spacer(minLength: Tokens.Spacing.xs)
-                    Text(shot.bytes.map(Format.bytes) ?? "").notchStyle(.caption).lineLimit(1).fixedSize()
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }

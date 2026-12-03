@@ -9,7 +9,10 @@ import Testing
 /// $TMPDIR/niche-snapshots for checking them.
 @MainActor
 @Suite struct HomeSizesTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    /// $TMPDIR as the run was given it: Foundation's `temporaryDirectory` ignores it, and runs side by side must not
+    /// overwrite each other's sheets.
+    static let dir = (ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
+        ?? FileManager.default.temporaryDirectory).appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     @Test func sizes() throws {
         let module = ScreenshotsModule.sample()
@@ -45,11 +48,87 @@ import Testing
         }
     }
 
+    /// One sheet per state, every size and the page: off, folder access denied, unreadable previews, empty, one, the
+    /// sample's five. Started with a context that offers converting and shelving, so tiles show all four actions.
+    /// Then the 2×2 and 1×2 boxes again at 2×.
+    /// Drawn only with `NICHE_SNAPSHOT_STATES=1`: the sheets hold the main actor long enough, run beside the whole
+    /// suite, to trip its wall-clock tests.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["NICHE_SNAPSHOT_STATES"] != nil))
+    func states() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let off = try Rig(); defer { off.cleanUp() }
+        await off.start()
+
+        let empty = try Rig(enabled: true); defer { empty.cleanUp() }
+        await empty.start()
+        empty.source.send([], initial: true)
+
+        let denied = try Rig(); defer { denied.cleanUp() }
+        denied.source.access = .denied
+        await denied.start()
+        denied.module.enable()
+        try await eventually { denied.source.isRunning }
+        denied.source.send([], initial: true)
+
+        let locked = try Rig(enabled: true); defer { locked.cleanUp() }
+        await locked.start()
+        let lockedShots = [locked.shot("a", minutesAgo: 1), locked.shot("b", minutesAgo: 14), locked.shot("c", minutesAgo: 50)]
+        for shot in lockedShots { await locked.thumbnails.set(.unreadable, for: shot.url) }
+        locked.source.send(lockedShots, initial: true)
+        for shot in lockedShots { await locked.module.loadThumbnail(for: shot) }
+        #expect(locked.module.needsAccess && denied.module.folderAccess == .denied && off.module.status == .off)
+
+        let now = Date()
+        let (samples, thumbnails) = ScreenshotSamples.make(now: now)
+        let one = ScreenshotsModule(fixture: [samples[0]], thumbnails: thumbnails, now: now)
+        let many = ScreenshotsModule(fixture: samples, thumbnails: thumbnails, now: now)
+        for module in [one, many] { await module.start(env.context(for: .screenshots)) }
+        defer { one.stop(); many.stop() }
+        #expect(many.canConvert && many.canShelve)
+
+        let states: [(String, ScreenshotsModule)] = [
+            ("off", off.module), ("denied", denied.module), ("unreadable", locked.module), ("empty", empty.module),
+            ("one", one), ("many", many),
+        ]
+        for (name, module) in states {
+            try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "screenshots-state-\(name).png")) {
+                AnyView(ScreenshotsPanel(module: module, scrolls: false))
+            }
+            for size in [HomeSize.large, .tall] {
+                try ViewSnapshot.write(
+                    ScreenshotsPanel(module: module, scrolls: false).environment(\.homeBoxSize, size), size: PanelLayout.boxSize(for: size),
+                    to: Self.dir.appending(path: "screenshots-state-\(name)-\(size.description).png")
+                )
+            }
+        }
+    }
+
+    /// Whole tiles only: four on the page and at 3×2, three at 2×2, each at least the minimum and none past the edge.
+    @Test func tileFit() {
+        for size in [HomeSize?.none, .full, .large] {
+            let fit = ScreenshotsTileFit(size)
+            let width = size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width
+            #expect(fit.width >= ScreenshotsTileFit.minimumWidth)
+            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * ScreenshotsTileFit.margin <= width)
+        }
+        #expect(ScreenshotsTileFit(nil).count == 4 && ScreenshotsTileFit(.full).count == 4 && ScreenshotsTileFit(.large).count == 3)
+    }
+
+    /// The page's lines, and what a tall box says under a notice's title.
+    @Test func copy() {
+        #expect(ScreenshotsCompactNotice(status: .off, isEmpty: true, folderAccess: nil)?.message == "macOS may ask for access to the folder they are saved in.")
+        #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .denied)?.message == "Privacy & Security › Files and Folders lists Niche.")
+        #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .granted)?.message == "Screenshots from the last 24 hours collect here.")
+        #expect(ScreenshotsCopy.previewsCaption == "Allow folder access to show previews")
+        #expect(ScreenshotsCopy.offTitle == "Recent screenshots, ready to drag out, convert or shelve")
+    }
+
     @Test func compactFit() throws {
         #expect(ScreenshotsCompactFit(nil) == nil && ScreenshotsCompactFit(.large) == nil && ScreenshotsCompactFit(.full) == nil)
         let small = try #require(ScreenshotsCompactFit(.small)), tall = try #require(ScreenshotsCompactFit(.tall))
         let wide = try #require(ScreenshotsCompactFit(.wide))
         #expect(small.count == 1 && tall.count == 3 && wide.count == 2)
+        #expect(small.rowSpacing == 0 && wide.rowSpacing == 0 && tall.rowSpacing == Tokens.Spacing.s)
         let items = Array(1...7)
         #expect(small.split(items) == [[1]] && tall.split(items) == [[1, 2, 3]] && wide.split(items) == [[1], [2]])
         #expect(tall.split([1, 2]) == [[1, 2]] && wide.split([1]) == [[1]] && small.split([Int]()) == [])

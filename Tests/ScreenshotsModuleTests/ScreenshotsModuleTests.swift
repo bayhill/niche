@@ -450,7 +450,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
 
 /// Writes the page in each state to $TMPDIR/niche-snapshots for visual review.
 @MainActor @Suite struct SnapshotTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = HomeSizesTests.dir
 
     @Test func pages() async throws {
         let dormant = try Rig(); defer { dormant.cleanUp() }
@@ -696,10 +696,10 @@ struct CopyTests {
 
     /// A tile with its actions: copy just left of the folder, then the same tile just after a copy.
     @Test func tileSnapshots() throws {
-        let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+        let dir = HomeSizesTests.dir
         let module = ScreenshotsModule.sample()
         let shot = try #require(module.screenshots.first)
-        let size = CGSize(width: ScreenshotsPage.tileWidth, height: PanelLayout.pageSize.height - 30)
+        let size = CGSize(width: ScreenshotsTileFit(nil).width, height: PanelLayout.pageSize.height - 30)
         try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile.png"))
         module.copy(shot)
         try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile-copied.png"))

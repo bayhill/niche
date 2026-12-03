@@ -39,7 +39,8 @@ public final class ScreenshotsModule: NotchModule {
     public let title = "Screenshots"
     public let symbol = "camera.viewfinder"
     public let placement: PanelPlacement = .page(order: 30)
-    /// The page, or two columns of it (the strip scrolls sideways); the newest few screenshots as rows in one or two cells.
+    /// The page, with four tiles across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few
+    /// screenshots as rows in one or two cells.
     public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
 
     public enum Status: Sendable, Equatable {
@@ -151,7 +152,8 @@ public final class ScreenshotsModule: NotchModule {
         self.isFixture = false
     }
 
-    private init(fixture screenshots: [Screenshot], thumbnails: [String: SendableImage], now: Date) {
+    /// Fixture mode: `screenshots` as given, already watching, with pictures keyed by path. Touches no files.
+    init(fixture screenshots: [Screenshot], thumbnails: [String: SendableImage], now: Date) {
         source = NoScreenshotSource()
         thumbnailer = PreparedThumbnails(images: thumbnails)
         self.now = { Date() }
