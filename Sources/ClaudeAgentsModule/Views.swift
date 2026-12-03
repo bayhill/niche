@@ -28,8 +28,14 @@ struct ClaudeCard: View {
                             }
                         }
                         .motion(Motion.morph, value: content.rows)
+                        // Room inside the scroll view for the rows' hover fill, which bleeds past them.
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 4)
                     }
                     .scrollIndicators(.never)
+                    // …and the scroll view reaches as far out, so the rows sit where they did and keep round corners.
+                    .padding(.horizontal, -6)
+                    .padding(.vertical, -4)
                 }
                 Spacer(minLength: 0)
             }
