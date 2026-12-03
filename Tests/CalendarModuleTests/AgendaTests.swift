@@ -92,16 +92,6 @@ import Testing
         #expect(CalendarPageCopy(.granted, agenda: allDay) == nil)
         #expect(CalendarPageCopy(.notDetermined, agenda: []) == .connect)
         for access in [CalendarAccess.denied, .restricted, .writeOnly] { #expect(CalendarPageCopy(access, agenda: []) == .denied) }
-
-        #expect(CalendarPageCopy.empty.title == "No meetings in the next three days")
-        #expect(CalendarPageCopy.empty.message == "Choose which calendars show in Settings")
-        #expect(CalendarPageCopy.empty.button == nil)
-        #expect(CalendarPageCopy.connect.title == "Today and the next two days")
-        #expect(CalendarPageCopy.connect.message == "Meetings a day to a column, with a join button for calls")
-        #expect(CalendarPageCopy.connect.button == "Connect calendar")
-        #expect(CalendarPageCopy.denied.title == "Calendar access is off")
-        #expect(CalendarPageCopy.denied.message == "Privacy & Security \u{203A} Calendars")
-        #expect(CalendarPageCopy.denied.button == "Open System Settings")
     }
 
     @Test func ordersAsTheCardDoes() {

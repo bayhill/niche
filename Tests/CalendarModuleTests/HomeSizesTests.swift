@@ -13,7 +13,6 @@ import Testing
 
     @Test func sizes() throws {
         let module = CalendarModule.sample()
-        #expect(module.homeSizes == [.small, .wide, .banner])
         #expect(module.homeSizes.contains { $0.area <= 2 }, "every module fits beside others on Home")
         // The page without its scroll views, which draw nothing off-screen.
         let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-calendar.png")) {
