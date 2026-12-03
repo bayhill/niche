@@ -164,7 +164,7 @@ private struct SwatchCard: View {
                             Text(value.text).notchStyle(.numeric).lineLimit(1).fixedSize()
                             Text(value.compact).notchStyle(.numeric).lineLimit(1)
                         }
-                        detail(value: value, copied: copied, chosen: chosen)
+                        PickDetail(pick: pick, value: value, copied: copied, chosen: chosen)
                     }
                     Spacer(minLength: 0)
                 }
@@ -178,7 +178,21 @@ private struct SwatchCard: View {
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
 
-    @ViewBuilder private func detail(value: FormattedColour, copied: Bool, chosen: Bool) -> some View {
+    private func accessibilityText(_ value: FormattedColour) -> String {
+        if value.clamped { return "\(value.text), clamped to sRGB" }
+        if !pick.colour.isInSRGBGamut { return "\(value.text), outside sRGB" }
+        return value.text
+    }
+}
+
+/// A pick's second line: "Copied" for a moment after a click, "Chosen" for contrast, a gamut note, else its age.
+struct PickDetail: View {
+    let pick: ColourPick
+    let value: FormattedColour
+    let copied: Bool
+    var chosen = false
+
+    var body: some View {
         Group {
             if copied {
                 Label("Copied", systemImage: "checkmark").labelStyle(.titleAndIcon)
@@ -200,16 +214,10 @@ private struct SwatchCard: View {
         .lineLimit(1)
         .contentTransition(.opacity)
     }
-
-    private func accessibilityText(_ value: FormattedColour) -> String {
-        if value.clamped { return "\(value.text), clamped to sRGB" }
-        if !pick.colour.isInSRGBGamut { return "\(value.text), outside sRGB" }
-        return value.text
-    }
 }
 
 /// The picked colour itself, edged with a hairline so dark and light picks both keep an outline.
-private struct Swatch: View {
+struct Swatch: View {
     let colour: Colour
 
     var body: some View {
@@ -220,7 +228,7 @@ private struct Swatch: View {
 }
 
 /// `.notchHero(.colour)` on the newest swatch only, so there is exactly one hero.
-private struct HeroIf: ViewModifier {
+struct HeroIf: ViewModifier {
     let active: Bool
     func body(content: Content) -> some View {
         if active { content.notchHero(.colour) } else { content }
@@ -319,7 +327,7 @@ private struct VerdictGrid: View {
 }
 
 /// Press feedback for a whole card (the row scale from the design kit).
-private struct CardPressStyle: ButtonStyle {
+struct CardPressStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .scaleEffect(configuration.isPressed ? 0.98 : 1)

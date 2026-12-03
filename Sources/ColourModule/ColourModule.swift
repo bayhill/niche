@@ -17,6 +17,8 @@ public final class ColourModule: NotchModule {
     public let title = "Colour"
     public let symbol = "eyedropper"
     public let placement: PanelPlacement = .page(order: 40)
+    /// The page across all of Home first, as before Home could be arranged; then the compact boxes.
+    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall]
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.
@@ -242,7 +244,7 @@ public final class ColourModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ColourPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ColourPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings else { return nil }
