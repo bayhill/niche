@@ -57,14 +57,6 @@ struct HomeGridTests {
         #expect(HomeGrid.frame(for: box(0, 0, .full)).size == PanelLayout.boxSize(for: .full))
     }
 
-    @Test func aPointFindsItsCellClampedToTheGrid() {
-        #expect(HomeGrid.cell(at: CGPoint(x: 5, y: 5)) == (0, 0))
-        #expect(HomeGrid.cell(at: CGPoint(x: 300, y: 120)) == (1, 1))
-        #expect(HomeGrid.cell(at: CGPoint(x: 640, y: 10)) == (2, 0))
-        #expect(HomeGrid.cell(at: CGPoint(x: -50, y: 500)) == (0, 1))
-        #expect(HomeGrid.cell(at: CGPoint(x: 5000, y: -9)) == (2, 0))
-    }
-
     @Test func aDraggedBoxSnapsToTheNearestCellAndStaysInTheGrid() {
         #expect(HomeGrid.snappedCell(origin: CGPoint(x: 1, y: 0), size: .small) == (0, 0))
         // Just under halfway to the next cell stays; just past it moves.

@@ -397,7 +397,9 @@ public final class NotchController: NotchControlling {
     /// enter/exit to the state machine.
     private func updatePointer(_ location: CGPoint) {
         guard let panel else { return }
-        let inside = model.layout.hits(location)
+        // A box dragged in Home's editor keeps the panel taking events past its edge until the button is up.
+        let dragging = machine.editing && NSEvent.pressedMouseButtons & 1 != 0
+        let inside = model.layout.hits(location) || (dragging && !panel.ignoresMouseEvents)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
         if !pinned, let event = NotchGeometry.pointerEvent(at: location, layout: model.layout, wasInside: machine.pointerInside) {
             send(event)

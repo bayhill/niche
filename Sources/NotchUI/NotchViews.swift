@@ -531,7 +531,7 @@ private struct BandButton: View {
 
     var body: some View {
         Button(action: action) { Label(label, systemImage: symbol) }
-            .buttonStyle(PlainIconButtonStyle(size: 26, tint: selected ? .primary : .secondary))
+            .buttonStyle(PlainIconButtonStyle(size: BandLayout.iconSize, tint: selected ? .primary : .secondary))
             .background {
                 if selected {
                     Circle().fill(Tokens.Colors.cardFill)

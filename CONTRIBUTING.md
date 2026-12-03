@@ -39,7 +39,10 @@ wrong or missing something, change it there, deliberately, rather than working a
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
 3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets `PanelLayout.pageSize`.
-   Never assume more room; truncate text instead of growing.
+   Never assume more room; truncate text instead of growing. Home is a 3 × 2 grid the user arranges: a module lists
+   the box sizes its view works at in `homeSizes` (default: its own card's, or 3×2 for a page), reads the size it got
+   from `\.homeBoxSize` (`nil` on its own tab), never its placement, and returns `hasHomeContent` false to leave its
+   cells empty while it has nothing to show. Offer a size only after its snapshot (`ViewSnapshot.writeSizes`) looks right.
 4. **Module shape.** Each module is a `@MainActor @Observable public final class` conforming to `NotchModule`, with:
    - `public static func live() -> Self`-style factory that works inside the app bundle, and
    - `public static func sample() -> Self`-style factory showing built-in sample data and touching nothing on the system

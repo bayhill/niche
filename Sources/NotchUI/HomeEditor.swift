@@ -195,7 +195,8 @@ private struct EditableBox: View {
                             GlassButton("Off", action: onOff).fixedSize()
                         }
                     }
-                    .padding(Tokens.Spacing.s)
+                    // Below the "–", which stays to cancel: room for both in a one-row box.
+                    .padding(EdgeInsets(top: 26, leading: Tokens.Spacing.s, bottom: Tokens.Spacing.s, trailing: Tokens.Spacing.s))
                     .transition(.opacity)
                 }
             }

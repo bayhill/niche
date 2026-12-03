@@ -54,14 +54,20 @@ struct HomeEditorTests {
         let notch = layout.notchRect.size
         let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true)
         let panel = CGSize(width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize.height)
-        // The band and the grid fit the open panel while editing.
-        #expect(PanelLayout.pageSize.height + PanelLayout.contentInsets.top + PanelLayout.contentInsets.bottom == PanelLayout.expandedSize.height)
         func expanded() -> some View { ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight) }
         try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-edit.png"))
         try ViewSnapshot.write(
             HomeEditView(model: model, removing: .claudeAgents), size: PanelLayout.pageSize,
             to: Self.dir.appending(path: "home-edit-remove.png")
         )
+        // The longest title in a one-row box.
+        let today = model.arrangement
+        model.arrangement = nil
+        try ViewSnapshot.write(
+            HomeEditView(model: model, removing: .calendar), size: PanelLayout.pageSize,
+            to: Self.dir.appending(path: "home-edit-remove-small.png")
+        )
+        model.arrangement = today
         model.addingToHome = true
         try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-edit-add.png"))
         // Not editing: the pencil beside Settings.

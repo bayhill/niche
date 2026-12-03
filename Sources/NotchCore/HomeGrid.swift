@@ -74,15 +74,6 @@ public enum HomeGrid {
         )
     }
 
-    /// The cell under `point` (in the grid's own coordinates), clamped to the grid.
-    public static func cell(at point: CGPoint, in area: CGSize = PanelLayout.pageSize) -> (column: Int, row: Int) {
-        let origin = frame(for: HomeBox(column: 0, row: 0, size: .small), in: area).origin
-        let pitch = pitch
-        let column = Int(((point.x - origin.x) / pitch.width).rounded(.down))
-        let row = Int(((point.y - origin.y) / pitch.height).rounded(.down))
-        return (min(max(column, 0), columns - 1), min(max(row, 0), rows - 1))
-    }
-
     /// The top-left cell nearest to where a box of `size` is being dragged (its top-left corner at `origin`), kept so
     /// the whole box stays in the grid.
     public static func snappedCell(origin: CGPoint, size: HomeSize, in area: CGSize = PanelLayout.pageSize) -> (column: Int, row: Int) {
