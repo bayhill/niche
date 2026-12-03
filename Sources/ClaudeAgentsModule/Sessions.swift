@@ -271,6 +271,18 @@ public struct SessionReducer: Sendable {
         }
     }
 
+    /// The card's order: the latest to finish its turn on top, waiting for the user or done alike; sessions still
+    /// working after them, the latest to start first. The wing keeps `ordered`, which puts whoever needs the user
+    /// first.
+    public static func latestDoneFirst(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
+        sessions.sorted { a, b in
+            let aWorking = a.state == .working, bWorking = b.state == .working
+            if aWorking != bWorking { return bWorking }
+            if a.since != b.since { return a.since > b.since }
+            return a.id < b.id
+        }
+    }
+
     // MARK: Rules
 
     static func signal(for record: RegistryRecord) -> Signal? {

@@ -168,7 +168,7 @@ public struct SessionCardContent: Sendable, Equatable {
     public var showsEnableAlerts: Bool
 
     public static func make(sessions: [ClaudeSession], alerts: AlertsState, limit: Int = ClaudeAgentsModuleLayout.visibleRows) -> SessionCardContent {
-        let ordered = SessionReducer.ordered(sessions)
+        let ordered = SessionReducer.latestDoneFirst(sessions)
         let rows = Array(ordered.prefix(max(0, limit)))
         return SessionCardContent(
             rows: rows, hiddenCount: ordered.count - rows.count,

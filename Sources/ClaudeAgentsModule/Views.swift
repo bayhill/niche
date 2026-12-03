@@ -1,55 +1,39 @@
 import NotchCore
 import SwiftUI
 
-/// The half-height dashboard card (210 × 87): the two most important sessions as two-line rows, with a "+N" count
-/// and, while alerts are off, one quiet bell beside the last row. No header: the rows are the content. Two rows of
-/// Home tall, or on its own tab, it lists as many sessions as fit.
+/// The Claude sessions card: every session as a two-line row, the most important first, scrolling past what the box
+/// holds; while alerts are off, a quiet bell on each row. Headed "Claude windows", as the other cards are headed.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
-    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        let height = size.map { PanelLayout.boxSize(for: $0).height } ?? PanelLayout.pageSize.height
-        let content = SessionCardContent.make(
-            sessions: module.sessions, alerts: module.alertsState, limit: ClaudeAgentsModuleLayout.visibleRows(forHeight: height)
-        )
+        // All of them: the list scrolls past what the box holds.
+        let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState, limit: .max)
         GlassCard(spacing: 0) {
+            SectionHeader("Claude windows", symbol: "sparkles") { EmptyView() }
+                .padding(.bottom, Tokens.Spacing.xs)
             if content.rows.isEmpty {
                 EmptyState(symbol: "sparkles", title: "No sessions running", compact: true)
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                        ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
-                            SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
-                                .transition(.opacity)
+                    // Every session, scrolling past what the box holds: the latest to finish on top.
+                    ScrollView(.vertical) {
+                        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                            ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
+                                SessionRow(
+                                    session: session, now: context.date, isHero: index == 0,
+                                    showsAlertsOff: content.showsEnableAlerts, openAlertSettings: module.openAlertSettings
+                                ) { module.activate(session) }
+                                    .transition(.opacity)
+                            }
                         }
+                        .motion(Motion.morph, value: content.rows)
                     }
-                    .motion(Motion.morph, value: content.rows)
+                    .scrollIndicators(.never)
                 }
-                .overlay(alignment: .bottomTrailing) { CornerCluster(content: content, module: module) }
                 Spacer(minLength: 0)
             }
         }
-    }
-}
-
-/// "+N" and the alert bell, sitting on the second row's state line where that line leaves room.
-private struct CornerCluster: View {
-    let content: SessionCardContent
-    let module: ClaudeAgentsModule
-
-    var body: some View {
-        HStack(spacing: Tokens.Spacing.xs) {
-            if content.hiddenCount > 0 {
-                Text("+\(content.hiddenCount)").notchStyle(.caption).monospacedDigit()
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("\(content.hiddenCount) more sessions")
-            }
-            if content.showsEnableAlerts {
-                GlassIconButton("bell.slash", label: "Enable alerts", kind: .plain, size: 18, tint: .secondary, action: module.openAlertSettings)
-            }
-        }
-        .motion(Motion.morph, value: content.hiddenCount)
     }
 }
 
@@ -57,6 +41,9 @@ private struct SessionRow: View {
     let session: ClaudeSession
     let now: Date
     let isHero: Bool
+    /// Alerts are off: each row says so with a quiet bell on its state line, which opens the alert settings.
+    let showsAlertsOff: Bool
+    let openAlertSettings: () -> Void
     let action: () -> Void
 
     var body: some View {
@@ -83,6 +70,12 @@ private struct SessionRow: View {
         .padding(.horizontal, -6)
         .padding(.vertical, -4)
         .disabled(session.pid == nil)
+        // Over the row, not inside its button: a click on the bell opens the settings, not the window.
+        .overlay(alignment: .bottomTrailing) {
+            if showsAlertsOff {
+                GlassIconButton("bell.slash", label: "Enable alerts", kind: .plain, size: 16, tint: .secondary, action: openAlertSettings)
+            }
+        }
         .motion(Motion.morph, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(session.title), \(SessionPresentation.detailLine(for: state))")
