@@ -542,7 +542,7 @@ private struct BandView: View {
                     }
                     .motionAppear(pages.count + 1)
                 }
-                BandButton(symbol: "gearshape", label: "Settings", selected: false, selection: selection) {
+                BandButton(symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection) {
                     model.onOpenSettings()
                 }
                 .motionAppear(pages.count + 1)

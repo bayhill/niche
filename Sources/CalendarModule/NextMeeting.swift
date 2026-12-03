@@ -84,7 +84,7 @@ public enum MeetingActivity {
     }
 }
 
-/// The nudge that makes the notch grow shortly before a meeting ("Hey buddy, time to head over"). Pure.
+/// The nudge that makes the notch grow shortly before a meeting ("Time to head over"). Pure.
 ///
 /// What is drawn is equal across refreshes within a phase (before the start, after the start). Only the accessibility
 /// label changes in between, with the minutes actually left, so it is right whenever VoiceOver reads it.
@@ -147,15 +147,15 @@ public enum MeetingNudge: Sendable {
             let minutes = max(1, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
             let starts = "\(title) starts in \(minutes) minute\(minutes == 1 ? "" : "s")."
             if let current = running(before: event, among: candidates, now: now) {
-                message = "Hey buddy, time to wrap up"
+                message = "Time to wrap up"
                 label = "\(starts) Time to wrap up\(name(current).map { " \($0)" } ?? "")."
             } else {
                 let place = self.place(event.location, provider: link?.provider)
-                message = "Hey buddy, time to head " + (place.map { "to \($0)" } ?? "over")
+                message = "Time to head " + (place.map { "to \($0)" } ?? "over")
                 label = "\(starts) Time to head \(place.map { "to \($0)" } ?? "over")."
             }
         } else {
-            message = "Hey buddy, it has started"
+            message = "It has started"
             label = "\(title) has started."
         }
         return Nudge(
