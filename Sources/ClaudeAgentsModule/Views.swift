@@ -18,7 +18,8 @@ struct ClaudeCard: View {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     // Every session, scrolling past what the box holds: the latest to finish on top.
                     ScrollView(.vertical) {
-                        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                        // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
+                        VStack(alignment: .leading, spacing: 0) {
                             ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
                                 SessionRow(
                                     session: session, now: context.date, isHero: index == 0,
@@ -72,9 +73,9 @@ private struct SessionRow: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .buttonStyle(RowButtonStyle())
-        // RowButtonStyle pads its hover fill; let the fill bleed into the card padding so two rows fit in 63 pt.
+        // RowButtonStyle pads its hover fill; let it bleed sideways into the card padding, so the text lines up with the
+        // header. Upwards and downwards the padding stays: it is the room between rows.
         .padding(.horizontal, -6)
-        .padding(.vertical, -4)
         .disabled(session.pid == nil)
         // Over the row, not inside its button: a click on the bell opens the settings, not the window.
         .overlay(alignment: .bottomTrailing) {
