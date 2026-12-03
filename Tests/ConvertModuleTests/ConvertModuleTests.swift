@@ -44,8 +44,11 @@ final class Gate: Sendable {
     }
 }
 
+/// Waits for `condition`. The timeout is only a safety net for a broken test: with the whole suite running in
+/// parallel on a loaded machine, the main actor can be held off for many seconds, and 10 s was reached by tests that
+/// pass.
 @MainActor
-func eventually(_ what: String = "condition", timeout: Duration = .seconds(10), _ condition: () -> Bool) async {
+func eventually(_ what: String = "condition", timeout: Duration = .seconds(60), _ condition: () -> Bool) async {
     let clock = ContinuousClock(), deadline = clock.now + timeout
     while !condition() {
         if clock.now > deadline { Issue.record("timed out waiting for \(what)"); return }

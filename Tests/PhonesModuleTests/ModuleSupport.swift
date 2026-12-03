@@ -215,8 +215,10 @@ func posixMode(_ url: URL) -> Int? {
     (try? FileManager.default.attributesOfItem(atPath: url.path)[.posixPermissions] as? NSNumber)?.intValue
 }
 
+/// Waits for `condition`. The timeout is only a safety net: under a loaded, parallel suite 10 s was reached by tests
+/// that pass.
 @MainActor
-func waitFor(_ condition: () -> Bool, timeout: Duration = .seconds(10)) async {
+func waitFor(_ condition: () -> Bool, timeout: Duration = .seconds(60)) async {
     let clock = ContinuousClock(), end = clock.now + timeout
     while !condition(), clock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
 }
