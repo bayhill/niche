@@ -288,6 +288,14 @@ extension ImageSource {
         m.convert([.file(URL(fileURLWithPath: "/tmp/new.png"))])
         #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
         #expect(m.visibleRows.map(\.name) == ["new.png", "f1.png", "f2.png"])
+
+        // Another batch once that one is done: the seven older rows are trimmed to the page's six.
+        let second = try #require(r.runner.submissions.last)
+        second.events.yield(.succeeded(second.jobs[0], result(second.jobs[0], input: 10, output: 5)))
+        await eventually { m.batch?.isRunning == false }
+        m.convert([.file(URL(fileURLWithPath: "/tmp/newer.png"))])
+        #expect(m.rows.map(\.name) == ["newer.png", "new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png"])
+        #expect(m.visibleRows.map(\.name) == ["newer.png", "new.png", "f1.png"])
     }
 
     @Test func activityProgressesThenSummarisesAndExpires() async throws {

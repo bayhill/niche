@@ -74,12 +74,13 @@ private struct RecentList: View {
                     )
                     .transition(.opacity)
                 } else {
-                    // Two columns, read down the first, then the second.
+                    // Two columns of equal width, read down the first, then the second; the second stays empty
+                    // until a fourth row arrives, so the first never reflows.
                     let rows = ConvertRowWindow.rows(module.rows, limit: ConvertModule.pageLimit)
                     let perColumn = ConvertModule.visibleLimit
                     HStack(alignment: .top, spacing: Tokens.Spacing.l) {
-                        RowList(module: module, rows: Array(rows.prefix(perColumn)))
-                        RowList(module: module, rows: Array(rows.dropFirst(perColumn)))
+                        RowList(module: module, rows: Array(rows.prefix(perColumn))).frame(maxWidth: .infinity)
+                        RowList(module: module, rows: Array(rows.dropFirst(perColumn))).frame(maxWidth: .infinity)
                     }
                     .transition(.opacity)
                 }
