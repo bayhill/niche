@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import NotchCore
 import NotchCoreTesting
@@ -78,6 +79,12 @@ struct HomeEditorTests {
         model.editing = false
         model.addingToHome = false
         try write("home-band.png")
+        // Every module a tab: the band at its fullest.
+        let cards = model.modules
+        model.modules = HomeContentTests.eleven()
+        model.arrangement = nil
+        try write("home-band-eleven.png")
+        model.modules = cards
         print("snapshots in \(Self.dir.path)")
     }
 
@@ -123,6 +130,25 @@ struct HomeEditorTests {
                 )
                 let suffix = arranging ? (offset == 0 ? "-edit" : "-edit-grown-right") : ""
                 try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)\(suffix).png"))
+            }
+        }
+    }
+
+    /// The editor, laid out for real, takes exactly the room the panel's layout makes for it, at every grid: the
+    /// clipped grid came from the two disagreeing.
+    @Test func theEditorIsTheSizeThePanelMakesForIt() {
+        let model = NotchViewModel(layout: NotchGeometry.layout(metrics: .mbp14Default, state: .expanded))
+        model.modules = HomeContentTests.cards()
+        model.editing = true
+        for columns in 3...4 {
+            for rows in 2...3 {
+                let grid = HomeSize(columns: columns, rows: rows)
+                var arrangement = PanelContent.seed(model.modules)
+                arrangement.grid = grid
+                model.arrangement = arrangement
+                let host = NSHostingView(rootView: HomeEditView(model: model, grid: grid).padding(PanelLayout.contentInsets))
+                let room = PanelLayout.expandedSize(for: grid, arranging: true)
+                #expect(host.fittingSize == room, "\(grid)")
             }
         }
     }

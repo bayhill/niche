@@ -194,9 +194,24 @@ struct HomeContentTests {
         #expect(BandLayout.leadingTabs(6, leadingWidth: side) == 6)
         #expect(BandLayout.leadingTabs(9, leadingWidth: side) == 6)
         #expect(BandLayout.leadingTabs(3, leadingWidth: 10) == 0)
-        // All eleven modules on, every one a tab: the trailing side still holds the rest with Settings and Edit.
-        let trailing = 11 - BandLayout.leadingTabs(11, leadingWidth: side)
-        #expect(trailing + 2 <= BandLayout.capacity(side))
+    }
+
+    /// All eleven modules on, every one a tab: on each display, on a tab's page (the narrowest panel), the leading side
+    /// holds Home and what fits, and the trailing side the rest with Edit and Settings.
+    @Test func elevenTabsFitTheBand() {
+        let air = ScreenMetrics(
+            frame: CGRect(x: 0, y: 0, width: 1024, height: 665), visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 632),
+            safeTop: 33, auxLeft: CGRect(x: 0, y: 632, width: 437, height: 33), auxRight: CGRect(x: 587, y: 632, width: 437, height: 33)
+        )
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace, air] {
+            let layout = NotchGeometry.layout(metrics: metrics, state: .expanded)
+            let notch = layout.notchRect.size
+            let body = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: HomeGrid.standard, arranging: false)
+            let side = (body - notch.width) / 2
+            let leading = BandLayout.leadingTabs(11, leadingWidth: side - PanelLayout.contentInsets.leading)
+            let trailing = 11 - leading
+            #expect(trailing + 2 <= BandLayout.capacity(side - PanelLayout.contentInsets.trailing), "\(metrics.frame.width): \(leading) + \(trailing)")
+        }
     }
 
     // MARK: Snapshots
@@ -215,6 +230,22 @@ struct HomeContentTests {
     }
 
     /// Cards that show the size they were given.
+    /// Eleven modules, every one a tab, in the order the real ones sit (`tabOrder`).
+    static func eleven() -> [FakeModule] {
+        let named: [(ModuleID, String, String, Int)] = [
+            (.calendar, "Calendar", "calendar", 2), (.nowPlaying, "Now Playing", "music.note", 4),
+            (.shelf, "Shelf", "tray.full", 10), (.clipboard, "Clipboard", "doc.on.clipboard", 20),
+            ("screenshots", "Screenshots", "camera.viewfinder", 30), (.convert, "Convert", "photo", 35),
+            (.colour, "Colour", "eyedropper", 40), (.claudeAgents, "Claude", "sparkles", 45),
+            ("devServers", "Dev servers", "server.rack", 50), ("phones", "Phones", "iphone.gen3", 55),
+            ("builds", "Builds", "hammer", 60),
+        ]
+        return named.map { id, title, symbol, order in
+            let module = FakeModule(id, title: title, symbol: symbol, placement: .page(order: order))
+            return module
+        }
+    }
+
     static func cards() -> [FakeModule] {
         func card(_ id: ModuleID, _ title: String, _ symbol: String, _ placement: PanelPlacement, _ sizes: [HomeSize]) -> FakeModule {
             let module = FakeModule(id, title: title, symbol: symbol, placement: placement, view: AnyView(SizeCard(title: title, symbol: symbol)))

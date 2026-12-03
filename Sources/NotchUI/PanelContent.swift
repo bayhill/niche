@@ -179,7 +179,7 @@ enum HomeMigration {
     static let phonesOnHome = SettingsKey<Bool>("phones.showOnHome", default: false)
 
     /// When the old setting was on and Phones is switched on, and nothing has been arranged yet: Phones at 2×2 in the
-    /// place of Now Playing and Convert, which get tabs of their own. The old setting is removed either way.
+    /// place of Now Playing and Convert, which go off Home (their tabs stay). The old setting is removed either way.
     @MainActor
     static func run(settings: SettingsStore, modules: [any NotchModule]) {
         guard settings.get(phonesOnHome) else { return }

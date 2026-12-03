@@ -642,8 +642,13 @@ struct HomeView: View {
             .offset(x: frame.minX, y: frame.minY)
     }
 
+    /// Every module that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.
     private var empty: some View {
-        EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Enable a module in Settings.")
+        let anyTab = !PanelContent.pages(modules).isEmpty
+        return EmptyState(
+            symbol: "square.grid.2x2", title: "Nothing on Home yet",
+            message: anyTab ? "Arrange Home to add a module." : "Enable a module in Settings."
+        )
             .motionAppear(1)
     }
 }

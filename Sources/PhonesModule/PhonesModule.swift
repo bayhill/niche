@@ -13,7 +13,7 @@ import SwiftUI
 /// plugin it still lists the phones and the app servers and connects them, finding each server's app from its
 /// folder's package.json.
 ///
-/// A tab of its own until Home is arranged to hold it: the compact card at 2×2, the page at 3×2.
+/// A tab of its own, and on Home once it is arranged to hold it: the compact card at 2×2, the page at 3×2.
 /// Off until switched on in Settings.
 @MainActor
 @Observable
@@ -25,7 +25,7 @@ public final class PhonesModule: NotchModule {
     /// Where the tab sits: after Dev servers, before Builds.
     public static let pageOrder = 55
 
-    /// A tab of its own until Home is arranged to hold it.
+    /// A tab of its own; on Home only once it is arranged to hold it.
     public let placement: PanelPlacement = .page(order: PhonesModule.pageOrder)
     /// The compact card at 1×2, 2×1 and 2×2, the page at 3×2.
     public let homeSizes: [HomeSize] = [.tall, .wide, .large, .full]
