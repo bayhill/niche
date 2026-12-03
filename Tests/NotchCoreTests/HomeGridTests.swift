@@ -310,29 +310,78 @@ struct HomeGridTests {
         #expect(HomeArrangement(grid: .full) == HomeArrangement())
     }
 
-    @Test func movingPastTheRightEdgeAddsAColumn() throws {
-        let moved = try #require(today.moving("calendar", toColumn: 3, row: 0))
-        #expect(moved.grid == HomeSize(columns: 4, rows: 2))
-        #expect(moved.box("calendar") == box(3, 0, .small) && moved.box("convert") == box(2, 0, .tall))
-        #expect(moved.isValid(sizes: sizes))
-        // Onto the new column and down past the bottom: both.
-        let both = try #require(today.moving("claudeAgents", toColumn: 3, row: 2))
-        #expect(both.grid == HomeGrid.maximum)
-        // Past the maximum: refused.
-        #expect(moved.moving("calendar", toColumn: 4, row: 0) == nil)
-        #expect(both.moving("claudeAgents", toColumn: 3, row: 3) == nil)
+    @Test func aColumnOrARowIsAddedEmptyUpToTheMaximum() throws {
+        let wider = try #require(today.addingColumn())
+        #expect(wider.grid == HomeSize(columns: 4, rows: 2) && wider.boxes.map(\.box) == today.boxes.map(\.box))
+        #expect(wider.addingColumn() == nil, "four columns at most")
+        let taller = try #require(wider.addingRow())
+        #expect(taller.grid == HomeGrid.maximum)
+        #expect(taller.addingRow() == nil, "three rows at most")
+        // A box can then move into the new cells, but never past the edge.
+        #expect(try #require(wider.moving("calendar", toColumn: 3, row: 0)).box("calendar") == box(3, 0, .small))
+        #expect(today.moving("calendar", toColumn: 3, row: 0) == nil)
+        #expect(today.moving("convert", toColumn: 2, row: 1) == nil)
+        // Left empty, it goes again when arranging ends.
+        #expect(taller.trimmed() == today)
     }
 
-    @Test func movingPastTheBottomEdgeAddsARow() throws {
-        let moved = try #require(today.moving("convert", toColumn: 2, row: 1))
-        #expect(moved.grid == HomeSize(columns: 3, rows: 3))
-        #expect(moved.box("convert") == box(2, 1, .tall))
-        // A move inside the grid keeps its size.
-        #expect(try #require(today.moving("calendar", toColumn: 0, row: 1)).grid == HomeGrid.standard)
+    // MARK: Adding with room made
+
+    private static let allSizes: [ModuleID: [HomeSize]] = [
+        "calendar": [.small, .wide], "claudeAgents": [.small, .tall], "nowPlaying": [.small, .tall, .large],
+        "convert": [.tall, .large], "shelf": [.small, .large], "phones": [.tall, .large],
+    ]
+
+    @Test func aPickGoesInTheFirstFreeCell() throws {
+        let room = today.removing("calendar")
+        let added = try #require(room.adding("shelf", sizes: [.small, .large], makingRoomWith: Self.allSizes))
+        #expect(added.box("shelf") == box(0, 0, .small) && added.grid == HomeGrid.standard)
+    }
+
+    @Test func aPickOnAFullGridAddsAColumnThenARow() throws {
+        let added = try #require(today.adding("shelf", sizes: [.small, .large], makingRoomWith: Self.allSizes))
+        #expect(added.grid == HomeSize(columns: 4, rows: 2) && added.box("shelf") == box(3, 0, .small))
+        let wide = HomeArrangement(boxes: [
+            ("calendar", box(0, 0, .small)), ("claudeAgents", box(0, 1, .small)), ("nowPlaying", box(1, 0, .tall)),
+            ("convert", box(2, 0, .large)),
+        ], grid: HomeSize(columns: 4, rows: 2))
+        let lower = try #require(wide.adding("shelf", sizes: [.small], makingRoomWith: Self.allSizes))
+        #expect(lower.grid == HomeGrid.maximum && lower.box("shelf") == box(0, 2, .small))
+        #expect(lower.isValid(sizes: Self.allSizes))
+    }
+
+    @Test func aPickOnTheLargestGridShrinksTheOthers() throws {
+        // 4 × 3, every cell taken: two large boxes and four small ones.
+        let packed = HomeArrangement(boxes: [
+            ("nowPlaying", box(0, 0, .large)), ("convert", box(2, 0, .large)),
+            ("calendar", box(0, 2, .small)), ("claudeAgents", box(1, 2, .small)), ("phones", box(2, 2, .wide)),
+        ], grid: HomeGrid.maximum)
+        var sizes = Self.allSizes
+        sizes["phones"] = [.wide]
+        let added = try #require(packed.adding("shelf", sizes: [.small, .large], makingRoomWith: sizes))
+        #expect(added.isValid(sizes: sizes.merging(["shelf": [.small, .large]]) { $1 }))
+        #expect(added.box("shelf")?.size == .small)
+        // Now Playing, the first of the largest, gave up cells; Convert kept its size.
+        #expect(added.box("nowPlaying")?.size != .large && added.box("convert")?.size == .large)
+    }
+
+    @Test func aPickIsRefusedOnlyWhenEveryCellHoldsABoxAtItsSmallest() {
+        let ids: [ModuleID] = (0..<12).map { ModuleID(rawValue: "m\($0)") }
+        let full = HomeArrangement(
+            boxes: ids.enumerated().map { ($1, box($0 % 4, $0 / 4, .small)) }, grid: HomeGrid.maximum
+        )
+        let sizes = Dictionary(uniqueKeysWithValues: ids.map { ($0, [HomeSize.small]) })
+        #expect(full.adding("shelf", sizes: [.small], makingRoomWith: sizes) == nil)
+        // One box that can still shrink is enough.
+        var roomy = full.removing(ids[10]).removing(ids[11])
+        roomy = roomy.adding("phones", sizes: [.wide], makingRoomWith: sizes)!
+        #expect(roomy.box("phones") == box(2, 2, .wide))
+        #expect(roomy.adding("shelf", sizes: [.small], makingRoomWith: sizes.merging(["phones": [.small, .wide]]) { $1 })?.box("shelf") != nil)
+        #expect(today.adding("calendar", sizes: [.small], makingRoomWith: Self.allSizes) == nil, "already on Home")
     }
 
     @Test func aGrownGridHasRoomForMore() throws {
-        let grown = try #require(today.moving("convert", toColumn: 3, row: 0))
+        let grown = try #require(today.addingColumn()?.moving("convert", toColumn: 3, row: 0))
         #expect(grown.firstFreeSpot(for: [.tall]) == box(2, 0, .tall))
         #expect(grown.resizing("convert", toward: .large, supported: [.tall, .large]) == grown, "the last column is the edge")
         let resized = try #require(grown.removing("nowPlaying").resizing("calendar", toward: .wide, supported: [.small, .wide]))

@@ -294,28 +294,37 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// cells that its new place does not cover): together by the smallest shift that fits them all, keeping their places
     /// relative to each other; failing that, one by one, each as close to where it was as the others allow. Refused
     /// when they cannot all fit there. Moving to where it already is changes nothing.
-    ///
-    /// A box moved past the grid's right or bottom edge adds the columns or rows it needs, up to `HomeGrid.maximum`.
     public func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let to = HomeBox(column: column, row: row, size: from.size)
-        let grown = HomeSize(
-            columns: max(grid.columns, to.columns.upperBound), rows: max(grid.rows, to.rows.upperBound)
-        )
-        guard to.isInBounds(grown), HomeGrid.maximum.columns >= grown.columns, HomeGrid.maximum.rows >= grown.rows
-        else { return nil }
+        guard to.isInBounds(grid) else { return nil }
         if to == from { return self }
-        var result = self
-        result.grid = grown
         let landedOn = boxes.filter { $0.id != id && $0.box.overlaps(to) }
-        if landedOn.isEmpty { return result.replacing([id: to]) }
+        if landedOn.isEmpty { return replacing([id: to]) }
         let freed = Set(from.cells).subtracting(to.cells)
-        guard let placed = Self.place(landedOn, in: freed, grid: grown) else { return nil }
-        return result.replacing(placed.merging([id: to]) { _, new in new })
+        guard let placed = Self.place(landedOn, in: freed, grid: grid) else { return nil }
+        return replacing(placed.merging([id: to]) { _, new in new })
+    }
+
+    /// With an empty column added at the right; `nil` at `HomeGrid.maximum`'s columns.
+    public func addingColumn() -> HomeArrangement? {
+        guard grid.columns < HomeGrid.maximum.columns else { return nil }
+        var result = self
+        result.grid.columns += 1
+        return result
+    }
+
+    /// With an empty row added at the bottom; `nil` at `HomeGrid.maximum`'s rows.
+    public func addingRow() -> HomeArrangement? {
+        guard grid.rows < HomeGrid.maximum.rows else { return nil }
+        var result = self
+        result.grid.rows += 1
+        return result
     }
 
     /// Puts `items` into `cells`, every box wholly inside them and clear of the others; `nil` when they do not fit.
     static func place(_ items: [(id: ModuleID, box: HomeBox)], in cells: Set<HomeCell>, grid: HomeSize) -> [ModuleID: HomeBox]? {
+        guard items.map(\.box.size.area).reduce(0, +) <= cells.count else { return nil }
         func fits(_ box: HomeBox) -> Bool { box.isInBounds(grid) && Set(box.cells).isSubset(of: cells) }
         // Together: the smallest shift (fewest cells, then leftmost, then topmost) that fits them all.
         var shifts: [(dx: Int, dy: Int)] = []
@@ -330,21 +339,26 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             let shifted = items.map { ($0.id, HomeBox(column: $0.box.column + dx, row: $0.box.row + dy, size: $0.box.size)) }
             if shifted.allSatisfy({ fits($0.1) }) { return Dictionary(uniqueKeysWithValues: shifted) }
         }
-        // One by one: every way of placing them, the one moving them least in all.
+        // One by one: every way of placing them, the one moving them least in all. Each box tries the places nearest
+        // to its own first, so the first way found is already close and the rest are cut short.
         var best: (cost: Int, boxes: [ModuleID: HomeBox])?
-        func search(_ index: Int, _ taken: Set<HomeCell>, _ placed: [ModuleID: HomeBox], _ cost: Int) {
-            if let best, cost >= best.cost { return }
-            guard index < items.count else { best = (cost, placed); return }
-            let item = items[index]
+        let options: [[(box: HomeBox, moved: Int)]] = items.map { item in
+            var boxes: [(box: HomeBox, moved: Int)] = []
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns {
                     let box = HomeBox(column: column, row: row, size: item.box.size)
-                    guard fits(box), taken.isDisjoint(with: box.cells) else { continue }
-                    var next = placed
-                    next[item.id] = box
-                    let moved = abs(column - item.box.column) + abs(row - item.box.row)
-                    search(index + 1, taken.union(box.cells), next, cost + moved)
+                    if fits(box) { boxes.append((box, abs(column - item.box.column) + abs(row - item.box.row))) }
                 }
+            }
+            return boxes.sorted { $0.moved < $1.moved }
+        }
+        func search(_ index: Int, _ taken: Set<HomeCell>, _ placed: [ModuleID: HomeBox], _ cost: Int) {
+            if let best, cost >= best.cost { return }
+            guard index < items.count else { best = (cost, placed); return }
+            for option in options[index] where taken.isDisjoint(with: option.box.cells) {
+                var next = placed
+                next[items[index].id] = option.box
+                search(index + 1, taken.union(option.box.cells), next, cost + option.moved)
             }
         }
         search(0, [], [:], 0)
@@ -395,6 +409,68 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return result
     }
 
+    /// Puts a module on Home, making room for it when there is none: at the smallest size it offers in the first free
+    /// spot; failing that, in a column added at the right while the grid is under `HomeGrid.maximum`'s columns, then
+    /// a row added at the bottom; failing that, with the other boxes shrunk toward the smallest sizes they offer
+    /// (`others`), the largest first, and moved as little as they can be to clear a spot. `nil` only when even
+    /// that leaves no room, or the module is already on Home.
+    public func adding(_ id: ModuleID, sizes: [HomeSize], makingRoomWith others: [ModuleID: [HomeSize]]) -> HomeArrangement? {
+        guard box(id) == nil, !sizes.isEmpty else { return nil }
+        var grown = self
+        while true {
+            if let added = grown.adding(id, sizes: sizes) { return added }
+            guard let next = grown.addingColumn() ?? grown.addingRow() else { break }
+            grown = next
+        }
+        let smallest = sizes.min(by: HomeSize.ascending)!
+        var shrunk = grown
+        while true {
+            if let added = shrunk.adding(id, sizes: sizes) { return added }
+            if let added = shrunk.clearing(for: id, size: smallest) { return added }
+            guard let next = shrunk.shrinkingLargest(others) else { return nil }
+            shrunk = next
+        }
+    }
+
+    /// `id` at `size` in the first spot (row by row) where the boxes it covers can move to the cells left over.
+    private func clearing(for id: ModuleID, size: HomeSize) -> HomeArrangement? {
+        let all = Set((0..<grid.rows).flatMap { row in (0..<grid.columns).map { HomeCell(column: $0, row: row) } })
+        for row in 0..<grid.rows {
+            for column in 0..<grid.columns {
+                let spot = HomeBox(column: column, row: row, size: size)
+                guard spot.isInBounds(grid) else { continue }
+                let covered = boxes.filter { $0.box.overlaps(spot) }
+                let staying = boxes.filter { !$0.box.overlaps(spot) }
+                let free = all.subtracting(spot.cells).subtracting(staying.flatMap(\.box.cells))
+                guard let placed = Self.place(covered, in: free, grid: grid) else { continue }
+                var result = replacing(placed)
+                if let index = result.entries.firstIndex(where: { $0.id == id }) {
+                    result.entries[index].box = spot
+                } else {
+                    result.entries.append(Entry(id: id, box: spot))
+                }
+                return result
+            }
+        }
+        return nil
+    }
+
+    /// The largest box that can still shrink (the first in order among equals) one step down to the next smaller size
+    /// its module offers inside its own cells; `nil` when every box is as small as it goes.
+    private func shrinkingLargest(_ sizes: [ModuleID: [HomeSize]]) -> HomeArrangement? {
+        let candidates = boxes.compactMap { item -> (id: ModuleID, box: HomeBox)? in
+            let smaller = (sizes[item.id] ?? [])
+                .filter { $0.columns <= item.box.size.columns && $0.rows <= item.box.size.rows && $0 != item.box.size }
+                .max(by: HomeSize.ascending)
+            return smaller.map { (item.id, HomeBox(column: item.box.column, row: item.box.row, size: $0)) }
+        }
+        guard let pick = candidates.max(by: { a, b in
+            let areaA = box(a.id)!.size.area, areaB = box(b.id)!.size.area
+            return areaA != areaB ? areaA < areaB : boxes.firstIndex { $0.id == a.id }! > boxes.firstIndex { $0.id == b.id }!
+        }) else { return nil }
+        return replacing([pick.id: pick.box])
+    }
+
     /// Where `adding` would put a module offering `sizes`, if anywhere.
     public func firstFreeSpot(for sizes: [HomeSize]) -> HomeBox? {
         let taken = boxes.map(\.box)
@@ -411,7 +487,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     /// Without the columns and rows that no box covers, while the grid is larger than `HomeGrid.standard`: the boxes
     /// past an empty one move back by one to close it up, the last empty one first. Done when arranging ends, so the
-    /// grid never keeps blank space it grew for.
+    /// grid never keeps blank space it was given.
     public func trimmed() -> HomeArrangement {
         var result = self
         while result.grid.columns > HomeGrid.standard.columns,

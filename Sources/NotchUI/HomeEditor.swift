@@ -4,9 +4,8 @@ import SwiftUI
 /// Home while it is being arranged: every box, with "–" to take it off Home and a handle to resize it; dragging a box
 /// moves it. Free cells are outlined. The cards' own controls are off. Every change is stored at once.
 ///
-/// A box dragged past the right or bottom edge lights a strip along it, and dropping it there adds a column or row
-/// (up to `HomeGrid.maximum`); the panel grows to it after the drop, not during the drag, which would move the grid
-/// under the pointer as the panel re-centres on the notch.
+/// Past the grid's right and bottom edges, in the room the panel makes while arranging, a "+" shows while the pointer
+/// is there: it adds an empty column or row (up to `HomeGrid.maximum`), which stays until arranging ends.
 struct HomeEditView: View {
     let model: NotchViewModel
     /// The grid the page is sized for.
@@ -17,13 +16,15 @@ struct HomeEditView: View {
     @State private var removing: ModuleID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
+    /// Both "+" past the edges, shown without the pointer there (for snapshots).
+    private let showsAddButtons: Bool
+
     /// - Parameter removing: a box already asking "Own tab" or "Off" (for snapshots).
-    /// - Parameter dragging: a box already dragged this far (for snapshots).
-    init(model: NotchViewModel, grid: HomeSize = HomeGrid.standard, removing: ModuleID? = nil, dragging: (ModuleID, CGSize)? = nil) {
+    init(model: NotchViewModel, grid: HomeSize = HomeGrid.standard, removing: ModuleID? = nil, showsAddButtons: Bool = false) {
         self.model = model
         self.grid = grid
+        self.showsAddButtons = showsAddButtons
         _removing = State(initialValue: removing)
-        _gesture = State(initialValue: dragging.map { EditGesture(id: $0.0, kind: .move, translation: $0.1) })
     }
 
     var body: some View {
@@ -37,9 +38,7 @@ struct HomeEditView: View {
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
             }
-            if let target = target(in: current), !target.isInBounds(current.grid) {
-                edgeStrip(adding: target, to: current.grid)
-            } else if let target = target(in: current) {
+            if let target = target(in: current) {
                 let frame = HomeGrid.frame(for: target)
                 RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                     .fill(Tokens.Colors.accentWash)
@@ -56,11 +55,11 @@ struct HomeEditView: View {
             }
             if model.addingToHome {
                 AddList(entries: PanelContent.addable(model.modules, to: current)) { id in
-                    guard let sizes = model.modules.first(where: { $0.id == id })?.homeSizes,
-                          let added = current.adding(id, sizes: sizes) else { return }
+                    guard let added = PanelContent.adding(id, to: current, modules: model.modules) else { return false }
                     Haptics.tick()
                     model.addingToHome = false
                     model.onArrange(added)
+                    return true
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                 .transition(.notchContent(reduceMotion: reduceMotion))
@@ -69,25 +68,31 @@ struct HomeEditView: View {
         .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
         .coordinateSpace(.named(Self.space))
         .motion(Motion.morph, value: current)
+        .padding(.horizontal, margins.width)
+        .padding(.bottom, margins.height)
+        .overlay(alignment: .topTrailing) {
+            if margins.width > 0, let wider = current.addingColumn() {
+                AddEdge(label: "Add a column", shown: showsAddButtons) { add(wider) }
+                    .frame(width: margins.width, height: page.height)
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if margins.height > 0, let taller = current.addingRow() {
+                AddEdge(label: "Add a row", shown: showsAddButtons) { add(taller) }
+                    .frame(width: page.width, height: margins.height)
+            }
+        }
     }
 
     static let space = "home.edit"
 
-    /// Lit along the edge a dragged box has gone past: dropping it there adds the column or row beyond it. Drawn in
-    /// the panel's margin, outside the page.
-    @ViewBuilder private func edgeStrip(adding target: HomeBox, to current: HomeSize) -> some View {
-        let page = PanelLayout.pageSize(for: grid)
-        let thickness: CGFloat = 4
-        if target.columns.upperBound > current.columns {
-            Capsule().fill(Tokens.Colors.accent)
-                .frame(width: thickness, height: page.height)
-                .offset(x: page.width + (PanelLayout.contentInsets.trailing - thickness) / 2)
-        }
-        if target.rows.upperBound > current.rows {
-            Capsule().fill(Tokens.Colors.accent)
-                .frame(width: page.width, height: thickness)
-                .offset(y: page.height + (PanelLayout.contentInsets.bottom - thickness) / 2)
-        }
+    private var page: CGSize { PanelLayout.pageSize(for: grid) }
+    private var margins: CGSize { PanelLayout.arrangingMargins(for: grid) }
+
+    private func add(_ grown: HomeArrangement) {
+        Haptics.tick()
+        removing = nil
+        model.onArrange(grown)
     }
 
     private func box(_ card: HomeCard, in current: HomeArrangement) -> some View {
@@ -123,14 +128,13 @@ struct HomeEditView: View {
         return resized.box(card.id) ?? card.box
     }
 
-    /// Where a dragged box would land, while it is allowed: in the grid, or one column or row past it.
+    /// Where a dragged box would land, outlined while it is allowed.
     private func target(in current: HomeArrangement) -> HomeBox? {
         guard let gesture, gesture.kind == .move, let from = current.box(gesture.id) else { return nil }
         let origin = HomeGrid.frame(for: from).origin
-        let reach = HomeGrid.clamped(HomeSize(columns: current.grid.columns + 1, rows: current.grid.rows + 1))
         let cell = HomeGrid.snappedCell(
             origin: CGPoint(x: origin.x + gesture.translation.width, y: origin.y + gesture.translation.height),
-            size: from.size, grid: reach
+            size: from.size, grid: current.grid
         )
         guard current.moving(gesture.id, toColumn: cell.column, row: cell.row) != nil else { return nil }
         return HomeBox(column: cell.column, row: cell.row, size: from.size)
@@ -194,6 +198,32 @@ private struct EditGesture: Equatable {
     let translation: CGSize
 }
 
+/// The room past one edge of the grid while arranging: a quiet "+" while the pointer is in it, brighter on its own
+/// hover, that adds a column or row.
+private struct AddEdge: View {
+    let label: String
+    /// Shown without the pointer there (for snapshots).
+    let shown: Bool
+    let action: () -> Void
+    @State private var hovering = false
+    @State private var onButton = false
+
+    var body: some View {
+        Color.clear
+            .contentShape(.rect)
+            .overlay {
+                if hovering || shown {
+                    GlassIconButton("plus", label: label, size: 24, tint: onButton ? .primary : .secondary, action: action)
+                        .onHover { onButton = $0 }
+                        .transition(.opacity)
+                }
+            }
+            .onHover { hovering = $0 }
+            .motion(Motion.quick, value: hovering)
+            .motion(Motion.quick, value: onButton)
+    }
+}
+
 /// One box in edit mode: the module's own view, inert, with "–" at the top leading corner and the resize handle at
 /// the bottom trailing one.
 private struct EditableBox: View {
@@ -255,17 +285,26 @@ private struct EditableBox: View {
     }
 }
 
-/// The "+" list: modules that are not on Home and have room on it.
+/// The "+" list: every module that is not on Home. A pick makes room for itself; only when Home is full of boxes at
+/// their smallest does the list say so.
 private struct AddList: View {
     let entries: [PageEntry]
-    let onAdd: (ModuleID) -> Void
+    /// Puts the module on Home; false when there was no room even after making some.
+    let onAdd: (ModuleID) -> Bool
+    @State private var full = false
 
     var body: some View {
         GlassCard(padding: Tokens.Spacing.s, spacing: Tokens.Spacing.xs) {
             if entries.isEmpty {
-                EmptyState(symbol: "square.grid.2x2", title: "No room on Home", message: "Remove or shrink a box first.", compact: true)
+                EmptyState(symbol: "square.grid.2x2", title: "Everything is on Home", message: "Every module has a box.", compact: true)
             } else {
                 SectionHeader("Add to Home", symbol: "plus")
+                if full {
+                    Text("Home is full. Remove a box to add another.")
+                        .notchStyle(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
+                }
                 if entries.count > Self.unscrolledRows {
                     ScrollView(.vertical, showsIndicators: false) { rows }
                 } else {
@@ -286,7 +325,7 @@ private struct AddList: View {
     private var rows: some View {
         VStack(alignment: .leading, spacing: 0) {
             ForEach(entries) { entry in
-                Button { onAdd(entry.id) } label: {
+                Button { full = !onAdd(entry.id) } label: {
                     Label(entry.title, systemImage: entry.symbol)
                         .notchStyle(.body)
                         .frame(maxWidth: .infinity, alignment: .leading)

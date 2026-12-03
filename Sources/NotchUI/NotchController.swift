@@ -307,7 +307,8 @@ public final class NotchController: NotchControlling {
     private func currentLayout() -> NotchLayout {
         NotchGeometry.layout(
             metrics: metrics, state: machine.state, hasActivity: machine.hasActivity, wings: wingRequest,
-            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid
+            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid,
+            arranging: machine.editing
         )
     }
 

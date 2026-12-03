@@ -200,8 +200,10 @@ private struct NotchContentView: View {
             if model.state == .expanded {
                 ExpandedView(
                     model: model, notchWidth: notch.width,
-                    bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: layout.grid),
-                    bandHeight: layout.bandHeight, grid: layout.grid
+                    bodyWidth: NotchGeometry.bodyWidth(
+                        .expanded, notch: notch, hasActivity: true, grid: layout.grid, arranging: layout.arranging
+                    ),
+                    bandHeight: layout.bandHeight, grid: layout.grid, arranging: layout.arranging
                 )
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
@@ -424,17 +426,20 @@ struct ExpandedView: View {
     let bandHeight: CGFloat
     /// The Home grid the panel is sized for (`NotchLayout.grid`).
     let grid: HomeSize
+    /// Home is being arranged: room around the grid for its "+" buttons (`NotchLayout.arranging`).
+    var arranging = false
 
     var body: some View {
         let page = PanelLayout.pageSize(for: grid)
+        let margins = arranging ? PanelLayout.arrangingMargins(for: grid) : .zero
         VStack(spacing: 0) {
             BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth)
                 .frame(height: bandHeight)
             PageContainer(model: model, grid: grid)
-                .frame(width: page.width, height: page.height)
+                .frame(width: page.width + 2 * margins.width, height: page.height + margins.height)
                 .padding(PanelLayout.contentInsets)
         }
-        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize(for: grid).height, alignment: .top)
+        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize(for: grid, arranging: arranging).height, alignment: .top)
     }
 }
 

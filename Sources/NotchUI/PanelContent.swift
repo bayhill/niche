@@ -126,14 +126,20 @@ enum PanelContent {
         arrangement.map { resolved($0, modules) } ?? seed(modules)
     }
 
-    /// Modules "+" can put on Home: not on it yet, offering some size, and with room for one of their sizes.
+    /// Modules "+" can put on Home: every one that is not on it yet and offers some size. Room is made on a pick.
     static func addable(_ modules: [any NotchModule], to arrangement: HomeArrangement) -> [PageEntry] {
         modules.compactMap { module in
-            guard module.placement != .hidden, arrangement.box(module.id) == nil,
-                  arrangement.firstFreeSpot(for: module.homeSizes) != nil
-            else { return nil }
+            guard module.placement != .hidden, arrangement.box(module.id) == nil, !module.homeSizes.isEmpty else { return nil }
             return PageEntry(id: module.id, title: module.title, symbol: module.symbol)
         }
+    }
+
+    /// A pick from "+": the module on Home, with room made for it (`HomeArrangement.adding(_:sizes:makingRoomWith:)`);
+    /// `nil` when Home is full of boxes at their smallest.
+    static func adding(_ id: ModuleID, to arrangement: HomeArrangement, modules: [any NotchModule]) -> HomeArrangement? {
+        guard let module = modules.first(where: { $0.id == id }) else { return nil }
+        let sizes = Dictionary(modules.map { ($0.id, $0.homeSizes) }, uniquingKeysWith: { first, _ in first })
+        return arrangement.adding(id, sizes: module.homeSizes, makingRoomWith: sizes)
     }
 
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;

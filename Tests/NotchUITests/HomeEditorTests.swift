@@ -23,13 +23,16 @@ struct HomeEditorTests {
         #expect(edit.box(.nowPlaying) == nil && edit.box(.calendar) == nil && edit.box(.claudeAgents) == nil)
     }
 
-    @Test func plusListsModulesWithRoom() {
+    @Test func plusListsEveryModuleNotOnHomeAndMakesRoomForIt() throws {
         let modules = HomeContentTests.cards()
         let full = PanelContent.seed(modules)
-        #expect(PanelContent.addable(modules, to: full).isEmpty)
-        let room = full.removing(.calendar)
-        // One free 1×1 cell: Next meeting fits, Phones (2×2 at the smallest) does not.
-        #expect(PanelContent.addable(modules, to: room).map(\.id) == [.calendar])
+        // Home is full, and Phones is still offered: a pick makes room.
+        #expect(PanelContent.addable(modules, to: full).map(\.id) == ["phones"])
+        let added = try #require(PanelContent.adding("phones", to: full, modules: modules))
+        // Phones is 2×2 at the smallest: one new column is not enough, so a row is added too, and boxes shrink.
+        #expect(added.grid == HomeGrid.maximum && added.isValid(sizes: Dictionary(uniqueKeysWithValues: modules.map { ($0.id, $0.homeSizes) })))
+        #expect(added.box("phones") != nil)
+        #expect(PanelContent.addable(modules, to: full.removing(.calendar)).map(\.id) == [.calendar, "phones"])
         let hidden = FakeModule("hidden", placement: .hidden)
         #expect(!PanelContent.addable(modules + [hidden], to: HomeArrangement()).contains { $0.id == "hidden" })
     }
@@ -97,30 +100,45 @@ struct HomeEditorTests {
                 (.calendar, box(0, 2, .banner)),
             ], grid: HomeSize(columns: 3, rows: 3))),
         ] {
-            let layout = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: arrangement.grid)
-            #expect(layout.windowFrame.contains(layout.visibleRect))
-            let model = NotchViewModel(layout: layout)
-            model.modules = modules
-            model.state = .expanded
-            model.arrangement = arrangement
-            let notch = layout.notchRect.size
-            let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: layout.grid)
-            let panel = CGSize(width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize(for: layout.grid).height)
-            let view = ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid)
-            try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name).png"))
-            model.editing = true
-            try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)-edit.png"))
+            for arranging in [false, true] {
+                let layout = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: arrangement.grid, arranging: arranging)
+                #expect(layout.windowFrame.contains(layout.visibleRect))
+                let model = NotchViewModel(layout: layout)
+                model.modules = modules
+                model.state = .expanded
+                model.arrangement = arrangement
+                model.editing = arranging
+                let notch = layout.notchRect.size
+                let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: layout.grid, arranging: arranging)
+                let panel = CGSize(
+                    width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize(for: layout.grid, arranging: arranging).height
+                )
+                let view = ExpandedView(
+                    model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid,
+                    arranging: arranging
+                )
+                try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)\(arranging ? "-edit" : "").png"))
+            }
         }
-        // Next meeting dragged a cell and a half past the right edge of today's grid.
-        let layout = NotchGeometry.layout(metrics: metrics, state: .expanded)
-        let model = NotchViewModel(layout: layout)
-        model.modules = modules
+    }
+
+    /// The "+" past each edge, shown as if the pointer were there; neither at the largest grid.
+    @Test func addButtonSnapshots() throws {
+        let model = NotchViewModel(layout: NotchGeometry.layout(metrics: .mbp14Default, state: .expanded))
+        model.modules = HomeContentTests.cards()
         model.editing = true
-        model.arrangement = PanelContent.seed(modules)
-        try ViewSnapshot.write(
-            HomeEditView(model: model, dragging: (.calendar, CGSize(width: 3 * 220 - 60, height: 0)))
-                .padding(PanelLayout.contentInsets),
-            size: PanelLayout.expandedSize, to: Self.dir.appending(path: "home-grid-add-column.png")
-        )
+        for (name, grid) in [("3x2", HomeGrid.standard), ("4x2", HomeSize(columns: 4, rows: 2)), ("4x3", HomeGrid.maximum)] {
+            var arrangement = PanelContent.seed(model.modules)
+            arrangement.grid = grid
+            model.arrangement = arrangement
+            let size = PanelLayout.expandedSize(for: grid, arranging: true)
+            try ViewSnapshot.write(
+                HomeEditView(model: model, grid: grid, showsAddButtons: true).padding(PanelLayout.contentInsets),
+                size: size, to: Self.dir.appending(path: "home-edit-plus-\(name).png")
+            )
+        }
+        #expect(PanelLayout.arrangingMargins(for: HomeGrid.maximum) == .zero)
+        #expect(PanelLayout.arrangingMargins(for: HomeSize(columns: 4, rows: 2)) == CGSize(width: 0, height: 32))
+        #expect(PanelLayout.arrangingMargins(for: HomeGrid.standard) == CGSize(width: 32, height: 32))
     }
 }
