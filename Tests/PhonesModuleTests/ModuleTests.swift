@@ -24,7 +24,7 @@ struct PhonesModuleTests {
     @Test func identity() {
         let module = PhonesModule.sample()
         #expect(module.id == .phones && module.id.rawValue == "phones")
-        #expect(module.title == "Phones" && module.symbol == "iphone.gen3")
+        #expect(module.title == "Test devices" && module.symbol == "iphone.gen3")
         #expect(CoreSettings.optInModules.contains(.phones))
     }
 

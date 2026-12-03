@@ -19,7 +19,7 @@ import SwiftUI
 @Observable
 public final class PhonesModule: NotchModule {
     public let id: ModuleID = .phones
-    public let title = "Phones"
+    public let title = PhonesCopy.title
     public let symbol = "iphone.gen3"
 
     /// Where the tab sits: after Dev servers, before Builds.

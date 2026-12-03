@@ -107,7 +107,7 @@ extension SessionFile.Build.Platform {
 /// The card's words for what went wrong, in Niche's voice.
 enum PhonesCopy {
     /// The module's name: its tab, its Settings pane and its cards' header.
-    static let title = "Phones"
+    static let title = "Test devices"
 
     /// The empty list's next action, and under it what a phone needs before the Mac lists it; without the tools
     /// that find them, which to install.
