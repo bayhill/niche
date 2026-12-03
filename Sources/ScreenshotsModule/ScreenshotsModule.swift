@@ -3,8 +3,23 @@ import NotchCore
 import Observation
 import os
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Recent screenshots, ready to drag out, convert or shelve.
+/// What copying a screenshot puts on the pasteboard: the file, so Finder pastes the file, and the picture itself,
+/// so Slack, Figma and the like paste the image.
+public struct ScreenshotClip: Sendable, Equatable {
+    public var fileURL: URL
+    /// The pasteboard type the picture's data goes under: the file's own image type ("public.png").
+    public var imageType: String
+
+    public init(_ shot: Screenshot) {
+        fileURL = shot.url
+        let type = UTType(filenameExtension: shot.url.pathExtension)
+        imageType = type.flatMap { $0.conforms(to: .image) ? $0.identifier : nil } ?? UTType.png.identifier
+    }
+}
+
+/// Recent screenshots, ready to drag out, copy, convert or shelve.
 ///
 /// Dormant until the user asks for it (`enabledKey`): until then no folder and no file is touched. Once on, the
 /// folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file. Nothing is
@@ -69,12 +84,17 @@ public final class ScreenshotsModule: NotchModule {
     private var thumbnails: [ThumbnailKey: ThumbnailResult] = [:]
     private var announcement: Announcement?
     private var context: ModuleContext?
+    /// The screenshot just copied, which shows a tick for `copiedDuration`.
+    private var copied: String?
 
     @ObservationIgnored let source: any ScreenshotSource
     @ObservationIgnored private let thumbnailer: any ScreenshotThumbnailing
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
     @ObservationIgnored private let openPrivacyPane: @MainActor () -> Void
+    @ObservationIgnored private let writeClip: @MainActor (ScreenshotClip) -> Void
+    @ObservationIgnored private let copiedDuration: Duration
+    @ObservationIgnored private var copiedTask: Task<Void, Never>?
     @ObservationIgnored private let activityDuration: Duration
     @ObservationIgnored private let pruneInterval: Duration
     @ObservationIgnored private let newWindow: TimeInterval
@@ -98,6 +118,8 @@ public final class ScreenshotsModule: NotchModule {
     ///   - now: clock for the 24-hour window and the live activity.
     ///   - reveal: selects files in Finder.
     ///   - openPrivacySettings: opens System Settings › Privacy & Security › Files and Folders.
+    ///   - copy: puts a screenshot on the pasteboard (the general pasteboard in the app).
+    ///   - copiedDuration: how long a copied screenshot's button shows a tick.
     ///   - activityDuration: how long a new screenshot stays beside the notch.
     ///   - pruneInterval: how often screenshots that aged out of the window are dropped while running.
     ///   - newWindow: a file first reported later than this after it was taken (moved or copied in) is listed, not announced.
@@ -108,6 +130,8 @@ public final class ScreenshotsModule: NotchModule {
         now: @escaping @MainActor () -> Date = { Date() },
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
         openPrivacySettings: @escaping @MainActor () -> Void = ScreenshotsModule.openFilesAndFoldersSettings,
+        copy: @escaping @MainActor (ScreenshotClip) -> Void = ScreenshotsModule.writeToPasteboard,
+        copiedDuration: Duration = .milliseconds(1500),
         activityDuration: Duration = .seconds(6),
         pruneInterval: Duration = .seconds(60),
         newWindow: TimeInterval = 120,
@@ -118,6 +142,8 @@ public final class ScreenshotsModule: NotchModule {
         self.now = now
         self.revealInFinder = reveal
         self.openPrivacyPane = openPrivacySettings
+        self.writeClip = copy
+        self.copiedDuration = copiedDuration
         self.activityDuration = activityDuration
         self.pruneInterval = pruneInterval
         self.newWindow = newWindow
@@ -131,6 +157,8 @@ public final class ScreenshotsModule: NotchModule {
         self.now = { Date() }
         revealInFinder = { _ in }
         openPrivacyPane = {}
+        writeClip = { _ in }
+        copiedDuration = .milliseconds(1500)
         activityDuration = .seconds(6)
         pruneInterval = .seconds(3600)
         newWindow = 120
@@ -213,6 +241,35 @@ public final class ScreenshotsModule: NotchModule {
     }
 
     public func reveal(_ shot: Screenshot) { revealInFinder([shot.url]) }
+
+    /// Puts the screenshot on the pasteboard, as its file and its picture, and shows a tick on its button for a moment.
+    public func copy(_ shot: Screenshot) {
+        writeClip(ScreenshotClip(shot))
+        copied = shot.dedupeKey
+        copiedTask?.cancel()
+        let duration = copiedDuration
+        copiedTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.copied = nil
+        }
+    }
+
+    /// Whether `shot` was copied a moment ago. Observed.
+    public func isCopied(_ shot: Screenshot) -> Bool { copied == shot.dedupeKey }
+
+    /// The app's copy: the general pasteboard gets one item holding the file's URL and, when the file can be read,
+    /// its bytes under its image type.
+    public static func writeToPasteboard(_ clip: ScreenshotClip) {
+        let item = NSPasteboardItem()
+        item.setString(clip.fileURL.absoluteString, forType: .fileURL)
+        if let data = try? Data(contentsOf: clip.fileURL) {
+            item.setData(data, forType: NSPasteboard.PasteboardType(clip.imageType))
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
 
     /// The WebP lands next to the screenshot (the converter's rule for files).
     public func convert(_ shot: Screenshot) {

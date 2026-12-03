@@ -124,7 +124,7 @@ private struct TileRow<Content: View>: View {
     }
 }
 
-/// One screenshot: age and actions, the picture, then pixel and file size. Click reveals in Finder,
+/// One screenshot: age and actions (convert, shelve, copy, reveal), the picture, then pixel and file size. Click reveals in Finder,
 /// drag takes the file out.
 struct ScreenshotTile: View {
     let shot: Screenshot
@@ -164,6 +164,10 @@ struct ScreenshotTile: View {
                 if module.canShelve {
                     GlassIconButton("tray.and.arrow.down", label: "Add to shelf", kind: .plain, size: Self.actionSize) { module.addToShelf(shot) }
                 }
+                GlassIconButton(
+                    module.isCopied(shot) ? "checkmark" : "doc.on.doc", label: "Copy image", kind: .plain, size: Self.actionSize
+                ) { module.copy(shot) }
+                    .contentTransition(.symbolEffect(.replace))
                 GlassIconButton("folder", label: "Reveal in Finder", kind: .plain, size: Self.actionSize) { module.reveal(shot) }
             }
             .padding(.top, Tokens.Spacing.m)
@@ -176,7 +180,7 @@ struct ScreenshotTile: View {
         .accessibilityHint("Reveals the file in Finder. Drag to take it elsewhere.")
     }
 
-    private var actionCount: Int { 1 + (module.canConvert ? 1 : 0) + (module.canShelve ? 1 : 0) }
+    private var actionCount: Int { 2 + (module.canConvert ? 1 : 0) + (module.canShelve ? 1 : 0) }
 
     /// One load per file and modification date.
     private struct LoadID: Hashable {

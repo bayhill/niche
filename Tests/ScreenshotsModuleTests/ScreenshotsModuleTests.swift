@@ -656,3 +656,60 @@ struct ShotFolder {
         #expect(await source.requestFolderAccess() == .unknown)
     }
 }
+
+// MARK: - Copying
+
+@Suite("Screenshots: copying")
+@MainActor
+struct CopyTests {
+    /// Records what would have gone on the pasteboard; the real one is never touched.
+    final class Clips { var written: [ScreenshotClip] = [] }
+
+    func shot(_ name: String) -> Screenshot {
+        Screenshot(url: URL(fileURLWithPath: "/Users/Shared/Niche Tests/\(name)"), createdAt: Date())
+    }
+
+    @Test func aCopyHandsTheFileAndItsImageTypeToThePasteboard() async throws {
+        let clips = Clips()
+        let module = ScreenshotsModule(
+            source: NoScreenshotSource(), openPrivacySettings: {}, copy: { clips.written.append($0) },
+            copiedDuration: .milliseconds(50)
+        )
+        let png = shot("Screenshot 1.png")
+        module.copy(png)
+        #expect(clips.written == [ScreenshotClip(png)])
+        #expect(clips.written.first?.fileURL == png.url && clips.written.first?.imageType == "public.png")
+        // The button shows a tick for this one only, then goes back.
+        #expect(module.isCopied(png) && !module.isCopied(shot("Screenshot 2.png")))
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(!module.isCopied(png))
+    }
+
+    @Test func aSecondCopyMovesTheTick() {
+        let module = ScreenshotsModule(source: NoScreenshotSource(), openPrivacySettings: {}, copy: { _ in })
+        let a = shot("a.png"), b = shot("b.png")
+        module.copy(a)
+        module.copy(b)
+        #expect(!module.isCopied(a) && module.isCopied(b))
+    }
+
+    /// A tile with its actions: copy just left of the folder, then the same tile just after a copy.
+    @Test func tileSnapshots() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+        let module = ScreenshotsModule.sample()
+        let shot = try #require(module.screenshots.first)
+        let size = CGSize(width: ScreenshotsPage.tileWidth, height: PanelLayout.pageSize.height - 30)
+        try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile.png"))
+        module.copy(shot)
+        try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile-copied.png"))
+    }
+
+    @Test func thePictureGoesUnderItsOwnImageType() {
+        #expect(ScreenshotClip(shot("a.jpg")).imageType == "public.jpeg")
+        #expect(ScreenshotClip(shot("a.heic")).imageType == "public.heic")
+        #expect(ScreenshotClip(shot("a.PNG")).imageType == "public.png")
+        // Not an image type: PNG, which is what macOS saves screenshots as.
+        #expect(ScreenshotClip(shot("a.txt")).imageType == "public.png")
+        #expect(ScreenshotClip(shot("noextension")).imageType == "public.png")
+    }
+}
