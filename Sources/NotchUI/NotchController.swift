@@ -43,6 +43,9 @@ public final class NotchController: NotchControlling {
     private var container: NotchContainerView?
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    /// Menus and popovers of ours open now.
+    private var openMenus = 0
+    private var buttonHeld = false
     private var timerTasks: [NotchTimer: Task<Void, Never>] = [:]
     /// Bumped whenever a timer is (re)scheduled or cancelled; a firing task whose token is stale does nothing.
     private var timerGenerations: [NotchTimer: Int] = [:]
@@ -371,12 +374,13 @@ public final class NotchController: NotchControlling {
         switch type {
         case .mouseMoved:
             refreshDragBaselineIfIdle()
-            updatePointer(location)
+            updatePointer(location, moved: true)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            holdWhileButtonDown()
             if type == .leftMouseDown { beginMouseDown(fromPanel: false) }
             if !pinned, machine.state == .expanded, !model.layout.hits(location) { send(.clickOutside) }
         case .leftMouseDragged:
-            updatePointer(location)
+            updatePointer(location, moved: true)
             checkForDrag(at: location)
         default: break
         }
@@ -386,8 +390,9 @@ public final class NotchController: NotchControlling {
         switch type {
         case .mouseMoved, .leftMouseDragged:
             if type == .mouseMoved { refreshDragBaselineIfIdle() }
-            updatePointer(location)
+            updatePointer(location, moved: true)
         case .leftMouseDown, .rightMouseDown:
+            holdWhileButtonDown()
             if type == .leftMouseDown { beginMouseDown(fromPanel: inPanel) }
             guard !pinned else { break }
             if inPanel, model.layout.hits(location) {
@@ -432,15 +437,19 @@ public final class NotchController: NotchControlling {
     }
 
     /// Makes the panel take mouse events exactly while the pointer is inside the interactive rect, and reports
-    /// enter/exit to the state machine.
-    private func updatePointer(_ location: CGPoint) {
+    /// enter/exit to the state machine. `moved`: the pointer moved; otherwise the panel changed under it, and leaving
+    /// that way waits for the pointer to move before the panel closes.
+    private func updatePointer(_ location: CGPoint, moved: Bool = false) {
         guard let panel else { return }
         // A box dragged in Home's editor keeps the panel taking events past its edge until the button is up.
         let dragging = machine.editing && NSEvent.pressedMouseButtons & 1 != 0
         let inside = model.layout.hits(location) || (dragging && !panel.ignoresMouseEvents)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
-        if !pinned, let event = NotchGeometry.pointerEvent(at: location, layout: model.layout, wasInside: machine.pointerInside) {
-            send(event)
+        guard !pinned else { return }
+        switch NotchGeometry.pointerEvent(at: location, layout: model.layout, wasInside: machine.pointerInside) {
+        case .pointerExited? where !moved: send(.pointerLeftByLayout)
+        case let event?: send(event)
+        case nil: if moved, !inside, machine.awaitingMove != nil { send(.pointerMoved) }
         }
     }
 
@@ -465,6 +474,28 @@ public final class NotchController: NotchControlling {
     private func refreshDragBaselineIfIdle() {
         guard !drag.active, clock.now - drag.baselineTakenAt > .milliseconds(250), NSEvent.pressedMouseButtons == 0 else { return }
         refreshDragBaseline()
+    }
+
+    private func menuChanged(by delta: Int) {
+        let wasOpen = openMenus > 0
+        openMenus = max(0, openMenus + delta)
+        if wasOpen != (openMenus > 0) { send(.menuShown(openMenus > 0)) }
+    }
+
+    /// A button went down: the panel does not close while it is held (a drag or a resize may take the pointer
+    /// outside). Its release is read from the button state, since a drag session can swallow the mouse-up.
+    private func holdWhileButtonDown() {
+        guard !buttonHeld else { return }
+        buttonHeld = true
+        send(.mouseButton(held: true))
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons != 0 {
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            guard let self else { return }
+            self.buttonHeld = false
+            self.send(.mouseButton(held: false))
+        }
     }
 
     private func beginMouseDown(fromPanel: Bool) {
@@ -508,7 +539,7 @@ public final class NotchController: NotchControlling {
 
     private func evaluateDrag(at location: CGPoint) {
         guard drag.active else { return }
-        updatePointer(location)
+        updatePointer(location, moved: true)
         let near = NotchGeometry.isNearForDrop(location, layout: model.layout)
         guard near else {
             if machine.state == .drop { send(.dragFar) }
@@ -739,6 +770,11 @@ public final class NotchController: NotchControlling {
                 controller?.measureStatusItems()
             }
         }
+        // A menu or popover of ours (the Show menu, a picker) sits outside the panel: it holds the panel open.
+        observe(center, NSMenu.didBeginTrackingNotification) { $0.menuChanged(by: 1) }
+        observe(center, NSMenu.didEndTrackingNotification) { $0.menuChanged(by: -1) }
+        observe(center, NSPopover.willShowNotification) { $0.menuChanged(by: 1) }
+        observe(center, NSPopover.didCloseNotification) { $0.menuChanged(by: -1) }
         // "Hide Others" can hide an accessory app; the notch must never disappear with it.
         observe(center, NSApplication.didHideNotification) { _ in NSApp.unhideWithoutActivation() }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { controller in

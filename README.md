@@ -51,7 +51,9 @@ with the name above. The app is signed with the hardened runtime either way.
 
 ## Using it
 
-- **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General).
+- **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General). It
+  closes a moment after the pointer leaves it, whatever was clicked inside, but stays while Home is arranged, a
+  button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
 - **Dev servers, Builds and Phones** are switched on under Settings › General › Modules. **Clipboard** and

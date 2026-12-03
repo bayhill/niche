@@ -15,7 +15,7 @@ struct EditingStateTests {
         m.send(.hotkey, now: t0)
         #expect(m.state == .expanded && m.transient && m.deadlines[.idle] != nil)
         let fx = m.send(.beginEditing, now: t0)
-        #expect(m.editing && !m.transient)
+        #expect(m.editing)
         #expect(fx == [.cancel(.idle)])
         return m
     }
@@ -36,25 +36,50 @@ struct EditingStateTests {
     }
 
     /// Home's grid can shrink the panel out from under the pointer: after a column is trimmed when arranging ends, or
-    /// on a tab, which keeps the standard size. Either takes a click inside first, which pins the panel, so the exit
-    /// that follows does not close it.
-    @Test func aPanelThatShrinksFromUnderThePointerStaysOpen() {
+    /// on a tab, which keeps the standard size. The pointer did not move, so the panel stays; once it moves outside
+    /// (after a short grace while the panel settles), the panel closes as after any leaving.
+    @Test func aPanelThatShrinksFromUnderAStillPointerStaysUntilItMoves() {
         var m = editing()
         m.send(.pointerEntered, now: at(0.1))
         m.send(.endEditing, now: at(1))
-        m.send(.pointerExited, now: at(1))
+        m.send(.pointerLeftByLayout, now: at(1))
         m.advance(to: at(10))
         #expect(m.state == .expanded && !m.editing)
+        // Moving during the grace does not count; moving after it starts the usual close.
+        m.send(.pointerMoved, now: at(10))
+        m.send(.pointerMoved, now: at(10.2))
+        #expect(m.deadlines[.leave] != nil)
+        m.advance(to: at(10.5))
+        #expect(m.state == .activity)
 
         var n = NotchStateMachine(openOnHover: true)
         n.send(.pointerEntered, now: t0)
         n.advance(to: at(1))
-        #expect(n.state == .expanded && n.transient)
         n.send(.click, now: at(2))
         n.send(.selectPage("shelf"), now: at(2))
-        n.send(.pointerExited, now: at(2))
+        n.send(.pointerLeftByLayout, now: at(2))
+        n.send(.pointerMoved, now: at(2.1))
         n.advance(to: at(10))
         #expect(n.state == .expanded && n.page == "shelf")
+        // Back inside, then out for real: the ordinary close.
+        n.send(.pointerEntered, now: at(10))
+        n.send(.pointerExited, now: at(11))
+        n.advance(to: at(11.3))
+        #expect(n.state == .closed)
+    }
+
+    /// Arranging holds the panel open whatever the pointer does, until Done; then leaving closes it.
+    @Test func arrangingKeepsThePanelOpenUntilDone() {
+        var m = editing()
+        m.send(.pointerEntered, now: at(0.1))
+        m.send(.pointerExited, now: at(0.2))
+        m.send(.mouseButton(held: false), now: at(0.3))
+        m.send(.menuShown(false), now: at(0.3))
+        m.advance(to: at(10))
+        #expect(m.state == .expanded && m.editing)
+        m.send(.endEditing, now: at(10))
+        m.advance(to: at(10.3))
+        #expect(m.state == .activity)
     }
 
     /// A double click on a box asks for its page; while arranging the request is ignored and Home stays.
