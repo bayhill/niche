@@ -9,7 +9,9 @@ import Testing
 /// $TMPDIR/niche-snapshots for checking them.
 @MainActor
 @Suite struct HomeSizesTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    /// $TMPDIR as set, which Foundation's `temporaryDirectory` no longer follows on macOS 26.
+    static let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory(), isDirectory: true)
+        .appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     @Test func sizes() throws {
         let module = BuildsModule.sample()
@@ -32,6 +34,17 @@ import Testing
         #expect(BuildsBoxFit.column.rows([]).isEmpty)
     }
 
+    @Test func detailsAndCountFollowTheFitAndTheListsLength() {
+        #expect(BuildsBoxFit.small.details(total: 1) == BuildBoxDetails.none)
+        #expect(BuildsBoxFit.strip.details(total: 4) == .trailing)
+        #expect(BuildsBoxFit.column.details(total: 1) == .below && BuildsBoxFit.column.details(total: 2) == .belowJoined)
+        #expect(BuildsBoxFit.column.details(total: 3) == BuildBoxDetails.none)
+        // The rest of the repositories are counted only when some are left out.
+        #expect(BuildsBoxFit.small.countText(total: 1) == nil && BuildsBoxFit.small.countText(total: 4) == "1 of 4")
+        #expect(BuildsBoxFit.column.countText(total: 3) == nil && BuildsBoxFit.column.countText(total: 4) == "3 of 4")
+        #expect(BuildsBoxFit.column.showsMessage && !BuildsBoxFit.small.showsMessage && !BuildsBoxFit.strip.showsMessage)
+    }
+
     /// A run that just finished sorts below one in flight; the glyph flies into it only when the box shows it.
     @Test func theHeroIsAShownRow() throws {
         let shown = BuildsBoxFit.small.rows(Self.sampleRows())
@@ -49,6 +62,9 @@ import Testing
         #expect(BuildsBoxMessage(.noRepositories)?.title == "Add a repository in Settings")
         #expect(BuildsBoxMessage(.ghMissing)?.title == "Install the GitHub CLI")
         #expect(BuildsBoxMessage(.signedOut)?.title == "Sign in to the GitHub CLI")
+        #expect(BuildsBoxMessage(.noRepositories)?.message == "CI runs for the checked-out branch show here.")
+        #expect(BuildsBoxMessage(.ghMissing)?.message == "Homebrew installs it with brew install gh.")
+        #expect(BuildsBoxMessage(.signedOut)?.message == "Run gh auth login in Terminal.")
     }
 
     /// Each compact layout in each state, one PNG per layout and state.
@@ -70,7 +86,19 @@ import Testing
             BuildRow(repository: other("empty"), content: .noRuns),
             BuildRow(repository: other("gone"), content: .problem(.notFound)),
         ]
+        func run(_ id: Int, _ workflow: String, _ branch: String, _ status: String, _ conclusion: String = "") -> BuildRun {
+            BuildRun(
+                id: id, workflow: workflow, branch: branch, status: status, conclusion: conclusion,
+                createdAt: now.addingTimeInterval(-Double(id) * 60), url: URL(string: "https://github.com/acme/x/actions/runs/\(id)")
+            )
+        }
+        let passed = BuildRow(repository: other("storefront"), content: .run(run(18, "CI", "main", "completed", "success")))
+        let failed = BuildRow(repository: other("docs"), content: .run(run(47, "Deploy", "main", "completed", "failure")))
+        let running = BuildRow(repository: other("api"), content: .run(run(3, "Test", "feature/checkout", "in_progress")))
         let states: [(String, BuildsModule.Status, [BuildRow])] = [
+            ("one", .ready, [passed]), ("failed", .ready, [failed]), ("inProgress", .ready, [running]),
+            ("two", .ready, [running, failed]),
+            ("twoLong", .ready, [BuildRow(repository: repository, content: .run(long)), failed]),
             ("noRepositories", .noRepositories, []), ("ghMissing", .ghMissing, []), ("signedOut", .signedOut, []),
             ("sample", .ready, Self.sampleRows()), ("long", .ready, [BuildRow(repository: repository, content: .run(long))]),
             ("loading", .ready, [quiet[0]]), ("noRuns", .ready, [quiet[1]]), ("problem", .ready, [quiet[2]]), ("quiet", .ready, quiet),

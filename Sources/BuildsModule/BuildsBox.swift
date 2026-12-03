@@ -21,11 +21,42 @@ enum BuildsBoxFit: Equatable, Sendable {
     /// failures, then the most recent; `BuildBoard.rows`).
     func rows(_ rows: [BuildRow]) -> [BuildRow] { Array(rows.prefix(rowCount)) }
 
+    /// Where a row's branch and workflow go: at the right in one row of Home; in two rows, under the state, a line
+    /// each for one repository and sharing a line for two, so a short list fills the box; else nowhere.
+    func details(total: Int) -> BuildBoxDetails {
+        switch self {
+        case .small: .none
+        case .strip: .trailing
+        case .column: total <= 1 ? .below : total == 2 ? .belowJoined : .none
+        }
+    }
+
+    /// The header's count when some repositories are only on the page: "1 of 4"; `nil` when all show.
+    func countText(total: Int) -> String? {
+        total > rowCount ? "\(rowCount) of \(total)" : nil
+    }
+
+    /// Whether an empty state gets its message under the title: only two rows have room for it.
+    var showsMessage: Bool { self == .column }
+
     /// The shown row whose mark the wing's glyph flies into: the announced one when it is shown, else the first.
     static func heroID(shown: [BuildRow], announced: String?) -> String? {
         if let announced, shown.contains(where: { $0.id == announced }) { return announced }
         return shown.first?.id
     }
+}
+
+/// Where a box row shows its run's branch and workflow.
+enum BuildBoxDetails: Equatable, Sendable {
+    case none
+    /// At the right of the name, in a column of their own.
+    case trailing
+    /// Under the state, one line each.
+    case below
+    /// Under the state, on one line together.
+    case belowJoined
+
+    var isBelow: Bool { self == .below || self == .belowJoined }
 }
 
 /// What the box says in place of the rows; `nil` when it lists them. Pure.
@@ -57,6 +88,15 @@ enum BuildsBoxMessage: Equatable, Sendable {
         case .noRepositories: "Add a repository in Settings"
         case .ghMissing: "Install the GitHub CLI"
         case .signedOut: "Sign in to the GitHub CLI"
+        }
+    }
+
+    /// Under the title, where the box has room: the page's explanation, cut to what fits.
+    var message: String {
+        switch self {
+        case .noRepositories: "CI runs for the checked-out branch show here."
+        case .ghMissing: "Homebrew installs it with brew install gh."
+        case .signedOut: "Run gh auth login in Terminal."
         }
     }
 }
@@ -93,16 +133,27 @@ struct BuildsBoxContent: View {
 
     var body: some View {
         GlassCard(spacing: Tokens.Spacing.xs) {
-            SectionHeader("Builds", symbol: "hammer")
+            SectionHeader("Builds", symbol: "hammer") {
+                if status == .ready, let count = fit.countText(total: rows.count) {
+                    Text(count)
+                        .notchStyle(.caption)
+                        .contentTransition(.numericText(value: Double(rows.count)))
+                        .accessibilityLabel("\(count) repositories")
+                }
+            }
             if let message = BuildsBoxMessage(status) {
-                EmptyState(symbol: message.symbol, title: message.title, compact: true)
-                    .transition(.opacity)
+                EmptyState(
+                    symbol: message.symbol, title: message.title, message: fit.showsMessage ? message.message : nil,
+                    compact: !fit.showsMessage
+                )
+                .transition(.opacity)
             } else {
                 let shown = fit.rows(rows)
                 let heroID = BuildsBoxFit.heroID(shown: shown, announced: announcedID)
-                VStack(spacing: Tokens.Spacing.xs) {
+                let details = fit.details(total: rows.count)
+                VStack(spacing: details.isBelow ? Tokens.Spacing.s : Tokens.Spacing.xs) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
-                        BuildBoxRow(row: row, isHero: row.id == heroID, showsDetails: fit == .strip) { open(row) }
+                        BuildBoxRow(row: row, isHero: row.id == heroID, details: details) { open(row) }
                             .motionAppear(index)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }
@@ -115,28 +166,42 @@ struct BuildsBoxContent: View {
     }
 }
 
-/// One repository in two lines: the status mark, the name, and under it the state and how long ago; with
-/// `showsDetails`, the branch and the workflow at the right.
+/// One repository in two lines: the status mark, the name, and under it the state and how long ago; the branch and
+/// the workflow at the right or under them, as `details` says.
 private struct BuildBoxRow: View {
     let row: BuildRow
     let isHero: Bool
-    let showsDetails: Bool
+    let details: BuildBoxDetails
     let open: () -> Void
 
     static let detailsWidth: CGFloat = 150
 
     var body: some View {
         Button(action: open) {
-            HStack(spacing: Tokens.Spacing.s) {
+            HStack(alignment: details.isBelow ? .top : .center, spacing: Tokens.Spacing.s) {
                 StatusMark(content: row.content)
                     .frame(width: 18, height: 18)
                     .modifier(HeroIf(active: isHero))
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.repository.name).notchStyle(.title).lineLimit(1).truncationMode(.middle)
                     state
+                    if let run = row.run {
+                        switch details {
+                        case .below:
+                            BranchLabel(branch: run.branch)
+                            Text(run.workflow).notchStyle(.caption).lineLimit(1)
+                        case .belowJoined:
+                            HStack(spacing: Tokens.Spacing.s) {
+                                BranchLabel(branch: run.branch).layoutPriority(1)
+                                Text(run.workflow).notchStyle(.caption).lineLimit(1)
+                            }
+                        case .none, .trailing:
+                            EmptyView()
+                        }
+                    }
                 }
                 Spacer(minLength: 0)
-                if showsDetails, let run = row.run {
+                if details == .trailing, let run = row.run {
                     VStack(alignment: .leading, spacing: 1) {
                         BranchLabel(branch: run.branch)
                         Text(run.workflow).notchStyle(.caption).lineLimit(1)
@@ -172,7 +237,11 @@ private struct BuildBoxRow: View {
         case .noRuns:
             Text("No workflow runs yet").notchStyle(.caption).lineLimit(1)
         case .problem(let problem):
-            Text(problem.message(host: row.repository.host)).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+            Text(problem.message(host: row.repository.host))
+                .notchStyle(.caption)
+                .lineLimit(details.isBelow ? 3 : 1)
+                .truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: details.isBelow)
         }
     }
 
