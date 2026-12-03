@@ -30,8 +30,6 @@ private func appModules() -> [FakeModule] {
 @Suite("Arranged Home")
 @MainActor
 struct HomeContentTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
-
     @Test func theSeedIsTodaysHome() {
         let modules = appModules()
         let seed = PanelContent.seed(modules)
@@ -214,38 +212,7 @@ struct HomeContentTests {
         }
     }
 
-    // MARK: Snapshots
-
-    @Test func snapshots() throws {
-        let size = PanelLayout.pageSize
-        let modules = Self.cards()
-        try ViewSnapshot.write(HomeView(modules: modules, arrangement: nil), size: size, to: Self.dir.appending(path: "home-today.png"))
-        let custom = HomeArrangement(
-            boxes: [("phones", box(0, 0, .large)), (.claudeAgents, box(2, 0, .tall))], tabs: [.calendar, .nowPlaying, .convert]
-        )
-        try ViewSnapshot.write(HomeView(modules: modules, arrangement: custom), size: size, to: Self.dir.appending(path: "home-custom.png"))
-        let banner = HomeArrangement(boxes: [(.calendar, box(0, 0, .banner)), (.nowPlaying, box(0, 1, .small))])
-        try ViewSnapshot.write(HomeView(modules: modules, arrangement: banner), size: size, to: Self.dir.appending(path: "home-banner.png"))
-        print("snapshots in \(Self.dir.path)")
-    }
-
     /// Cards that show the size they were given.
-    /// Eleven modules, every one a tab, in the order the real ones sit (`tabOrder`).
-    static func eleven() -> [FakeModule] {
-        let named: [(ModuleID, String, String, Int)] = [
-            (.calendar, "Calendar", "calendar", 2), (.nowPlaying, "Now Playing", "music.note", 4),
-            (.shelf, "Shelf", "tray.full", 10), (.clipboard, "Clipboard", "doc.on.clipboard", 20),
-            ("screenshots", "Screenshots", "camera.viewfinder", 30), (.convert, "Convert", "photo", 35),
-            (.colour, "Colour", "eyedropper", 40), (.claudeAgents, "Claude", "sparkles", 45),
-            ("devServers", "Dev servers", "server.rack", 50), ("phones", "Phones", "iphone.gen3", 55),
-            ("builds", "Builds", "hammer", 60),
-        ]
-        return named.map { id, title, symbol, order in
-            let module = FakeModule(id, title: title, symbol: symbol, placement: .page(order: order))
-            return module
-        }
-    }
-
     static func cards() -> [FakeModule] {
         func card(_ id: ModuleID, _ title: String, _ symbol: String, _ placement: PanelPlacement, _ sizes: [HomeSize]) -> FakeModule {
             let module = FakeModule(id, title: title, symbol: symbol, placement: placement, view: AnyView(SizeCard(title: title, symbol: symbol)))

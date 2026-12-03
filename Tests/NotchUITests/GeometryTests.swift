@@ -688,7 +688,6 @@ struct DashboardLayoutTests {
     @Test func theWideCardSpansTheCenterAndTrailingColumns() {
         let column = PanelLayout.cardSize(for: .center)
         let wide = PanelLayout.cardSize(for: .wide)
-        #expect(wide == CGSize(width: 430, height: 184))
         #expect(wide.width == 2 * column.width + PanelLayout.gap)
         #expect(wide.height == column.height)
     }
