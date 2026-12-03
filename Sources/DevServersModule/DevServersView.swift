@@ -16,6 +16,13 @@ struct DevServersPage: View {
                         .notchStyle(.caption)
                         .contentTransition(.numericText(value: Double(servers.count)))
                         .transition(.opacity)
+                } else if DevServersBoxMessage.isStale(phase: module.phase, isEmpty: servers.isEmpty) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(NotchTextStyle.caption.font)
+                        .foregroundStyle(TintRole.warning.color)
+                        .help(DevServersBoxMessage.staleText)
+                        .accessibilityLabel(DevServersBoxMessage.staleText)
+                        .transition(.opacity)
                 }
             }
 
@@ -195,7 +202,7 @@ struct ServerRow: View {
 }
 
 /// "Network" in the warning tint: the port accepts connections from other devices, not just this Mac.
-private struct NetworkMark: View {
+struct NetworkMark: View {
     let server: DevServer
 
     var body: some View {
