@@ -1,0 +1,306 @@
+import Darwin
+import Foundation
+import NotchCore
+import Observation
+import os
+import SwiftUI
+
+/// The phones on this Mac against the app servers (Metro) of the Claude Code sessions working on an app: which phone
+/// is live on which branch, a build's progress, and the buttons to connect a phone or start a server.
+///
+/// The build-watch plugin, inside each Claude Code session, reports what only it can see (a build's output, the
+/// session's folder) through the files in `BuildWatchPaths`; everything a person sees is drawn here. Without the
+/// plugin it still lists the phones and the app servers and connects them, finding each server's app from its
+/// folder's package.json.
+///
+/// A tab of its own; a setting puts the compact card on Home instead, in place of Now Playing and Convert.
+/// Off until switched on in Settings.
+@MainActor
+@Observable
+public final class PhonesModule: NotchModule {
+    public let id: ModuleID = .phones
+    public let title = "Phones"
+    public let symbol = "iphone.gen3"
+
+    /// Show the compact card on Home, in the place of Now Playing and Convert, instead of a tab of its own.
+    public static let showOnHomeKey = SettingsKey<Bool>("phones.showOnHome", default: false)
+    /// Where the tab sits: after Dev servers, before Builds.
+    public static let pageOrder = 55
+
+    /// A tab of its own, unless `showOnHomeKey` is on: then the wide card on Home, only while there is a phone in
+    /// reach or an app-folder session to show, and hidden otherwise, so the center and trailing cards come back.
+    public var placement: PanelPlacement {
+        guard showsOnHome else { return .page(order: Self.pageOrder) }
+        let hasAppSession = snapshot.sessions.contains { $0.isAppFolder }
+        let hasPhone = snapshot.phones.contains { $0.link != .off }
+        return hasPhone || hasAppSession ? .dashboard(.wide) : .hidden
+    }
+
+    /// `showOnHomeKey`, once `start` has handed over the settings; off before.
+    var showsOnHome: Bool { settings?.get(Self.showOnHomeKey) ?? false }
+
+    /// From `start`. Observed, so the placement follows the setting.
+    var settings: SettingsStore?
+    /// The last reading of phones, servers and sessions.
+    public internal(set) var snapshot: Snapshot
+    /// The last Connect per phone id, until its app reaches the server it was sent to.
+    var connects: [String: ConnectRecord] = [:]
+    /// The last server each phone was sent to, kept after its Connect settles: the row is held against it.
+    var sentTo: [String: SentRecord] = [:]
+    /// The last Start one per session id, until its server answers.
+    var starts: [String: StartRecord] = [:]
+    /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
+    /// and the wing.
+    var dismissed: Set<String> = []
+    public internal(set) var liveActivity: LiveActivity?
+
+    @ObservationIgnored let runner: any CommandRunning
+    @ObservationIgnored let now: @Sendable () -> Date
+    @ObservationIgnored let sleep: (@Sendable (Duration) async throws -> Void)?
+    @ObservationIgnored let paths: BuildWatchPaths
+    @ObservationIgnored let metro: any MetroReading
+    @ObservationIgnored let processes: any ProcessTableReading
+    @ObservationIgnored let rules: PhonesRules
+    @ObservationIgnored let isExecutable: @Sendable (String) -> Bool
+    /// A server folder's React Native app name, from its package.json (`readProject(folder:)` in the app).
+    @ObservationIgnored let readProject: @Sendable (String) -> String?
+    @ObservationIgnored let appEnvironment: [String: String]
+    @ObservationIgnored let home: URL
+    @ObservationIgnored let ownPID: Int32
+    /// Where plugins before the per-user `servers/` folder left owner markers: `/tmp` in the app. Only read.
+    @ObservationIgnored let legacyMarkers: URL
+    /// Fixture mode: sample data, no commands, no files.
+    @ObservationIgnored let isFixture: Bool
+    @ObservationIgnored var log: Logger?
+    @ObservationIgnored var running = false
+    @ObservationIgnored var viewers = 0
+    @ObservationIgnored var deviceTask: Task<Void, Never>?
+    /// The device loop's current wait, cancelled to read sooner.
+    @ObservationIgnored var nap: Task<Void, any Error>?
+    /// How long the device loop is waiting now.
+    @ObservationIgnored var loopInterval: Duration?
+    @ObservationIgnored var sessionTask: Task<Void, Never>?
+    @ObservationIgnored var heartbeatTask: Task<Void, Never>?
+    /// Ticks the wing on each turn while two or more builds take turns (`updateActivity`); `nil` otherwise.
+    @ObservationIgnored var turnTask: Task<Void, Never>?
+
+    // What one round keeps for the next.
+    @ObservationIgnored var tools: ToolPaths?
+    @ObservationIgnored var toolsRetried = false
+    @ObservationIgnored var apple: [AppleDevice] = []
+    @ObservationIgnored var appleReadAt: Date?
+    @ObservationIgnored var lastUSB: Set<PhoneKind>?
+    @ObservationIgnored var serverFacts: [ServerFacts] = []
+    @ObservationIgnored var folders: [Int32: FolderFacts] = [:]
+    @ObservationIgnored var targetsByPort: [Int: [MetroTarget]] = [:]
+    /// The last answer from each server, kept through a few missed ones (Metro is slow to answer while it bundles).
+    @ObservationIgnored var metroMemory: [Int: MetroMemory] = [:]
+    @ObservationIgnored var links = LinkFacts()
+    /// Learned app ids per phone id, as `device-ids.json` keeps them; `nil` until loaded.
+    @ObservationIgnored var learned: [String: [String]]?
+    /// App ids found on a phone (`devicectl device info apps`, `pm list packages`), by phone and project.
+    @ObservationIgnored var appIDs: [AppKey: String] = [:]
+    /// Phones with a Connect running: further presses wait until it settles.
+    @ObservationIgnored var inFlight: Set<String> = []
+    /// Builds already connected after an iOS install, by `buildKey(_:)`.
+    @ObservationIgnored var autoConnected: Set<String> = []
+    /// The first session reading since `start` has been taken: builds already done then are not connected.
+    @ObservationIgnored var sessionsSeeded = false
+    @ObservationIgnored var isRefreshing = false
+
+    /// - Parameters:
+    ///   - runner: runs devicectl, adb, lsof, git, scutil, npx (`ProcessCommandRunner` in the app).
+    ///   - now: the clock, for the freshness of session files, timers and elapsed build time.
+    ///   - sleep: waits between readings; `nil` sleeps on the real clock (see `RealClock`), tests hand in their own.
+    ///   - directories: the roots the contract's files live under.
+    public convenience init(
+        runner: any CommandRunning = ProcessCommandRunner(),
+        now: @escaping @Sendable () -> Date = { Date() },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+        directories: AppDirectories
+    ) {
+        self.init(
+            runner: runner, now: now, sleep: sleep, directories: directories, metro: URLSessionMetro(),
+            processes: SystemProcessTable(), rules: .standard, isExecutable: { ToolPaths.isExecutableFile($0) },
+            environment: ProcessInfo.processInfo.environment, ownPID: getpid(),
+            legacyMarkers: URL(filePath: "/tmp", directoryHint: .isDirectory), readProject: { PhonesModule.readProject(folder: $0) }
+        )
+    }
+
+    /// Every seam, for tests.
+    init(
+        runner: any CommandRunning, now: @escaping @Sendable () -> Date, sleep: (@Sendable (Duration) async throws -> Void)?,
+        directories: AppDirectories, metro: any MetroReading, processes: any ProcessTableReading, rules: PhonesRules,
+        isExecutable: @escaping @Sendable (String) -> Bool, environment: [String: String], ownPID: Int32, legacyMarkers: URL,
+        readProject: @escaping @Sendable (String) -> String? = { _ in nil }
+    ) {
+        self.runner = runner; self.now = now; self.sleep = sleep
+        self.paths = BuildWatchPaths(directories: directories)
+        self.home = directories.home
+        self.metro = metro; self.processes = processes; self.rules = rules; self.isExecutable = isExecutable
+        self.appEnvironment = environment; self.ownPID = ownPID; self.legacyMarkers = legacyMarkers
+        self.readProject = readProject
+        self.isFixture = false
+        self.snapshot = .empty(at: now())
+    }
+
+    /// Fixed data, touching nothing: no command, file, process or server is read.
+    init(
+        fixture snapshot: Snapshot, connects: [String: ConnectRecord] = [:], rules: PhonesRules = .standard,
+        now: @escaping @Sendable () -> Date = { Date() }
+    ) {
+        runner = NoCommands()
+        self.now = now
+        sleep = nil
+        let nowhere = AppDirectories.rooted(at: URL(filePath: "/nonexistent", directoryHint: .isDirectory))
+        paths = BuildWatchPaths(directories: nowhere)
+        home = nowhere.home
+        metro = NoMetro(); processes = NoProcesses(); self.rules = rules
+        isExecutable = { _ in false }; readProject = { _ in nil }; appEnvironment = [:]; ownPID = 0
+        legacyMarkers = URL(filePath: "/nonexistent", directoryHint: .isDirectory)
+        isFixture = true
+        self.snapshot = snapshot
+        self.connects = connects
+        liveActivity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: [], now: now())
+    }
+
+    /// The module the app runs: the real tools, the real Application Support folder.
+    public static func live() -> PhonesModule { PhonesModule(directories: .live) }
+
+    /// Invented phones, servers and sessions, already showing. Runs no command and reads or writes no file.
+    public static func sample() -> PhonesModule { PhonesModule(fixture: PhonesSamples.snapshot(now: Date())) }
+
+    // MARK: Lifecycle
+
+    /// Starts the readings: devices every 3 s while the card shows, 15 s while an app session is open, a minute
+    /// otherwise; session files every 2 s, the heartbeat every 5 s. Nothing in fixture mode.
+    public func start(_ context: ModuleContext) async {
+        guard !running else { return }
+        running = true
+        log = context.log
+        settings = context.settings
+        sessionsSeeded = false
+        if !isFixture {
+            startDevicePolling()
+            sessionTask = loop(every: .seconds(2)) { await $0.readSessions() }
+            heartbeatTask = loop(every: .seconds(5)) { $0.writeHeartbeat() }
+        }
+        context.log.notice("started")
+    }
+
+    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once.
+    public func stop() {
+        turnTask?.cancel(); turnTask = nil
+        guard running else { return }
+        running = false
+        deviceTask?.cancel(); deviceTask = nil
+        nap?.cancel(); nap = nil; loopInterval = nil
+        sessionTask?.cancel(); sessionTask = nil
+        heartbeatTask?.cancel(); heartbeatTask = nil
+        if !isFixture { try? FileManager.default.removeItem(at: paths.heartbeat) }
+    }
+
+    /// The card appeared: read now, then every 3 s until it goes.
+    func cardAppeared() {
+        viewers += 1
+        readSoonerIfDue()
+    }
+
+    /// The card went: the loop finishes its wait, then waits longer.
+    func cardDisappeared() {
+        viewers = max(0, viewers - 1)
+    }
+
+    /// The interval between device readings now: 3 s while the card shows, 15 s while an app session is open, else
+    /// a minute (nothing to show, so only a phone turning up matters).
+    var deviceInterval: Duration {
+        if viewers > 0 { return .seconds(3) }
+        return snapshot.sessions.contains(where: \.isAppFolder) ? .seconds(15) : .seconds(60)
+    }
+
+    /// Ends the device loop's wait when the interval is now shorter than the one it waits, so it reads at once and
+    /// then keeps the new pace. A reading in progress is never interrupted: the loop picks the pace up after it.
+    func readSoonerIfDue() {
+        guard running, !isFixture, let waiting = loopInterval, deviceInterval < waiting else { return }
+        nap?.cancel()
+    }
+
+    private func startDevicePolling() {
+        deviceTask?.cancel()
+        let sleep = sleep
+        deviceTask = Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await self.refreshDevices()
+                guard !Task.isCancelled else { return }
+                let interval = self.deviceInterval
+                let nap = Task { try await RealClock.sleep(interval, using: sleep) }
+                self.nap = nap
+                self.loopInterval = interval
+                _ = try? await nap.value  // ends early when cut short by `readSoonerIfDue`
+                self.loopInterval = nil
+            }
+        }
+    }
+
+    private func loop(every interval: Duration, _ work: @escaping @MainActor (PhonesModule) async -> Void) -> Task<Void, Never> {
+        let sleep = sleep
+        return Task { [weak self] in
+            while !Task.isCancelled {
+                guard let self else { return }
+                await work(self)
+                do { try await RealClock.sleep(interval, using: sleep) } catch { return }
+            }
+        }
+    }
+
+    // MARK: UI
+
+    /// Each Claude Code window's name by session id, for naming its app server ("General UI fixes"). The app
+    /// wires it to the Claude sessions module; read while drawing, so the names follow a rename.
+    @ObservationIgnored public var windowNames: @MainActor () -> [String: String] = { [:] }
+
+    /// What the card shows now.
+    var card: PhonesCardModel {
+        PhonesCardModel(
+            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            windowNames: windowNames()
+        )
+    }
+
+    /// What the page shows now.
+    var page: PhonesPageModel {
+        PhonesPageModel(
+            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            windowNames: windowNames()
+        )
+    }
+
+    /// The compact card on Home, else the page.
+    public func panelView() -> AnyView {
+        if case .dashboard = placement { return AnyView(PhonesCard(module: self)) }
+        return AnyView(PhonesPage(module: self))
+    }
+
+    public func settingsView() -> AnyView? {
+        guard let settings else { return nil }
+        return AnyView(PhonesSettings(settings: settings))
+    }
+}
+
+/// A runner that runs nothing, for fixtures.
+private struct NoCommands: CommandRunning {
+    func run(_ executable: URL, arguments: [String], environment: [String: String]?, timeout: Duration) async -> CommandResult {
+        CommandResult(status: -1)
+    }
+}
+
+private struct NoMetro: MetroReading {
+    func list(port: Int) async -> Data? { nil }
+}
+
+private struct NoProcesses: ProcessTableReading {
+    func parent(of pid: Int32) -> Int32? { nil }
+    func workingDirectory(of pid: Int32) -> String? { nil }
+    func isAlive(_ pid: Int32) -> Bool { false }
+}

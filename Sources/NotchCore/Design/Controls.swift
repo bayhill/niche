@@ -93,6 +93,39 @@ public struct GlassButton: View {
     }
 }
 
+/// A Liquid Glass button that opens a menu: one action with several targets ("Show" one of several branches), so a
+/// row holds however many there are.
+public struct GlassMenuButton: View {
+    public struct Choice: Identifiable {
+        public let id: String
+        public let title: String
+        public let action: () -> Void
+        public init(_ title: String, id: String? = nil, action: @escaping () -> Void) {
+            self.title = title; self.id = id ?? title; self.action = action
+        }
+    }
+
+    private let title: String
+    private let choices: [Choice]
+
+    public init(_ title: String, choices: [Choice]) { self.title = title; self.choices = choices }
+
+    public var body: some View {
+        Menu {
+            ForEach(choices) { choice in Button(choice.title, action: choice.action) }
+        } label: {
+            HStack(spacing: 4) {
+                Text(title)
+                Image(systemName: "chevron.down").font(.system(size: 9, weight: .bold))
+            }
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(GlassButtonStyle())
+        .fixedSize()
+    }
+}
+
 public struct GlassIconButton: View {
     public enum Kind: Sendable { case glass, plain }
     private let symbol: String

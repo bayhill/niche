@@ -1,0 +1,178 @@
+import Foundation
+import NotchCore
+import NotchCoreTesting
+import Testing
+@testable import PhonesModule
+
+/// The page's model, the module without the Claude Code plugin, and the page's PNGs in $TMPDIR/niche-snapshots.
+@Suite("Phones page")
+@MainActor
+struct PhonesPageTests {
+    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    let now = Date(timeIntervalSince1970: 1_764_763_200)
+
+    private func write(_ page: PhonesPageModel, _ name: String) throws -> URL {
+        try ViewSnapshot.write(
+            PhonesPageContent(page: page, perform: { _ in }, scrolls: false), size: PanelLayout.pageSize,
+            to: Self.dir.appending(path: "phones-page-\(name).png")
+        )
+    }
+
+    /// Two sessions each with a build, three servers (one in a folder no session works in), four phones.
+    private func busy() -> Snapshot {
+        let failed = SessionFile.Build(
+            platform: .android, target: "Pixel 8", phase: "Failed", status: .failed, startedAt: ms(now) - 95_000,
+            endedAt: ms(now) - 10_000, error: "error: INSTALL_FAILED_INSUFFICIENT_STORAGE", errorKind: .phoneFull, port: 8081
+        )
+        let running = SessionFile.Build(
+            platform: .iOS, target: "Åsa's iPhone", phase: "Compiling", status: .running, startedAt: ms(now) - 42_000,
+            estimateMs: 150_000, progress: 0.28, port: 8082
+        )
+        let sessions = [
+            SessionFile(sessionID: "s1", cwd: "/w/harbour-app", branch: "HB-1204-tidy-the-settings", projectName: "harbour-app",
+                        isAppFolder: true, updatedAt: ms(now), build: running),
+            SessionFile(sessionID: "s2", cwd: "/w/harbour-app-main", branch: "develop", projectName: "harbour-app",
+                        isAppFolder: true, updatedAt: ms(now), build: failed),
+            SessionFile(sessionID: "s3", cwd: "/w/harbour-app-review", branch: "HB-1210-new-onboarding", isAppFolder: true,
+                        updatedAt: ms(now)),
+        ]
+        let servers = [
+            AppServer(port: 8081, pid: 1, folder: "/w/harbour-app-main", branch: "develop", ownerSessionID: "s2"),
+            AppServer(port: 8082, pid: 2, folder: "/w/harbour-app", branch: "HB-1204-tidy-the-settings", ownerSessionID: "s1"),
+            AppServer(port: 8085, pid: 3, folder: "/w/lighthouse", branch: "main", projectName: "lighthouse"),
+        ]
+        let phones = [
+            Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8082),
+            Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi, livePort: 8081),
+            Phone(name: "SM S911B", kind: .android, id: "R1", link: .cable),
+            Phone(name: "iPad", kind: .iPad, id: "U2", link: .off),
+        ]
+        return Snapshot(phones: phones, servers: servers, sessions: sessions, macName: "m.local", checkedAt: now)
+    }
+
+    @Test func thePageListsEveryPhoneBuildAndServer() throws {
+        let page = PhonesPageModel(snapshot: busy(), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+        // Every phone, the one out of reach last and with no buttons.
+        #expect(page.phones.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B", "iPad"])
+        #expect(page.phones[3].detail == PhonesCopy.unreachable && page.phones[3].buttons.isEmpty)
+        // A phone on none of three servers: one Show menu of all three, however many there are.
+        #expect(page.phones[2].buttons.isEmpty && page.phones[2].choices.map(\.title) == ["develop", "HB-1204", "main"])
+        // Each session's build, the failed one first, with its reason and its buttons.
+        #expect(page.builds.map(\.id) == ["s2/Android", "s1/iOS"])
+        #expect(page.builds[0].line.state == .failed && page.builds[0].row?.detail == PhonesCopy.buildError(.phoneFull))
+        #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to fix it"])
+        #expect(page.builds[0].row?.id == "build-s2-Android")
+        #expect(page.builds[1].line.text == "iOS · Compiling · 0:42 of 2:30")
+        // Each server with its branch, its session or its folder's app, and who is live on it.
+        #expect(page.servers.map(\.title) == ["develop", "HB-1204-tidy-the-settings", "main"])
+        #expect(page.servers[0].detail == "8081 · Session in harbour-app-main · Pixel 8 live")
+        #expect(page.servers[1].detail == "8082 · Session in harbour-app · Åsa's iPhone live" && page.servers[1].tone == .live)
+        #expect(page.servers[2].detail == "8085 · lighthouse · no session · no phone live" && page.servers[2].tone == .off)
+        // s3 has no server.
+        #expect(page.starts.map(\.text) == ["No app server for HB-1210"])
+        #expect(page.pluginNote == nil && page.emptyTitle == nil)
+        #expect(page.phoneCount == "4 phones" && page.serverCount == "3 app servers")
+        _ = try write(page, "busy")
+    }
+
+    @Test func withoutThePluginThePageSaysWhatItWouldAdd() throws {
+        let phones = [
+            Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .wifi, livePort: 8081),
+            Phone(name: "SM S911B", kind: .android, id: "R1", link: .cable),
+        ]
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/harbour-app", branch: "main", projectName: "harbour-app")]
+        let release = ["R1": ConnectRecord(phoneID: "R1", status: .failed, port: 8081, at: now, error: PhonesCopy.releaseCopy, isRelease: true)]
+        let page = PhonesPageModel(
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, starts: [:], dismissed: [],
+            now: now, rules: .standard
+        )
+        #expect(page.pluginNote == PhonesCopy.pluginNote)
+        #expect(page.builds.isEmpty && page.starts.isEmpty)
+        // A release copy: only a session's plugin can put the debug build back, so no button offers it.
+        #expect(page.phones[1].detail == PhonesCopy.releaseCopy && page.phones[1].buttons.isEmpty)
+        let card = PhonesCardModel(
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, starts: [:], dismissed: [],
+            now: now, rules: .standard
+        )
+        #expect(card.rows[1].buttons.isEmpty)
+        _ = try write(page, "no-plugin")
+
+        let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+        #expect(empty.emptyTitle == PhonesCopy.empty && empty.phones.isEmpty && empty.servers.isEmpty)
+        #expect(empty.phoneCount == nil && empty.serverCount == nil)
+        _ = try write(empty, "empty")
+    }
+
+    @Test func theSamplePage() throws {
+        let module = PhonesModule.sample()
+        let page = module.page
+        #expect(page.phones.count == 2 && page.servers.count == 2 && page.builds.count == 1)
+        let url = try ViewSnapshot.write(
+            PhonesPage(module: module, scrolls: false), size: PanelLayout.pageSize, to: Self.dir.appending(path: "phones-page-sample.png")
+        )
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        print("snapshots in \(Self.dir.path)")
+    }
+
+    // MARK: Without the plugin
+
+    @Test func aReactNativeAppIsKnownByItsPackageJSON() {
+        let app = Data(Fixtures.appPackageJSON.utf8)
+        #expect(PhonesLogic.appProjectName(packageJSON: app, hasNativeFolder: true) == "harbour-app")
+        // No ios or android folder beside it: a package, not an app.
+        #expect(PhonesLogic.appProjectName(packageJSON: app, hasNativeFolder: false) == nil)
+        // react-native only as a peer: a library.
+        #expect(PhonesLogic.appProjectName(packageJSON: Data(Fixtures.libraryPackageJSON.utf8), hasNativeFolder: true) == nil)
+        for bad in [#"{"name":"web","dependencies":{"react":"19"}}"#, #"{"dependencies":{"react-native":"0.80.0"}}"#,
+                    #"{"name":"--","dependencies":{"react-native":"0.80.0"}}"#, "not json", "[]"] {
+            #expect(PhonesLogic.appProjectName(packageJSON: Data(bad.utf8), hasNativeFolder: true) == nil, "\(bad)")
+        }
+    }
+
+    @Test func theFolderIsReadForItsPackageJSONAndNativeFolders() throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let folder = env.root.appending(path: "harbour-app", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try Fixtures.appPackageJSON.write(to: folder.appending(path: "package.json"), atomically: true, encoding: .utf8)
+        #expect(PhonesModule.readProject(folder: folder.path) == nil)
+        try FileManager.default.createDirectory(at: folder.appending(path: "android"), withIntermediateDirectories: true)
+        #expect(PhonesModule.readProject(folder: folder.path) == "harbour-app")
+        #expect(PhonesModule.readProject(folder: env.root.appending(path: "missing").path) == nil)
+    }
+
+    @Test func aServersAppIsReadFromItsFolder() async throws {
+        let tools = Tools()
+        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        let rig = try Rig(
+            tools: tools, metro: FakeMetro([8081: "[]"]), processes: FakeProcesses(folders: [9465: "/w/harbour-app"], alive: []),
+            readProject: { $0 == "/w/harbour-app" ? "harbour-app" : nil }
+        )
+        defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        #expect(rig.module.snapshot.servers.map(\.projectName) == ["harbour-app"])
+        #expect(rig.module.snapshot.servers.first?.ownerSessionID == nil)
+    }
+
+    @Test func aPhoneConnectsWithNoSessionFileByTheFoldersApp() async throws {
+        let tools = Tools()
+        tools.answer("adb -s RF8T1 shell pm list packages -3", Fixtures.adbPackageList)
+        tools.answer("adb -s RF8T1 shell dumpsys package", Fixtures.dumpsysDebug)
+        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
+        rig.module.snapshot = Snapshot(
+            phones: [Phone(name: "SM S911B", kind: .android, id: "RF8T1", link: .cable)],
+            servers: [AppServer(port: 8082, pid: 2, folder: "/w/harbour-app", branch: "main", projectName: "harbour-app")],
+            checkedAt: rig.clock.now
+        )
+        await rig.module.connect(rig.module.snapshot.phones[0], to: 8082)
+        #expect(tools.lines("adb -s RF8T1 shell monkey") == [
+            "adb -s RF8T1 shell monkey -p com.example.harbourapp -c android.intent.category.LAUNCHER 1",
+        ])
+        #expect(rig.module.connects["RF8T1"]?.status == .connecting)
+
+        // A folder with no app: which app to open isn't known, and nothing runs on the phone.
+        rig.module.snapshot.servers[0].projectName = nil
+        await rig.module.connect(rig.module.snapshot.phones[0], to: 8082)
+        #expect(rig.module.connects["RF8T1"]?.error == PhonesCopy.unknownServer)
+        #expect(tools.lines("adb -s RF8T1 shell monkey").count == 1)
+    }
+}

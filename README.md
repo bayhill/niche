@@ -21,6 +21,11 @@ Glass.
   Off until switched on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. Off until switched on in Settings.
+- **Phones** — the iPhones and Android phones on this Mac against the React Native app servers (Metro, ports
+  8081–8099) running here: which phone is live on which branch, and a button to restart a phone's app on another
+  server. With the build-watch plugin for Claude Code (a separate plugin, not part of this repository), also each
+  session's build progress, Ask Claude to fix it, and starting an app server for a session. A tab of its own, or a
+  card on Home in place of Now Playing and Convert. Off until switched on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -49,8 +54,12 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General).
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
-- **Dev servers and Builds** are switched on under Settings › General › Modules. **Clipboard** and **Screenshots**
-  have their own switch inside their tab. Any module can be switched off in the same list.
+- **Dev servers, Builds and Phones** are switched on under Settings › General › Modules. **Clipboard** and
+  **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
+- **Phones** has a tab of its own; Settings › Phones puts a compact card on Home instead, in place of Now Playing and
+  Convert, which keep working. Show restarts a phone's app on another app server. Without the build-watch plugin for
+  Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
+  and Start one appear too.
 - **Launch at login** is off until it is switched on in Settings › General.
 
 ## What macOS asks for, and why
@@ -117,6 +126,12 @@ What it reads:
   host other than github.com is added only after that host is confirmed in Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
+- **Phones** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
+  connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
+  `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
+  name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
+  login shell's `PATH` once to find `adb`, `npx` and `git`. With the build-watch plugin, it also reads the status files
+  the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
 
@@ -124,6 +139,12 @@ What it changes on the Mac:
 - `~/Library/Application Support/Niche`: the Shelf's list of file references, colour picks, and, with Claude Code
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
+- With Phones on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and on request starts an app server
+  for a session (`npx react-native start`, its output in `build-watch/servers/` under the Application Support folder).
+  It writes a heartbeat and request files there for the build-watch plugin (Ask Claude to fix it, Put the debug build
+  back), and the app ids it has learned per phone under `phones/`. Nothing is installed on a phone, and an app server
+  is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS

@@ -9,6 +9,7 @@ import DevServersModule
 import NotchCore
 import NotchUI
 import NowPlayingModule
+import PhonesModule
 import ScreenshotsModule
 import ShelfModule
 import SwiftUI
@@ -61,18 +62,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let convert = debug.fixtures ? ConvertModule.sample() : ConvertModule.live()
         let shelf = debug.fixtures ? ShelfModule.sample() : ShelfModule.live()
         let nowPlaying = debug.fixtures ? NowPlayingModule.sample() : NowPlayingModule.live()
+        let claude = debug.fixtures ? ClaudeAgentsModule.sample() : ClaudeAgentsModule.live()
+        let phones = debug.fixtures ? PhonesModule.sample() : PhonesModule.live()
         modules = [
             convert,
             shelf,
             debug.fixtures ? ClipboardModule.sample() : ClipboardModule.live(),
             nowPlaying,
             debug.fixtures ? CalendarModule.sample() : CalendarModule.live(),
-            debug.fixtures ? ClaudeAgentsModule.sample() : ClaudeAgentsModule.live(),
+            claude,
             debug.fixtures ? ScreenshotsModule.sample() : ScreenshotsModule.live(),
             debug.fixtures ? ColourModule.sample() : ColourModule.live(),
             debug.fixtures ? DevServersModule.sample() : DevServersModule.live(),
             debug.fixtures ? BuildsModule.sample() : BuildsModule.live(),
+            phones,
         ]
+        // Phones names each app server after the Claude Code window it belongs to, as the Claude card shows it.
+        phones.windowNames = { [weak claude] in
+            Dictionary((claude?.sessions ?? []).map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first })
+        }
         self.converter = convert
         self.shelf = shelf
         self.playback = nowPlaying
