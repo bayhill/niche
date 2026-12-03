@@ -1,18 +1,46 @@
 import NotchCore
 import SwiftUI
 
-/// The Shelf page: a header and one row of file cards, newest first. Four cards fit the page;
-/// older items scroll in from the right. Same card language as the Clipboard page.
+/// How many whole cards fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
+/// three in a 2×2 box. The cards share the width, so none is cut at the edge; the rest scroll in from the right.
+nonisolated struct ShelfCardFit: Equatable, Sendable {
+    /// The narrowest a card gets before one fewer fits: room for a kind label and a middle-truncated name.
+    static let minimumWidth: CGFloat = 130
+    /// The scroll view's content margin on each side, which the row has to leave room for.
+    static let margin: CGFloat = 1
+
+    let count: Int
+    let width: CGFloat
+
+    init(width available: CGFloat) {
+        let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
+        count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
+        width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
+    }
+
+    /// The fit for a Home box of `size`, or the page with `nil`.
+    init(_ size: HomeSize?) {
+        self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
+    }
+}
+
+/// What the shelf says while it holds nothing.
+nonisolated enum ShelfCopy {
+    static let emptyTitle = "Drop files on the notch"
+    static let emptyMessage = "Hold ⌥ to shelve images instead of converting them."
+}
+
+/// The Shelf page: a header and one row of file cards, newest first. As many whole cards as the width holds (four
+/// on the page, three in a 2×2 box); older items scroll in from the right. Same card language as the Clipboard page.
 struct ShelfPage: View {
     let module: ShelfModule
     /// `false` lays the row out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
-
-    /// Four cards across the page.
-    static let cardWidth = ((PanelLayout.pageSize.width - 3 * Tokens.Spacing.s) / 4).rounded(.down)
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         let items = module.items
+        let fit = ShelfCardFit(size)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Shelf", symbol: "tray.full") {
                 if !items.isEmpty {
@@ -30,13 +58,13 @@ struct ShelfPage: View {
 
             ZStack {
                 if items.isEmpty {
-                    EmptyState(symbol: "tray", title: "Drop files on the notch", message: "Hold ⌥ to shelve images instead of converting them.")
+                    EmptyState(symbol: "tray", title: ShelfCopy.emptyTitle, message: ShelfCopy.emptyMessage)
                         .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     CardRow(scrolls: scrolls) {
                         ForEach(Array(items.enumerated()), id: \.element.id) { index, item in
                             ShelfCard(item: item, module: module)
-                                .frame(width: Self.cardWidth)
+                                .frame(width: fit.width)
                                 .motionAppear(min(index, 6))
                                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
                         }
@@ -61,7 +89,7 @@ struct CardRow<Content: View>: View {
         if scrolls {
             ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
                 // One point of room so the first and last cards' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, 1, for: .scrollContent)
+                .contentMargins(.horizontal, ShelfCardFit.margin, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollEdgeEffectStyle(.soft, for: .horizontal)
         } else {

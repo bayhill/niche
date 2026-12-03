@@ -13,7 +13,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     public let title = "Shelf"
     public let symbol = "tray.full"
     public let placement: PanelPlacement = .page(order: 10)
-    /// The page, or two columns of it (the strip scrolls sideways); the newest few items as rows in one or two cells.
+    /// The page, with four cards across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few items as
+    /// rows in one or two cells.
     public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
     public private(set) var liveActivity: LiveActivity?
 
@@ -64,7 +65,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.isFixture = false
     }
 
-    private init(fixtureItems: [ShelfItem], thumbnails: [String: SendableImage]) {
+    /// Fixture mode: `items` as given, with prepared thumbnails keyed as `thumbnail(for:)` looks them up. Touches no files.
+    init(fixtureItems: [ShelfItem], thumbnails: [String: SendableImage]) {
         self.thumbnailer = NoThumbnails()
         self.now = { Date() }
         self.revealInFinder = { _ in }

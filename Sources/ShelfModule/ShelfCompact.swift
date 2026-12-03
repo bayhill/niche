@@ -15,6 +15,10 @@ nonisolated struct ShelfCompactFit: Equatable, Sendable {
         rows = size.rows == 1 ? 1 : 3
     }
 
+    /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
+    /// fit), so the band is shared out between them.
+    var rowSpacing: CGFloat { rows > 1 ? Tokens.Spacing.s : 0 }
+
     /// How many items the box shows; older ones are on the tab.
     var count: Int { columns * rows }
 
@@ -64,13 +68,13 @@ struct ShelfCompactCard: View {
                 }
             }
             if items.isEmpty {
-                EmptyState(symbol: "tray", title: "Drop files on the notch", compact: true).transition(.opacity)
+                EmptyState(symbol: "tray", title: ShelfCopy.emptyTitle, compact: true).transition(.opacity)
             } else {
                 // Ages are kept fresh, as on the cards.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     HStack(alignment: .top, spacing: Tokens.Spacing.xs) {
                         ForEach(Array(fit.split(items).enumerated()), id: \.offset) { _, column in
-                            VStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: .leading, spacing: fit.rowSpacing) {
                                 ForEach(column) { item in
                                     ShelfCompactRow(item: item, module: module, now: context.date)
                                         .transition(.opacity)
