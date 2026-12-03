@@ -57,6 +57,18 @@ struct EditingStateTests {
         #expect(n.state == .expanded && n.page == "shelf")
     }
 
+    /// A double click on a box asks for its page; while arranging the request is ignored and Home stays.
+    @Test func aDoubleClickOpensAPageButNotWhileArranging() {
+        var m = editing()
+        m.send(.selectPage(.phones), now: at(1))
+        #expect(m.page == nil && m.editing)
+        m.send(.endEditing, now: at(2))
+        m.send(.selectPage(.phones), now: at(3))
+        #expect(m.page == .phones)
+        m.send(.selectPage(nil), now: at(4))
+        #expect(m.page == nil)
+    }
+
     @Test func escapeEndsEditingAndASecondOneCloses() {
         var m = editing()
         m.send(.escape, now: at(1))

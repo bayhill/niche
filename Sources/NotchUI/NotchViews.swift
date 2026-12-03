@@ -451,7 +451,7 @@ private struct BandView: View {
 
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
-        let pages = PanelContent.pages(model.modules, arrangement: model.arrangement)
+        let pages = PanelContent.pages(model.modules, arrangement: model.arrangement, open: model.page)
         // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
         let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
         let leading = Array(pages.prefix(leadingCount))
@@ -571,7 +571,7 @@ private struct PageContainer: View {
                 HomeEditView(model: model, grid: grid)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                HomeView(modules: model.modules, arrangement: model.arrangement, grid: grid)
+                HomeView(modules: model.modules, arrangement: model.arrangement, grid: grid, onOpen: model.onSelectPage)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
@@ -583,6 +583,8 @@ struct HomeView: View {
     let arrangement: HomeArrangement?
     /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
     var grid: HomeSize = HomeGrid.standard
+    /// Opens a module's page: a double click on its box, anywhere its own controls do not take the click.
+    var onOpen: (ModuleID) -> Void = { _ in }
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -624,6 +626,10 @@ struct HomeView: View {
         module.panelView()
             .environment(\.homeBoxSize, size)
             .frame(width: frame.width, height: frame.height)
+            // Only a double click: a single one is the card's own, and is not held back waiting for a second.
+            .contentShape(.rect)
+            .onTapGesture(count: 2) { onOpen(module.id) }
+            .accessibilityAction(named: "Open \(module.title)") { onOpen(module.id) }
             .motionAppear(index + 1)
             .offset(x: frame.minX, y: frame.minY)
     }

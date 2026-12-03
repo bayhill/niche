@@ -61,7 +61,10 @@ with the name above. The app is signed with the hardened runtime either way.
   take it off Home (to a tab of its own, or off), and "+" in the band to add any module that is not on Home: room is
   made for it, in a free cell, a new column or row, or by shrinking the other boxes. Hover just past the grid's right
   or bottom edge for a "+" that adds an empty column or row, up to four columns and three rows; the panel grows to
-  fit. Every change is kept at once; Done or Escape ends arranging, and a column or row left empty is removed. A module that is not on Home has a tab in the band.
+  fit. Every change is kept at once; Done or Escape ends arranging, and a column or row left empty is removed.
+  Every module can go on Home, at a small size or larger, and every module has a page of its own: a module that is
+  not on Home has a tab in the band, and double-clicking a box on Home opens its module's page, whose icon shows in
+  the band while it is open.
 - **Phones** has a tab of its own until it is put on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.

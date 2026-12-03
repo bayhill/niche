@@ -14,6 +14,7 @@ import Testing
     @Test func sizes() throws {
         let module = PhonesModule.sample()
         #expect(module.homeSizes == [.tall, .wide, .large, .full])
+        #expect(module.homeSizes.contains { $0.area <= 2 }, "every module fits beside others on Home")
         let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-phones.png")) {
             AnyView(PhonesPanel(module: module, scrolls: false))
         }

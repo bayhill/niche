@@ -154,8 +154,17 @@ enum PanelContent {
     }
 
     /// With an arrangement, every module that is not on Home and not hidden is a tab: pages by `order`, then former
-    /// dashboard cards in module order. Without one, `.page` modules as before.
-    static func pages(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> [PageEntry] {
+    /// dashboard cards in module order. Without one, `.page` modules as before. A module on Home has no tab of its
+    /// own, except while its page is `open` (reached by double-clicking its box): then it comes last.
+    static func pages(_ modules: [any NotchModule], arrangement: HomeArrangement?, open: ModuleID? = nil) -> [PageEntry] {
+        let tabs = tabs(modules, arrangement: arrangement)
+        guard let open, !tabs.contains(where: { $0.id == open }),
+              let module = modules.first(where: { $0.id == open }), module.placement != .hidden
+        else { return tabs }
+        return tabs + [PageEntry(id: module.id, title: module.title, symbol: module.symbol)]
+    }
+
+    private static func tabs(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> [PageEntry] {
         guard let arrangement else { return pages(modules) }
         let resolved = resolved(arrangement, modules)
         return modules.enumerated()
@@ -168,10 +177,11 @@ enum PanelContent {
             .map(\.2)
     }
 
+    /// The module whose page `id` names: any module that is switched on and not hidden has one, its tab's or, for a
+    /// module on Home, the one double-clicking its box opens.
     static func pageModule(_ id: ModuleID?, in modules: [any NotchModule], arrangement: HomeArrangement?) -> (any NotchModule)? {
-        guard let arrangement else { return pageModule(id, in: modules) }
-        guard let id, pages(modules, arrangement: arrangement).contains(where: { $0.id == id }) else { return nil }
-        return modules.first { $0.id == id }
+        guard let id, let module = modules.first(where: { $0.id == id }), module.placement != .hidden else { return nil }
+        return module
     }
 }
 

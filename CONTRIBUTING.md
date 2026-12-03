@@ -42,7 +42,9 @@ wrong or missing something, change it there, deliberately, rather than working a
    Never assume more room; truncate text instead of growing. Home is a grid the user arranges, 3 × 2 unless columns
    or rows were added (`HomeArrangement.grid`): a module lists the box sizes its view works at in `homeSizes`
    (default: its own card's, or 3×2 for a page), reads the size it got from `\.homeBoxSize` (`nil` on its own tab),
-   never its placement, and returns `hasHomeContent` false to leave its cells empty while it has nothing to show. Offer a size only after its snapshot (`ViewSnapshot.writeSizes`) looks right.
+   never its placement, and returns `hasHomeContent` false to leave its cells empty while it has nothing to show.
+   Offer a size only after its snapshot (`ViewSnapshot.writeSizes`) looks right. Every module offers at least one
+   small size (two cells or fewer) and draws a page of its own at `nil`, which double-clicking its Home box opens.
 4. **Module shape.** Each module is a `@MainActor @Observable public final class` conforming to `NotchModule`, with:
    - `public static func live() -> Self`-style factory that works inside the app bundle, and
    - `public static func sample() -> Self`-style factory showing built-in sample data and touching nothing on the system

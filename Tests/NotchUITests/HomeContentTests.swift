@@ -77,11 +77,40 @@ struct HomeContentTests {
         let tabs = PanelContent.pages(modules, arrangement: arrangement).map(\.id)
         #expect(tabs == [.shelf, .clipboard, .colour, .convert, .nowPlaying, .calendar])
         #expect(PanelContent.pageModule(.nowPlaying, in: modules, arrangement: arrangement)?.id == .nowPlaying)
-        #expect(PanelContent.pageModule(.phones, in: modules, arrangement: arrangement) == nil, "on Home, not a tab")
         #expect(PanelContent.pageModule(nil, in: modules, arrangement: arrangement) == nil)
         // Without an arrangement, as before.
         #expect(PanelContent.pages(modules, arrangement: nil).map(\.id) == [.shelf, .clipboard, .colour, .phones])
-        #expect(PanelContent.pageModule(.nowPlaying, in: modules, arrangement: nil) == nil)
+    }
+
+    /// Double-clicking a box opens its module's page: every module has one, and while it is open its icon joins the
+    /// tabs, last, so Home's icon is the way back.
+    @Test func aModuleOnHomeHasAPageWithATabOnlyWhileItIsOpen() {
+        let modules = appModules()
+        let arrangement = HomeArrangement(boxes: [(.phones, box(1, 0, .large))], tabs: [.calendar])
+        for module in modules {
+            #expect(PanelContent.pageModule(module.id, in: modules, arrangement: arrangement)?.id == module.id)
+            #expect(PanelContent.pageModule(module.id, in: modules, arrangement: nil)?.id == module.id)
+        }
+        #expect(!PanelContent.pages(modules, arrangement: arrangement).contains { $0.id == .phones })
+        let open = PanelContent.pages(modules, arrangement: arrangement, open: .phones).map(\.id)
+        #expect(open == [.shelf, .clipboard, .colour, .convert, .nowPlaying, .calendar, .phones])
+        // A module that already has a tab keeps its place; Home itself adds nothing.
+        #expect(PanelContent.pages(modules, arrangement: arrangement, open: .shelf) == PanelContent.pages(modules, arrangement: arrangement))
+        #expect(PanelContent.pages(modules, arrangement: arrangement, open: nil) == PanelContent.pages(modules, arrangement: arrangement))
+        // Today's Home too: Now Playing's card opens its page.
+        #expect(PanelContent.pages(modules, arrangement: nil, open: .nowPlaying).last?.id == .nowPlaying)
+        // A hidden module has none.
+        let hidden = FakeModule("hidden", placement: .hidden)
+        #expect(PanelContent.pageModule("hidden", in: modules + [hidden], arrangement: arrangement) == nil)
+    }
+
+    @Test func plusListsEveryModuleThatIsNotOnHome() {
+        let modules = appModules()
+        let arrangement = HomeArrangement(boxes: [(.phones, box(1, 0, .large)), (.calendar, box(0, 0, .small))])
+        let listed: [ModuleID] = PanelContent.addable(modules, to: arrangement).map(\.id)
+        let onHome: Set<ModuleID> = [.phones, .calendar]
+        let rest: [ModuleID] = modules.map(\.id).filter { !onHome.contains($0) }
+        #expect(listed == rest)
     }
 
     @Test func aModuleSwitchedOffIsNeitherDrawnNorInTheWay() {
