@@ -134,7 +134,9 @@ private struct FileRow: View {
     }
 
     private var help: String {
-        let lines = (row.output != nil ? ["Click to reveal in Finder, or drag out"] : []) + row.notes
+        // A failure's reason rarely fits the row's detail line; the help shows it whole.
+        let reason: [String] = if case .failed(let reason) = row.state { [reason] } else { [] }
+        let lines = (row.output != nil ? ["Click to reveal in Finder, or drag out"] : []) + reason + row.notes
         return lines.joined(separator: "\n")
     }
 }

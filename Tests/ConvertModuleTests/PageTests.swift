@@ -43,6 +43,19 @@ import Testing
         #expect(ConvertRowWindow.rows(rows, limit: 3).map(\.name) == ["d3", "c", "w1"])
     }
 
+    @Test func headerNamesTheNewestBatchsFailures() {
+        #expect(ConvertFailures(rows: []) == nil)
+        let ok = Self.row("ok.png", batch: 2, .waiting)
+        #expect(ConvertFailures(rows: [ok, Self.row("old.png", batch: 1, .failed("Not an image"))]) == nil)
+        let failures = ConvertFailures(rows: [
+            Self.row("a.png", batch: 2, .failed("Not an image")), ok, Self.row("b.heic", batch: 2, .failed("Damaged")),
+            Self.row("old.png", batch: 1, .failed("Not an image")),
+        ])
+        #expect(failures?.title == "2 failed")
+        #expect(failures?.help == "a.png: Not an image\nb.heic: Damaged")
+        #expect(ConvertFailures(rows: [Self.row("a.png", batch: 1, .failed("x"))])?.title == "1 failed")
+    }
+
     @Test func pages() throws {
         func write(_ module: ConvertModule, _ name: String) throws {
             let url = try ViewSnapshot.write(
@@ -60,6 +73,31 @@ import Testing
         let newest = ConvertRow(batch: 2, name: "broken.png", state: .failed("Not an image"))
         history.load(rows: [newest] + older + history.rows.prefix(2), batch: nil)
         try write(history, "history")
+        // Several files in flight with long names, one of them failed mid-batch with a long reason.
+        let busy = ConvertModule.sample(.empty)
+        let done = ConvertRow.State.done(output: URL(fileURLWithPath: "/Sample/x.webp"), inputBytes: 4_200_000, outputBytes: 610_000)
+        let inFlight: [ConvertRow] = [
+            ConvertRow(batch: 1, name: "product-shot-kitchen-island-oak-finish-front.png", state: done),
+            ConvertRow(batch: 1, name: "IMG_20251203_142233_HDR_portrait_mode.heic",
+                       state: .failed("The file is damaged or is not in a format that can be read")),
+            ConvertRow(batch: 1, name: "landing-page-hero-background-desktop@2x.png", state: done),
+            ConvertRow(batch: 1, name: "team-photo-stockholm-office-winter-2025.jpeg", state: .converting(0.4)),
+            ConvertRow(batch: 1, name: "newsletter-header-december-campaign-final.png", state: .waiting),
+            ConvertRow(batch: 1, name: "screenshot-settings-panel-dark-mode.png", state: .waiting),
+            ConvertRow(batch: 1, name: "a.png", state: .waiting),
+            ConvertRow(batch: 1, name: "b.png", state: .waiting),
+        ]
+        var batch = BatchProgress(id: 1, total: inFlight.count)
+        batch.succeeded = 2
+        batch.failed = 1
+        busy.load(rows: inFlight, batch: batch)
+        try write(busy, "inflight-long")
+        let failed = ConvertModule.sample(.empty)
+        failed.load(rows: [
+            ConvertRow(batch: 1, name: "IMG_20251203_142233_HDR_portrait_mode.heic",
+                       state: .failed("The file is damaged or is not in a format that can be read")),
+        ], batch: nil)
+        try write(failed, "failed")
         let options = ConvertModule.sample(.done)
         options.showingOptions = true
         try write(options, "options")

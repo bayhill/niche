@@ -65,7 +65,17 @@ private struct RecentList: View {
 
     var body: some View {
         GlassCard(spacing: Tokens.Spacing.s) {
-            SectionHeader("Recent", symbol: "clock")
+            SectionHeader("Recent", symbol: "clock") {
+                // A failure early in a long batch scrolls out of the window; the header keeps it in sight.
+                if let failures = ConvertFailures(rows: module.rows) {
+                    Text(failures.title)
+                        .font(NotchTextStyle.numeric.font)
+                        .foregroundStyle(TintRole.warning.color)
+                        .lineLimit(1)
+                        .help(failures.help)
+                        .transition(.opacity)
+                }
+            }
             ZStack(alignment: .top) {
                 if module.rows.isEmpty {
                     EmptyState(
@@ -87,5 +97,24 @@ private struct RecentList: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
+    }
+}
+
+/// The newest batch's failed files, for the Recent header. Pure.
+struct ConvertFailures: Equatable, Sendable {
+    /// "1 failed", "3 failed".
+    let title: String
+    /// One line per failed file: "broken.png: Not an image".
+    let help: String
+
+    /// `nil` when the newest batch has no failures.
+    init?(rows: [ConvertRow]) {
+        guard let newest = rows.first?.batch else { return nil }
+        let failed = rows.filter { $0.batch == newest }.compactMap { row -> String? in
+            if case .failed(let reason) = row.state { "\(row.name): \(reason)" } else { nil }
+        }
+        guard !failed.isEmpty else { return nil }
+        title = "\(failed.count) failed"
+        help = failed.joined(separator: "\n")
     }
 }
