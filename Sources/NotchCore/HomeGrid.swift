@@ -187,6 +187,20 @@ public struct ResizeStopFeedback: Sendable {
     }
 }
 
+/// The tap felt as a box being moved snaps to a new place: once for each place, and none on picking it up. Over a
+/// place it is refused it stays silent, and coming back from there to the place it last had is not a new one.
+public struct MoveSnapFeedback: Sendable {
+    private var landing: HomeBox
+    /// - Parameter start: where the box is when it is picked up.
+    public init(at start: HomeBox) { landing = start }
+    /// Calls `perform` when `landing`, where the box would go if let go now (`nil`: refused), is a new place.
+    public mutating func update(landing: HomeBox?, perform: () -> Void) {
+        guard let landing, landing != self.landing else { return }
+        self.landing = landing
+        perform()
+    }
+}
+
 /// What the user chose for Home: for each module, a box of cells or not on Home. Every module that is switched on has
 /// a tab of its own either way; Home is an extra. A module that is switched off is off through `CoreSettings`, as
 /// anywhere else, and so neither on Home nor a tab; its entry is kept for when it comes back.
@@ -338,6 +352,18 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         }
         guard landedOn.count == 1 else { return nil }
         return swapping(id, from: from, with: landedOn[0].id, droppedAt: to)
+    }
+
+    /// The arrangement a box dragged `translation` points from its place makes if let go now: moved to the nearest
+    /// cell that keeps it in the grid (`HomeGrid.snappedCell`) by `moving(_:toColumn:row:)`. What is shown while
+    /// dragging and what a drop does are this one answer.
+    public func moving(_ id: ModuleID, draggedBy translation: CGSize) -> HomeArrangement? {
+        guard let from = box(id) else { return nil }
+        let origin = HomeGrid.frame(for: from).origin
+        let cell = HomeGrid.snappedCell(
+            origin: CGPoint(x: origin.x + translation.width, y: origin.y + translation.height), size: from.size, grid: grid
+        )
+        return moving(id, toColumn: cell.column, row: cell.row)
     }
 
     /// The box `id` (from `from`) dropped at `drop` on `other`, which goes where `id` came from; each keeps its size.
