@@ -205,7 +205,12 @@ struct GeometryTests {
     }
 
     @Test func theWindowHoldsHomeAtItsLargestGrid() {
-        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace] {
+        // The narrowest a notched Mac's display can be set: a 13-inch MacBook Air at its largest text, 1024 × 665 pt.
+        let air13Larger = ScreenMetrics(
+            frame: CGRect(x: 0, y: 0, width: 1024, height: 665), visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 632),
+            safeTop: 33, auxLeft: CGRect(x: 0, y: 632, width: 437, height: 33), auxRight: CGRect(x: 587, y: 632, width: 437, height: 33)
+        )
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace, air13Larger] {
             let l = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: HomeGrid.maximum)
             #expect(l.grid == HomeGrid.maximum)
             #expect(l.visibleRect.size == CGSize(width: 928, height: l.bandHeight + 301))

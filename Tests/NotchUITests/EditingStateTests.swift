@@ -35,6 +35,28 @@ struct EditingStateTests {
         #expect(m.visual.editing)
     }
 
+    /// Home's grid can shrink the panel out from under the pointer: after a column is trimmed when arranging ends, or
+    /// on a tab, which keeps the standard size. Either takes a click inside first, which pins the panel, so the exit
+    /// that follows does not close it.
+    @Test func aPanelThatShrinksFromUnderThePointerStaysOpen() {
+        var m = editing()
+        m.send(.pointerEntered, now: at(0.1))
+        m.send(.endEditing, now: at(1))
+        m.send(.pointerExited, now: at(1))
+        m.advance(to: at(10))
+        #expect(m.state == .expanded && !m.editing)
+
+        var n = NotchStateMachine(openOnHover: true)
+        n.send(.pointerEntered, now: t0)
+        n.advance(to: at(1))
+        #expect(n.state == .expanded && n.transient)
+        n.send(.click, now: at(2))
+        n.send(.selectPage("shelf"), now: at(2))
+        n.send(.pointerExited, now: at(2))
+        n.advance(to: at(10))
+        #expect(n.state == .expanded && n.page == "shelf")
+    }
+
     @Test func escapeEndsEditingAndASecondOneCloses() {
         var m = editing()
         m.send(.escape, now: at(1))
