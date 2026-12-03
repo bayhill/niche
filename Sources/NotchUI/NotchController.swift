@@ -207,9 +207,18 @@ public final class NotchController: NotchControlling {
     ///
     /// The model takes it at once, and a grid that changed size resizes the panel in the same pass: waiting for the
     /// settings observer let the editor draw the new grid for a moment in a panel still sized for the old one.
-    private func saveArrangement(_ arrangement: HomeArrangement, render shouldRender: Bool = true) {
+    ///
+    /// While arranging, columns it added (by a "+" past an edge, or by "+" in the band making room) grow the panel to
+    /// their side, `leading` or the trailing one, so the boxes already there stay where they are on screen.
+    private func saveArrangement(_ arrangement: HomeArrangement, leading: Bool = false, render shouldRender: Bool = true) {
         settings.set(NotchSettings.homeArrangement, arrangement.keeping(othersFrom: settings.get(NotchSettings.homeArrangement)))
         let stored = settings.get(NotchSettings.homeArrangement)
+        if machine.editing {
+            let before = model.arrangement?.grid.columns ?? HomeGrid.standard.columns
+            arrangingOffset += NotchGeometry.arrangingOffset(
+                addingColumns: (stored?.grid.columns ?? before) - before, leading: leading
+            )
+        }
         let regridded = stored?.grid != model.arrangement?.grid
         model.arrangement = stored
         if regridded, shouldRender { render(from: machine) }
@@ -217,8 +226,7 @@ public final class NotchController: NotchControlling {
 
     /// A column added while arranging: on the side it was added, so the panel grows that way and the boxes stay put.
     private func growArrangement(_ arrangement: HomeArrangement, toLeading: Bool) {
-        arrangingOffset += (toLeading ? -1 : 1) * HomeGrid.pitch.width / 2
-        saveArrangement(arrangement)
+        saveArrangement(arrangement, leading: toLeading)
     }
 
     /// When arranging ends (Done, Escape or the panel closing): the columns and rows left empty are removed, so Home

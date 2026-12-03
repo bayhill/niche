@@ -135,6 +135,12 @@ public enum NotchGeometry {
         return CGSize(width: width, height: height)
     }
 
+    /// How far the arranged panel moves from centre when `columns` are added (or, negative, removed) at one side: half
+    /// of each, toward that side, so the grid's other edge stays put.
+    public static func arrangingOffset(addingColumns columns: Int, leading: Bool) -> CGFloat {
+        (leading ? -1 : 1) * CGFloat(columns) * HomeGrid.pitch.width / 2
+    }
+
     /// The furthest the arranged panel sits from centre: half of every column it can grow by, all on one side.
     public static var maxArrangingOffset: CGFloat {
         CGFloat(HomeGrid.maximum.columns - HomeGrid.standard.columns) * HomeGrid.pitch.width / 2

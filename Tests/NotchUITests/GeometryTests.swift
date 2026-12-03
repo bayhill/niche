@@ -256,6 +256,10 @@ struct GeometryTests {
         let m = ScreenMetrics.mbp14Default
         let start = NotchGeometry.layout(metrics: m, state: .expanded, grid: HomeGrid.standard, arranging: true)
         let half = HomeGrid.pitch.width / 2
+        // A column from the right edge's "+" or from the band's "+" making room: the trailing side.
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 1, leading: false) == half)
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 1, leading: true) == -half)
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 0, leading: false) == 0)
         let right = NotchGeometry.layout(metrics: m, state: .expanded, grid: HomeSize(columns: 4, rows: 2), arranging: true, offset: half)
         #expect(right.homeGridRect.minX == start.homeGridRect.minX)
         #expect(right.homeGridRect.maxX == start.homeGridRect.maxX + HomeGrid.pitch.width)
