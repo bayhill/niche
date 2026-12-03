@@ -44,6 +44,8 @@ import Testing
             ("np-playing-plain", plainCard),
             ("np-paused", .sample(paused)),
             ("np-long-noart-noposition", .sample(long)),
+            ("np-long-position", .sample(SampleProvider.longTrack)),
+            ("np-long-paused", .sample({ var s = SampleProvider.longTrack; s.isPlaying = false; s.artwork = nil; return s }())),
             ("np-empty", .sample(nil)),
             ("np-connect", connect),
             ("np-denied", denied),

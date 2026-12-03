@@ -40,8 +40,9 @@ struct NowPlayingPage: View {
                         Artwork(image: state.artwork, size: Self.artworkSize).notchHero(.nowPlaying)
                         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                             NowPlayingHeader(playing: state.isPlaying)
-                            TrackLines(state: state)
-                            Spacer(minLength: 0)
+                            TrackLines(state: state).frame(maxHeight: .infinity, alignment: .top)
+                            // The controls' room, so the track lines know how much is left for them.
+                            Controls(state: state, send: { _ in }).hidden().accessibilityHidden(true)
                         }
                     }
                     .padding(Tokens.Spacing.m)
@@ -49,14 +50,9 @@ struct NowPlayingPage: View {
                 // Over the click area, beside the artwork: a click on a button never opens the app; one between
                 // them falls through to the click area and does.
                 .overlay(alignment: .bottom) {
-                    VStack(spacing: Tokens.Spacing.s) {
-                        if state.position(at: state.timestamp ?? .now) != nil {
-                            PositionRow(state: state).transition(.opacity)
-                        }
-                        TransportRow(state: state, send: module.send)
-                    }
-                    .padding(.leading, Tokens.Spacing.m + Self.artworkSize + Tokens.Spacing.l)
-                    .padding([.trailing, .bottom], Tokens.Spacing.m)
+                    Controls(state: state, send: module.send)
+                        .padding(.leading, Tokens.Spacing.m + Self.artworkSize + Tokens.Spacing.l)
+                        .padding([.trailing, .bottom], Tokens.Spacing.m)
                 }
                 .transition(.opacity)
             } else {
@@ -71,19 +67,43 @@ struct NowPlayingPage: View {
     }
 }
 
-/// Title, artist and album, larger and with more room than the card's.
+/// The position, when the source reports one, and the transport.
+private struct Controls: View {
+    let state: NowPlayingState
+    let send: (MediaCommand) -> Void
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.s) {
+            if state.position(at: state.timestamp ?? .now) != nil {
+                PositionRow(state: state).transition(.opacity)
+            }
+            TransportRow(state: state, send: send)
+        }
+    }
+}
+
+/// Title, artist and album, larger and with more room than the card's. A long title takes a second line when the
+/// page has the room for it, and stays on one otherwise.
 private struct TrackLines: View {
     let state: NowPlayingState
 
     var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-            Text(state.title).notchStyle(.display).lineLimit(1)
-            if let artist = state.artist { Text(artist).notchStyle(.title).lineLimit(1) }
-            if let album = state.album { Text(album).notchStyle(.caption).lineLimit(1) }
+        ViewThatFits(in: .vertical) {
+            lines(titleLines: 2)
+            lines(titleLines: 1)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .id(state.trackKey)
         .transition(.blurReplace)
         .motion(Motion.morph, value: state.trackKey)
+    }
+
+    private func lines(titleLines: Int) -> some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+            Text(state.title).notchStyle(.display).lineLimit(titleLines)
+            if let artist = state.artist { Text(artist).notchStyle(.title).lineLimit(1) }
+            if let album = state.album { Text(album).notchStyle(.caption).lineLimit(1) }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 }
