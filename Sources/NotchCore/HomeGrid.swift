@@ -1,8 +1,8 @@
 import CoreGraphics
 import SwiftUI
 
-/// The size of a box on Home, in whole cells: 1×1, 1×2 (one wide, two tall), 2×1, 2×2, 3×1 or 3×2. Also the size of
-/// the grid itself (`HomeArrangement.grid`).
+/// The size of a box on Home, in whole cells: 1×1, 1×2 (one wide, two tall), 1×3, 2×1, 2×2, 3×1 or 3×2. Also the
+/// size of the grid itself (`HomeArrangement.grid`).
 public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public var columns: Int
     public var rows: Int
@@ -17,19 +17,45 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static let wide = HomeSize(columns: 2, rows: 1)
     /// Two columns, both rows: the wide card today.
     public static let large = HomeSize(columns: 2, rows: 2)
+    /// One column, three rows: only in a grid grown to three rows.
+    public static let tower = HomeSize(columns: 1, rows: 3)
     /// The whole width, one row.
     public static let banner = HomeSize(columns: 3, rows: 1)
     /// The standard grid: the size a tab's page gets.
     public static let full = HomeSize(columns: 3, rows: 2)
 
     /// Every size the grid can hold, smallest first.
-    public static let all: [HomeSize] = [.small, .tall, .wide, .large, .banner, .full]
+    public static let all: [HomeSize] = [.small, .tall, .wide, .tower, .large, .banner, .full]
 
     public var area: Int { columns * rows }
     public var description: String { "\(columns)×\(rows)" }
 
     /// Smallest first: by area, then the shorter one.
     public static func ascending(_ a: HomeSize, _ b: HomeSize) -> Bool { (a.area, a.rows, a.columns) < (b.area, b.rows, b.columns) }
+}
+
+/// Which layout a widget draws for the size it got (`\.homeBoxSize`): the five shapes a size can have.
+public enum HomeFit: Sendable, Equatable {
+    /// 1×1: the newest or next thing, at most one action.
+    case small
+    /// One row, two or more columns.
+    case strip
+    /// One column, two or more rows.
+    case column
+    /// Two or more columns and rows, on Home.
+    case large
+    /// The feature's own tab (`nil`).
+    case page
+
+    public init(_ size: HomeSize?) {
+        guard let size else { self = .page; return }
+        switch (size.columns > 1, size.rows > 1) {
+        case (false, false): self = .small
+        case (true, false): self = .strip
+        case (false, true): self = .column
+        case (true, true): self = .large
+        }
+    }
 }
 
 /// One cell of Home's grid.

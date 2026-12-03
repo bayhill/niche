@@ -257,6 +257,33 @@ struct HomeGridTests {
         #expect(edge.resizing("claudeAgents", toward: .large, supported: supported)?.box("claudeAgents") == box(2, 0, .tall))
     }
 
+    /// 1×3 is offered like any size, but only a grid grown to three rows holds it: a resize dragged down through the
+    /// second row reaches it there, and stops at 1×2 in the standard grid.
+    @Test func aResizeReachesATowerOnlyInAThreeRowGrid() throws {
+        let supported: [HomeSize] = [.small, .tall, .tower]
+        let standard = HomeArrangement(boxes: [("shelf", box(0, 0, .small))])
+        let grown = HomeArrangement(boxes: [("shelf", box(0, 0, .small))], grid: HomeSize(columns: 3, rows: 3))
+        let down = CGSize(width: 0, height: 1000)
+        #expect(try #require(grown.resizePreview("shelf", dragging: down, supported: supported)).target == box(0, 0, .tower))
+        #expect(grown.resizing("shelf", toward: .tower, supported: supported)?.box("shelf") == box(0, 0, .tower))
+        #expect(try #require(standard.resizePreview("shelf", dragging: down, supported: supported)).target == box(0, 0, .tall))
+        #expect(standard.resizing("shelf", toward: .tower, supported: supported)?.box("shelf") == box(0, 0, .tall))
+        // From the second row, three rows no longer fit below it.
+        let lower = HomeArrangement(boxes: [("shelf", box(0, 1, .small))], grid: HomeSize(columns: 3, rows: 3))
+        #expect(lower.resizing("shelf", toward: .tower, supported: supported)?.box("shelf") == box(0, 1, .tall))
+        // And back up through it to one cell.
+        let tower = HomeArrangement(boxes: [("shelf", box(0, 0, .tower))], grid: HomeSize(columns: 3, rows: 3))
+        #expect(tower.resizing("shelf", toward: .small, supported: supported)?.box("shelf") == box(0, 0, .small))
+    }
+
+    @Test func eachSizeHasTheLayoutOfItsShape() {
+        #expect(HomeFit(nil) == .page)
+        #expect(HomeFit(.small) == .small)
+        #expect([HomeSize.wide, .banner].map(HomeFit.init) == [.strip, .strip])
+        #expect([HomeSize.tall, .tower].map(HomeFit.init) == [.column, .column])
+        #expect([HomeSize.large, .full].map(HomeFit.init) == [.large, .large])
+    }
+
     @Test func resizingIsRefusedOnACollision() {
         #expect(today.resizing("calendar", toward: .wide, supported: sizes["calendar"]!) == nil)
         #expect(today.resizing("nowPlaying", toward: .large, supported: sizes["nowPlaying"]!) == nil)
