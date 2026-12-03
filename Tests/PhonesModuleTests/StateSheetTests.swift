@@ -59,7 +59,7 @@ struct PhonesStateSheetTests {
         #expect(none.emptyTitle == "Plug in a phone or join the Mac's Wi‑Fi")
         #expect(none.emptyMessage == "Each one shows here with the branch it runs live.")
         let locked = card([Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)])
-        #expect(locked.emptyTitle == "Test iPhone isn't reachable · unlock it, or plug it in" && locked.emptyMessage == nil)
+        #expect(locked.emptyTitle == "Unlock or plug in Test iPhone" && locked.emptyMessage == nil)
         let two = card([Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off), Phone(name: "iPad", kind: .iPad, id: "U2", link: .off)])
         #expect(two.emptyTitle == "No phone reachable · unlock one, or plug it in")
         #expect(card([Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi)]).emptyTitle == nil)
@@ -134,6 +134,20 @@ struct PhonesStateSheetTests {
         try sheet("unreachable", Snapshot(
             phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)],
             servers: [server], sessions: [session("s1", branch: "develop")], macName: "m.local", checkedAt: now
+        ))
+
+        // No phone at all, a failed build and a server: the empty state beside the build's row and the servers.
+        let noDevice = SessionFile.Build(
+            platform: .iOS, target: "Test iPhone with a rather long name for its owner", phase: "Failed", status: .failed,
+            startedAt: ms(now) - 60_000, endedAt: ms(now) - 5_000, error: "error: no device", errorKind: .noDevice, port: 8081
+        )
+        try sheet("empty-failed-build", Snapshot(
+            servers: [server], sessions: [session("s1", branch: "develop", build: noDevice)], macName: "m.local", checkedAt: now
+        ))
+        // The build's target is out of reach, under a long name.
+        try sheet("unreachable-build", Snapshot(
+            phones: [Phone(name: "Test iPhone with a rather long name for its owner", kind: .iPhone, id: "U1", link: .off)],
+            servers: [server], sessions: [session("s1", branch: "develop", build: noDevice)], macName: "m.local", checkedAt: now
         ))
 
         // A failed build.

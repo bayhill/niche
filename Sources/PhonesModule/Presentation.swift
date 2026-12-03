@@ -111,11 +111,11 @@ enum PhonesCopy {
     static let emptyMessage = "Each one shows here with the branch it runs live."
 
     /// The card's line while it can reach no phone: the next action, or, when the Mac knows phones it can't reach
-    /// now (which the card leaves out), that they are there.
+    /// now (which the card leaves out), that they are there. The action first, so a long name is what gets cut.
     static func noneReachable(known phones: [Phone]) -> String {
         switch phones.count {
         case 0: empty
-        case 1: "\(phones[0].name) isn't reachable · unlock it, or plug it in"
+        case 1: "Unlock or plug in \(phones[0].name)"
         default: "No phone reachable · unlock one, or plug it in"
         }
     }

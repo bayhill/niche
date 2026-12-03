@@ -34,10 +34,16 @@ struct PhonesCardContent: View {
                 }
             }
             if let empty = card.emptyTitle {
-                // The whole box under the header, the line about the servers aside: it has the room for the message.
-                EmptyState(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
-                    .hero(card.build == nil)
-                    .transition(.opacity)
+                Group {
+                    // Alone, the whole box under the header has room for the message; above a build's row, one line.
+                    if card.rows.isEmpty {
+                        EmptyState(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
+                    } else {
+                        EmptyState(symbol: "iphone.gen3", title: empty, compact: true).frame(height: 30)
+                    }
+                }
+                .hero(card.build == nil)
+                .transition(.opacity)
             }
             ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
                 PhoneRowView(
@@ -46,7 +52,7 @@ struct PhonesCardContent: View {
                 )
                 .motionAppear(index)
             }
-            if card.emptyTitle == nil { Spacer(minLength: 0) }
+            if card.emptyTitle == nil || !card.rows.isEmpty { Spacer(minLength: 0) }
             if let servers = card.servers {
                 ServerLineView(line: servers, perform: perform).transition(.opacity)
             }
@@ -107,11 +113,12 @@ struct PhonesColumnContent: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 StackedPhoneRow(
                     row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                    detailLines: row.isStacked ? 2 : PhonesCardFit.column.detailLines(rows: rows.count), perform: perform
+                    detailLines: row.isStacked ? 2 : PhonesCardFit.column.detailLines(rows: rows.count),
+                    keepsLines: rows.count == 1, perform: perform
                 )
                 .motionAppear(index)
             }
-            if card.emptyTitle == nil { Spacer(minLength: 0) }
+            if card.emptyTitle == nil || !rows.isEmpty { Spacer(minLength: 0) }
         }
         .motion(Motion.morph, value: card)
     }
@@ -148,6 +155,9 @@ private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
     let detailLines: Int
+    /// Takes every one of `detailLines` even when the column is short of room: only for the column's lone row, as
+    /// two rows with their buttons fill it.
+    let keepsLines: Bool
     let perform: (CardAction) -> Void
 
     var body: some View {
@@ -165,7 +175,7 @@ private struct StackedPhoneRow: View {
             }
             Group {
                 Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: detailLines > 1)
+                    .fixedSize(horizontal: false, vertical: keepsLines)
                 if !row.buttons.isEmpty || row.showing != nil || !row.choices.isEmpty {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
