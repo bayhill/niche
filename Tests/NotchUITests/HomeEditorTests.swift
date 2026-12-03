@@ -71,18 +71,7 @@ struct HomeEditorTests {
         let margins = PanelLayout.arrangingMargins
         let editor = CGSize(width: PanelLayout.pageSize.width + 2 * margins.width, height: PanelLayout.pageSize.height + margins.height)
         try write("home-edit.png")
-        try ViewSnapshot.write(
-            HomeEditView(model: model, removing: .claudeAgents), size: editor,
-            to: Self.dir.appending(path: "home-edit-remove.png")
-        )
-        // The longest title in a one-row box.
-        let today = model.arrangement
-        model.arrangement = nil
-        try ViewSnapshot.write(
-            HomeEditView(model: model, removing: .calendar), size: editor,
-            to: Self.dir.appending(path: "home-edit-remove-small.png")
-        )
-        model.arrangement = today
+        try ViewSnapshot.write(HomeEditView(model: model), size: editor, to: Self.dir.appending(path: "home-edit-alone.png"))
         model.addingToHome = true
         try write("home-edit-add.png")
         // Not editing: the pencil beside Settings.

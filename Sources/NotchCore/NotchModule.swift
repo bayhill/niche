@@ -3,10 +3,11 @@ import SwiftUI
 
 /// Where a module's `panelView()` appears in the expanded panel.
 public enum PanelPlacement: Sendable, Equatable {
-    /// A card on the Home dashboard, in this slot until the user arranges Home. NotchUI sizes the card; the view must
-    /// fill whatever frame it is given.
+    /// A card on the Home dashboard, in this slot until the user arranges Home, and a tab of its own (`tabOrder`).
+    /// NotchUI sizes the card; the view must fill whatever frame it is given.
     case dashboard(DashboardSlot)
-    /// A full-width page with its own icon in the top band, until the user puts it on Home. Lower `order` comes first.
+    /// A full-width page with its own icon in the top band, and no box on Home until the user puts it there. Lower
+    /// `order` comes first.
     case page(order: Int)
     /// No panel UI (live activity and drops only).
     case hidden
@@ -37,8 +38,11 @@ public protocol NotchModule: AnyObject, Observable {
     /// Permissions the module needs. The app shows these in onboarding; the module must not prompt on its own
     /// unless `ModuleContext.mayPrompt` is true.
     var requirements: [PermissionRequirement] { get }
-    /// Where the module appears until the user arranges Home: a card in its slot, a tab of its own, or nowhere.
+    /// Where the module appears until the user arranges Home: a card in its slot as well as its tab, its tab alone, or
+    /// nowhere (a module with no panel).
     var placement: PanelPlacement { get }
+    /// Where its tab sits in the band, lowest first; ties keep module order. Default: a page's `order`, else last.
+    var tabOrder: Int { get }
     /// The box sizes the module's view works at on Home, its default first. `panelView()` reads the size it got from
     /// `\.homeBoxSize`. Default: its own card's size, or the whole grid for a page; none when hidden.
     var homeSizes: [HomeSize] { get }
@@ -76,6 +80,10 @@ public protocol NotchModule: AnyObject, Observable {
 
 public extension NotchModule {
     var requirements: [PermissionRequirement] { [] }
+    var tabOrder: Int {
+        if case .page(let order) = placement { return order }
+        return Int.max
+    }
     var homeSizes: [HomeSize] { placement.defaultHomeSizes }
     var hasHomeContent: Bool { true }
     var liveActivity: LiveActivity? { nil }

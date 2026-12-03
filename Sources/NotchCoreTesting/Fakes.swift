@@ -21,6 +21,13 @@ public final class FakeModule: NotchModule {
         get { offeredSizes ?? placement.defaultHomeSizes }
         set { offeredSizes = newValue }
     }
+    /// `nil`: what the placement gives, as for a real module.
+    public var tabOrderOverride: Int?
+    public var tabOrder: Int {
+        if let tabOrderOverride { return tabOrderOverride }
+        if case .page(let order) = placement { return order }
+        return Int.max
+    }
     public var hasHomeContent = true
     public var liveActivity: LiveActivity?
     public var nudge: Nudge?

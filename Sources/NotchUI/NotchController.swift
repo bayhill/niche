@@ -117,10 +117,6 @@ public final class NotchController: NotchControlling {
         model.onEditHome = { [weak self] on in self?.send(on ? .beginEditing : .endEditing) }
         model.onArrange = { [weak self] arrangement in self?.saveArrangement(arrangement) }
         model.onAddColumn = { [weak self] arrangement, leading in self?.growArrangement(arrangement, toLeading: leading) }
-        model.onSwitchOff = { [weak self] id in
-            guard let self else { return }
-            CoreSettings.setEnabled(id, false, in: self.settings)
-        }
         // The module clears its nudge; observing `nudge` brings the notch back to rest.
         model.onNudgeAction = { [weak self] nudge in self?.nudgeOwner(nudge)?.performNudgeAction(nudge.id) }
         model.onNudgeDismiss = { [weak self] nudge in self?.nudgeOwner(nudge)?.dismissNudge(nudge.id) }
@@ -206,8 +202,8 @@ public final class NotchController: NotchControlling {
         send(.beginEditing)
     }
 
-    /// Stores an edit of Home at once. Modules that are switched off keep their entries, as a tab where their box
-    /// would now overlap one.
+    /// Stores an edit of Home at once. Modules that are switched off keep their entries, off Home where their
+    /// box would now overlap one.
     ///
     /// The model takes it at once, and a grid that changed size resizes the panel in the same pass: waiting for the
     /// settings observer let the editor draw the new grid for a moment in a panel still sized for the old one.
@@ -563,12 +559,12 @@ public final class NotchController: NotchControlling {
             // A column or row added or removed: the panel grows or shrinks to the grid.
             if regridded { render(from: machine) }
             // The open page's module was disabled or stopped being a page: fall back to Home.
-            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules, arrangement: arrangement) == nil {
+            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules) == nil {
                 send(.selectPage(nil))
             }
             // The remembered page went the same way: the next opening is Home.
             if let remembered = machine.rememberedPage,
-               PanelContent.pageModule(remembered, in: modules, arrangement: arrangement) == nil {
+               PanelContent.pageModule(remembered, in: modules) == nil {
                 machine.rememberedPage = nil
                 settings.set(NotchSettings.lastPage, "")
             }
@@ -801,7 +797,7 @@ public final class NotchController: NotchControlling {
     }
 
     private func startDemo() {
-        let firstPage = PanelContent.pages(enabledModules, arrangement: model.arrangement).first?.id
+        let firstPage = PanelContent.pages(enabledModules).first?.id
         let steps: [(NotchState, ModuleID?, Bool)] = [
             (.closed, nil, false), (.activity, nil, false), (.hover, nil, false), (.nudge, nil, false), (.drop, nil, false),
             (.drop, nil, true),

@@ -68,40 +68,71 @@ struct HomeContentTests {
         phones.hasHomeContent = true
         phones.placement = .hidden
         #expect(PanelContent.homeCards(modules, arrangement: arrangement).map(\.id) == [.calendar, .claudeAgents])
-        #expect(!PanelContent.pages(modules, arrangement: arrangement).contains { $0.id == .phones })
+        #expect(!PanelContent.pages(modules).contains { $0.id == .phones })
     }
 
-    @Test func everyModuleOffHomeIsATabPagesFirstThenFormerCards() {
+    /// Home is an extra: every module that is switched on has its tab, on Home or not, in the same order either way.
+    @Test func everyModuleSwitchedOnHasATabOnHomeOrNot() {
         let modules = appModules()
-        let arrangement = HomeArrangement(boxes: [(.phones, box(1, 0, .large))], tabs: [.calendar])
-        let tabs = PanelContent.pages(modules, arrangement: arrangement).map(\.id)
-        #expect(tabs == [.shelf, .clipboard, .colour, .convert, .nowPlaying, .calendar])
-        #expect(PanelContent.pageModule(.nowPlaying, in: modules, arrangement: arrangement)?.id == .nowPlaying)
-        #expect(PanelContent.pageModule(nil, in: modules, arrangement: arrangement) == nil)
-        // Without an arrangement, as before.
-        #expect(PanelContent.pages(modules, arrangement: nil).map(\.id) == [.shelf, .clipboard, .colour, .phones])
-    }
-
-    /// Double-clicking a box opens its module's page: every module has one, and while it is open its icon joins the
-    /// tabs, last, so Home's icon is the way back.
-    @Test func aModuleOnHomeHasAPageWithATabOnlyWhileItIsOpen() {
-        let modules = appModules()
-        let arrangement = HomeArrangement(boxes: [(.phones, box(1, 0, .large))], tabs: [.calendar])
-        for module in modules {
-            #expect(PanelContent.pageModule(module.id, in: modules, arrangement: arrangement)?.id == module.id)
-            #expect(PanelContent.pageModule(module.id, in: modules, arrangement: nil)?.id == module.id)
+        let expected: [ModuleID] = [.shelf, .clipboard, .colour, .phones, .convert, .nowPlaying, .calendar, .claudeAgents]
+        let tabs = PanelContent.pages(modules).map(\.id)
+        #expect(tabs == expected)
+        for arrangement in [
+            HomeArrangement(boxes: [(.phones, box(1, 0, .large))], tabs: [.calendar]),
+            HomeArrangement(boxes: [(.shelf, box(0, 0, .full))]),
+            PanelContent.seed(modules),
+        ] {
+            let onHome = PanelContent.homeCards(modules, arrangement: arrangement).map(\.id)
+            #expect(!onHome.isEmpty)
+            #expect(onHome.allSatisfy(tabs.contains), "\(onHome)")
         }
-        #expect(!PanelContent.pages(modules, arrangement: arrangement).contains { $0.id == .phones })
-        let open = PanelContent.pages(modules, arrangement: arrangement, open: .phones).map(\.id)
-        #expect(open == [.shelf, .clipboard, .colour, .convert, .nowPlaying, .calendar, .phones])
-        // A module that already has a tab keeps its place; Home itself adds nothing.
-        #expect(PanelContent.pages(modules, arrangement: arrangement, open: .shelf) == PanelContent.pages(modules, arrangement: arrangement))
-        #expect(PanelContent.pages(modules, arrangement: arrangement, open: nil) == PanelContent.pages(modules, arrangement: arrangement))
-        // Today's Home too: Now Playing's card opens its page.
-        #expect(PanelContent.pages(modules, arrangement: nil, open: .nowPlaying).last?.id == .nowPlaying)
-        // A hidden module has none.
-        let hidden = FakeModule("hidden", placement: .hidden)
-        #expect(PanelContent.pageModule("hidden", in: modules + [hidden], arrangement: arrangement) == nil)
+        for module in modules { #expect(PanelContent.pageModule(module.id, in: modules)?.id == module.id) }
+        #expect(PanelContent.pageModule(nil, in: modules) == nil)
+    }
+
+    /// Double-clicking a box selects its module's tab, the one it always has: the tab row stays as it was, with that
+    /// tab once, and the state machine opens its page.
+    @Test func doubleClickingABoxSelectsItsExistingTab() {
+        let modules = appModules()
+        let arrangement = HomeArrangement(boxes: [(.phones, box(1, 0, .large))])
+        #expect(PanelContent.homeCards(modules, arrangement: arrangement).contains { $0.id == .phones })
+        let tabs = PanelContent.pages(modules)
+        #expect(tabs.filter { $0.id == .phones }.count == 1)
+        var machine = NotchStateMachine()
+        _ = machine.send(.click, now: .now)
+        _ = machine.send(.selectPage(.phones), now: .now)
+        #expect(machine.page == .phones)
+        #expect(PanelContent.pages(modules) == tabs)
+    }
+
+    /// "–" takes a box off Home and nothing else: the module keeps its tab.
+    @Test func takingABoxOffHomeKeepsItsTab() {
+        let modules = appModules()
+        let arrangement = PanelContent.resolved(HomeArrangement(boxes: [(.phones, box(1, 0, .large))]), modules)
+        let off = arrangement.removing(.phones)
+        #expect(off.box(.phones) == nil && off.entry(.phones) != nil)
+        #expect(!PanelContent.homeCards(modules, arrangement: off).contains { $0.id == .phones })
+        #expect(PanelContent.pages(modules).contains { $0.id == .phones })
+    }
+
+    /// Arrangements stored when a module off Home was "a tab instead" read as "not on Home": the module keeps its tab
+    /// and stays switched on. A module switched off then stays off, with its entry kept for when it comes back.
+    @Test func storedTabOnlyEntriesReadAsNotOnHome() throws {
+        let modules = appModules()
+        let json = #"{"entries":[{"id":"calendar"},{"id":"phones","box":{"column":1,"row":0,"size":{"columns":2,"rows":2}}}]}"#
+        let stored = try JSONDecoder().decode(HomeArrangement.self, from: Data(json.utf8))
+        let resolved = PanelContent.resolved(stored, modules)
+        #expect(resolved.box(.calendar) == nil && resolved.box(.phones) == box(1, 0, .large))
+        #expect(PanelContent.pages(modules).contains { $0.id == .calendar })
+        // Switched off: neither a box nor a tab, and the entry stays.
+        let on = PanelContent.enabled(modules, disabled: ["phones"])
+        #expect(!PanelContent.homeCards(on, arrangement: stored).contains { $0.id == .phones })
+        #expect(!PanelContent.pages(on).contains { $0.id == .phones })
+        // An edit saved meanwhile keeps its entry: its box while the cells are free, else off Home (here the cards
+        // whose default boxes it covered came back into them).
+        #expect(PanelContent.resolved(stored, on).keeping(othersFrom: stored).entry(.phones) != nil)
+        let freed = HomeArrangement(boxes: [(.calendar, box(0, 0, .small))], tabs: [.nowPlaying, .convert, .claudeAgents])
+        #expect(freed.keeping(othersFrom: stored).box(.phones) == box(1, 0, .large))
     }
 
     @Test func plusListsEveryModuleThatIsNotOnHome() {
@@ -117,7 +148,7 @@ struct HomeContentTests {
         let modules = appModules().filter { $0.id != .convert }
         let arrangement = HomeArrangement(boxes: [(.convert, box(2, 0, .tall)), (.calendar, box(0, 0, .small))])
         #expect(!PanelContent.homeCards(modules, arrangement: arrangement).contains { $0.id == .convert })
-        #expect(!PanelContent.pages(modules, arrangement: arrangement).contains { $0.id == .convert })
+        #expect(!PanelContent.pages(modules).contains { $0.id == .convert })
     }
 
     // MARK: Migration
@@ -132,8 +163,7 @@ struct HomeContentTests {
         #expect(stored.entry(.nowPlaying)?.box == nil && stored.entry(.convert)?.box == nil && stored.entry(.convert) != nil)
         #expect(stored.box(.calendar) == box(0, 0, .small) && stored.box(.claudeAgents) == box(0, 1, .small))
         #expect(!settings.get(HomeMigration.phonesOnHome))
-        let tabs = PanelContent.pages(modules, arrangement: stored).map(\.id)
-        #expect(tabs == [.shelf, .clipboard, .colour, .convert, .nowPlaying])
+        #expect(PanelContent.pages(modules).count == modules.count)
         // A second run changes nothing.
         settings.set(NotchSettings.homeArrangement, HomeArrangement(boxes: [(.shelf, box(0, 0, .full))]))
         HomeMigration.run(settings: settings, modules: modules)
@@ -164,6 +194,9 @@ struct HomeContentTests {
         #expect(BandLayout.leadingTabs(6, leadingWidth: side) == 6)
         #expect(BandLayout.leadingTabs(9, leadingWidth: side) == 6)
         #expect(BandLayout.leadingTabs(3, leadingWidth: 10) == 0)
+        // All eleven modules on, every one a tab: the trailing side still holds the rest with Settings and Edit.
+        let trailing = 11 - BandLayout.leadingTabs(11, leadingWidth: side)
+        #expect(trailing + 2 <= BandLayout.capacity(side))
     }
 
     // MARK: Snapshots

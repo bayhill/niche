@@ -36,8 +36,6 @@ final class NotchViewModel {
     @ObservationIgnored var onArrange: (HomeArrangement) -> Void = { _ in }
     /// A column added while arranging, and whether at the leading side: the panel grows to that side.
     @ObservationIgnored var onAddColumn: (HomeArrangement, Bool) -> Void = { _, _ in }
-    /// "Off" for a box taken off Home: switch the module off.
-    @ObservationIgnored var onSwitchOff: (ModuleID) -> Void = { _ in }
     @ObservationIgnored var onNudgeAction: (Nudge) -> Void = { _ in }
     @ObservationIgnored var onNudgeDismiss: (Nudge) -> Void = { _ in }
 
@@ -458,7 +456,7 @@ private struct BandView: View {
 
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
-        let pages = PanelContent.pages(model.modules, arrangement: model.arrangement, open: model.page)
+        let pages = PanelContent.pages(model.modules)
         // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
         let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
         let leading = Array(pages.prefix(leadingCount))
@@ -570,7 +568,7 @@ private struct PageContainer: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let module = PanelContent.pageModule(model.page, in: model.modules, arrangement: model.arrangement) {
+            if let module = PanelContent.pageModule(model.page, in: model.modules) {
                 module.panelView()
                     .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
                     .motionAppear(1)
@@ -592,7 +590,8 @@ struct HomeView: View {
     let arrangement: HomeArrangement?
     /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
     var grid: HomeSize = HomeGrid.standard
-    /// Opens a module's page: a double click on its box, anywhere its own controls do not take the click.
+    /// Selects a module's tab, which it always has: a double click on its box, anywhere its own controls do not take
+    /// the click.
     var onOpen: (ModuleID) -> Void = { _ in }
 
     var body: some View {

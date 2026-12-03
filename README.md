@@ -58,15 +58,16 @@ with the name above. The app is signed with the hardened runtime either way.
   **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a box to move it (boxes it lands on move into the cells it left), drag its corner to resize it, press "–" to
-  take it off Home (to a tab of its own, or off), and "+" in the band to add any module that is not on Home: room is
+  take it off Home (it keeps its tab), and "+" in the band to add any module that is not on Home: room is
   made for it, in a free cell, a new column or row, or by shrinking the other boxes. Hover just past the grid's left,
   right or bottom edge for a "+" that adds an empty column there or a row below, up to four columns and three rows;
   the panel grows to that side, so the boxes stay put. Every change is kept at once; Done or Escape ends arranging, a
   column or row left empty is removed, and the panel goes back under the notch.
-  Every module can go on Home, at a small size or larger, and every module has a page of its own: a module that is
-  not on Home has a tab in the band, and double-clicking a box on Home opens its module's page, whose icon shows in
-  the band while it is open.
-- **Phones** has a tab of its own until it is put on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
+  Every module that is switched on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
+  module can go on Home, at a small size or larger, and double-clicking a box selects its module's tab. Only
+  switching a module off (Settings › General › Modules) takes its tab away, and its box with it.
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Phones, Builds.
+- **Phones** has a tab of its own, and can also go on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
 - **Launch at login** is off until it is switched on in Settings › General.

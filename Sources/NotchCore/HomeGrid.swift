@@ -160,14 +160,15 @@ public extension EnvironmentValues {
     @Entry var homeBoxSize: HomeSize? = nil
 }
 
-/// What the user chose for Home: for each module, a box of cells or its own tab. A module that is switched off is
-/// off through `CoreSettings`, as anywhere else; its entry is kept for when it comes back.
+/// What the user chose for Home: for each module, a box of cells or not on Home. Every module that is switched on has
+/// a tab of its own either way; Home is an extra. A module that is switched off is off through `CoreSettings`, as
+/// anywhere else, and so neither on Home nor a tab; its entry is kept for when it comes back.
 ///
 /// Pure: every edit returns a new arrangement, or `nil` when the edit is refused, and never touches the store.
 public struct HomeArrangement: Codable, Sendable, Equatable {
     public struct Entry: Codable, Sendable, Equatable {
         public var id: ModuleID
-        /// `nil`: a tab of its own.
+        /// `nil`: not on Home (its tab is all it has). Arrangements stored when this meant "a tab instead" read the same.
         public var box: HomeBox?
         public init(id: ModuleID, box: HomeBox?) { self.id = id; self.box = box }
     }
@@ -203,7 +204,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         self.grid = grid
     }
 
-    /// Boxes, then tabs, each in the order given.
+    /// Boxes, then modules not on Home (`tabs`: they have their tab alone), each in the order given.
     public init(boxes: [(ModuleID, HomeBox)], tabs: [ModuleID] = [], grid: HomeSize = HomeGrid.standard) {
         self.init(entries: boxes.map { Entry(id: $0.0, box: $0.1) } + tabs.map { Entry(id: $0, box: nil) }, grid: grid)
     }
@@ -232,16 +233,16 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     // MARK: Resolving
 
     /// The arrangement as it is drawn, for the modules that are switched on (in module order), every one explicit:
-    /// a box or a tab, in the same grid. Entries for modules not given (removed from the app, or off) are left out. A box that is out of
+    /// a box or not on Home, in the same grid. Entries for modules not given (removed from the app, or off) are left out. A box that is out of
     /// bounds, of a size the module does not offer, or overlapping one kept for a module earlier in module order is
     /// dropped. A module the arrangement does not name, or whose box was dropped, gets its default box if those cells
-    /// are free, else a tab.
+    /// are free, else none.
     public func resolved(for modules: [Module]) -> HomeArrangement {
         var kept: [ModuleID: HomeBox] = [:]
         func fits(_ box: HomeBox, _ module: Module) -> Bool {
             box.isInBounds(grid) && module.sizes.contains(box.size) && !kept.values.contains { $0.overlaps(box) }
         }
-        // Settled: a tab by choice, or a box that was kept. A box that was dropped falls back like no entry at all.
+        // Settled: off Home by choice, or a box that was kept. A box that was dropped falls back like no entry at all.
         var settled: Set<ModuleID> = []
         for module in modules {
             guard let entry = entry(module.id) else { continue }
@@ -273,7 +274,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// For saving an edit of `self` (explicit for the modules that are on): the entries of modules that are not part
-    /// of it are carried over from `stored`, as a tab when their box would now overlap one or lie outside the grid.
+    /// of it are carried over from `stored`, off Home when their box would now overlap one or lie outside the grid.
     public func keeping(othersFrom stored: HomeArrangement?) -> HomeArrangement {
         guard let stored else { return self }
         let mine = Set(entries.map(\.id))
@@ -395,7 +396,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return replacing([id: to])
     }
 
-    /// Takes a box off Home; the module gets a tab of its own.
+    /// Takes a box off Home; the module keeps the tab it always has.
     public func removing(_ id: ModuleID) -> HomeArrangement {
         var result = self
         if let index = result.entries.firstIndex(where: { $0.id == id }) {

@@ -15,23 +15,19 @@ struct HomeEditView: View {
     let margins: CGSize
     /// The box being moved or resized, and how far the pointer has gone.
     @State private var gesture: EditGesture?
-    /// The box whose "–" was pressed: it asks "Own tab" or "Off".
-    @State private var removing: ModuleID?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Both "+" past the edges, shown without the pointer there (for snapshots).
     private let showsAddButtons: Bool
 
-    /// - Parameter removing: a box already asking "Own tab" or "Off" (for snapshots).
     init(
         model: NotchViewModel, grid: HomeSize = HomeGrid.standard, margins: CGSize = PanelLayout.arrangingMargins,
-        removing: ModuleID? = nil, showsAddButtons: Bool = false
+        showsAddButtons: Bool = false
     ) {
         self.model = model
         self.grid = grid
         self.margins = margins
         self.showsAddButtons = showsAddButtons
-        _removing = State(initialValue: removing)
     }
 
     var body: some View {
@@ -102,13 +98,11 @@ struct HomeEditView: View {
     private var page: CGSize { PanelLayout.pageSize(for: grid) }
     private func add(_ grown: HomeArrangement) {
         Haptics.tick()
-        removing = nil
         model.onArrange(grown)
     }
 
     private func addColumn(_ grown: HomeArrangement, leading: Bool) {
         Haptics.tick()
-        removing = nil
         model.onAddColumn(grown, leading)
     }
 
@@ -118,16 +112,10 @@ struct HomeEditView: View {
         let moving = gesture?.id == card.id && gesture?.kind == .move ? gesture?.translation ?? .zero : .zero
         let active = gesture?.id == card.id
         return EditableBox(
-            card: card, size: size.size, removing: removing == card.id, lifted: active,
-            onRemove: { removing = removing == card.id ? nil : card.id },
-            onOwnTab: {
-                removing = nil
+            card: card, size: size.size, lifted: active,
+            onRemove: {
+                Haptics.tick()
                 model.onArrange(current.removing(card.id))
-            },
-            onOff: {
-                removing = nil
-                model.onArrange(current.removing(card.id))
-                model.onSwitchOff(card.id)
             },
             resize: resizeGesture(card, in: current)
         )
@@ -166,7 +154,6 @@ struct HomeEditView: View {
     private func moveGesture(_ card: HomeCard, in current: HomeArrangement) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
             .onChanged { value in
-                removing = nil
                 gesture = EditGesture(id: card.id, kind: .move, translation: value.translation)
             }
             .onEnded { value in
@@ -183,7 +170,6 @@ struct HomeEditView: View {
         AnyGesture(
             DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
                 .onChanged { value in
-                    removing = nil
                     gesture = EditGesture(id: card.id, kind: .resize, translation: value.translation)
                 }
                 .onEnded { value in
@@ -246,37 +232,19 @@ private struct AddEdge: View {
 private struct EditableBox: View {
     let card: HomeCard
     let size: HomeSize
-    let removing: Bool
     let lifted: Bool
     let onRemove: () -> Void
-    let onOwnTab: () -> Void
-    let onOff: () -> Void
     let resize: AnyGesture<DragGesture.Value>
 
     var body: some View {
         card.module.panelView()
             .environment(\.homeBoxSize, size)
             .allowsHitTesting(false)
-            .opacity(removing ? 0.35 : 1)
             .overlay {
                 RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                     .strokeBorder(lifted ? Tokens.Colors.accent : Tokens.Colors.cardStroke, lineWidth: lifted ? 1.5 : 1)
             }
             .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
-            .overlay {
-                if removing {
-                    VStack(spacing: Tokens.Spacing.s) {
-                        Text("Take \(card.module.title) off Home").notchStyle(.title).lineLimit(1)
-                        HStack(spacing: Tokens.Spacing.s) {
-                            GlassButton("Own tab", prominence: .accent, action: onOwnTab).fixedSize()
-                            GlassButton("Off", action: onOff).fixedSize()
-                        }
-                    }
-                    // Below the "–", which stays to cancel: room for both in a one-row box.
-                    .padding(EdgeInsets(top: 26, leading: Tokens.Spacing.s, bottom: Tokens.Spacing.s, trailing: Tokens.Spacing.s))
-                    .transition(.opacity)
-                }
-            }
             .overlay(alignment: .topLeading) {
                 GlassIconButton("minus", label: "Take off Home", size: 22, action: onRemove)
                     .padding(Tokens.Spacing.xs)
@@ -296,7 +264,6 @@ private struct EditableBox: View {
             }
             .scaleEffect(lifted ? 1.02 : 1)
             .motion(Motion.press, value: lifted)
-            .motion(Motion.quick, value: removing)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(card.module.title), \(size.description)")
     }

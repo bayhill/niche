@@ -79,6 +79,8 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
     public let title = "Now Playing"
     public let symbol = "music.note"
     public let placement = PanelPlacement.dashboard(.center)
+    /// Beside Calendar: the two glanceable ones lead the tabs.
+    public let tabOrder = 4
     /// Both rows of Home: the card needs its full height.
     public let homeSizes: [HomeSize] = [.tall, .large, .full]
     public var requirements: [PermissionRequirement] {

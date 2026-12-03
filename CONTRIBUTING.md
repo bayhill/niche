@@ -44,7 +44,9 @@ wrong or missing something, change it there, deliberately, rather than working a
    (default: its own card's, or 3×2 for a page), reads the size it got from `\.homeBoxSize` (`nil` on its own tab),
    never its placement, and returns `hasHomeContent` false to leave its cells empty while it has nothing to show.
    Offer a size only after its snapshot (`ViewSnapshot.writeSizes`) looks right. Every module offers at least one
-   small size (two cells or fewer) and draws a page of its own at `nil`, which double-clicking its Home box opens.
+   small size (two cells or fewer) and draws a page of its own at `nil`: every module that is switched on and has a
+   panel has its tab, on Home or not, placed by `tabOrder` (a page's `order` unless it says), and double-clicking its
+   Home box selects that tab. Only the switch in Settings takes a tab away.
 4. **Module shape.** Each module is a `@MainActor @Observable public final class` conforming to `NotchModule`, with:
    - `public static func live() -> Self`-style factory that works inside the app bundle, and
    - `public static func sample() -> Self`-style factory showing built-in sample data and touching nothing on the system

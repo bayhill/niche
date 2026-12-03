@@ -112,6 +112,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let title = "Convert"
     public let symbol = "photo"
     public let placement: PanelPlacement = .dashboard(.trailing)
+    /// After Screenshots (30): both are about files of images.
+    public let tabOrder = 35
     /// Both rows of Home: the card needs its full height.
     public let homeSizes: [HomeSize] = [.tall, .large, .full]
 

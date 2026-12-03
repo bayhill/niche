@@ -69,12 +69,13 @@ enum PanelContent {
         return modules.filter { !off.contains($0.id.rawValue) }
     }
 
-    /// `.page` modules by `order`, ties keeping module order.
+    /// The tabs: every module given (the switched-on ones) that has a panel, whether or not it is also on Home, by
+    /// `tabOrder`, ties keeping module order. Home is an extra; only switching a module off takes its tab away.
     static func pages(_ modules: [any NotchModule]) -> [PageEntry] {
         modules.enumerated()
             .compactMap { index, module -> (Int, Int, PageEntry)? in
-                guard case .page(let order) = module.placement else { return nil }
-                return (order, index, PageEntry(id: module.id, title: module.title, symbol: module.symbol))
+                guard module.placement != .hidden else { return nil }
+                return (module.tabOrder, index, PageEntry(id: module.id, title: module.title, symbol: module.symbol))
             }
             .sorted { ($0.0, $0.1) < ($1.0, $1.1) }
             .map(\.2)
@@ -96,8 +97,9 @@ enum PanelContent {
         }
     }
 
+    /// The module whose tab `id` names: any module given that has a panel.
     static func pageModule(_ id: ModuleID?, in modules: [any NotchModule]) -> (any NotchModule)? {
-        guard let id, let module = modules.first(where: { $0.id == id }), case .page = module.placement else { return nil }
+        guard let id, let module = modules.first(where: { $0.id == id }), module.placement != .hidden else { return nil }
         return module
     }
 
@@ -108,13 +110,13 @@ enum PanelContent {
         modules.map { HomeArrangement.Module(id: $0.id, defaultBox: $0.placement.defaultHomeBox, sizes: $0.homeSizes) }
     }
 
-    /// The stored arrangement as drawn for these (switched-on) modules: every one a box or a tab.
+    /// The stored arrangement as drawn for these (switched-on) modules: every one a box or not on Home.
     static func resolved(_ arrangement: HomeArrangement, _ modules: [any NotchModule]) -> HomeArrangement {
         arrangement.resolved(for: homeModules(modules))
     }
 
     /// Today's Home as an arrangement, for the first edit: each card's slot as its box (a wide card in place of the
-    /// center and trailing ones), and every other module a tab.
+    /// center and trailing ones), and every other module not on Home.
     static func seed(_ modules: [any NotchModule]) -> HomeArrangement {
         let cards = dashboard(modules)
         let boxes = Dictionary(cards.map { ($0.id, $0.slot.homeBox) }, uniquingKeysWith: { first, _ in first })
@@ -151,37 +153,6 @@ enum PanelContent {
             if !all, module.placement == .hidden || !module.hasHomeContent { return nil }
             return HomeCard(id: module.id, box: box, frame: HomeGrid.frame(for: box), module: module)
         }
-    }
-
-    /// With an arrangement, every module that is not on Home and not hidden is a tab: pages by `order`, then former
-    /// dashboard cards in module order. Without one, `.page` modules as before. A module on Home has no tab of its
-    /// own, except while its page is `open` (reached by double-clicking its box): then it comes last.
-    static func pages(_ modules: [any NotchModule], arrangement: HomeArrangement?, open: ModuleID? = nil) -> [PageEntry] {
-        let tabs = tabs(modules, arrangement: arrangement)
-        guard let open, !tabs.contains(where: { $0.id == open }),
-              let module = modules.first(where: { $0.id == open }), module.placement != .hidden
-        else { return tabs }
-        return tabs + [PageEntry(id: module.id, title: module.title, symbol: module.symbol)]
-    }
-
-    private static func tabs(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> [PageEntry] {
-        guard let arrangement else { return pages(modules) }
-        let resolved = resolved(arrangement, modules)
-        return modules.enumerated()
-            .compactMap { index, module -> (Int, Int, PageEntry)? in
-                guard module.placement != .hidden, resolved.box(module.id) == nil else { return nil }
-                let order = if case .page(let order) = module.placement { order } else { Int.max }
-                return (order, index, PageEntry(id: module.id, title: module.title, symbol: module.symbol))
-            }
-            .sorted { ($0.0, $0.1) < ($1.0, $1.1) }
-            .map(\.2)
-    }
-
-    /// The module whose page `id` names: any module that is switched on and not hidden has one, its tab's or, for a
-    /// module on Home, the one double-clicking its box opens.
-    static func pageModule(_ id: ModuleID?, in modules: [any NotchModule], arrangement: HomeArrangement?) -> (any NotchModule)? {
-        guard let id, let module = modules.first(where: { $0.id == id }), module.placement != .hidden else { return nil }
-        return module
     }
 }
 
