@@ -24,8 +24,8 @@ public final class ScreenshotsModule: NotchModule {
     public let title = "Screenshots"
     public let symbol = "camera.viewfinder"
     public let placement: PanelPlacement = .page(order: 30)
-    /// The page, or two columns of it: the strip scrolls sideways.
-    public let homeSizes: [HomeSize] = [.full, .large]
+    /// The page, or two columns of it (the strip scrolls sideways); the newest few screenshots as rows in one or two cells.
+    public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
 
     public enum Status: Sendable, Equatable {
         /// Not asked for yet (or switched off): no folder and no file access. The page offers "Show screenshots".
@@ -391,7 +391,7 @@ public final class ScreenshotsModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ScreenshotsPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ScreenshotsPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings = context?.settings else { return nil }
