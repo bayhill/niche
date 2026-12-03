@@ -13,8 +13,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     public let title = "Shelf"
     public let symbol = "tray.full"
     public let placement: PanelPlacement = .page(order: 10)
-    /// The page, or two columns of it: the strip scrolls sideways.
-    public let homeSizes: [HomeSize] = [.full, .large]
+    /// The page, or two columns of it (the strip scrolls sideways); the newest few items as rows in one or two cells.
+    public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.
@@ -249,5 +249,5 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ShelfPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ShelfPanel(module: self)) }
 }
