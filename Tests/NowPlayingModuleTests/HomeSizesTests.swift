@@ -17,4 +17,9 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: url.path))
         print("snapshots in \(Self.dir.path)")
     }
+
+    @Test func pageOnItsOwnTabCardOnHome() {
+        #expect(NowPlayingLayout(nil) == .page)
+        for size in HomeSize.all { #expect(NowPlayingLayout(size) == .card, "\(size)") }
+    }
 }

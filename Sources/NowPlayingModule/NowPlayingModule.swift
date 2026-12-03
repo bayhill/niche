@@ -395,7 +395,7 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
         return a == b
     }
 
-    public func panelView() -> AnyView { AnyView(NowPlayingCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(NowPlayingPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(NowPlayingSettings(module: self)) }
 }

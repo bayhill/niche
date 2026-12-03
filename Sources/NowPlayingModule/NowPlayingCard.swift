@@ -14,7 +14,7 @@ struct NowPlayingCard: View {
             if let state {
                 SourceAppClickArea(app: app, open: module.openSourceApp) {
                     VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                        header(playing: state.isPlaying)
+                        NowPlayingHeader(playing: state.isPlaying)
                         TrackInfo(state: state)
                         Spacer(minLength: 0)
                     }
@@ -32,20 +32,30 @@ struct NowPlayingCard: View {
                     .transition(.opacity)
             } else {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                    header(playing: false)
-                    placeholder.transition(.opacity)
+                    NowPlayingHeader(playing: false)
+                    NowPlayingPrompt(module: module).transition(.opacity)
                 }
                 .padding(Tokens.Spacing.m)
             }
         }
         .motion(Motion.morph, value: state == nil)
     }
+}
 
-    private func header(playing: Bool) -> some View {
+/// The card's and the page's header: the title with the equaliser.
+struct NowPlayingHeader: View {
+    let playing: Bool
+
+    var body: some View {
         SectionHeader("Now Playing", symbol: "music.note") { EqualizerBars(playing: playing) }
     }
+}
 
-    @ViewBuilder private var placeholder: some View {
+/// What shows while nothing is playing: the next step for the current phase.
+struct NowPlayingPrompt: View {
+    let module: NowPlayingModule
+
+    var body: some View {
         switch module.phase {
         case .needsConnect:
             Prompt(symbol: "music.note", title: "Connect Spotify and Music", message: "Track and controls appear here") {
@@ -65,7 +75,7 @@ struct NowPlayingCard: View {
     }
 }
 
-private struct Prompt<Action: View>: View {
+struct Prompt<Action: View>: View {
     let symbol: String
     let title: String
     let message: String?
@@ -82,7 +92,7 @@ private struct Prompt<Action: View>: View {
 }
 
 /// Header, artwork, track lines and position: one button that opens the source app, when there is one.
-private struct SourceAppClickArea<Label: View>: View {
+struct SourceAppClickArea<Label: View>: View {
     let app: SourceApp?
     let open: () -> Void
     @ViewBuilder let label: Label
@@ -137,7 +147,7 @@ private struct TrackInfo: View {
     }
 }
 
-private struct TransportRow: View {
+struct TransportRow: View {
     let state: NowPlayingState
     let send: (MediaCommand) -> Void
 
@@ -156,7 +166,7 @@ private struct TransportRow: View {
 }
 
 /// Elapsed, bar, remaining. Ticks about once a second while playing, frozen while paused.
-private struct PositionRow: View {
+struct PositionRow: View {
     let state: NowPlayingState
 
     var body: some View {
@@ -181,8 +191,10 @@ private struct PositionRow: View {
     }
 }
 
-private struct Artwork: View {
+struct Artwork: View {
     let image: SendableImage?
+    /// The side of the square: 64 on the card, larger on the page.
+    var size: CGFloat = 64
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
@@ -198,7 +210,7 @@ private struct Artwork: View {
                     .transition(.opacity)
             }
         }
-        .frame(width: 64, height: 64)
+        .frame(width: size, height: size)
         .clipShape(shape)
         .overlay { shape.strokeBorder(Tokens.Colors.hairline, lineWidth: 1) }
         .motion(Motion.morph, value: image.map { ObjectIdentifier($0.cgImage) })
