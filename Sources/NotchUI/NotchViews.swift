@@ -186,7 +186,8 @@ private struct NotchContentView: View {
                 Group {
                     ExpandedView(
                         model: model, notchWidth: notch.width,
-                        bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight
+                        bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight,
+                        grid: HomeGrid.standard
                     )
                     DropTargetView(hint: model.hint, targeted: false, bandHeight: layout.bandHeight)
                     NudgeView(nudge: model.nudge ?? .sample(), bandHeight: layout.bandHeight, onAction: {}, onDismiss: {})
@@ -199,7 +200,8 @@ private struct NotchContentView: View {
             if model.state == .expanded {
                 ExpandedView(
                     model: model, notchWidth: notch.width,
-                    bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight
+                    bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: layout.grid),
+                    bandHeight: layout.bandHeight, grid: layout.grid
                 )
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
@@ -420,16 +422,19 @@ struct ExpandedView: View {
     let notchWidth: CGFloat
     let bodyWidth: CGFloat
     let bandHeight: CGFloat
+    /// The Home grid the panel is sized for (`NotchLayout.grid`).
+    let grid: HomeSize
 
     var body: some View {
+        let page = PanelLayout.pageSize(for: grid)
         VStack(spacing: 0) {
             BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth)
                 .frame(height: bandHeight)
-            PageContainer(model: model)
-                .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+            PageContainer(model: model, grid: grid)
+                .frame(width: page.width, height: page.height)
                 .padding(PanelLayout.contentInsets)
         }
-        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize.height, alignment: .top)
+        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize(for: grid).height, alignment: .top)
     }
 }
 
@@ -546,6 +551,7 @@ private struct BandButton: View {
 
 private struct PageContainer: View {
     let model: NotchViewModel
+    let grid: HomeSize
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -557,10 +563,10 @@ private struct PageContainer: View {
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else if model.editing {
-                HomeEditView(model: model)
+                HomeEditView(model: model, grid: grid)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                HomeView(modules: model.modules, arrangement: model.arrangement)
+                HomeView(modules: model.modules, arrangement: model.arrangement, grid: grid)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
@@ -570,6 +576,8 @@ private struct PageContainer: View {
 struct HomeView: View {
     let modules: [any NotchModule]
     let arrangement: HomeArrangement?
+    /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
+    var grid: HomeSize = HomeGrid.standard
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -582,7 +590,7 @@ struct HomeView: View {
                 standard(PanelContent.dashboard(modules))
             }
         }
-        .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height, alignment: .topLeading)
+        .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
     }
 
     /// Today's Home: the cards in their slots, missing columns closed up and centred.

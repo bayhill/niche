@@ -209,6 +209,20 @@ public final class NotchController: NotchControlling {
         settings.set(NotchSettings.homeArrangement, arrangement.keeping(othersFrom: settings.get(NotchSettings.homeArrangement)))
     }
 
+    /// When arranging ends (Done, Escape or the panel closing): the columns and rows left empty are removed, so Home
+    /// never keeps blank space it grew for.
+    private func trimArrangement() {
+        guard let stored = settings.get(NotchSettings.homeArrangement) else { return }
+        let shown = PanelContent.resolved(stored, model.modules)
+        let trimmed = shown.trimmed()
+        if trimmed != shown { saveArrangement(trimmed) }
+    }
+
+    /// The grid the expanded panel is sized for: Home's on Home, the standard one on a tab.
+    private var panelGrid: HomeSize {
+        machine.page == nil ? model.arrangement?.grid ?? HomeGrid.standard : HomeGrid.standard
+    }
+
     // MARK: - State
 
     private func send(_ event: NotchEvent) {
@@ -219,6 +233,7 @@ public final class NotchController: NotchControlling {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
         }
         if before.visual != machine.visual { render(from: before) }
+        if before.editing, !machine.editing { trimArrangement() }
         updateHold(from: before)
     }
 
@@ -292,7 +307,7 @@ public final class NotchController: NotchControlling {
     private func currentLayout() -> NotchLayout {
         NotchGeometry.layout(
             metrics: metrics, state: machine.state, hasActivity: machine.hasActivity, wings: wingRequest,
-            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch
+            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid
         )
     }
 
@@ -524,7 +539,10 @@ public final class NotchController: NotchControlling {
         if signature != moduleSignature || arrangement != model.arrangement {
             moduleSignature = signature
             model.modules = modules
+            let regridded = arrangement?.grid != model.arrangement?.grid
             model.arrangement = arrangement
+            // A column or row added or removed: the panel grows or shrinks to the grid.
+            if regridded { render(from: machine) }
             // The open page's module was disabled or stopped being a page: fall back to Home.
             if machine.page != nil, PanelContent.pageModule(machine.page, in: modules, arrangement: arrangement) == nil {
                 send(.selectPage(nil))

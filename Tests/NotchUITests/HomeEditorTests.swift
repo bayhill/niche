@@ -54,7 +54,9 @@ struct HomeEditorTests {
         let notch = layout.notchRect.size
         let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true)
         let panel = CGSize(width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize.height)
-        func expanded() -> some View { ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight) }
+        func expanded() -> some View {
+            ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid)
+        }
         try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-edit.png"))
         try ViewSnapshot.write(
             HomeEditView(model: model, removing: .claudeAgents), size: PanelLayout.pageSize,
@@ -75,5 +77,50 @@ struct HomeEditorTests {
         model.addingToHome = false
         try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-band.png"))
         print("snapshots in \(Self.dir.path)")
+    }
+
+    @Test func freeCellsFollowTheGrid() {
+        #expect(HomeEditView.freeCells(HomeArrangement(grid: HomeSize(columns: 4, rows: 3))).count == 12)
+    }
+
+    /// The panel as the notch draws it for a grown grid: browsing, arranging, and a box dragged past the right edge.
+    @Test func grownGridSnapshots() throws {
+        let metrics = ScreenMetrics.mbp14Default
+        let modules = HomeContentTests.cards()
+        for (name, arrangement) in [
+            ("4x2", HomeArrangement(boxes: [
+                (.calendar, box(0, 0, .small)), (.claudeAgents, box(0, 1, .small)), (.nowPlaying, box(1, 0, .tall)),
+                ("phones", box(2, 0, .large)),
+            ], grid: HomeSize(columns: 4, rows: 2))),
+            ("3x3", HomeArrangement(boxes: [
+                (.claudeAgents, box(0, 0, .tall)), (.nowPlaying, box(1, 0, .tall)), (.convert, box(2, 0, .tall)),
+                (.calendar, box(0, 2, .banner)),
+            ], grid: HomeSize(columns: 3, rows: 3))),
+        ] {
+            let layout = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: arrangement.grid)
+            #expect(layout.windowFrame.contains(layout.visibleRect))
+            let model = NotchViewModel(layout: layout)
+            model.modules = modules
+            model.state = .expanded
+            model.arrangement = arrangement
+            let notch = layout.notchRect.size
+            let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: layout.grid)
+            let panel = CGSize(width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize(for: layout.grid).height)
+            let view = ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid)
+            try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name).png"))
+            model.editing = true
+            try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)-edit.png"))
+        }
+        // Next meeting dragged a cell and a half past the right edge of today's grid.
+        let layout = NotchGeometry.layout(metrics: metrics, state: .expanded)
+        let model = NotchViewModel(layout: layout)
+        model.modules = modules
+        model.editing = true
+        model.arrangement = PanelContent.seed(modules)
+        try ViewSnapshot.write(
+            HomeEditView(model: model, dragging: (.calendar, CGSize(width: 3 * 220 - 60, height: 0)))
+                .padding(PanelLayout.contentInsets),
+            size: PanelLayout.expandedSize, to: Self.dir.appending(path: "home-grid-add-column.png")
+        )
     }
 }

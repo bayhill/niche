@@ -1,7 +1,8 @@
 import CoreGraphics
 import SwiftUI
 
-/// The size of a box on Home, in whole cells of the 3 × 2 grid: 1×1, 1×2 (one wide, two tall), 2×1, 2×2, 3×1 or 3×2.
+/// The size of a box on Home, in whole cells: 1×1, 1×2 (one wide, two tall), 2×1, 2×2, 3×1 or 3×2. Also the size of
+/// the grid itself (`HomeArrangement.grid`).
 public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public var columns: Int
     public var rows: Int
@@ -18,7 +19,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static let large = HomeSize(columns: 2, rows: 2)
     /// The whole width, one row.
     public static let banner = HomeSize(columns: 3, rows: 1)
-    /// The whole grid: the size a tab's page gets.
+    /// The standard grid: the size a tab's page gets.
     public static let full = HomeSize(columns: 3, rows: 2)
 
     /// Every size the grid can hold, smallest first.
@@ -52,8 +53,9 @@ public struct HomeBox: Hashable, Codable, Sendable, CustomStringConvertible {
     /// The cells it covers, row by row.
     public var cells: [HomeCell] { rows.flatMap { row in columns.map { HomeCell(column: $0, row: row) } } }
 
-    public var isInBounds: Bool {
-        column >= 0 && row >= 0 && column + size.columns <= HomeGrid.columns && row + size.rows <= HomeGrid.rows
+    /// Whether it lies wholly inside a grid of `grid` cells.
+    public func isInBounds(_ grid: HomeSize) -> Bool {
+        column >= 0 && row >= 0 && column + size.columns <= grid.columns && row + size.rows <= grid.rows
             && size.columns >= 1 && size.rows >= 1
     }
 
@@ -66,31 +68,46 @@ public struct HomeBox: Hashable, Codable, Sendable, CustomStringConvertible {
     public var description: String { "\(size) at \(column),\(row)" }
 }
 
-/// The grid's dimensions and its geometry inside `PanelLayout.pageSize`.
+/// The grid's sizes and its geometry inside `PanelLayout.pageSize(for:)`.
 public enum HomeGrid {
-    public static let columns = 3
-    public static let rows = 2
+    /// The grid an arrangement has unless columns or rows were added: today's Home.
+    public static let standard = HomeSize.full
+    /// The most columns and rows Home can have. Four columns make the panel 898 pt wide, which fits the narrowest
+    /// display a notched Mac offers (1024 pt, a 13-inch MacBook Air at its largest text) with room for its rounded
+    /// ears; a fifth would not (1118 pt). Three rows make it 301 pt tall below the band, under half of that display.
+    public static let maximum = HomeSize(columns: 4, rows: 3)
 
-    /// Where a box sits in `area`. The three columns are centred, as today's Home centres them (650 pt in 652).
-    public static func frame(for box: HomeBox, in area: CGSize = PanelLayout.pageSize) -> CGRect {
-        let cell = PanelLayout.cellSize
-        let gap = PanelLayout.gap
-        let total = CGFloat(columns) * cell.width + CGFloat(columns - 1) * gap
-        let x0 = ((area.width - total) / 2).rounded(.down)
+    /// The grid `grid` asks for, kept between `standard` and `maximum`.
+    public static func clamped(_ grid: HomeSize) -> HomeSize {
+        HomeSize(
+            columns: min(max(grid.columns, standard.columns), maximum.columns),
+            rows: min(max(grid.rows, standard.rows), maximum.rows)
+        )
+    }
+
+    /// Where the grid's first column starts: the three columns of today's Home are centred, 650 pt in 652, and a
+    /// grown page grows by whole cells, so the inset never changes.
+    public static var inset: CGFloat {
+        ((PanelLayout.pageSize.width - PanelLayout.boxSize(for: standard).width) / 2).rounded(.down)
+    }
+
+    /// Where a box sits in its page.
+    public static func frame(for box: HomeBox) -> CGRect {
         let size = PanelLayout.boxSize(for: box.size)
         return CGRect(
-            x: x0 + CGFloat(box.column) * (cell.width + gap), y: CGFloat(box.row) * (cell.height + gap),
+            x: inset + CGFloat(box.column) * pitch.width, y: CGFloat(box.row) * pitch.height,
             width: size.width, height: size.height
         )
     }
 
     /// The top-left cell nearest to where a box of `size` is being dragged (its top-left corner at `origin`), kept so
-    /// the whole box stays in the grid.
-    public static func snappedCell(origin: CGPoint, size: HomeSize, in area: CGSize = PanelLayout.pageSize) -> (column: Int, row: Int) {
-        let start = frame(for: HomeBox(column: 0, row: 0, size: .small), in: area).origin
-        let column = Int(((origin.x - start.x) / pitch.width).rounded())
-        let row = Int(((origin.y - start.y) / pitch.height).rounded())
-        return (min(max(column, 0), max(0, columns - size.columns)), min(max(row, 0), max(0, rows - size.rows)))
+    /// the whole box stays in a grid of `grid` cells.
+    public static func snappedCell(origin: CGPoint, size: HomeSize, grid: HomeSize = standard) -> (column: Int, row: Int) {
+        let column = Int(((origin.x - inset) / pitch.width).rounded())
+        let row = Int((origin.y / pitch.height).rounded())
+        return (
+            min(max(column, 0), max(0, grid.columns - size.columns)), min(max(row, 0), max(0, grid.rows - size.rows))
+        )
     }
 
     /// The whole number of cells nearest to a box being resized to `size` points, at least 1×1 (not clamped to the
@@ -168,12 +185,43 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     public var entries: [Entry]
+    /// Columns and rows added past the standard grid; `nil` for the standard grid, which arrangements stored before
+    /// the grid could grow also read as. Kept `nil` for 3×2, so two arrangements with the same grid compare equal.
+    private var addedGrid: HomeSize?
 
-    public init(entries: [Entry] = []) { self.entries = entries }
+    /// The grid's size: `HomeGrid.standard` unless columns or rows were added, never past `HomeGrid.maximum`.
+    public var grid: HomeSize {
+        get { addedGrid.map(HomeGrid.clamped) ?? HomeGrid.standard }
+        set {
+            let grid = HomeGrid.clamped(newValue)
+            addedGrid = grid == HomeGrid.standard ? nil : grid
+        }
+    }
+
+    public init(entries: [Entry] = [], grid: HomeSize = HomeGrid.standard) {
+        self.entries = entries
+        self.grid = grid
+    }
 
     /// Boxes, then tabs, each in the order given.
-    public init(boxes: [(ModuleID, HomeBox)], tabs: [ModuleID] = []) {
-        entries = boxes.map { Entry(id: $0.0, box: $0.1) } + tabs.map { Entry(id: $0, box: nil) }
+    public init(boxes: [(ModuleID, HomeBox)], tabs: [ModuleID] = [], grid: HomeSize = HomeGrid.standard) {
+        self.init(entries: boxes.map { Entry(id: $0.0, box: $0.1) } + tabs.map { Entry(id: $0, box: nil) }, grid: grid)
+    }
+
+    private enum CodingKeys: String, CodingKey { case entries, grid }
+
+    public init(from decoder: any Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            entries: try container.decode([Entry].self, forKey: .entries),
+            grid: try container.decodeIfPresent(HomeSize.self, forKey: .grid) ?? HomeGrid.standard
+        )
+    }
+
+    public func encode(to encoder: any Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(entries, forKey: .entries)
+        try container.encodeIfPresent(addedGrid, forKey: .grid)
     }
 
     public func entry(_ id: ModuleID) -> Entry? { entries.first { $0.id == id } }
@@ -184,14 +232,14 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     // MARK: Resolving
 
     /// The arrangement as it is drawn, for the modules that are switched on (in module order), every one explicit:
-    /// a box or a tab. Entries for modules not given (removed from the app, or off) are left out. A box that is out of
+    /// a box or a tab, in the same grid. Entries for modules not given (removed from the app, or off) are left out. A box that is out of
     /// bounds, of a size the module does not offer, or overlapping one kept for a module earlier in module order is
     /// dropped. A module the arrangement does not name, or whose box was dropped, gets its default box if those cells
     /// are free, else a tab.
     public func resolved(for modules: [Module]) -> HomeArrangement {
         var kept: [ModuleID: HomeBox] = [:]
         func fits(_ box: HomeBox, _ module: Module) -> Bool {
-            box.isInBounds && module.sizes.contains(box.size) && !kept.values.contains { $0.overlaps(box) }
+            box.isInBounds(grid) && module.sizes.contains(box.size) && !kept.values.contains { $0.overlaps(box) }
         }
         // Settled: a tab by choice, or a box that was kept. A box that was dropped falls back like no entry at all.
         var settled: Set<ModuleID> = []
@@ -206,33 +254,35 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         for module in modules where !settled.contains(module.id) {
             if let box = module.defaultBox, fits(box, module) { kept[module.id] = box }
         }
-        return HomeArrangement(entries: modules.map { Entry(id: $0.id, box: kept[$0.id]) })
+        return HomeArrangement(entries: modules.map { Entry(id: $0.id, box: kept[$0.id]) }, grid: grid)
     }
 
     /// Whether every box is in bounds, of a size its module offers, and clear of every other box.
     public func isValid(sizes: [ModuleID: [HomeSize]]) -> Bool {
         let placed = boxes
         for (index, item) in placed.enumerated() {
-            guard item.box.isInBounds, sizes[item.id]?.contains(item.box.size) == true else { return false }
+            guard item.box.isInBounds(grid), sizes[item.id]?.contains(item.box.size) == true else { return false }
             if placed[(index + 1)...].contains(where: { $0.box.overlaps(item.box) }) { return false }
         }
         return Set(entries.map(\.id)).count == entries.count
     }
 
-    /// Where each box sits in `area`.
-    public func frames(in area: CGSize = PanelLayout.pageSize) -> [ModuleID: CGRect] {
-        Dictionary(boxes.map { ($0.id, HomeGrid.frame(for: $0.box, in: area)) }, uniquingKeysWith: { first, _ in first })
+    /// Where each box sits in its page.
+    public func frames() -> [ModuleID: CGRect] {
+        Dictionary(boxes.map { ($0.id, HomeGrid.frame(for: $0.box)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// For saving an edit of `self` (explicit for the modules that are on): the entries of modules that are not part
-    /// of it are carried over from `stored`, as a tab when their box would now overlap one.
+    /// of it are carried over from `stored`, as a tab when their box would now overlap one or lie outside the grid.
     public func keeping(othersFrom stored: HomeArrangement?) -> HomeArrangement {
         guard let stored else { return self }
         let mine = Set(entries.map(\.id))
         var result = self
         for entry in stored.entries where !mine.contains(entry.id) && !result.entries.contains(where: { $0.id == entry.id }) {
             var carried = entry
-            if let box = entry.box, result.boxes.contains(where: { $0.box.overlaps(box) }) { carried.box = nil }
+            if let box = entry.box, !box.isInBounds(grid) || result.boxes.contains(where: { $0.box.overlaps(box) }) {
+                carried.box = nil
+            }
             result.entries.append(carried)
         }
         return result
@@ -244,25 +294,33 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// cells that its new place does not cover): together by the smallest shift that fits them all, keeping their places
     /// relative to each other; failing that, one by one, each as close to where it was as the others allow. Refused
     /// when they cannot all fit there. Moving to where it already is changes nothing.
+    ///
+    /// A box moved past the grid's right or bottom edge adds the columns or rows it needs, up to `HomeGrid.maximum`.
     public func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let to = HomeBox(column: column, row: row, size: from.size)
-        guard to.isInBounds else { return nil }
+        let grown = HomeSize(
+            columns: max(grid.columns, to.columns.upperBound), rows: max(grid.rows, to.rows.upperBound)
+        )
+        guard to.isInBounds(grown), HomeGrid.maximum.columns >= grown.columns, HomeGrid.maximum.rows >= grown.rows
+        else { return nil }
         if to == from { return self }
+        var result = self
+        result.grid = grown
         let landedOn = boxes.filter { $0.id != id && $0.box.overlaps(to) }
-        if landedOn.isEmpty { return replacing([id: to]) }
+        if landedOn.isEmpty { return result.replacing([id: to]) }
         let freed = Set(from.cells).subtracting(to.cells)
-        guard let placed = Self.place(landedOn, in: freed) else { return nil }
-        return replacing(placed.merging([id: to]) { _, new in new })
+        guard let placed = Self.place(landedOn, in: freed, grid: grown) else { return nil }
+        return result.replacing(placed.merging([id: to]) { _, new in new })
     }
 
     /// Puts `items` into `cells`, every box wholly inside them and clear of the others; `nil` when they do not fit.
-    static func place(_ items: [(id: ModuleID, box: HomeBox)], in cells: Set<HomeCell>) -> [ModuleID: HomeBox]? {
-        func fits(_ box: HomeBox) -> Bool { box.isInBounds && Set(box.cells).isSubset(of: cells) }
+    static func place(_ items: [(id: ModuleID, box: HomeBox)], in cells: Set<HomeCell>, grid: HomeSize) -> [ModuleID: HomeBox]? {
+        func fits(_ box: HomeBox) -> Bool { box.isInBounds(grid) && Set(box.cells).isSubset(of: cells) }
         // Together: the smallest shift (fewest cells, then leftmost, then topmost) that fits them all.
         var shifts: [(dx: Int, dy: Int)] = []
-        for dx in -HomeGrid.columns...HomeGrid.columns {
-            for dy in -HomeGrid.rows...HomeGrid.rows { shifts.append((dx, dy)) }
+        for dx in -grid.columns...grid.columns {
+            for dy in -grid.rows...grid.rows { shifts.append((dx, dy)) }
         }
         shifts.sort { a, b in
             let da = abs(a.dx) + abs(a.dy), db = abs(b.dx) + abs(b.dy)
@@ -278,8 +336,8 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             if let best, cost >= best.cost { return }
             guard index < items.count else { best = (cost, placed); return }
             let item = items[index]
-            for row in 0..<HomeGrid.rows {
-                for column in 0..<HomeGrid.columns {
+            for row in 0..<grid.rows {
+                for column in 0..<grid.columns {
                     let box = HomeBox(column: column, row: row, size: item.box.size)
                     guard fits(box), taken.isDisjoint(with: box.cells) else { continue }
                     var next = placed
@@ -298,10 +356,10 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     public func resizing(_ id: ModuleID, toward target: HomeSize, supported: [HomeSize]) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let clamped = HomeSize(
-            columns: min(max(target.columns, 1), HomeGrid.columns - from.column),
-            rows: min(max(target.rows, 1), HomeGrid.rows - from.row)
+            columns: min(max(target.columns, 1), grid.columns - from.column),
+            rows: min(max(target.rows, 1), grid.rows - from.row)
         )
-        let fitting = supported.filter { HomeBox(column: from.column, row: from.row, size: $0).isInBounds }
+        let fitting = supported.filter { HomeBox(column: from.column, row: from.row, size: $0).isInBounds(grid) }
         guard let size = fitting.min(by: { a, b in
             let da = abs(a.columns - clamped.columns) + abs(a.rows - clamped.rows)
             let db = abs(b.columns - clamped.columns) + abs(b.rows - clamped.rows)
@@ -341,14 +399,36 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     public func firstFreeSpot(for sizes: [HomeSize]) -> HomeBox? {
         let taken = boxes.map(\.box)
         for size in sizes.sorted(by: HomeSize.ascending) {
-            for row in 0..<HomeGrid.rows {
-                for column in 0..<HomeGrid.columns {
+            for row in 0..<grid.rows {
+                for column in 0..<grid.columns {
                     let box = HomeBox(column: column, row: row, size: size)
-                    if box.isInBounds, !taken.contains(where: { $0.overlaps(box) }) { return box }
+                    if box.isInBounds(grid), !taken.contains(where: { $0.overlaps(box) }) { return box }
                 }
             }
         }
         return nil
+    }
+
+    /// Without the columns and rows that no box covers, while the grid is larger than `HomeGrid.standard`: the boxes
+    /// past an empty one move back by one to close it up, the last empty one first. Done when arranging ends, so the
+    /// grid never keeps blank space it grew for.
+    public func trimmed() -> HomeArrangement {
+        var result = self
+        while result.grid.columns > HomeGrid.standard.columns,
+              let empty = (0..<result.grid.columns).last(where: { column in !result.boxes.contains { $0.box.columns.contains(column) } }) {
+            for index in result.entries.indices {
+                if let box = result.entries[index].box, box.column > empty { result.entries[index].box?.column -= 1 }
+            }
+            result.grid.columns -= 1
+        }
+        while result.grid.rows > HomeGrid.standard.rows,
+              let empty = (0..<result.grid.rows).last(where: { row in !result.boxes.contains { $0.box.rows.contains(row) } }) {
+            for index in result.entries.indices {
+                if let box = result.entries[index].box, box.row > empty { result.entries[index].box?.row -= 1 }
+            }
+            result.grid.rows -= 1
+        }
+        return result
     }
 
     private func replacing(_ moved: [ModuleID: HomeBox]) -> HomeArrangement {

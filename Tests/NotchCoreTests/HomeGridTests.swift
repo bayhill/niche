@@ -78,11 +78,11 @@ struct HomeGridTests {
     }
 
     @Test func boxesKnowTheirBoundsAndOverlaps() {
-        #expect(box(2, 1, .small).isInBounds)
-        #expect(!box(2, 0, .wide).isInBounds)
-        #expect(!box(0, 1, .tall).isInBounds)
-        #expect(!box(-1, 0, .small).isInBounds)
-        #expect(!box(0, 0, HomeSize(columns: 0, rows: 1)).isInBounds)
+        #expect(box(2, 1, .small).isInBounds(HomeGrid.standard))
+        #expect(!box(2, 0, .wide).isInBounds(HomeGrid.standard))
+        #expect(!box(0, 1, .tall).isInBounds(HomeGrid.standard))
+        #expect(!box(-1, 0, .small).isInBounds(HomeGrid.standard))
+        #expect(!box(0, 0, HomeSize(columns: 0, rows: 1)).isInBounds(HomeGrid.standard))
         #expect(box(1, 0, .large).overlaps(box(2, 1, .small)))
         #expect(!box(0, 0, .tall).overlaps(box(1, 0, .tall)))
         #expect(box(0, 0, .full).contains(box(1, 1, .wide)))
@@ -174,7 +174,7 @@ struct HomeGridTests {
         let one = HomeArrangement(boxes: [("calendar", box(0, 0, .small))])
         #expect(try #require(one.moving("calendar", toColumn: 2, row: 1)).box("calendar") == box(2, 1, .small))
         #expect(one.moving("calendar", toColumn: 0, row: 0) == one)
-        #expect(one.moving("calendar", toColumn: 3, row: 0) == nil)
+        #expect(one.moving("calendar", toColumn: 4, row: 0) == nil)
         #expect(one.moving("nowhere", toColumn: 1, row: 0) == nil)
     }
 
@@ -289,5 +289,96 @@ struct HomeGridTests {
         #expect(empty.firstFreeSpot(for: [.banner]) == box(0, 1, .banner))
         #expect(empty.adding("calendar", sizes: [.small]) == nil, "already on Home")
         #expect(today.firstFreeSpot(for: HomeSize.all) == nil)
+    }
+
+    // MARK: Columns and rows
+
+    @Test func anArrangementStoredBeforeTheGridCouldGrowReadsAsThreeByTwo() throws {
+        let old = Data(#"{"entries":[{"id":"calendar","box":{"column":0,"row":0,"size":{"columns":1,"rows":1}}}]}"#.utf8)
+        let decoded = try JSONDecoder().decode(HomeArrangement.self, from: old)
+        #expect(decoded.grid == HomeSize(columns: 3, rows: 2))
+        #expect(decoded == HomeArrangement(boxes: [("calendar", box(0, 0, .small))]))
+        // The standard grid is written as before, so the two read alike.
+        #expect(!String(decoding: try JSONEncoder().encode(today), as: UTF8.self).contains("grid"))
+    }
+
+    @Test func aGrownGridIsStoredAndKeptWithinTheMaximum() throws {
+        let wide = HomeArrangement(boxes: [("calendar", box(3, 0, .small))], grid: HomeSize(columns: 4, rows: 2))
+        let decoded = try JSONDecoder().decode(HomeArrangement.self, from: try JSONEncoder().encode(wide))
+        #expect(decoded == wide && decoded.grid == HomeSize(columns: 4, rows: 2))
+        #expect(HomeArrangement(grid: HomeSize(columns: 9, rows: 1)).grid == HomeSize(columns: 4, rows: 2))
+        #expect(HomeArrangement(grid: .full) == HomeArrangement())
+    }
+
+    @Test func movingPastTheRightEdgeAddsAColumn() throws {
+        let moved = try #require(today.moving("calendar", toColumn: 3, row: 0))
+        #expect(moved.grid == HomeSize(columns: 4, rows: 2))
+        #expect(moved.box("calendar") == box(3, 0, .small) && moved.box("convert") == box(2, 0, .tall))
+        #expect(moved.isValid(sizes: sizes))
+        // Onto the new column and down past the bottom: both.
+        let both = try #require(today.moving("claudeAgents", toColumn: 3, row: 2))
+        #expect(both.grid == HomeGrid.maximum)
+        // Past the maximum: refused.
+        #expect(moved.moving("calendar", toColumn: 4, row: 0) == nil)
+        #expect(both.moving("claudeAgents", toColumn: 3, row: 3) == nil)
+    }
+
+    @Test func movingPastTheBottomEdgeAddsARow() throws {
+        let moved = try #require(today.moving("convert", toColumn: 2, row: 1))
+        #expect(moved.grid == HomeSize(columns: 3, rows: 3))
+        #expect(moved.box("convert") == box(2, 1, .tall))
+        // A move inside the grid keeps its size.
+        #expect(try #require(today.moving("calendar", toColumn: 0, row: 1)).grid == HomeGrid.standard)
+    }
+
+    @Test func aGrownGridHasRoomForMore() throws {
+        let grown = try #require(today.moving("convert", toColumn: 3, row: 0))
+        #expect(grown.firstFreeSpot(for: [.tall]) == box(2, 0, .tall))
+        #expect(grown.resizing("convert", toward: .large, supported: [.tall, .large]) == grown, "the last column is the edge")
+        let resized = try #require(grown.removing("nowPlaying").resizing("calendar", toward: .wide, supported: [.small, .wide]))
+        #expect(resized.box("calendar") == box(0, 0, .wide))
+    }
+
+    @Test func emptyColumnsAndRowsAreTrimmedDownToThreeByTwo() {
+        // A column left empty at the right goes.
+        let wide = HomeArrangement(boxes: [("calendar", box(0, 0, .small))], grid: HomeSize(columns: 4, rows: 3))
+        #expect(wide.trimmed() == HomeArrangement(boxes: [("calendar", box(0, 0, .small))]))
+        // One left empty inside closes up: the boxes past it move back.
+        let gap = HomeArrangement(
+            boxes: [("calendar", box(0, 0, .small)), ("convert", box(2, 0, .tall)), ("nowPlaying", box(3, 0, .tall))],
+            tabs: ["shelf"], grid: HomeSize(columns: 4, rows: 2)
+        )
+        let closed = gap.trimmed()
+        #expect(closed.grid == HomeGrid.standard)
+        #expect(closed.box("calendar") == box(0, 0, .small) && closed.box("convert") == box(1, 0, .tall)
+            && closed.box("nowPlaying") == box(2, 0, .tall) && closed.entry("shelf")?.box == nil)
+        // A row too.
+        let tall = HomeArrangement(boxes: [("calendar", box(0, 2, .small))], grid: HomeSize(columns: 3, rows: 3))
+        #expect(tall.trimmed().box("calendar") == box(0, 1, .small) && tall.trimmed().grid == HomeGrid.standard)
+        // The standard grid keeps its gaps, and a full grown grid stays.
+        #expect(HomeArrangement(boxes: [("convert", box(2, 0, .tall))]).trimmed().box("convert") == box(2, 0, .tall))
+        let full = HomeArrangement(boxes: [("phones", box(0, 0, .large)), ("convert", box(2, 0, .tall)), ("nowPlaying", box(3, 0, .tall))],
+                                   grid: HomeSize(columns: 4, rows: 2))
+        #expect(full.trimmed() == full)
+    }
+
+    @Test func theGridIsKeptWhenResolvingAndSaving() {
+        let grown = HomeArrangement(boxes: [("calendar", box(3, 0, .small))], grid: HomeSize(columns: 4, rows: 2))
+        let resolved = grown.resolved(for: [HomeArrangement.Module(id: "calendar", sizes: [.small])])
+        #expect(resolved.grid == grown.grid && resolved.box("calendar") == box(3, 0, .small))
+        // A module that is off keeps its entry, but not a box the trimmed grid no longer has.
+        let stored = HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("shelf", box(3, 1, .small))], grid: HomeSize(columns: 4, rows: 2))
+        let saved = HomeArrangement(boxes: [("calendar", box(0, 0, .small))]).keeping(othersFrom: stored)
+        #expect(saved.grid == HomeGrid.standard && saved.entry("shelf") != nil && saved.box("shelf") == nil)
+    }
+
+    @Test func theGrownPanelGrowsByWholeCells() {
+        #expect(PanelLayout.expandedSize(for: .full) == PanelLayout.expandedSize)
+        #expect(PanelLayout.pageSize(for: .full) == PanelLayout.pageSize)
+        #expect(PanelLayout.expandedSize(for: HomeGrid.maximum) == CGSize(width: 680 + 220, height: 204 + 97))
+        #expect(HomeGrid.frame(for: box(3, 2, .small)) == CGRect(x: 661, y: 194, width: 210, height: 87))
+        // A drag may reach as far as the grid it is given.
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 661, y: 0), size: .small) == (2, 0))
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 661, y: 194), size: .small, grid: HomeGrid.maximum) == (3, 2))
     }
 }

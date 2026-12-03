@@ -3,8 +3,14 @@ import SwiftUI
 
 /// Home while it is being arranged: every box, with "–" to take it off Home and a handle to resize it; dragging a box
 /// moves it. Free cells are outlined. The cards' own controls are off. Every change is stored at once.
+///
+/// A box dragged past the right or bottom edge lights a strip along it, and dropping it there adds a column or row
+/// (up to `HomeGrid.maximum`); the panel grows to it after the drop, not during the drag, which would move the grid
+/// under the pointer as the panel re-centres on the notch.
 struct HomeEditView: View {
     let model: NotchViewModel
+    /// The grid the page is sized for.
+    let grid: HomeSize
     /// The box being moved or resized, and how far the pointer has gone.
     @State private var gesture: EditGesture?
     /// The box whose "–" was pressed: it asks "Own tab" or "Off".
@@ -12,9 +18,12 @@ struct HomeEditView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// - Parameter removing: a box already asking "Own tab" or "Off" (for snapshots).
-    init(model: NotchViewModel, removing: ModuleID? = nil) {
+    /// - Parameter dragging: a box already dragged this far (for snapshots).
+    init(model: NotchViewModel, grid: HomeSize = HomeGrid.standard, removing: ModuleID? = nil, dragging: (ModuleID, CGSize)? = nil) {
         self.model = model
+        self.grid = grid
         _removing = State(initialValue: removing)
+        _gesture = State(initialValue: dragging.map { EditGesture(id: $0.0, kind: .move, translation: $0.1) })
     }
 
     var body: some View {
@@ -28,7 +37,9 @@ struct HomeEditView: View {
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
             }
-            if let target = target(in: current) {
+            if let target = target(in: current), !target.isInBounds(current.grid) {
+                edgeStrip(adding: target, to: current.grid)
+            } else if let target = target(in: current) {
                 let frame = HomeGrid.frame(for: target)
                 RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                     .fill(Tokens.Colors.accentWash)
@@ -55,12 +66,29 @@ struct HomeEditView: View {
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
-        .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height, alignment: .topLeading)
+        .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
         .coordinateSpace(.named(Self.space))
         .motion(Motion.morph, value: current)
     }
 
     static let space = "home.edit"
+
+    /// Lit along the edge a dragged box has gone past: dropping it there adds the column or row beyond it. Drawn in
+    /// the panel's margin, outside the page.
+    @ViewBuilder private func edgeStrip(adding target: HomeBox, to current: HomeSize) -> some View {
+        let page = PanelLayout.pageSize(for: grid)
+        let thickness: CGFloat = 4
+        if target.columns.upperBound > current.columns {
+            Capsule().fill(Tokens.Colors.accent)
+                .frame(width: thickness, height: page.height)
+                .offset(x: page.width + (PanelLayout.contentInsets.trailing - thickness) / 2)
+        }
+        if target.rows.upperBound > current.rows {
+            Capsule().fill(Tokens.Colors.accent)
+                .frame(width: page.width, height: thickness)
+                .offset(y: page.height + (PanelLayout.contentInsets.bottom - thickness) / 2)
+        }
+    }
 
     private func box(_ card: HomeCard, in current: HomeArrangement) -> some View {
         let size = shownBox(card, in: current)
@@ -95,12 +123,14 @@ struct HomeEditView: View {
         return resized.box(card.id) ?? card.box
     }
 
-    /// Where a dragged box would land, outlined while it is allowed.
+    /// Where a dragged box would land, while it is allowed: in the grid, or one column or row past it.
     private func target(in current: HomeArrangement) -> HomeBox? {
         guard let gesture, gesture.kind == .move, let from = current.box(gesture.id) else { return nil }
         let origin = HomeGrid.frame(for: from).origin
+        let reach = HomeGrid.clamped(HomeSize(columns: current.grid.columns + 1, rows: current.grid.rows + 1))
         let cell = HomeGrid.snappedCell(
-            origin: CGPoint(x: origin.x + gesture.translation.width, y: origin.y + gesture.translation.height), size: from.size
+            origin: CGPoint(x: origin.x + gesture.translation.width, y: origin.y + gesture.translation.height),
+            size: from.size, grid: reach
         )
         guard current.moving(gesture.id, toColumn: cell.column, row: cell.row) != nil else { return nil }
         return HomeBox(column: cell.column, row: cell.row, size: from.size)
@@ -148,8 +178,8 @@ struct HomeEditView: View {
     /// The cells no box covers.
     static func freeCells(_ arrangement: HomeArrangement) -> [HomeBox] {
         let taken = arrangement.boxes.map(\.box)
-        return (0..<HomeGrid.rows).flatMap { row in
-            (0..<HomeGrid.columns).compactMap { column in
+        return (0..<arrangement.grid.rows).flatMap { row in
+            (0..<arrangement.grid.columns).compactMap { column in
                 let cell = HomeBox(column: column, row: row, size: .small)
                 return taken.contains { $0.overlaps(cell) } ? nil : cell
             }

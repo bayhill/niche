@@ -143,7 +143,7 @@ public enum PanelLayout {
         }
     }
 
-    /// One cell of Home's 3 × 2 grid (`HomeGrid`): the leading column's top card.
+    /// One cell of Home's grid (`HomeGrid`): the leading column's top card.
     public static var cellSize: CGSize { cardSize(for: .leadingTop) }
 
     /// Size of a Home box of `size` cells, gaps included: 1×1 is a leading card, 1×2 a center card, 2×2 the wide card.
@@ -160,6 +160,25 @@ public enum PanelLayout {
         CGSize(
             width: expandedSize.width - contentInsets.leading - contentInsets.trailing,
             height: expandedSize.height - contentInsets.top - contentInsets.bottom
+        )
+    }
+
+    /// Expanded panel content for Home with a grid of `grid` cells (`HomeArrangement.grid`): `expandedSize`, one cell
+    /// and one gap more for each column or row past 3 × 2.
+    public static func expandedSize(for grid: HomeSize) -> CGSize {
+        let page = pageSize(for: grid)
+        return CGSize(
+            width: page.width + contentInsets.leading + contentInsets.trailing,
+            height: page.height + contentInsets.top + contentInsets.bottom
+        )
+    }
+
+    /// The page Home draws its grid of `grid` cells in: `pageSize`, grown by whole cells.
+    public static func pageSize(for grid: HomeSize) -> CGSize {
+        let standard = HomeSize.full
+        return CGSize(
+            width: pageSize.width + CGFloat(grid.columns - standard.columns) * (cellSize.width + gap),
+            height: pageSize.height + CGFloat(grid.rows - standard.rows) * (cellSize.height + gap)
         )
     }
 }

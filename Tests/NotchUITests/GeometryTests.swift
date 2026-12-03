@@ -204,13 +204,24 @@ struct GeometryTests {
         #expect(NotchGeometry.isNearForDrop(CGPoint(x: centre.x, y: centre.y - 60), layout: NotchGeometry.layout(metrics: m, state: .closed)))
     }
 
+    @Test func theWindowHoldsHomeAtItsLargestGrid() {
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace] {
+            let l = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: HomeGrid.maximum)
+            #expect(l.grid == HomeGrid.maximum)
+            #expect(l.visibleRect.size == CGSize(width: 928, height: l.bandHeight + 301))
+            #expect(l.windowFrame.contains(l.visibleRect) && metrics.frame.contains(l.visibleRect))
+        }
+        // Only the expanded panel follows the grid.
+        #expect(NotchGeometry.layout(metrics: .mbp14Default, state: .drop, grid: HomeGrid.maximum).grid == HomeGrid.standard)
+    }
+
     @Test func dumpForTheDevMachine() {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
-        // Wide enough for both wings at the 320 pt cap while hovering (888 pt) plus overshoot.
-        #expect(l.windowFrame == CGRect(x: 420, y: 891, width: 960, height: 278))
+        // Wide and tall enough for Home at its largest grid (928 × 339 pt) plus overshoot; the open panel stays 708 pt.
+        #expect(l.windowFrame == CGRect(x: 400, y: 794, width: 1000, height: 375))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 126, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 146, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 
@@ -489,7 +500,10 @@ struct WingAndHoverTests {
     @Test func devMachineWindowForTheNewCap() {
         let l = NotchGeometry.layout(metrics: m, state: .closed)
         let widestHover = 220 + 2 * PanelLayout.wingMaxWidth + PanelLayout.hoverGrowth.width + 2 * Tokens.Radius.notchClosedTop
-        #expect(l.windowFrame.width == widestHover + 2 * NotchGeometry.windowMargin)
+        // Home at its largest grid is wider still than both wings at the cap.
+        let widestHome = PanelLayout.expandedSize(for: HomeGrid.maximum).width + 2 * Tokens.Radius.notchOpenTop
+        #expect(widestHome > widestHover)
+        #expect(l.windowFrame.width == widestHome + 2 * NotchGeometry.windowMargin)
         #expect(l.windowFrame.midX == notch.midX)
         #expect(l.windowFrame.maxY == 1169)
     }
