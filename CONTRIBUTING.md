@@ -38,8 +38,16 @@ wrong or missing something, change it there, deliberately, rather than working a
    button styles, the spinner, the progress bar, symbol effects), so module code never styles a control itself. No
    literal colours, fonts, corner radii, materials or animation curves in module code, and no private copy of a kit
    component.
-   Text follows the content rules: sentence case, no "you" or "we", no exclamation marks, and an empty state names
-   the next action.
+   Text follows the content rules, written the way Apple writes for macOS:
+   - Buttons and menu items in title case ("Turn On", "Open System Settings", "Remove from Home"); headers, titles,
+     messages and captions in sentence case.
+   - "You" where it reads naturally; never "we". No exclamation marks.
+   - Each feature by its own name; a card on Home is a "widget". "Module" and "box" are code words and never appear
+     in the UI.
+   - "Turn on" and "Turn off", not switch, enable or show. "Allow" for permissions, "Remove" for taking away,
+     "Copied" to confirm. "Open System Settings" opens macOS's, "Open Niche Settings" ours.
+   - Every state before content is a `StatePrompt`: its title names the next action where there is one, else the
+     state; one sentence of message; at most one button, never "Try Again".
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
 3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets `PanelLayout.pageSize`.
@@ -57,7 +65,8 @@ wrong or missing something, change it there, deliberately, rather than working a
      (used by `--fixtures`, the playground and screenshots), plus
    - an initializer taking its dependencies (clock, file roots, process runner, data source protocols) for tests.
    `start` logs `context.log.notice("started")` when ready. `start` must not trigger a system permission prompt unless
-   `context.mayPrompt` is true. Settings keys are `SettingsKey("<moduleID>.<name>", default:)`.
+   `context.mayPrompt` is true, which it is when the module was just turned on in Settings. Settings keys are
+   `SettingsKey("<moduleID>.<name>", default:)`.
 5. **Hero element.** Put `.notchHero(id)` on the one element the module's live-activity glyph should morph into.
 6. **Swift 6 concurrency, explicit.** No default actor isolation is configured: annotate UI and module types
    `@MainActor`; keep parsing, reducers and engines `nonisolated` and `Sendable`. No `@unchecked Sendable` or

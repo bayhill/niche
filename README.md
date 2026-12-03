@@ -7,26 +7,26 @@ Glass.
 - **Convert** — PNG, JPEG, HEIC and more to WebP (libwebp), with quality, lossless, max-edge and metadata options.
   Originals are never modified and existing files are never overwritten.
 - **Shelf** — hold file references in the notch and drag them out later.
-- **Clipboard** — recent text, links, images and colours. Off until switched on; kept in memory only.
+- **Clipboard** — recent text, links, images and colours. Off until turned on in Settings; kept in memory only.
 - **Now Playing** — title, artist, artwork and transport, also beside the closed notch.
-- **Next meeting** — from the calendars macOS knows about, with a Join button for Teams, Meet, Zoom and Webex links.
+- **Calendar** — the next meeting, from the calendars macOS knows about, with a Join button for Teams, Meet, Zoom and Webex links.
   Five minutes before a meeting the notch grows and says so, until it is answered (the lead time is a setting, as is off).
-  Calls nudge two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
+  For a call the reminder comes two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
 - **Claude Code sessions** — which sessions are running and which one is waiting. Read from Claude Code's own
   session files; alerts beside the notch are a separate opt-in.
 - **Screenshots** — the last day's screenshots as they are taken: drag one out, convert it to WebP or put it on the
-  shelf. Off until switched on; read from the folder macOS saves them in, never moved or deleted.
+  Shelf. Off until turned on in Settings; read from the folder macOS saves them in, never moved or deleted.
 - **Colour** — pick any pixel on screen and copy it as hex, rgb, oklch or Display P3, with a contrast check between two picks.
 - **Dev servers** — the local servers listening on this Mac: open one in the browser, copy its address or stop it.
-  Off until switched on in Settings.
+  Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
-  GitHub CLI that is already signed in. Off until switched on in Settings.
+  GitHub CLI that is already signed in. Off until turned on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
   build-watch plugin for Claude Code (a separate plugin, not part of this repository), also each session's build
   progress, Ask Claude to fix it, and starting a dev server for a session. A tab of its own, or a
-  box on Home. Off until switched on in Settings.
+  widget on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -52,38 +52,42 @@ with the name above. The app is signed with the hardened runtime either way.
 
 ## Using it
 
+- **The first time Niche opens**, the notch opens on its own with a welcome card: three tips and Continue. Home
+  starts with three widgets side by side, Calendar, Now Playing and Claude; on a Mac without Claude Code (no
+  `~/.claude` folder) Convert takes Claude's place. Nothing is turned on that was off.
 - **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General). It
   closes a moment after the pointer leaves it, whatever was clicked inside, but stays while Home is arranged, a
   button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
-- **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
-- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are switched on under Settings › General › Modules,
-  their one switch. Any module can be switched off in the same list.
+- **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
+  has a page there, with its one on/off switch at the top.
+- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are off until turned on at the top of their page
+  in Settings. Any feature can be turned off the same way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
-  Drag a box to move it (boxes it lands on move into the cells it left), drag its corner to resize it, press "–" to
-  take it off Home (it keeps its tab), and "+" in the band to add any module that is not on Home: room is
-  made for it, in a free cell, a new column or row, or by shrinking the other boxes. The quiet "+" just past the
+  Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
+  to remove it from Home (it keeps its tab), and "+" in the band to add any feature that is not on Home: room is
+  made for it, in a free cell, a new column or row, or by shrinking the other widgets. The quiet "+" just past the
   grid's left, right or bottom edge adds an empty column there or a row below, up to four columns and three rows;
-  the panel grows to that side, so the boxes stay put. Every change is kept at once; Done or Escape ends arranging, a
+  the panel grows to that side, so the widgets stay put. Every change is kept at once; Done or Escape ends arranging, a
   column or row left empty is removed, and the panel goes back under the notch.
-  Every module that is switched on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
-  module can go on Home, at a small size or larger, and double-clicking a box selects its module's tab. Only
-  switching a module off (Settings › General › Modules) takes its tab away, and its box with it.
+  Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
+  feature can go on Home as a widget, at a small size or larger, and double-clicking a widget selects its tab. Only
+  turning a feature off in Settings takes its tab away, and its widget with it.
   Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
 - **Test devices** has a tab of its own, and can also go on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
-- **Launch at login** is off until it is switched on in Settings › General.
+- **Launch at login** is off until it is turned on in Settings › General.
 
 ## What macOS asks for, and why
 
 | Permission | Asked when | Used for |
 |---|---|---|
-| Calendar (full access) | Next meeting is connected | Reading the next event and its meeting link |
+| Calendar (full access) | Calendar is connected | Reading the next event and its meeting link |
 | Automation of Spotify or Music | Now Playing falls back to AppleScript | Asking the player what is playing |
 | Automation of Terminal or iTerm | Its button under Settings › Claude › Opening a session is pressed | Bringing forward the window and tab that run a Claude Code session |
-| Desktop, Documents or Downloads folder | Screenshots is switched on, or a file there is converted | Listing recent screenshots; writing the WebP next to the original |
-| Pasting from other apps | Clipboard is switched on | Reading what was copied |
+| Desktop, Documents or Downloads folder | Screenshots is turned on, or a file there is converted | Listing recent screenshots; writing the WebP next to the original |
+| Pasting from other apps | Clipboard is turned on | Reading what was copied |
 
 None is needed for converting images dropped from a folder Niche can already read.
 
@@ -121,7 +125,7 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 Niche has no telemetry and no accounts. It makes two kinds of network request, both optional: when Now Playing
 falls back to AppleScript for Spotify, it downloads the album artwork from the address Spotify reports (over https,
 without keeping a copy on disk); and when
-Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings.
+Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings.
 
 What it reads:
 
@@ -129,7 +133,8 @@ What it reads:
   password manager, and is never written to disk.
 - **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running, and the
   automatic session title from each session's transcript under `~/.claude/projects` (only the title line; nothing
-  else in the transcript is kept). The module is on by default; switch it off under Settings › General › Modules.
+  else in the transcript is kept). Claude is on by default; turn it off at the top of its page in Settings. At first
+  launch Niche also checks whether `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
   tool input or tool output; a session title, which Claude Code may derive from the prompt, is one of them), and the
@@ -162,11 +167,11 @@ What it changes on the Mac:
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS
   refuses a login item for a locally signed app.
-- A global hotkey, ⌃⌥N, which can be switched off in Settings › General.
+- A global hotkey, ⌃⌥N, which can be turned off in Settings › General.
 
 ## Uninstalling
 
-1. Switch off Claude Code alerts in Settings if they were on (this removes the plugin from Claude Code), and launch
+1. Turn off Claude Code alerts in Settings if they were on (this removes the plugin from Claude Code), and launch
    at login.
 2. Quit Niche and delete `~/Applications/Niche.app`.
 3. Delete `~/Library/Application Support/Niche`, `~/Library/Caches/Niche` and, if it exists,
