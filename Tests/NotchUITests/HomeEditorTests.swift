@@ -68,7 +68,7 @@ struct HomeEditorTests {
             )
             try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: name))
         }
-        let margins = PanelLayout.arrangingMargins(for: HomeGrid.standard)
+        let margins = PanelLayout.arrangingMargins
         let editor = CGSize(width: PanelLayout.pageSize.width + 2 * margins.width, height: PanelLayout.pageSize.height + margins.height)
         try write("home-edit.png")
         try ViewSnapshot.write(
@@ -110,8 +110,13 @@ struct HomeEditorTests {
                 (.calendar, box(0, 2, .banner)),
             ], grid: HomeSize(columns: 3, rows: 3))),
         ] {
-            for arranging in [false, true] {
-                let layout = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: arrangement.grid, arranging: arranging)
+            // Arranged, also grown by a column at the right: off-centre, the band's gap still over the notch.
+            let grownRight = arrangement.grid.columns > HomeGrid.standard.columns ? NotchGeometry.maxArrangingOffset : 0
+            for (arranging, offset) in [(false, 0), (true, 0), (true, grownRight)] where !(offset != 0 && grownRight == 0) {
+                let layout = NotchGeometry.layout(
+                    metrics: metrics, state: .expanded, grid: arrangement.grid, arranging: arranging, offset: offset
+                )
+                #expect(layout.visibleRect.contains(layout.homeGridRect))
                 #expect(layout.windowFrame.contains(layout.visibleRect))
                 let model = NotchViewModel(layout: layout)
                 model.modules = modules
@@ -125,9 +130,10 @@ struct HomeEditorTests {
                 )
                 let view = ExpandedView(
                     model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid,
-                    arranging: arranging
+                    arranging: arranging, notchOffset: layout.notchOffsetInShape
                 )
-                try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)\(arranging ? "-edit" : "").png"))
+                let suffix = arranging ? (offset == 0 ? "-edit" : "-edit-grown-right") : ""
+                try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: "home-grid-\(name)\(suffix).png"))
             }
         }
     }
@@ -147,8 +153,6 @@ struct HomeEditorTests {
                 size: size, to: Self.dir.appending(path: "home-edit-plus-\(name).png")
             )
         }
-        #expect(PanelLayout.arrangingMargins(for: HomeGrid.maximum) == .zero)
-        #expect(PanelLayout.arrangingMargins(for: HomeSize(columns: 4, rows: 2)) == CGSize(width: 0, height: 32))
-        #expect(PanelLayout.arrangingMargins(for: HomeGrid.standard) == CGSize(width: 32, height: 32))
+        #expect(PanelLayout.arrangingMargins == CGSize(width: 32, height: 32))
     }
 }

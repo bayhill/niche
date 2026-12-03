@@ -173,22 +173,16 @@ public enum PanelLayout {
         )
     }
 
-    /// Room around Home's grid while it is arranged, for the "+" that adds a column (on both sides, so the grid stays
-    /// centred under the notch) or a row (below it). None for a column or row the grid is already at the most of.
-    public static func arrangingMargins(for grid: HomeSize) -> CGSize {
-        let room: CGFloat = 32
-        return CGSize(
-            width: grid.columns < HomeGrid.maximum.columns ? room : 0, height: grid.rows < HomeGrid.maximum.rows ? room : 0
-        )
-    }
+    /// Room around Home's grid while it is arranged: on each side and below, for the "+" that adds a column or a
+    /// row. The same at every grid size, so the grid does not move when the last column or row is added and its "+"
+    /// goes.
+    public static let arrangingMargins = CGSize(width: 32, height: 32)
 
-    /// Expanded panel content for Home with a grid of `grid` cells, with the room `arrangingMargins(for:)` gives it
-    /// while it is arranged.
+    /// Expanded panel content for Home with a grid of `grid` cells, with `arrangingMargins` while it is arranged.
     public static func expandedSize(for grid: HomeSize, arranging: Bool) -> CGSize {
         let size = expandedSize(for: grid)
         guard arranging else { return size }
-        let margins = arrangingMargins(for: grid)
-        return CGSize(width: size.width + 2 * margins.width, height: size.height + margins.height)
+        return CGSize(width: size.width + 2 * arrangingMargins.width, height: size.height + arrangingMargins.height)
     }
 
     /// The page Home draws its grid of `grid` cells in: `pageSize`, grown by whole cells.

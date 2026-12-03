@@ -5,11 +5,14 @@ import SwiftUI
 /// moves it. Free cells are outlined. The cards' own controls are off. Every change is stored at once.
 ///
 /// Past the grid's right and bottom edges, in the room the panel makes while arranging, a "+" shows while the pointer
-/// is there: it adds an empty column or row (up to `HomeGrid.maximum`), which stays until arranging ends.
+/// is there: it adds an empty column or row (up to `HomeGrid.maximum`), which stays until arranging ends. A column
+/// grows the panel to its own side, so the boxes stay under the pointer.
 struct HomeEditView: View {
     let model: NotchViewModel
     /// The grid the page is sized for.
     let grid: HomeSize
+    /// The room around the grid the panel made for the "+" buttons (`PanelLayout.arrangingMargins`), or none.
+    let margins: CGSize
     /// The box being moved or resized, and how far the pointer has gone.
     @State private var gesture: EditGesture?
     /// The box whose "–" was pressed: it asks "Own tab" or "Off".
@@ -20,9 +23,13 @@ struct HomeEditView: View {
     private let showsAddButtons: Bool
 
     /// - Parameter removing: a box already asking "Own tab" or "Off" (for snapshots).
-    init(model: NotchViewModel, grid: HomeSize = HomeGrid.standard, removing: ModuleID? = nil, showsAddButtons: Bool = false) {
+    init(
+        model: NotchViewModel, grid: HomeSize = HomeGrid.standard, margins: CGSize = PanelLayout.arrangingMargins,
+        removing: ModuleID? = nil, showsAddButtons: Bool = false
+    ) {
         self.model = model
         self.grid = grid
+        self.margins = margins
         self.showsAddButtons = showsAddButtons
         _removing = State(initialValue: removing)
     }
@@ -72,7 +79,7 @@ struct HomeEditView: View {
         .padding(.bottom, margins.height)
         .overlay(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
-                AddEdge(label: "Add a column", shown: showsAddButtons) { add(wider) }
+                AddEdge(label: "Add a column", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
             }
         }
@@ -87,12 +94,16 @@ struct HomeEditView: View {
     static let space = "home.edit"
 
     private var page: CGSize { PanelLayout.pageSize(for: grid) }
-    private var margins: CGSize { PanelLayout.arrangingMargins(for: grid) }
-
     private func add(_ grown: HomeArrangement) {
         Haptics.tick()
         removing = nil
         model.onArrange(grown)
+    }
+
+    private func addColumn(_ grown: HomeArrangement, leading: Bool) {
+        Haptics.tick()
+        removing = nil
+        model.onAddColumn(grown, leading)
     }
 
     private func box(_ card: HomeCard, in current: HomeArrangement) -> some View {

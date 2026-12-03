@@ -34,6 +34,8 @@ final class NotchViewModel {
     @ObservationIgnored var onEditHome: (Bool) -> Void = { _ in }
     /// An edit of Home, already applied to `editable`: the controller stores it.
     @ObservationIgnored var onArrange: (HomeArrangement) -> Void = { _ in }
+    /// A column added while arranging, and whether at the leading side: the panel grows to that side.
+    @ObservationIgnored var onAddColumn: (HomeArrangement, Bool) -> Void = { _, _ in }
     /// "Off" for a box taken off Home: switch the module off.
     @ObservationIgnored var onSwitchOff: (ModuleID) -> Void = { _ in }
     @ObservationIgnored var onNudgeAction: (Nudge) -> Void = { _ in }
@@ -203,7 +205,8 @@ private struct NotchContentView: View {
                     bodyWidth: NotchGeometry.bodyWidth(
                         .expanded, notch: notch, hasActivity: true, grid: layout.grid, arranging: layout.arranging
                     ),
-                    bandHeight: layout.bandHeight, grid: layout.grid, arranging: layout.arranging
+                    bandHeight: layout.bandHeight, grid: layout.grid, arranging: layout.arranging,
+                    notchOffset: layout.notchOffsetInShape
                 )
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
@@ -428,14 +431,16 @@ struct ExpandedView: View {
     let grid: HomeSize
     /// Home is being arranged: room around the grid for its "+" buttons (`NotchLayout.arranging`).
     var arranging = false
+    /// How far right of the body's centre the notch is (`NotchLayout.notchOffsetInShape`).
+    var notchOffset: CGFloat = 0
 
     var body: some View {
         let page = PanelLayout.pageSize(for: grid)
-        let margins = arranging ? PanelLayout.arrangingMargins(for: grid) : .zero
+        let margins = arranging ? PanelLayout.arrangingMargins : .zero
         VStack(spacing: 0) {
-            BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth)
+            BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth, notchOffset: notchOffset)
                 .frame(height: bandHeight)
-            PageContainer(model: model, grid: grid)
+            PageContainer(model: model, grid: grid, margins: margins)
                 .frame(width: page.width + 2 * margins.width, height: page.height + margins.height)
                 .padding(PanelLayout.contentInsets)
         }
@@ -447,6 +452,8 @@ private struct BandView: View {
     let model: NotchViewModel
     let notchWidth: CGFloat
     let bodyWidth: CGFloat
+    /// How far right of the body's centre the notch is: non-zero while the arranged panel sits off-centre.
+    var notchOffset: CGFloat = 0
     @Namespace private var selection
 
     var body: some View {
@@ -457,20 +464,20 @@ private struct BandView: View {
         let leading = Array(pages.prefix(leadingCount))
         let trailing = Array(pages.dropFirst(leadingCount))
         if model.editing {
-            editing(side: side)
+            editing(leading: max(0, side + notchOffset), trailing: max(0, side - notchOffset))
         } else {
             browsing(side: side, pages: pages, leading: leading, trailing: trailing)
         }
     }
 
     /// While Home is edited: what to do on the leading side; "+" and Done on the trailing side.
-    private func editing(side: CGFloat) -> some View {
+    private func editing(leading: CGFloat, trailing: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text("Drag to move, corner to resize")
                 .notchStyle(.caption)
                 .lineLimit(1)
                 .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
-                .frame(width: side, alignment: .leading)
+                .frame(width: leading, alignment: .leading)
                 .motionAppear(0)
             Color.clear.frame(width: notchWidth)
             HStack(spacing: BandLayout.spacing) {
@@ -484,7 +491,7 @@ private struct BandView: View {
                     .motionAppear(2)
             }
             .padding(.trailing, PanelLayout.contentInsets.trailing)
-            .frame(width: side)
+            .frame(width: trailing)
         }
     }
 
@@ -557,6 +564,8 @@ private struct BandButton: View {
 private struct PageContainer: View {
     let model: NotchViewModel
     let grid: HomeSize
+    /// The room around the grid while arranging (zero otherwise), which the editor's "+" buttons live in.
+    var margins: CGSize = .zero
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -568,7 +577,7 @@ private struct PageContainer: View {
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else if model.editing {
-                HomeEditView(model: model, grid: grid)
+                HomeEditView(model: model, grid: grid, margins: margins)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
                 HomeView(modules: model.modules, arrangement: model.arrangement, grid: grid, onOpen: model.onSelectPage)
