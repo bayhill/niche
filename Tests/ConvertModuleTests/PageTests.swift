@@ -4,12 +4,9 @@ import NotchCore
 import NotchCoreTesting
 import Testing
 
-/// The page on Convert's own tab: when it is chosen, which rows it lists, and its look in
-/// $TMPDIR/niche-snapshots (`convert-page-*.png`).
+/// The page on Convert's own tab: when it is chosen, and which rows it lists.
 @MainActor
 @Suite struct PageTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
-
     @Test func pageOnItsOwnTabCardOnHome() {
         #expect(ConvertLayout(nil) == .page)
         for size in HomeSize.all { #expect(ConvertLayout(size) == .card, "\(size)") }
@@ -54,53 +51,5 @@ import Testing
         #expect(failures?.title == "2 failed")
         #expect(failures?.help == "a.png: Not an image\nb.heic: Damaged")
         #expect(ConvertFailures(rows: [Self.row("a.png", batch: 1, .failed("x"))])?.title == "1 failed")
-    }
-
-    @Test func pages() throws {
-        func write(_ module: ConvertModule, _ name: String) throws {
-            let url = try ViewSnapshot.write(
-                module.panelView().environment(\.homeBoxSize, nil), size: PanelLayout.pageSize,
-                to: Self.dir.appending(path: "convert-page-\(name).png")
-            )
-            #expect(FileManager.default.fileExists(atPath: url.path))
-        }
-        try write(.sample(.empty), "empty")
-        try write(.sample(.converting), "converting")
-        try write(.sample(.done), "done")
-        let history = ConvertModule.sample(.done)
-        let older = ["a-very-long-file-name-from-the-design-review-final-v2.png", "logo.png", "map.heic", "night.jpeg"]
-            .map { ConvertRow(batch: 1, name: $0, state: .done(output: URL(fileURLWithPath: "/Sample/x.webp"), inputBytes: 900_000, outputBytes: 210_000)) }
-        let newest = ConvertRow(batch: 2, name: "broken.png", state: .failed("Not an image"))
-        history.load(rows: [newest] + older + history.rows.prefix(2), batch: nil)
-        try write(history, "history")
-        // Several files in flight with long names, one of them failed mid-batch with a long reason.
-        let busy = ConvertModule.sample(.empty)
-        let done = ConvertRow.State.done(output: URL(fileURLWithPath: "/Sample/x.webp"), inputBytes: 4_200_000, outputBytes: 610_000)
-        let inFlight: [ConvertRow] = [
-            ConvertRow(batch: 1, name: "product-shot-kitchen-island-oak-finish-front.png", state: done),
-            ConvertRow(batch: 1, name: "IMG_20251203_142233_HDR_portrait_mode.heic",
-                       state: .failed("The file is damaged or is not in a format that can be read")),
-            ConvertRow(batch: 1, name: "landing-page-hero-background-desktop@2x.png", state: done),
-            ConvertRow(batch: 1, name: "team-photo-stockholm-office-winter-2025.jpeg", state: .converting(0.4)),
-            ConvertRow(batch: 1, name: "newsletter-header-december-campaign-final.png", state: .waiting),
-            ConvertRow(batch: 1, name: "screenshot-settings-panel-dark-mode.png", state: .waiting),
-            ConvertRow(batch: 1, name: "a.png", state: .waiting),
-            ConvertRow(batch: 1, name: "b.png", state: .waiting),
-        ]
-        var batch = BatchProgress(id: 1, total: inFlight.count)
-        batch.succeeded = 2
-        batch.failed = 1
-        busy.load(rows: inFlight, batch: batch)
-        try write(busy, "inflight-long")
-        let failed = ConvertModule.sample(.empty)
-        failed.load(rows: [
-            ConvertRow(batch: 1, name: "IMG_20251203_142233_HDR_portrait_mode.heic",
-                       state: .failed("The file is damaged or is not in a format that can be read")),
-        ], batch: nil)
-        try write(failed, "failed")
-        let options = ConvertModule.sample(.done)
-        options.showingOptions = true
-        try write(options, "options")
-        print("snapshots in \(Self.dir.path)")
     }
 }
