@@ -468,11 +468,11 @@ private struct BandView: View {
         }
     }
 
-    /// While Home is edited: what to do on the leading side; "+" and Done on the trailing side.
+    /// While Home is edited: the mode's name on the leading side; "+" and Done, both glass, on the trailing side.
     private func editing(leading: CGFloat, trailing: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("Drag to move, corner to resize")
-                .notchStyle(.caption)
+            Text("Arrange Home")
+                .notchStyle(.title)
                 .lineLimit(1)
                 .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
                 .frame(width: leading, alignment: .leading)
@@ -480,9 +480,12 @@ private struct BandView: View {
             Color.clear.frame(width: notchWidth)
             HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
-                BandButton(symbol: "plus", label: "Add to Home", selected: model.addingToHome, selection: selection) {
+                GlassIconButton(
+                    "plus", label: "Add to Home", size: BandLayout.iconSize, tint: model.addingToHome ? .accent : .primary
+                ) {
                     Motion.animate(Motion.morph) { model.addingToHome.toggle() }
                 }
+                .accessibilityAddTraits(model.addingToHome ? .isSelected : [])
                 .motionAppear(1)
                 GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
                     .fixedSize()
@@ -564,6 +567,8 @@ private struct PageContainer: View {
     let grid: HomeSize
     /// The room around the grid while arranging (zero otherwise), which the editor's "+" buttons live in.
     var margins: CGSize = .zero
+    /// Home is back from being arranged: its boxes are already in view, so they do not arrive again one by one.
+    @State private var settlesFromArranging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -574,14 +579,27 @@ private struct PageContainer: View {
                     .motionAppear(1)
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
-            } else if model.editing {
-                HomeEditView(model: model, grid: grid, margins: margins)
-                    .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                HomeView(modules: model.modules, arrangement: model.arrangement, grid: grid, onOpen: model.onSelectPage)
-                    .transition(.notchContent(reduceMotion: reduceMotion))
+                // Home and its arranging cross-fade inside one container, around boxes that stay put; the container
+                // is what arrives and leaves with a tab. Centred on each other: the arranging view has the same room
+                // on both sides, so the two grids coincide whichever sets the width.
+                ZStack(alignment: .top) {
+                    if model.editing {
+                        HomeEditView(model: model, grid: grid, margins: margins)
+                            .transition(ArrangeTransition())
+                    } else {
+                        HomeView(
+                            modules: model.modules, arrangement: model.arrangement, grid: grid,
+                            arrives: !settlesFromArranging, onOpen: model.onSelectPage
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
+        .onChange(of: model.editing) { _, editing in if editing { settlesFromArranging = true } }
+        .onChange(of: model.page) { settlesFromArranging = false }
     }
 }
 
@@ -590,6 +608,8 @@ struct HomeView: View {
     let arrangement: HomeArrangement?
     /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
     var grid: HomeSize = HomeGrid.standard
+    /// The boxes arrive one by one (`motionAppear`); false when Home only fades back in from being arranged.
+    var arrives = true
     /// Selects a module's tab, which it always has: a double click on its box, anywhere its own controls do not take
     /// the click.
     var onOpen: (ModuleID) -> Void = { _ in }
@@ -638,8 +658,17 @@ struct HomeView: View {
             .contentShape(.rect)
             .onTapGesture(count: 2) { onOpen(module.id) }
             .accessibilityAction(named: "Open \(module.title)") { onOpen(module.id) }
-            .motionAppear(index + 1)
+            .modifier(Arrival(index: index + 1, arrives: arrives))
             .offset(x: frame.minX, y: frame.minY)
+    }
+
+    /// `motionAppear`, or nothing when the box is already in view.
+    private struct Arrival: ViewModifier {
+        let index: Int
+        let arrives: Bool
+        func body(content: Content) -> some View {
+            if arrives { content.motionAppear(index) } else { content }
+        }
     }
 
     /// Every module that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.

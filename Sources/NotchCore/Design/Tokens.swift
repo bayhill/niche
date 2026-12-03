@@ -67,6 +67,8 @@ public enum Tokens {
         /// The "–" on a box's top leading corner, and how far past the corner it sits.
         public static let badgeSize: CGFloat = 20
         public static let badgeOverhang: CGFloat = 5
+        /// The scale the "–" grows from as it arrives.
+        public static let badgeArrival: CGFloat = 0.5
         /// The resize grip (`ResizeGrip`): its hit area, how far outside the box's corner its arc runs, the arc's
         /// width, and how far it reaches along each straight edge.
         public static let gripSize: CGFloat = 30

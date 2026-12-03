@@ -1,12 +1,18 @@
 import NotchCore
 import SwiftUI
 
-/// Home while it is being arranged: every box, with "–" to take it off Home and a handle to resize it; dragging a box
-/// moves it. Free cells are outlined. The cards' own controls are off. Every change is stored at once.
+/// Home while it is being arranged: every box, a little smaller and hushed, with "–" on its top leading corner to
+/// take it off Home and a grip on its bottom trailing one to resize it; dragging a box moves it. The cells no box
+/// covers are faint placeholders. The cards' own controls are off. Every change is stored at once.
 ///
-/// Past the grid's left, right and bottom edges, in the room the panel makes while arranging, a "+" shows while the
-/// pointer is there: it adds an empty column there, or a row below (up to `HomeGrid.maximum`), which stays until
-/// arranging ends. A column grows the panel to its own side, so the boxes stay under the pointer.
+/// A box lifts under the pointer as it is pressed and follows it without delay. While it is moved the others are
+/// drawn where a drop would put them (`HomeArrangement.moving(_:draggedBy:)`, the same answer the drop uses), so
+/// they make way as the pointer goes, and a slot shows where the box lands. With Reduce Motion nothing makes way:
+/// the places a drop would change are outlined instead (`displayed`).
+///
+/// Past the grid's left, right and bottom edges, in the room the panel makes while arranging, a quiet "+" adds an
+/// empty column there, or a row below (up to `HomeGrid.maximum`), which stays until arranging ends. A column grows
+/// the panel to its own side, so the boxes stay under the pointer.
 struct HomeEditView: View {
     let model: NotchViewModel
     /// The grid the page is sized for.
@@ -15,11 +21,15 @@ struct HomeEditView: View {
     let margins: CGSize
     /// The box being moved or resized, and how far the pointer has gone.
     @State private var gesture: EditGesture?
+    /// The box last picked up: it stays above the others while it settles into its cell.
+    @State private var lastLifted: ModuleID?
     /// The tap on reaching a resize's smallest or largest size.
     @State private var stopFeedback = ResizeStopFeedback()
+    /// The tap as a moved box snaps to a new place.
+    @State private var snapFeedback: MoveSnapFeedback?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// Both "+" past the edges, shown without the pointer there (for snapshots).
+    /// Both "+" past the edges, shown in full without the pointer there (for snapshots).
     private let showsAddButtons: Bool
 
     init(
@@ -35,29 +45,29 @@ struct HomeEditView: View {
     var body: some View {
         let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
         let cards = PanelContent.homeCards(model.modules, arrangement: current, all: true)
+        let dropped = gesture?.dropped
+        let shown = Self.displayed(current, dropped: dropped, reduceMotion: reduceMotion)
         ZStack(alignment: .topLeading) {
-            ForEach(Self.freeCells(current), id: \.self) { cell in
-                let frame = HomeGrid.frame(for: cell)
-                RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                    .strokeBorder(Tokens.Colors.cardStroke, style: StrokeStyle(lineWidth: 1, dash: [4, 4]))
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX, y: frame.minY)
+            ZStack(alignment: .topLeading) {
+                ForEach(Self.freeCells(shown), id: \.self) { cell in
+                    Placeholder(frame: HomeGrid.frame(for: cell))
+                }
+                if reduceMotion {
+                    // Nothing makes way: where the dragged box lands, filled; where the boxes it moves go, outlined.
+                    ForEach(Self.changes(from: current, to: dropped), id: \.id) { item in
+                        MoveOutline(frame: HomeGrid.frame(for: item.box), landing: item.id == gesture?.id)
+                    }
+                } else if let id = gesture?.id, let landing = dropped?.box(id) {
+                    LandingSlot(frame: HomeGrid.frame(for: landing))
+                }
             }
-            // Where the dragged box lands, filled; where the boxes it moves go, outlined.
-            ForEach(moveTargets(in: current), id: \.id) { item in
-                let frame = HomeGrid.frame(for: item.box)
-                let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                shape.fill(item.id == gesture?.id ? Tokens.Colors.accentWash : .clear)
-                    .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: item.id == gesture?.id ? 1.5 : 1) }
-                    .frame(width: frame.width, height: frame.height)
-                    .offset(x: frame.minX, y: frame.minY)
-                    .motion(Motion.quick, value: item.box)
-            }
+            .motion(Motion.morph, value: shown)
+            .motion(Motion.morph, value: dropped)
             if let preview = resizePreview(in: current) {
                 ResizeTarget(preview: preview)
             }
             ForEach(cards) { card in
-                box(card, in: current)
+                box(card, at: shown.box(card.id) ?? card.box, in: current)
             }
             if model.addingToHome {
                 AddList(entries: PanelContent.addable(model.modules, to: current)) { id in
@@ -68,6 +78,7 @@ struct HomeEditView: View {
                     return true
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .zIndex(Layer.list)
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
@@ -76,19 +87,20 @@ struct HomeEditView: View {
         .motion(Motion.morph, value: current)
         .padding(.horizontal, margins.width)
         .padding(.bottom, margins.height)
-        .overlay(alignment: .topLeading) {
+        // Behind the grid: a box's controls reach a little past its corners, and stay above the rooms' hover areas.
+        .background(alignment: .topLeading) {
             if margins.width > 0, let wider = current.addingColumnAtLeft() {
                 AddEdge(label: "Add a column on the left", shown: showsAddButtons) { addColumn(wider, leading: true) }
                     .frame(width: margins.width, height: page.height)
             }
         }
-        .overlay(alignment: .topTrailing) {
+        .background(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
                 AddEdge(label: "Add a column on the right", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
             }
         }
-        .overlay(alignment: .bottom) {
+        .background(alignment: .bottom) {
             if margins.height > 0, let taller = current.addingRow() {
                 AddEdge(label: "Add a row", shown: showsAddButtons) { add(taller) }
                     .frame(width: page.width, height: margins.height)
@@ -97,6 +109,26 @@ struct HomeEditView: View {
     }
 
     static let space = "home.edit"
+
+    /// What is above what: the box under the pointer, then the one settling into its cell, then the rest.
+    private enum Layer {
+        static let resting = 0.0
+        static let settling = 1.0
+        static let lifted = 2.0
+        static let list = 3.0
+    }
+
+    /// The arrangement the boxes are drawn in while one is moved: the one a drop would make now (`dropped`; `nil`
+    /// when nothing is moved or the place is refused), so the others make way as it goes. With Reduce Motion they
+    /// stay where they are until the drop.
+    static func displayed(_ current: HomeArrangement, dropped: HomeArrangement?, reduceMotion: Bool) -> HomeArrangement {
+        reduceMotion ? current : dropped ?? current
+    }
+
+    /// Every box `next` puts somewhere new: the moved one and the ones it moves, at their new places.
+    static func changes(from current: HomeArrangement, to next: HomeArrangement?) -> [(id: ModuleID, box: HomeBox)] {
+        next?.boxes.filter { current.box($0.id) != $0.box } ?? []
+    }
 
     private var page: CGSize { PanelLayout.pageSize(for: grid) }
     private func add(_ grown: HomeArrangement) {
@@ -109,27 +141,30 @@ struct HomeEditView: View {
         model.onAddColumn(grown, leading)
     }
 
-    private func box(_ card: HomeCard, in current: HomeArrangement) -> some View {
-        var frame = HomeGrid.frame(for: card.box)
+    /// One box, at `place`: its own, or where it makes way to while another is moved.
+    private func box(_ card: HomeCard, at place: HomeBox, in current: HomeArrangement) -> some View {
+        let lift = gesture?.id == card.id ? gesture?.kind : nil
+        // The box under the pointer stays at its own place plus the pointer's travel: only a drop puts it elsewhere.
+        var frame = HomeGrid.frame(for: lift == nil ? place : card.box)
         // Resizing: the box's corner follows the pointer; the snapped size shows behind it.
-        if let gesture, gesture.id == card.id, gesture.kind == .resize,
+        if lift == .resize, let gesture,
            let preview = current.resizePreview(card.id, dragging: gesture.translation, supported: card.module.homeSizes) {
             frame.size = preview.free
         }
-        let moving = gesture?.id == card.id && gesture?.kind == .move ? gesture?.translation ?? .zero : .zero
-        let active = gesture?.id == card.id
+        let travel = lift == .move ? gesture?.translation ?? .zero : .zero
         return EditableBox(
-            card: card, size: card.box.size, lifted: active,
+            card: card, size: card.box.size, lift: lift,
             onRemove: {
                 Haptics.tick()
                 model.onArrange(current.removing(card.id))
             },
-            resize: resizeGesture(card, in: current)
+            move: moveGesture(card, in: current), resize: resizeGesture(card, in: current)
         )
         .frame(width: frame.width, height: frame.height)
-        .offset(x: frame.minX + moving.width, y: frame.minY + moving.height)
-        .zIndex(active ? 1 : 0)
-        .gesture(moveGesture(card, in: current))
+        .offset(x: frame.minX + travel.width, y: frame.minY + travel.height)
+        // Springs a box that makes way, and never the pointer's travel: the lifted box's place does not change.
+        .motion(Motion.morph, value: lift == nil ? place : card.box)
+        .zIndex(lift != nil ? Layer.lifted : lastLifted == card.id ? Layer.settling : Layer.resting)
     }
 
     /// The resize in progress, if any: the box's free size and where it would snap.
@@ -138,24 +173,6 @@ struct HomeEditView: View {
               let module = model.modules.first(where: { $0.id == gesture.id })
         else { return nil }
         return current.resizePreview(gesture.id, dragging: gesture.translation, supported: module.homeSizes)
-    }
-
-    /// The arrangement a dragged box would make if let go now: `nil` when refused.
-    private func moved(in current: HomeArrangement) -> HomeArrangement? {
-        guard let gesture, gesture.kind == .move, let from = current.box(gesture.id) else { return nil }
-        let origin = HomeGrid.frame(for: from).origin
-        let cell = HomeGrid.snappedCell(
-            origin: CGPoint(x: origin.x + gesture.translation.width, y: origin.y + gesture.translation.height),
-            size: from.size, grid: current.grid
-        )
-        return current.moving(gesture.id, toColumn: cell.column, row: cell.row)
-    }
-
-    /// Before release, every box the drop would put somewhere new: the dragged one (by a move or a swap) and the
-    /// ones it moves, at their new places.
-    private func moveTargets(in current: HomeArrangement) -> [(id: ModuleID, box: HomeBox)] {
-        guard let moved = moved(in: current) else { return [] }
-        return moved.boxes.filter { current.box($0.id) != $0.box }
     }
 
     /// The arrangement after a resize released with the corner `translation` from where it was grabbed; `nil` when
@@ -167,25 +184,39 @@ struct HomeEditView: View {
         return current.resizing(card.id, toward: preview.target.size, supported: card.module.homeSizes)
     }
 
-    private func moveGesture(_ card: HomeCard, in current: HomeArrangement) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .named(Self.space))
-            .onChanged { value in
-                gesture = EditGesture(id: card.id, kind: .move, translation: value.translation)
-            }
-            .onEnded { value in
-                defer { Motion.animate(Motion.morph) { gesture = nil } }
-                if let moved = moved(in: current), moved != current {
-                    Haptics.tick()
-                    model.onArrange(moved)
+    /// From the press itself, so the box lifts under the pointer before it has moved.
+    private func moveGesture(_ card: HomeCard, in current: HomeArrangement) -> AnyGesture<DragGesture.Value> {
+        AnyGesture(
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
+                .onChanged { value in
+                    let dropped = current.moving(card.id, draggedBy: value.translation)
+                    if gesture?.id != card.id {
+                        lastLifted = card.id
+                        snapFeedback = MoveSnapFeedback(at: card.box)
+                    }
+                    gesture = EditGesture(id: card.id, kind: .move, translation: value.translation, dropped: dropped)
+                    snapFeedback?.update(landing: dropped?.box(card.id), perform: Haptics.tick)
                 }
-            }
+                .onEnded { value in
+                    // From under the pointer into its cell (or back, when refused), with the kit's spring.
+                    defer {
+                        snapFeedback = nil
+                        Motion.animate(Motion.morph) { gesture = nil }
+                    }
+                    if let moved = current.moving(card.id, draggedBy: value.translation), moved != current {
+                        Haptics.tick()
+                        model.onArrange(moved)
+                    }
+                }
+        )
     }
 
     private func resizeGesture(_ card: HomeCard, in current: HomeArrangement) -> AnyGesture<DragGesture.Value> {
         AnyGesture(
-            DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
+            DragGesture(minimumDistance: 0, coordinateSpace: .named(Self.space))
                 .onChanged { value in
-                    gesture = EditGesture(id: card.id, kind: .resize, translation: value.translation)
+                    lastLifted = card.id
+                    gesture = EditGesture(id: card.id, kind: .resize, translation: value.translation, dropped: nil)
                     let preview = current.resizePreview(card.id, dragging: value.translation, supported: card.module.homeSizes)
                     stopFeedback.update(atStop: preview?.atStop ?? false, perform: Haptics.tick)
                 }
@@ -220,6 +251,70 @@ private struct EditGesture: Equatable {
     let id: ModuleID
     let kind: Kind
     let translation: CGSize
+    /// A move: the arrangement a drop would make now; `nil` when the place is refused, and for a resize.
+    let dropped: HomeArrangement?
+}
+
+extension EnvironmentValues {
+    /// False while the arranging view is arriving or leaving (`ArrangeTransition`): its boxes are then as on Home,
+    /// full size with no controls, so the mode settles in and out around boxes that stay put.
+    @Entry var homeArrangingSettled = true
+}
+
+/// Arranging arriving over Home, or leaving it: a cross-fade, during which the boxes go between Home's look and the
+/// arranging one (`homeArrangingSettled`).
+struct ArrangeTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .environment(\.homeArrangingSettled, phase.isIdentity)
+            .opacity(phase.isIdentity ? 1 : 0)
+    }
+}
+
+/// A cell no box covers: faint, so the grid reads without competing with the boxes.
+private struct Placeholder: View {
+    let frame: CGRect
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        shape.fill(Tokens.Arranging.placeholderFill)
+            .overlay { shape.strokeBorder(Tokens.Colors.hairline, lineWidth: 1) }
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Where the box being moved lands if let go now. It slides from place to place as the pointer goes.
+private struct LandingSlot: View {
+    let frame: CGRect
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        shape.fill(Tokens.Arranging.slotFill)
+            .overlay { shape.strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+    }
+}
+
+/// With Reduce Motion, a place a drop would change: the moved box's filled, the others' outlined. It fades in and out.
+private struct MoveOutline: View {
+    let frame: CGRect
+    let landing: Bool
+
+    var body: some View {
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        shape.fill(landing ? Tokens.Colors.accentWash : .clear)
+            .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: landing ? 1.5 : 1) }
+            .frame(width: frame.width, height: frame.height)
+            .offset(x: frame.minX, y: frame.minY)
+            .transition(.opacity)
+            .accessibilityHidden(true)
+    }
 }
 
 /// Behind a box being resized, the size it will snap to on release: tinted with the accent, or, when that size would
@@ -242,78 +337,98 @@ private struct ResizeTarget: View {
         .frame(width: frame.width, height: frame.height)
         .offset(x: frame.minX, y: frame.minY)
         .motion(Motion.morph, value: preview.target)
-        .motion(Motion.quick, value: preview.allowed)
+        .motion(Motion.lift, value: preview.allowed)
         .accessibilityHidden(true)
     }
 }
 
-/// The room past one edge of the grid while arranging: a quiet "+" while the pointer is in it, brighter on its own
-/// hover, that adds a column or row.
+/// The room past one edge of the grid while arranging: a "+" that adds a column or row, quiet until the pointer is in
+/// the room and brighter on its own hover.
 private struct AddEdge: View {
     let label: String
-    /// Shown without the pointer there (for snapshots).
+    /// Shown in full without the pointer there (for snapshots).
     let shown: Bool
     let action: () -> Void
     @State private var hovering = false
     @State private var onButton = false
+    @Environment(\.homeArrangingSettled) private var settled
 
     var body: some View {
         Color.clear
             .contentShape(.rect)
             .overlay {
-                if hovering || shown {
-                    GlassIconButton("plus", label: label, size: PanelLayout.addButtonSize, tint: onButton ? .primary : .secondary, action: action)
-                        .onHover { onButton = $0 }
-                        .transition(.opacity)
-                }
+                GlassIconButton("plus", label: label, size: PanelLayout.addButtonSize, tint: onButton ? .primary : .secondary, action: action)
+                    .onHover { onButton = $0 }
+                    .opacity(!settled ? 0 : hovering || shown ? 1 : Tokens.Arranging.quiet)
             }
             .onHover { hovering = $0 }
-            .motion(Motion.quick, value: hovering)
-            .motion(Motion.quick, value: onButton)
+            .motion(Motion.lift, value: hovering)
+            .motion(Motion.lift, value: onButton)
     }
 }
 
-/// One box in edit mode: the module's own view, inert, with "–" at the top leading corner and the resize handle at
-/// the bottom trailing one.
+/// One box in edit mode: the module's own view, inert and hushed, with "–" on the top leading corner and the resize
+/// grip on the bottom trailing one. Pressed, it lifts: full strength, a brighter rim, and larger while it is moved.
 private struct EditableBox: View {
     let card: HomeCard
     let size: HomeSize
-    let lifted: Bool
+    /// How the pointer holds it, if it does.
+    let lift: EditGesture.Kind?
     let onRemove: () -> Void
+    let move: AnyGesture<DragGesture.Value>
     let resize: AnyGesture<DragGesture.Value>
+    @Environment(\.homeArrangingSettled) private var settled
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let look = Tokens.Arranging.self
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        let lifted = lift != nil
+        // Not while it is moved: the box alone is under the pointer, and its controls come back as it lands.
+        let controls = settled && lift != .move
         card.module.panelView()
             .environment(\.homeBoxSize, size)
             .allowsHitTesting(false)
+            .opacity(lifted || !settled ? 1 : look.hush)
+            .background(lifted ? look.liftBacking : .clear, in: shape)
             // While its corner is dragged the box is drawn at the pointer's free size, its content still at its own.
-            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                    .strokeBorder(lifted ? Tokens.Colors.accent : Tokens.Colors.cardStroke, lineWidth: lifted ? 1.5 : 1)
-            }
-            .contentShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
+            .clipShape(shape)
+            .overlay { shape.strokeBorder(lifted ? look.liftRim : Tokens.Colors.cardStroke, lineWidth: 1) }
+            .shadow(
+                color: lift == .move ? look.liftShadow : .clear, radius: look.liftShadowRadius, y: look.liftShadowDrop
+            )
+            .contentShape(shape)
+            .gesture(move)
+            // Beside the box's own gesture, not inside it: a press on a control never lifts the box.
             .overlay(alignment: .topLeading) {
-                GlassIconButton("minus", label: "Take off Home", size: 22, action: onRemove)
-                    .padding(Tokens.Spacing.xs)
+                GlassIconButton("minus", label: "Take \(card.module.title) off Home", size: look.badgeSize, action: onRemove)
+                    .offset(x: -look.badgeOverhang, y: -look.badgeOverhang)
+                    .scaleEffect(controls || reduceMotion ? 1 : look.badgeArrival)
+                    .opacity(controls ? 1 : 0)
+                    .allowsHitTesting(controls)
             }
             .overlay(alignment: .bottomTrailing) {
-                Image(systemName: "arrow.up.left.and.arrow.down.right")
-                    .font(NotchTextStyle.label.font)
-                    .foregroundStyle(Tokens.Colors.textPrimary)
-                    .frame(width: 22, height: 22)
-                    .background(Tokens.Colors.cardFillHover, in: .circle)
-                    .overlay { Circle().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
-                    .padding(Tokens.Spacing.xs)
-                    .contentShape(.rect)
-                    .gesture(resize)
-                    .help("Drag to resize")
-                    .accessibilityLabel("Resize \(card.module.title)")
+                // Only a box with another size to go to has a grip.
+                if card.module.homeSizes.count > 1 {
+                    ResizeGrip(active: lift == .resize)
+                        .gesture(resize)
+                        .help("Drag to resize")
+                        .accessibilityLabel("Resize \(card.module.title)")
+                        .opacity(controls ? 1 : 0)
+                        .allowsHitTesting(controls)
+                }
             }
-            .scaleEffect(lifted ? 1.02 : 1)
-            .motion(Motion.press, value: lifted)
+            .scaleEffect(scale)
+            .motion(Motion.lift, value: lift)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("\(card.module.title), \(size.description)")
+    }
+
+    /// Smaller than on Home while arranging, larger while moved; a resize keeps the resting scale, so the corner
+    /// stays under the pointer. With Reduce Motion the box keeps its size.
+    private var scale: CGFloat {
+        if reduceMotion || !settled { return 1 }
+        return lift == .move ? Tokens.Arranging.liftScale : Tokens.Arranging.restScale
     }
 }
 
