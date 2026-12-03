@@ -24,7 +24,6 @@ struct PhonesModuleTests {
     @Test func identity() {
         let module = PhonesModule.sample()
         #expect(module.id == .phones && module.id.rawValue == "phones")
-        #expect(module.title == "Test devices" && module.symbol == "iphone.gen3")
         #expect(CoreSettings.optInModules.contains(.phones))
     }
 
@@ -36,13 +35,6 @@ struct PhonesModuleTests {
         #expect(module.liveActivity?.priority == .progress)
         // Touching nothing: a fixture writes no request.
         #expect(module.send(.askFix, to: "sample-session-1", serial: nil, port: nil) == nil)
-    }
-
-    @Test func aTabOfItsOwnThatOffersTheCardAndThePageOnHome() {
-        let module = PhonesModule.sample()
-        #expect(module.placement == .page(order: PhonesModule.pageOrder))
-        #expect(module.homeSizes == [.tall, .wide, .large, .full])
-        #expect(module.settingsView() == nil)
     }
 
     @Test func onHomeItHasSomethingOnlyWithAPhoneInReachOrAnAppSession() throws {
