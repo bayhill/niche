@@ -31,6 +31,26 @@ struct PanelContentTests {
         #expect(cards.map(\.slot) == [.leadingTop, .center, .trailing])
     }
 
+    @Test func aWideCardLeavesOutTheCenterAndTrailingCards() {
+        let modules: [any NotchModule] = [
+            FakeModule("t", placement: .dashboard(.trailing)),
+            FakeModule("c", placement: .dashboard(.center)),
+            FakeModule("lt", placement: .dashboard(.leadingTop)),
+            FakeModule("w", placement: .dashboard(.wide)),
+        ]
+        let cards = PanelContent.dashboard(modules)
+        #expect(cards.map(\.id) == ["lt", "w"])
+        #expect(cards.map(\.slot) == [.leadingTop, .wide])
+    }
+
+    @Test func theCenterAndTrailingCardsComeBackWhenTheWideOneHides() {
+        let wide = FakeModule("w", placement: .dashboard(.wide))
+        let modules: [any NotchModule] = [FakeModule("c", placement: .dashboard(.center)), wide, FakeModule("t", placement: .dashboard(.trailing))]
+        #expect(PanelContent.dashboard(modules).map(\.id) == ["w"])
+        wide.placement = .hidden
+        #expect(PanelContent.dashboard(modules).map(\.id) == ["c", "t"])
+    }
+
     @Test func onlyPageModulesOpenAsPages() {
         let modules: [any NotchModule] = [FakeModule(.shelf, placement: .page(order: 0)), FakeModule(.convert, placement: .dashboard(.center))]
         #expect(PanelContent.pageModule(.shelf, in: modules)?.id == .shelf)

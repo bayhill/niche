@@ -139,6 +139,7 @@ public enum PanelLayout {
         switch slot {
         case .leadingTop, .leadingBottom: return CGSize(width: column, height: ((innerHeight - gap) / 2).rounded(.down))
         case .center, .trailing: return CGSize(width: column, height: innerHeight)
+        case .wide: return CGSize(width: 2 * column + gap, height: innerHeight)
         }
     }
 

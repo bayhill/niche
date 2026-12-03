@@ -4,15 +4,20 @@ import NotchCore
 /// Positions of the Home dashboard cards inside `PanelLayout.pageSize`.
 ///
 /// Cards always get exactly `PanelLayout.cardSize(for:)`. Columns that have no card are removed and the remaining
-/// columns are centred; a lone leading card keeps its own (top or bottom) position.
+/// columns are centred; a lone leading card keeps its own (top or bottom) position. A `wide` card takes the place
+/// of the center and trailing columns, which then get no frame.
 public enum DashboardLayout {
     public static func frames(for slots: Set<DashboardSlot>, in area: CGSize = PanelLayout.pageSize) -> [DashboardSlot: CGRect] {
         let gap = PanelLayout.gap
         var columns: [[DashboardSlot]] = []
         let leading = [DashboardSlot.leadingTop, .leadingBottom].filter(slots.contains)
         if !leading.isEmpty { columns.append(leading) }
-        if slots.contains(.center) { columns.append([.center]) }
-        if slots.contains(.trailing) { columns.append([.trailing]) }
+        if slots.contains(.wide) {
+            columns.append([.wide])
+        } else {
+            if slots.contains(.center) { columns.append([.center]) }
+            if slots.contains(.trailing) { columns.append([.trailing]) }
+        }
         guard !columns.isEmpty else { return [:] }
 
         let widths = columns.map { PanelLayout.cardSize(for: $0[0]).width }
@@ -67,11 +72,16 @@ enum PanelContent {
             .map(\.2)
     }
 
-    /// The first module claiming each slot, in slot order.
+    /// The first module claiming each slot, in slot order. When a module claims `wide`, the `center` and `trailing`
+    /// cards are left out: the wide card covers both columns.
     static func dashboard(_ modules: [any NotchModule]) -> [DashboardCard] {
         var taken: [DashboardSlot: any NotchModule] = [:]
         for module in modules {
             if case .dashboard(let slot) = module.placement, taken[slot] == nil { taken[slot] = module }
+        }
+        if taken[.wide] != nil {
+            taken[.center] = nil
+            taken[.trailing] = nil
         }
         return DashboardSlot.allCases.compactMap { slot in
             taken[slot].map { DashboardCard(id: $0.id, slot: slot, module: $0) }

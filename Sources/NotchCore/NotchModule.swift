@@ -13,9 +13,13 @@ public enum PanelPlacement: Sendable, Equatable {
 
 /// Home dashboard layout: three columns; the leading column is split in two.
 /// Approximate card sizes at the default panel size are in `PanelLayout`.
-/// Assignment: Next meeting `leadingTop`, Claude sessions `leadingBottom`, Now Playing `center`, Convert `trailing`.
+/// Assignment: Next meeting `leadingTop`, Claude sessions `leadingBottom`, Now Playing `center`, Convert `trailing`,
+/// Phones `wide` (only when its setting puts it on Home, and while it has something to show).
 public enum DashboardSlot: Sendable, Equatable, CaseIterable {
     case leadingTop, leadingBottom, center, trailing
+    /// The center and trailing columns as one full-height card. While a module claims it, Home draws no `center`
+    /// or `trailing` card; those modules keep running (drops still convert, Now Playing still shows in the wings).
+    case wide
 }
 
 /// The contract every feature implements. One instance per module for the app's lifetime.

@@ -7,13 +7,16 @@ import SwiftUI
 // Runs the real NotchController with fake modules covering every placement and every live-activity glyph.
 //
 //   swift run NotchPlayground [DebugOptions flags] [--glyph symbol|progress|text|countdown|image|equalizer|nowplaying|nowplaying-short|nowplaying-long|files]
-//                             [--no-activity] [--quit-after <seconds>] [--hover-opens]
+//                             [--no-activity] [--quit-after <seconds>] [--hover-opens] [--wide]
+//
+// `--wide` adds a card in the wide slot, which takes the place of the center and trailing cards on Home.
 
 private struct PlaygroundOptions {
     var glyph: String?
     var noActivity = false
     var quitAfter: Double?
     var hoverOpens = false
+    var wide = false
 
     init(_ args: [String]) {
         var it = args.makeIterator()
@@ -23,6 +26,7 @@ private struct PlaygroundOptions {
             case "--no-activity": noActivity = true
             case "--quit-after": quitAfter = it.next().flatMap(Double.init)
             case "--hover-opens": hoverOpens = true
+            case "--wide": wide = true
             default: break
             }
         }
@@ -144,7 +148,16 @@ private func makeModules(_ options: PlaygroundOptions) -> [FakeModule] {
             nowPlaying.liveActivity = activity
         }
     }
-    return [nowPlaying, calendar, convert, claude, shelf, clipboard, hidden]
+    guard options.wide else { return [nowPlaying, calendar, convert, claude, shelf, clipboard, hidden] }
+    let phones = FakeModule("phones", title: "Phones", symbol: "iphone.gen3", placement: .dashboard(.wide), view: AnyView(
+        GlassCard {
+            SectionHeader("Phones", symbol: "iphone.gen3") { ProgressRing(progress: 0.28).notchHero("phones") }
+            ResultRow(symbol: "iphone.gen3", title: "Test iPhone", detail: "Live on HB-1204", trailing: "Cable")
+            ResultRow(symbol: "smartphone", title: "Pixel 8", detail: "Live on develop", trailing: "Wi‑Fi")
+            Spacer(minLength: 0)
+        }
+    ))
+    return [nowPlaying, calendar, convert, claude, phones, shelf, clipboard, hidden]
 }
 
 /// Ticks the convert progress activity so live updates can be seen animating in place.
