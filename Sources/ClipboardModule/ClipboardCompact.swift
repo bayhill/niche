@@ -15,6 +15,10 @@ nonisolated struct ClipboardCompactFit: Equatable, Sendable {
         rows = size.rows == 1 ? 1 : 3
     }
 
+    /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
+    /// fit), so the band is shared out between them.
+    var rowSpacing: CGFloat { rows > 1 ? Tokens.Spacing.s : 0 }
+
     /// How many clips the box shows; older ones are on the tab.
     var count: Int { columns * rows }
 
@@ -40,21 +44,32 @@ nonisolated struct ClipboardCompactFit: Equatable, Sendable {
     }
 }
 
+/// The lines of detail the page and the tall box share.
+nonisolated enum ClipboardCopy {
+    static let offMessage = "Recent text and images stay in memory only. Passwords are skipped."
+    static let pausedMessage = "macOS asks before each read. Allowing Niche in Privacy & Security skips this step."
+    static let deniedMessage = "Privacy & Security lists Niche under pasting from other apps."
+    static let emptyMessage = "Recent copies collect here."
+}
+
 /// What a compact box says instead of clips: the page's message in one line, with its first action.
 nonisolated struct ClipboardCompactNotice: Equatable, Sendable {
     enum Action: Equatable, Sendable { case turnOn, resume, openSettings }
 
     let symbol: String
     let title: String
+    /// The page's line of detail, which a box two cells tall has room for under the title.
+    let message: String
     let action: Action?
 
     /// `nil` while there are clips to show.
     init?(status: ClipboardStatus, isEmpty: Bool) {
         switch status {
-        case .off: (symbol, title, action) = ("doc.on.clipboard", "Turn on clipboard history", .turnOn)
-        case .paused: (symbol, title, action) = ("pause.circle", "Resume clipboard history", .resume)
-        case .denied: (symbol, title, action) = ("hand.raised", "Allow clipboard access", .openSettings)
-        case .monitoring where isEmpty: (symbol, title, action) = ("doc.on.clipboard", "Copy text or an image", nil)
+        case .off: (symbol, title, message, action) = ("doc.on.clipboard", "Turn on clipboard history", ClipboardCopy.offMessage, .turnOn)
+        case .paused: (symbol, title, message, action) = ("pause.circle", "Resume clipboard history", ClipboardCopy.pausedMessage, .resume)
+        case .denied: (symbol, title, message, action) = ("hand.raised", "Allow clipboard access", ClipboardCopy.deniedMessage, .openSettings)
+        case .monitoring where isEmpty:
+            (symbol, title, message, action) = ("doc.on.clipboard", "Copy text or an image", ClipboardCopy.emptyMessage, nil)
         case .monitoring: return nil
         }
     }
@@ -102,7 +117,7 @@ struct ClipboardCompactCard: View {
                 }
             }
             if let notice = ClipboardCompactNotice(status: module.status, isEmpty: entries.isEmpty) {
-                ClipboardNoticeLine(notice: notice) { action in
+                ClipboardNoticeLine(notice: notice, detailed: fit.rows > 1) { action in
                     switch action {
                     case .turnOn: module.turnOn()
                     case .resume: module.resume()
@@ -115,7 +130,7 @@ struct ClipboardCompactCard: View {
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     HStack(alignment: .top, spacing: Tokens.Spacing.xs) {
                         ForEach(Array(fit.split(entries).enumerated()), id: \.offset) { _, column in
-                            VStack(alignment: .leading, spacing: 0) {
+                            VStack(alignment: .leading, spacing: fit.rowSpacing) {
                                 ForEach(column) { entry in
                                     ClipboardCompactRow(entry: entry, module: module, now: context.date).transition(.opacity)
                                 }
@@ -135,21 +150,28 @@ struct ClipboardCompactCard: View {
 }
 
 /// The notice: its title over the action's button, which together just fill a one-cell box under the header; or,
-/// with no action, the symbol and title in one line.
+/// with no action, the symbol and title in one line. `detailed` (a box two cells tall) adds the page's line of detail.
 struct ClipboardNoticeLine: View {
     let notice: ClipboardCompactNotice
+    var detailed = false
     let perform: (ClipboardCompactNotice.Action) -> Void
 
     var body: some View {
         if let action = notice.action, let title = notice.actionTitle {
-            VStack(alignment: .leading, spacing: 2) {
-                Text(notice.title).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+            VStack(alignment: .leading, spacing: detailed ? Tokens.Spacing.s : 2) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(notice.title).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                    if detailed {
+                        Text(notice.message).font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary)
+                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    }
+                }
                 GlassButton(title, prominence: action == .openSettings ? .standard : .accent) { perform(action) }
                     .lineLimit(1).fixedSize()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
         } else {
-            EmptyState(symbol: notice.symbol, title: notice.title, compact: true)
+            EmptyState(symbol: notice.symbol, title: notice.title, message: detailed ? notice.message : nil, compact: !detailed)
         }
     }
 }

@@ -44,7 +44,8 @@ public final class ClipboardModule: NotchModule {
     public let title = "Clipboard"
     public let symbol = "doc.on.clipboard"
     public let placement: PanelPlacement = .page(order: 20)
-    /// The page, or two columns of it (the strip scrolls sideways); the newest few clips as rows in one or two cells.
+    /// The page, with four cards across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few clips as
+    /// rows in one or two cells.
     public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
     public let requirements = [
         PermissionRequirement(
@@ -102,7 +103,8 @@ public final class ClipboardModule: NotchModule {
         self.isFixture = false
     }
 
-    private init(fixture entries: [ClipboardEntry], thumbnails: [ClipboardEntry.ID: SendableImage]) {
+    /// Fixture mode: `entries` as given, already monitoring, over an in-memory pasteboard. Touches nothing.
+    init(fixture entries: [ClipboardEntry], thumbnails: [ClipboardEntry.ID: SendableImage]) {
         pasteboard = InMemoryPasteboard()
         frontmostApp = { nil }
         now = { Date() }

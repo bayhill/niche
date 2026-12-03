@@ -1,18 +1,40 @@
 import NotchCore
 import SwiftUI
 
-/// The Clipboard page: a header and one row of clip cards, newest first. Four cards fit the page;
-/// older clips scroll in from the right.
+/// How many whole cards fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
+/// three in a 2×2 box. The cards share the width, so none is cut at the edge; the rest scroll in from the right.
+nonisolated struct ClipboardCardFit: Equatable, Sendable {
+    /// The narrowest a card gets before one fewer fits: room for a kind label and the convert and remove buttons.
+    static let minimumWidth: CGFloat = 130
+    /// The scroll view's content margin on each side, which the row has to leave room for.
+    static let margin: CGFloat = 1
+
+    let count: Int
+    let width: CGFloat
+
+    init(width available: CGFloat) {
+        let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
+        count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
+        width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
+    }
+
+    /// The fit for a Home box of `size`, or the page with `nil`.
+    init(_ size: HomeSize?) {
+        self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
+    }
+}
+
+/// The Clipboard page: a header and one row of clip cards, newest first. As many whole cards as the width holds
+/// (four on the page, three in a 2×2 box); older clips scroll in from the right.
 struct ClipboardPage: View {
     let module: ClipboardModule
     /// `false` lays the row out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
-
-    /// Four cards across the page.
-    static let cardWidth = ((PanelLayout.pageSize.width - 3 * Tokens.Spacing.s) / 4).rounded(.down)
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         let entries = module.entries
+        let fit = ClipboardCardFit(size)
         let showsList = module.status == .monitoring && !entries.isEmpty
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Clipboard", symbol: "doc.on.clipboard") {
@@ -32,7 +54,7 @@ struct ClipboardPage: View {
                 case .off:
                     StatusMessage(
                         symbol: "doc.on.clipboard", title: "Turn on clipboard history",
-                        message: "Recent text and images stay in memory only. Passwords are skipped."
+                        message: ClipboardCopy.offMessage
                     ) {
                         GlassButton("Turn on", symbol: "power", prominence: .accent) { module.turnOn() }
                     }
@@ -40,7 +62,7 @@ struct ClipboardPage: View {
                 case .paused:
                     StatusMessage(
                         symbol: "pause.circle", title: "Resume clipboard history",
-                        message: "macOS asks before each read. Allowing Niche in Privacy & Security skips this step."
+                        message: ClipboardCopy.pausedMessage
                     ) {
                         GlassButton("Resume", symbol: "play.fill", prominence: .accent) { module.resume() }
                     }
@@ -48,7 +70,7 @@ struct ClipboardPage: View {
                 case .denied:
                     StatusMessage(
                         symbol: "hand.raised", title: "Allow clipboard access in System Settings",
-                        message: "Privacy & Security lists Niche under pasting from other apps."
+                        message: ClipboardCopy.deniedMessage
                     ) {
                         HStack(spacing: Tokens.Spacing.s) {
                             GlassButton("Open Settings", symbol: "gear") { module.openSettings() }
@@ -57,13 +79,13 @@ struct ClipboardPage: View {
                     }
                     .transition(.opacity)
                 case .monitoring where entries.isEmpty:
-                    EmptyState(symbol: "doc.on.clipboard", title: "Copy text or an image", message: "Recent copies collect here.")
+                    EmptyState(symbol: "doc.on.clipboard", title: "Copy text or an image", message: ClipboardCopy.emptyMessage)
                         .transition(.opacity)
                 case .monitoring:
                     CardRow(scrolls: scrolls) {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                             ClipCard(entry: entry, module: module)
-                                .frame(width: Self.cardWidth)
+                                .frame(width: fit.width)
                                 .motionAppear(min(index, 6))
                                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
                         }
@@ -103,7 +125,7 @@ private struct CardRow<Content: View>: View {
         if scrolls {
             ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
                 // One point of room so the first and last cards' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, 1, for: .scrollContent)
+                .contentMargins(.horizontal, ClipboardCardFit.margin, for: .scrollContent)
                 .scrollTargetBehavior(.viewAligned)
                 .scrollEdgeEffectStyle(.soft, for: .horizontal)
         } else {
@@ -160,7 +182,7 @@ struct ClipCard: View {
         case .text:
             Text(entry.preview).notchStyle(.body).lineLimit(5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .link(let display):
-            Text(display).notchStyle(.body).lineLimit(5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            Text(ClipCardText.wrappable(display)).notchStyle(.body).lineLimit(5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .colour(let colour):
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                 RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
@@ -205,6 +227,15 @@ struct ClipCard: View {
         case .colour(let colour): return "Colour\(source): \(colour.hex)"
         case .image: return "Image\(source), \(dimensions ?? "unknown size")"
         }
+    }
+}
+
+/// How a card sets a clip's text.
+nonisolated enum ClipCardText {
+    /// A link that may wrap after each "/" and ".", so a narrow card breaks "developer.apple.com" between its parts
+    /// rather than inside one. The marks are zero-width spaces, never copied: a click copies the clip itself.
+    static func wrappable(_ link: String) -> String {
+        link.replacingOccurrences(of: "/", with: "/\u{200B}").replacingOccurrences(of: ".", with: ".\u{200B}")
     }
 }
 
