@@ -178,7 +178,7 @@ struct BuildRowView: View {
                     .foregroundStyle(Self.tint(run.state).color)
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                AgeText(date: run.state.isActive ? run.createdAt : run.updatedAt).frame(width: 34, alignment: .trailing)
+                AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt).frame(width: 34, alignment: .trailing)
             }
             .frame(width: Self.outcomeWidth, alignment: .trailing)
             .motion(Motion.quick, value: run.state)
@@ -278,22 +278,6 @@ struct BranchLabel: View {
                 .font(NotchTextStyle.label.font)
                 .foregroundStyle(Tokens.Colors.textTertiary)
             Text(branch).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
-        }
-    }
-}
-
-/// "now", "4m", "1h", kept fresh.
-struct AgeText: View {
-    let date: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(Format.age(seconds: context.date.timeIntervalSince(date)))
-                .font(NotchTextStyle.numeric.font)
-                .foregroundStyle(Tokens.Colors.textSecondary)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-                .fixedSize()
         }
     }
 }

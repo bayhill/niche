@@ -136,7 +136,7 @@ struct ServerRow: View {
                 }
             }
         }
-        .buttonStyle(RowPressStyle())
+        .buttonStyle(CardPressStyle())
         .overlay(alignment: .trailing) { actions(note).padding(.trailing, Tokens.Spacing.s - 2) }
         .motion(Motion.quick, value: note)
         .help("Open \(server.address)")
@@ -219,15 +219,6 @@ struct NetworkMark: View {
     private var explanation: String {
         if server.reach == .allInterfaces { return "Listens on all interfaces: other devices on the network can reach it" }
         return "Listens on \(server.exposedHost ?? "a network address"): other devices on that network can reach it"
-    }
-}
-
-/// Press feedback for a whole row (the row scale from the design kit).
-private struct RowPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
     }
 }
 

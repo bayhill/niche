@@ -80,7 +80,7 @@ private struct SessionRow: View {
         .buttonStyle(RowButtonStyle())
         // RowButtonStyle pads its hover fill; let it bleed sideways into the card padding, so the text lines up with the
         // header. Upwards and downwards the padding stays: it is the room between rows.
-        .padding(.horizontal, -6)
+        .rowBleed()
         .disabled(session.pid == nil)
         // Over the row, not inside its button: a click on the bell opens the settings, not the window.
         .overlay(alignment: .bottomTrailing) {

@@ -216,14 +216,11 @@ struct PickDetail: View {
     }
 }
 
-/// The picked colour itself, edged with a hairline so dark and light picks both keep an outline.
-struct Swatch: View {
-    let colour: Colour
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
-        shape.fill(colour.swatchColor)
-            .overlay { shape.strokeBorder(Tokens.Colors.hairline, lineWidth: 1) }
+extension Swatch {
+    /// The picked colour itself, in Display P3 so a wide-gamut pick shows as it was measured.
+    init(colour: Colour) {
+        let p3 = colour.displayP3
+        self.init(red: p3[0], green: p3[1], blue: p3[2], in: .displayP3)
     }
 }
 
@@ -323,15 +320,6 @@ private struct VerdictGrid: View {
         .font(NotchTextStyle.caption.font)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
-    }
-}
-
-/// Press feedback for a whole card (the row scale from the design kit).
-struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
     }
 }
 

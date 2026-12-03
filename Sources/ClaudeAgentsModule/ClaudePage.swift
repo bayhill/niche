@@ -102,7 +102,7 @@ private struct SessionGrid: View {
         }
         // The list reaches past the card's padding, so the rows' hover fill bleeds out and the rows line up with the
         // header.
-        .padding(.horizontal, -6)
+        .rowBleed()
         .padding(.vertical, -4)
     }
 

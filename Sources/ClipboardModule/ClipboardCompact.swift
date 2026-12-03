@@ -139,7 +139,7 @@ struct ClipboardCompactCard: View {
                         }
                     }
                     // The rows' hover fill reaches into the card's padding, so their marks line up with the header.
-                    .padding(.horizontal, -6)
+                    .rowBleed()
                 }
                 .transition(.opacity)
             }

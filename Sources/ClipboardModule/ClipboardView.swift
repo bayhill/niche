@@ -115,25 +115,6 @@ private struct StatusMessage<Actions: View>: View {
     }
 }
 
-/// One row of cards that scrolls (and snaps to cards) when it overflows.
-private struct CardRow<Content: View>: View {
-    let scrolls: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let row = HStack(alignment: .top, spacing: Tokens.Spacing.s) { content }
-        if scrolls {
-            ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
-                // One point of room so the first and last cards' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, ClipboardCardFit.margin, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollEdgeEffectStyle(.soft, for: .horizontal)
-        } else {
-            Color.clear.overlay(alignment: .topLeading) { row.fixedSize(horizontal: true, vertical: false) }.clipped()
-        }
-    }
-}
-
 /// One clip: kind, preview, source app and age. Click copies it again; hover offers removal.
 struct ClipCard: View {
     let entry: ClipboardEntry
@@ -152,7 +133,7 @@ struct ClipCard: View {
                 HStack(spacing: Tokens.Spacing.xs) {
                     Text(entry.sourceApp ?? "").notchStyle(.caption).lineLimit(1)
                     Spacer(minLength: Tokens.Spacing.xs)
-                    AgeText(date: entry.copiedAt)
+                    AgeText(since: entry.copiedAt)
                 }
             }
         }
@@ -185,12 +166,7 @@ struct ClipCard: View {
             Text(ClipCardText.wrappable(display)).notchStyle(.body).lineLimit(5).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         case .colour(let colour):
             VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
-                    .fill(Color(red: Double(colour.red) / 255, green: Double(colour.green) / 255, blue: Double(colour.blue) / 255))
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
-                            .strokeBorder(Tokens.Colors.hairline, lineWidth: 1)
-                    }
+                Swatch(red: Double(colour.red) / 255, green: Double(colour.green) / 255, blue: Double(colour.blue) / 255)
                 Text(colour.hex).notchStyle(.numeric).lineLimit(1)
             }
         case .image:
@@ -236,31 +212,6 @@ nonisolated enum ClipCardText {
     /// rather than inside one. The marks are zero-width spaces, never copied: a click copies the clip itself.
     static func wrappable(_ link: String) -> String {
         link.replacingOccurrences(of: "/", with: "/\u{200B}").replacingOccurrences(of: ".", with: ".\u{200B}")
-    }
-}
-
-/// Press feedback for a whole card (the row scale from the design kit).
-private struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
-    }
-}
-
-/// "now", "4m", "1h", kept fresh.
-private struct AgeText: View {
-    let date: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(Format.age(seconds: context.date.timeIntervalSince(date)))
-                .notchStyle(.caption)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .fixedSize()
-        }
     }
 }
 

@@ -84,7 +84,7 @@ struct ScreenshotsPage: View {
                     )
                     .transition(.opacity)
                 case .watching:
-                    TileRow(scrolls: scrolls) {
+                    CardRow(scrolls: scrolls) {
                         ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
                             ScreenshotTile(shot: shot, module: module, isHero: index == 0, showsFileSize: fit.showsFileSize)
                                 .frame(width: fit.width)
@@ -134,25 +134,6 @@ private struct StatusMessage<Actions: View>: View {
     }
 }
 
-/// One row of tiles that scrolls (and snaps to tiles) when it overflows.
-private struct TileRow<Content: View>: View {
-    let scrolls: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let row = HStack(alignment: .top, spacing: Tokens.Spacing.s) { content }
-        if scrolls {
-            ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
-                // One point of room so the first and last tiles' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, ScreenshotsTileFit.margin, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollEdgeEffectStyle(.soft, for: .horizontal)
-        } else {
-            Color.clear.overlay(alignment: .topLeading) { row.fixedSize(horizontal: true, vertical: false) }.clipped()
-        }
-    }
-}
-
 /// One screenshot: age and actions (convert, shelve, copy, reveal), the picture, then pixel and file size. Click reveals in Finder,
 /// drag takes the file out.
 struct ScreenshotTile: View {
@@ -171,7 +152,7 @@ struct ScreenshotTile: View {
         Button { module.reveal(shot) } label: {
             GlassCard(hoverable: true) {
                 HStack(spacing: Tokens.Spacing.xs) {
-                    AgeText(date: shot.createdAt)
+                    AgeText(since: shot.createdAt)
                     Spacer(minLength: Tokens.Spacing.xs)
                     // Room for the actions, which sit outside the button.
                     Color.clear.frame(width: CGFloat(actions) * Self.actionSize, height: 1)
@@ -187,7 +168,7 @@ struct ScreenshotTile: View {
                 }
             }
         }
-        .buttonStyle(TilePressStyle())
+        .buttonStyle(CardPressStyle())
         .fileDragSource([shot.url])  // exactly this tile's file
         .overlay(alignment: .topTrailing) {
             HStack(spacing: 0) {
@@ -255,31 +236,6 @@ struct ScreenshotTile: View {
 private extension View {
     @ViewBuilder func hero(_ on: Bool) -> some View {
         if on { notchHero(.screenshots) } else { self }
-    }
-}
-
-/// Press feedback for a whole tile (the row scale from the design kit).
-private struct TilePressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
-    }
-}
-
-/// "now", "4m", "1h", kept fresh.
-private struct AgeText: View {
-    let date: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(Format.age(seconds: context.date.timeIntervalSince(date)))
-                .notchStyle(.caption)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .fixedSize()
-        }
     }
 }
 

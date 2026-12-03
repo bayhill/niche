@@ -79,25 +79,6 @@ struct ShelfPage: View {
     }
 }
 
-/// One row of cards that scrolls (and snaps to cards) when it overflows.
-struct CardRow<Content: View>: View {
-    let scrolls: Bool
-    @ViewBuilder let content: Content
-
-    var body: some View {
-        let row = HStack(alignment: .top, spacing: Tokens.Spacing.s) { content }
-        if scrolls {
-            ScrollView(.horizontal, showsIndicators: false) { row.scrollTargetLayout() }
-                // One point of room so the first and last cards' outlines are not cut by the scroll bounds.
-                .contentMargins(.horizontal, ShelfCardFit.margin, for: .scrollContent)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollEdgeEffectStyle(.soft, for: .horizontal)
-        } else {
-            Color.clear.overlay(alignment: .topLeading) { row.fixedSize(horizontal: true, vertical: false) }.clipped()
-        }
-    }
-}
-
 /// One file: kind, picture, name, then size and age. Click reveals in Finder, drag takes the file out,
 /// hover offers removal.
 struct ShelfCard: View {
@@ -115,7 +96,7 @@ struct ShelfCard: View {
                 HStack(spacing: Tokens.Spacing.xs) {
                     Text(item.size.map(Format.bytes) ?? "").notchStyle(.caption).lineLimit(1)
                     Spacer(minLength: Tokens.Spacing.xs)
-                    AgeText(date: item.addedAt)
+                    AgeText(since: item.addedAt)
                 }
             }
         }
@@ -162,27 +143,3 @@ struct ShelfCard: View {
     }
 }
 
-/// Press feedback for a whole card (the row scale from the design kit).
-private struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
-    }
-}
-
-/// "now", "4m", "1h", kept fresh.
-private struct AgeText: View {
-    let date: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(Format.age(seconds: context.date.timeIntervalSince(date)))
-                .notchStyle(.caption)
-                .monospacedDigit()
-                .contentTransition(.numericText())
-                .lineLimit(1)
-                .fixedSize()
-        }
-    }
-}

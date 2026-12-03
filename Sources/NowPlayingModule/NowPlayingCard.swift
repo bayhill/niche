@@ -58,36 +58,22 @@ struct NowPlayingPrompt: View {
     var body: some View {
         switch module.phase {
         case .needsConnect:
-            Prompt(symbol: "music.note", title: "Connect Spotify and Music", message: "Track and controls appear here") {
-                GlassButton("Connect", prominence: .accent) { module.connect() }
-            }
+            StatePrompt(
+                symbol: "music.note", title: "Connect Spotify and Music", message: "Track and controls appear here",
+                action: StateAction("Connect", prominence: .accent) { module.connect() }
+            )
         case .notAuthorized(let app):
-            Prompt(symbol: "lock", title: "Allow Niche to control \(app)", message: "Privacy & Security › Automation") {
-                GlassButton("Open System Settings") { module.openAutomationSettings() }
-            }
+            StatePrompt(
+                symbol: "lock", title: "Allow Niche to control \(app)", message: "Privacy & Security › Automation",
+                action: StateAction("Open System Settings") { module.openAutomationSettings() }
+            )
         case .unavailable:
-            Prompt(symbol: "music.note", title: "Now Playing unavailable", message: "Check again in Settings") { EmptyView() }
+            StatePrompt(symbol: "music.note", title: "Now Playing unavailable", message: "Check again in Settings")
         case .active(.appleScript):
-            Prompt(symbol: "music.note", title: "Play something in Spotify or Music", message: nil) { EmptyView() }
+            StatePrompt(symbol: "music.note", title: "Play something in Spotify or Music")
         case .idle, .active:
-            Prompt(symbol: "music.note", title: "Play something in any app", message: nil) { EmptyView() }
+            StatePrompt(symbol: "music.note", title: "Play something in any app")
         }
-    }
-}
-
-struct Prompt<Action: View>: View {
-    let symbol: String
-    let title: String
-    let message: String?
-    @ViewBuilder let action: Action
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.s) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            action.fixedSize()
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .motionAppear()
     }
 }
 
@@ -110,15 +96,6 @@ struct SourceAppClickArea<Label: View>: View {
         } else {
             label.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
-    }
-}
-
-/// The row's press feedback (0.98 on `Motion.press`) without its padding and fill: the card already hovers.
-private struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
     }
 }
 

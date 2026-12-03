@@ -137,7 +137,7 @@ struct ScreenshotsCompactCard: View {
                         }
                     }
                     // The rows' hover fill reaches into the card's padding, so their pictures line up with the header.
-                    .padding(.horizontal, -6)
+                    .rowBleed()
                 }
                 .transition(.opacity)
             }

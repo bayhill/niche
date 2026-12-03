@@ -229,7 +229,7 @@ private struct BuildBoxRow: View {
                     .foregroundStyle(BuildRowView.tint(run.state).color)
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                AgeText(date: run.state.isActive ? run.createdAt : run.updatedAt)
+                AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt)
             }
             .motion(Motion.quick, value: run.state)
         case .loading:

@@ -67,7 +67,7 @@ private struct HeaderButton: View {
             Text(title).notchStyle(.caption).lineLimit(1).contentTransition(.numericText())
         }
         .buttonStyle(RowButtonStyle())
-        .padding(.horizontal, -6)
+        .rowBleed()
         .padding(.vertical, -4)
         .help(help)
     }
@@ -116,7 +116,7 @@ private struct FileRow: View {
         .buttonStyle(RowButtonStyle())
         .allowsHitTesting(row.output != nil)
         .fileDragSource(row.output.map { [$0] } ?? [])
-        .padding(.horizontal, -6)
+        .rowBleed()
         .motion(Motion.morph, value: row.state)
         .help(help)
         .accessibilityElement(children: .combine)
@@ -172,7 +172,7 @@ struct OptionsPanel: View {
                 change { module.toggleStripMetadata() }
             }
         }
-        .padding(.horizontal, -6)
+        .rowBleed()
     }
 
     private func change(_ body: () -> Void) { Motion.animate(Motion.quick, body) }
