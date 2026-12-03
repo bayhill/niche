@@ -4,9 +4,9 @@ import SwiftUI
 /// Home while it is being arranged: every box, with "–" to take it off Home and a handle to resize it; dragging a box
 /// moves it. Free cells are outlined. The cards' own controls are off. Every change is stored at once.
 ///
-/// Past the grid's right and bottom edges, in the room the panel makes while arranging, a "+" shows while the pointer
-/// is there: it adds an empty column or row (up to `HomeGrid.maximum`), which stays until arranging ends. A column
-/// grows the panel to its own side, so the boxes stay under the pointer.
+/// Past the grid's left, right and bottom edges, in the room the panel makes while arranging, a "+" shows while the
+/// pointer is there: it adds an empty column there, or a row below (up to `HomeGrid.maximum`), which stays until
+/// arranging ends. A column grows the panel to its own side, so the boxes stay under the pointer.
 struct HomeEditView: View {
     let model: NotchViewModel
     /// The grid the page is sized for.
@@ -77,9 +77,15 @@ struct HomeEditView: View {
         .motion(Motion.morph, value: current)
         .padding(.horizontal, margins.width)
         .padding(.bottom, margins.height)
+        .overlay(alignment: .topLeading) {
+            if margins.width > 0, let wider = current.addingColumnAtLeft() {
+                AddEdge(label: "Add a column on the left", shown: showsAddButtons) { addColumn(wider, leading: true) }
+                    .frame(width: margins.width, height: page.height)
+            }
+        }
         .overlay(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
-                AddEdge(label: "Add a column", shown: showsAddButtons) { addColumn(wider, leading: false) }
+                AddEdge(label: "Add a column on the right", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
             }
         }

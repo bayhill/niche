@@ -314,6 +314,16 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return result
     }
 
+    /// With an empty column added at the left, every box moved one column right; `nil` at `HomeGrid.maximum`'s
+    /// columns. Boxes kept for modules that are off move too, so they keep their places beside the others.
+    public func addingColumnAtLeft() -> HomeArrangement? {
+        guard var result = addingColumn() else { return nil }
+        for index in result.entries.indices where result.entries[index].box != nil {
+            result.entries[index].box?.column += 1
+        }
+        return result
+    }
+
     /// With an empty row added at the bottom; `nil` at `HomeGrid.maximum`'s rows.
     public func addingRow() -> HomeArrangement? {
         guard grid.rows < HomeGrid.maximum.rows else { return nil }
@@ -490,8 +500,10 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// grid never keeps blank space it was given.
     public func trimmed() -> HomeArrangement {
         var result = self
+        // An empty column at either edge goes first, the right before the left, so a column added at the left and left
+        // empty takes its shift with it; then the last empty one between boxes.
         while result.grid.columns > HomeGrid.standard.columns,
-              let empty = (0..<result.grid.columns).last(where: { column in !result.boxes.contains { $0.box.columns.contains(column) } }) {
+              let empty = Self.emptyColumnToTrim(in: result) {
             for index in result.entries.indices {
                 if let box = result.entries[index].box, box.column > empty { result.entries[index].box?.column -= 1 }
             }
@@ -505,6 +517,14 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             result.grid.rows -= 1
         }
         return result
+    }
+
+    private static func emptyColumnToTrim(in arrangement: HomeArrangement) -> Int? {
+        let columns = arrangement.grid.columns
+        let empty = (0..<columns).filter { column in !arrangement.boxes.contains { $0.box.columns.contains(column) } }
+        if empty.contains(columns - 1) { return columns - 1 }
+        if empty.contains(0) { return 0 }
+        return empty.last
     }
 
     private func replacing(_ moved: [ModuleID: HomeBox]) -> HomeArrangement {

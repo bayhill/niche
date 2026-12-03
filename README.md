@@ -59,9 +59,10 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a box to move it (boxes it lands on move into the cells it left), drag its corner to resize it, press "–" to
   take it off Home (to a tab of its own, or off), and "+" in the band to add any module that is not on Home: room is
-  made for it, in a free cell, a new column or row, or by shrinking the other boxes. Hover just past the grid's right
-  or bottom edge for a "+" that adds an empty column or row, up to four columns and three rows; the panel grows to
-  fit. Every change is kept at once; Done or Escape ends arranging, and a column or row left empty is removed.
+  made for it, in a free cell, a new column or row, or by shrinking the other boxes. Hover just past the grid's left,
+  right or bottom edge for a "+" that adds an empty column there or a row below, up to four columns and three rows;
+  the panel grows to that side, so the boxes stay put. Every change is kept at once; Done or Escape ends arranging, a
+  column or row left empty is removed, and the panel goes back under the notch.
   Every module can go on Home, at a small size or larger, and every module has a page of its own: a module that is
   not on Home has a tab in the band, and double-clicking a box on Home opens its module's page, whose icon shows in
   the band while it is open.

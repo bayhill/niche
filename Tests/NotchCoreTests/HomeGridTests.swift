@@ -325,6 +325,21 @@ struct HomeGridTests {
         #expect(taller.trimmed() == today)
     }
 
+    @Test func aColumnAddedAtTheLeftMovesEveryBoxRight() throws {
+        let stored = HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("convert", box(2, 0, .tall))], tabs: ["shelf"])
+        let wider = try #require(stored.addingColumnAtLeft())
+        #expect(wider.grid == HomeSize(columns: 4, rows: 2))
+        #expect(wider.box("calendar") == box(1, 0, .small) && wider.box("convert") == box(3, 0, .tall))
+        #expect(wider.entry("shelf")?.box == nil)
+        #expect(wider.addingColumnAtLeft() == nil, "four columns at most")
+        // Left empty, the column goes again when arranging ends, and the boxes go back.
+        #expect(wider.trimmed() == stored)
+        // A box moved into it keeps it; the empty column between the boxes goes instead.
+        let used = try #require(wider.moving("calendar", toColumn: 0, row: 0)).trimmed()
+        #expect(used.grid == HomeGrid.standard)
+        #expect(used.box("calendar") == box(0, 0, .small) && used.box("convert") == box(2, 0, .tall))
+    }
+
     // MARK: Adding with room made
 
     private static let allSizes: [ModuleID: [HomeSize]] = [
