@@ -236,7 +236,7 @@ struct DevServersSettings: View {
                 Text(
                     "Off: only servers started from a folder inside the home folder, leaving out apps and macOS "
                         + "services. On: every process of this user that listens on a TCP port. The list is read "
-                        + "only while the page shows. Stop asks the process to quit and never forces it."
+                        + "only while the page or its Home box shows. Stop asks the process to quit and never forces it."
                 )
             }
         }

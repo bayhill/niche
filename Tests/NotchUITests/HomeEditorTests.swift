@@ -55,30 +55,40 @@ struct HomeEditorTests {
             boxes: [(.claudeAgents, box(0, 0, .tall)), (.nowPlaying, box(1, 0, .tall))], tabs: [.calendar, .convert]
         )
         let notch = layout.notchRect.size
-        let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true)
-        let panel = CGSize(width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize.height)
-        func expanded() -> some View {
-            ExpandedView(model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid)
+        // As the notch draws it: room for the edge "+" while arranging.
+        func write(_ name: String) throws {
+            let arranging = model.editing
+            let bodyWidth = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, arranging: arranging)
+            let panel = CGSize(
+                width: bodyWidth, height: layout.bandHeight + PanelLayout.expandedSize(for: layout.grid, arranging: arranging).height
+            )
+            let view = ExpandedView(
+                model: model, notchWidth: notch.width, bodyWidth: bodyWidth, bandHeight: layout.bandHeight, grid: layout.grid,
+                arranging: arranging
+            )
+            try ViewSnapshot.write(view, size: panel, to: Self.dir.appending(path: name))
         }
-        try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-edit.png"))
+        let margins = PanelLayout.arrangingMargins(for: HomeGrid.standard)
+        let editor = CGSize(width: PanelLayout.pageSize.width + 2 * margins.width, height: PanelLayout.pageSize.height + margins.height)
+        try write("home-edit.png")
         try ViewSnapshot.write(
-            HomeEditView(model: model, removing: .claudeAgents), size: PanelLayout.pageSize,
+            HomeEditView(model: model, removing: .claudeAgents), size: editor,
             to: Self.dir.appending(path: "home-edit-remove.png")
         )
         // The longest title in a one-row box.
         let today = model.arrangement
         model.arrangement = nil
         try ViewSnapshot.write(
-            HomeEditView(model: model, removing: .calendar), size: PanelLayout.pageSize,
+            HomeEditView(model: model, removing: .calendar), size: editor,
             to: Self.dir.appending(path: "home-edit-remove-small.png")
         )
         model.arrangement = today
         model.addingToHome = true
-        try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-edit-add.png"))
+        try write("home-edit-add.png")
         // Not editing: the pencil beside Settings.
         model.editing = false
         model.addingToHome = false
-        try ViewSnapshot.write(expanded(), size: panel, to: Self.dir.appending(path: "home-band.png"))
+        try write("home-band.png")
         print("snapshots in \(Self.dir.path)")
     }
 
@@ -86,7 +96,7 @@ struct HomeEditorTests {
         #expect(HomeEditView.freeCells(HomeArrangement(grid: HomeSize(columns: 4, rows: 3))).count == 12)
     }
 
-    /// The panel as the notch draws it for a grown grid: browsing, arranging, and a box dragged past the right edge.
+    /// The panel as the notch draws it for a grown grid: browsing and arranging.
     @Test func grownGridSnapshots() throws {
         let metrics = ScreenMetrics.mbp14Default
         let modules = HomeContentTests.cards()
