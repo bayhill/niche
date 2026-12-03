@@ -34,16 +34,19 @@ struct PhonesCardContent: View {
                 }
             }
             if let empty = card.emptyTitle {
-                EmptyState(symbol: "iphone.gen3", title: empty, compact: true)
-                    .frame(height: 30)
+                // The whole box under the header, the line about the servers aside: it has the room for the message.
+                EmptyState(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
                     .hero(card.build == nil)
                     .transition(.opacity)
             }
             ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
-                PhoneRowView(row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0, perform: perform)
-                    .motionAppear(index)
+                PhoneRowView(
+                    row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
+                    detailLines: PhonesCardFit.standard.detailLines(rows: card.rows.count), perform: perform
+                )
+                .motionAppear(index)
             }
-            Spacer(minLength: 0)
+            if card.emptyTitle == nil { Spacer(minLength: 0) }
             if let servers = card.servers {
                 ServerLineView(line: servers, perform: perform).transition(.opacity)
             }
@@ -63,6 +66,14 @@ enum PhonesCardFit: Equatable {
 
     init(_ size: HomeSize) {
         self = size.columns == 1 ? .column : size.rows == 1 ? .strip : .standard
+    }
+
+    /// Lines for a phone's state: more when it is the box's only row, which leaves the room, so a reason such as
+    /// "Unlock it and check the cable" is not cut (three in the narrow column, two beside the 2×2's buttons); one
+    /// otherwise. A failed build's row has two wherever it is.
+    func detailLines(rows: Int) -> Int {
+        guard rows == 1 else { return 1 }
+        return self == .column ? 3 : 2
     }
 }
 
@@ -89,13 +100,18 @@ struct PhonesColumnContent: View {
                 SectionHeader("Phones", symbol: "iphone.gen3")
             }
             if let empty = card.emptyTitle {
-                EmptyState(symbol: "iphone.gen3", title: empty, compact: true).hero(card.build == nil).transition(.opacity)
+                // The symbol over the title, which wraps: one line of the column's width cuts it.
+                EmptyState(symbol: "iphone.gen3", title: empty).hero(card.build == nil).transition(.opacity)
             }
-            ForEach(Array(Self.rows(card).enumerated()), id: \.element.id) { index, row in
-                StackedPhoneRow(row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0, perform: perform)
-                    .motionAppear(index)
+            let rows = Self.rows(card)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                StackedPhoneRow(
+                    row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
+                    detailLines: row.isStacked ? 2 : PhonesCardFit.column.detailLines(rows: rows.count), perform: perform
+                )
+                .motionAppear(index)
             }
-            Spacer(minLength: 0)
+            if card.emptyTitle == nil { Spacer(minLength: 0) }
         }
         .motion(Motion.morph, value: card)
     }
@@ -107,7 +123,8 @@ struct PhonesStripContent: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        GlassCard(spacing: Tokens.Spacing.xs) {
+        // Two phone rows fill the box only with nothing between them; a build's line over one phone keeps a gap.
+        GlassCard(spacing: card.build == nil ? 0 : Tokens.Spacing.xs) {
             if let build = card.build {
                 BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
             }
@@ -130,6 +147,7 @@ struct PhonesStripContent: View {
 private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
+    let detailLines: Int
     let perform: (CardAction) -> Void
 
     var body: some View {
@@ -146,7 +164,8 @@ private struct StackedPhoneRow: View {
                 }
             }
             Group {
-                Text(row.detail).notchStyle(.caption).lineLimit(row.isStacked ? 2 : 1).truncationMode(.tail)
+                Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: detailLines > 1)
                 if !row.buttons.isEmpty || row.showing != nil || !row.choices.isEmpty {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
@@ -241,6 +260,8 @@ private struct BuildStatus: View {
 private struct PhoneRowView: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
+    /// Lines for the state beside the buttons; the row grows from 30 pt for a second.
+    var detailLines = 1
     let perform: (CardAction) -> Void
 
     var body: some View {
@@ -263,12 +284,14 @@ private struct PhoneRowView: View {
                     mark.frame(width: 14).hero(isHero)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                        Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                        Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
+                            .fixedSize(horizontal: false, vertical: detailLines > 1)
                     }
                     Spacer(minLength: Tokens.Spacing.xs)
                     buttons
                 }
-                .frame(height: 30)
+                .frame(minHeight: 30)
+                .frame(height: detailLines == 1 ? 30 : nil)
             }
         }
         .help(row.help ?? "")
@@ -308,18 +331,22 @@ private struct PhoneRowView: View {
 /// The app servers in one line, or the session that has none, with Start one.
 private struct ServerLineView: View {
     let line: PhonesCardModel.ServerLine
+    /// One on the card, where the line has a fixed place; two on the page, which has the room.
+    var lines = 1
     let perform: (CardAction) -> Void
 
     var body: some View {
         HStack(spacing: Tokens.Spacing.s) {
             StatusDot(line.tone.tint, pulsing: line.tone == .working, size: 6).frame(width: 14)
-            Text(line.text).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+            Text(line.text).notchStyle(.caption).lineLimit(lines).truncationMode(.tail)
+                .fixedSize(horizontal: false, vertical: lines > 1)
             Spacer(minLength: Tokens.Spacing.xs)
             if let button = line.button {
                 GlassButton(button.title) { perform(button.action) }.lineLimit(1).fixedSize().layoutPriority(1)
             }
         }
-        .frame(height: 28)
+        .frame(minHeight: 28)
+        .frame(height: lines == 1 ? 28 : nil)
         .help(line.help ?? "")
         .accessibilityElement(children: .contain)
         .accessibilityHint(line.help ?? "")
@@ -374,13 +401,16 @@ struct PhonesPageContent: View {
         .motion(Motion.morph, value: page)
     }
 
+    /// The empty phones list's height, about the column's under its header, so the empty state sits in its middle.
+    static let emptyHeight: CGFloat = 120
+
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
-            EmptyState(symbol: "iphone.gen3", title: empty, compact: true)
-                .frame(maxWidth: .infinity, minHeight: 30)
+            EmptyState(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
+                .frame(maxWidth: .infinity, minHeight: PhonesPageContent.emptyHeight)
                 .hero(!heroIsBuild)
                 .transition(.opacity)
         }
@@ -413,7 +443,8 @@ struct PhonesPageContent: View {
             .accessibilityElement(children: .combine)
         }
         ForEach(Array(page.starts.enumerated()), id: \.offset) { _, line in
-            ServerLineView(line: line, perform: perform)
+            // Two lines: beside its button, one cuts "didn't start" from the reason.
+            ServerLineView(line: line, lines: 2, perform: perform)
         }
         if page.servers.isEmpty, page.starts.isEmpty {
             Text(PhonesCopy.noServer).notchStyle(.caption).lineLimit(1)

@@ -218,7 +218,7 @@ struct PhonesCardTests {
         var texts = BuildErrorKind.allCases.map(PhonesCopy.buildError)
         texts += [PhonesCopy.empty, PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
                   PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.releaseCopy, PhonesCopy.unreachable,
-                  PhonesCopy.pluginNote, PhonesCopy.noServer]
+                  PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.emptyMessage]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         texts += [PhonesCopy.StartError.folder, PhonesCopy.StartError.ports, PhonesCopy.StartError.noPort,
                   PhonesCopy.StartError.noNpx, PhonesCopy.StartError.failed, PhonesCopy.StartError.seeLog]

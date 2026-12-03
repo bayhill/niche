@@ -107,6 +107,18 @@ extension SessionFile.Build.Platform {
 /// The card's words for what went wrong, in Niche's voice.
 enum PhonesCopy {
     static let empty = "Plug in a phone or join the Mac's Wi‑Fi"
+    /// Under `empty` where there is room: what a phone gets once it is there.
+    static let emptyMessage = "Each one shows here with the branch it runs live."
+
+    /// The card's line while it can reach no phone: the next action, or, when the Mac knows phones it can't reach
+    /// now (which the card leaves out), that they are there.
+    static func noneReachable(known phones: [Phone]) -> String {
+        switch phones.count {
+        case 0: empty
+        case 1: "\(phones[0].name) isn't reachable · unlock it, or plug it in"
+        default: "No phone reachable · unlock one, or plug it in"
+        }
+    }
 
     /// The words written for "the phone" said of the device they are about: a tablet is no phone. Said as "tablet",
     /// so the same words serve an Android tablet once one can be told apart. Phones, and devices not known, stay
@@ -248,6 +260,8 @@ struct PhonesCardModel: Sendable, Equatable {
     var rows: [Row]
     /// Shown when no phone can be reached.
     var emptyTitle: String?
+    /// Under the title where the box has room, while no phone is known at all.
+    var emptyMessage: String?
     var servers: ServerLine?
 
     /// The most rows the card holds; the servers line shows only when there are fewer.
@@ -503,7 +517,8 @@ extension PhonesCardModel {
         var rows = reachable.prefix(phoneRoom).map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
-        emptyTitle = reachable.isEmpty ? PhonesCopy.empty : nil
+        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: snapshot.phones) : nil
+        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.emptyMessage : nil
 
         // The servers line, only when there is room under the rows.
         let roomForServers = rows.count + (reachable.isEmpty ? 1 : 0) < Self.maxRows
@@ -546,8 +561,9 @@ struct PhonesPageModel: Sendable, Equatable {
     var servers: [Server]
     /// Sessions with no app server: Start one, starting, or why not.
     var starts: [PhonesCardModel.ServerLine]
-    /// Shown when no phone is known at all.
+    /// Shown when no phone is known at all, with what a phone gets once it is there.
     var emptyTitle: String?
+    var emptyMessage: String?
     /// What the Claude Code plugin would add, shown while no session file is there.
     var pluginNote: String?
     /// "2 phones", or `nil` with none.
@@ -583,6 +599,7 @@ struct PhonesPageModel: Sendable, Equatable {
         }
         self.starts = reading.unserved.map(reading.startLine)
         emptyTitle = snapshot.phones.isEmpty ? PhonesCopy.empty : nil
+        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.emptyMessage : nil
         pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
         let phones = snapshot.phones.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "phone" : "phones")"
