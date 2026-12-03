@@ -20,6 +20,12 @@ enum BuildsBoxFit: Equatable, Sendable {
     /// The rows the box shows: the page's first ones, so the latest run that matters leads (work in flight, then
     /// failures, then the most recent; `BuildBoard.rows`).
     func rows(_ rows: [BuildRow]) -> [BuildRow] { Array(rows.prefix(rowCount)) }
+
+    /// The shown row whose mark the wing's glyph flies into: the announced one when it is shown, else the first.
+    static func heroID(shown: [BuildRow], announced: String?) -> String? {
+        if let announced, shown.contains(where: { $0.id == announced }) { return announced }
+        return shown.first?.id
+    }
 }
 
 /// What the box says in place of the rows; `nil` when it lists them. Pure.
@@ -65,9 +71,8 @@ struct BuildsPanel: View {
 
     var body: some View {
         if let size, size != .full {
-            let rows = module.rows
             BuildsBoxContent(
-                status: module.status, rows: rows, heroID: module.announcedRepositoryID ?? rows.first?.id,
+                status: module.status, rows: module.rows, announcedID: module.announcedRepositoryID,
                 fit: BuildsBoxFit(size), open: module.open
             )
             .onAppear { module.pageAppeared() }
@@ -81,8 +86,8 @@ struct BuildsPanel: View {
 struct BuildsBoxContent: View {
     let status: BuildsModule.Status
     let rows: [BuildRow]
-    /// The repository whose mark the wing's glyph flies into.
-    let heroID: String?
+    /// The repository whose run is beside the notch, if any.
+    var announcedID: String?
     let fit: BuildsBoxFit
     let open: (BuildRow) -> Void
 
@@ -93,8 +98,10 @@ struct BuildsBoxContent: View {
                 EmptyState(symbol: message.symbol, title: message.title, compact: true)
                     .transition(.opacity)
             } else {
+                let shown = fit.rows(rows)
+                let heroID = BuildsBoxFit.heroID(shown: shown, announced: announcedID)
                 VStack(spacing: Tokens.Spacing.xs) {
-                    ForEach(Array(fit.rows(rows).enumerated()), id: \.element.id) { index, row in
+                    ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
                         BuildBoxRow(row: row, isHero: row.id == heroID, showsDetails: fit == .strip) { open(row) }
                             .motionAppear(index)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))

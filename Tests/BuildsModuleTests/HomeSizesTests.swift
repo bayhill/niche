@@ -32,6 +32,18 @@ import Testing
         #expect(BuildsBoxFit.column.rows([]).isEmpty)
     }
 
+    /// A run that just finished sorts below one in flight; the glyph flies into it only when the box shows it.
+    @Test func theHeroIsAShownRow() throws {
+        let shown = BuildsBoxFit.small.rows(Self.sampleRows())
+        let api = shown[0].id
+        let storefront = try #require(Self.sampleRows().first { $0.repository.name == "storefront" }).id
+        #expect(BuildsBoxFit.heroID(shown: shown, announced: nil) == api)
+        #expect(BuildsBoxFit.heroID(shown: shown, announced: storefront) == api)
+        let column = BuildsBoxFit.column.rows(Self.sampleRows())
+        #expect(BuildsBoxFit.heroID(shown: column, announced: storefront) == storefront)
+        #expect(BuildsBoxFit.heroID(shown: [], announced: storefront) == nil)
+    }
+
     @Test func messages() {
         #expect(BuildsBoxMessage(.ready) == nil)
         #expect(BuildsBoxMessage(.noRepositories)?.title == "Add a repository in Settings")
@@ -66,7 +78,7 @@ import Testing
         for (fit, size) in [(BuildsBoxFit.small, HomeSize.small), (.strip, .wide), (.column, .tall)] {
             for (name, status, rows) in states {
                 try ViewSnapshot.write(
-                    BuildsBoxContent(status: status, rows: rows, heroID: rows.first?.id, fit: fit, open: { _ in }),
+                    BuildsBoxContent(status: status, rows: rows, fit: fit, open: { _ in }),
                     size: PanelLayout.boxSize(for: size), to: Self.dir.appending(path: "builds-\(fit)-\(name).png")
                 )
             }
