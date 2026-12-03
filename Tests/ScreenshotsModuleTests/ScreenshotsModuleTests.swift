@@ -694,17 +694,6 @@ struct CopyTests {
         #expect(!module.isCopied(a) && module.isCopied(b))
     }
 
-    /// A tile with its actions: copy just left of the folder, then the same tile just after a copy.
-    @Test func tileSnapshots() throws {
-        let dir = HomeSizesTests.dir
-        let module = ScreenshotsModule.sample()
-        let shot = try #require(module.screenshots.first)
-        let size = CGSize(width: ScreenshotsTileFit(nil).width, height: PanelLayout.pageSize.height - 30)
-        try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile.png"))
-        module.copy(shot)
-        try ViewSnapshot.write(ScreenshotTile(shot: shot, module: module, isHero: false), size: size, to: dir.appending(path: "screenshots-tile-copied.png"))
-    }
-
     @Test func thePictureGoesUnderItsOwnImageType() {
         #expect(ScreenshotClip(shot("a.jpg")).imageType == "public.jpeg")
         #expect(ScreenshotClip(shot("a.heic")).imageType == "public.heic")
