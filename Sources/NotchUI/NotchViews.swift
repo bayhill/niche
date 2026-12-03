@@ -497,7 +497,7 @@ private struct BandView: View {
                 Spacer(minLength: 0)
                 tabs(trailing, from: leading.count + 1)
                 if model.page == nil {
-                    BandButton(symbol: "pencil", label: "Edit Home", selected: false, selection: selection) {
+                    BandButton(symbol: "rectangle.3.group", label: "Arrange Home", selected: false, selection: selection) {
                         model.onEditHome(true)
                     }
                     .motionAppear(pages.count + 1)
@@ -599,7 +599,7 @@ struct HomeView: View {
     /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
     @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
         if !anyBox {
-            EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Edit Home with the pencil to add a module.")
+            EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Arrange Home to add a module.")
                 .motionAppear(1)
         }
         ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
