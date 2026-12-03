@@ -21,10 +21,11 @@ Glass.
   Off until switched on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. Off until switched on in Settings.
-- **Phones** — the iPhones and Android phones on this Mac against the React Native app servers (Metro, ports
-  8081–8099) running here: which phone is live on which branch, and a button to restart a phone's app on another
-  server. With the build-watch plugin for Claude Code (a separate plugin, not part of this repository), also each
-  session's build progress, Ask Claude to fix it, and starting an app server for a session. A tab of its own, or a
+- **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
+  servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
+  another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
+  build-watch plugin for Claude Code (a separate plugin, not part of this repository), also each session's build
+  progress, Ask Claude to fix it, and starting a dev server for a session. A tab of its own, or a
   box on Home. Off until switched on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
@@ -56,7 +57,7 @@ with the name above. The app is signed with the hardened runtime either way.
   button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
-- **Dev servers, Builds and Phones** are switched on under Settings › General › Modules. **Clipboard** and
+- **Dev servers, Builds and Test devices** are switched on under Settings › General › Modules. **Clipboard** and
   **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a box to move it (boxes it lands on move into the cells it left), drag its corner to resize it, press "–" to
@@ -68,8 +69,8 @@ with the name above. The app is signed with the hardened runtime either way.
   Every module that is switched on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   module can go on Home, at a small size or larger, and double-clicking a box selects its module's tab. Only
   switching a module off (Settings › General › Modules) takes its tab away, and its box with it.
-  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Phones, Builds.
-- **Phones** has a tab of its own, and can also go on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
+- **Test devices** has a tab of its own, and can also go on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
 - **Launch at login** is off until it is switched on in Settings › General.
@@ -138,7 +139,7 @@ What it reads:
   host other than github.com is added only after that host is confirmed in Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
-- **Phones** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
+- **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
   connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
   `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
   name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
@@ -151,7 +152,7 @@ What it changes on the Mac:
 - `~/Library/Application Support/Niche`: the Shelf's list of file references, colour picks, and, with Claude Code
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
-- With Phones on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
+- With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
   (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and on request starts an app server
   for a session (`npx react-native start`, its output in `build-watch/servers/` under the Application Support folder).
   It writes a heartbeat and request files there for the build-watch plugin (Ask Claude to fix it, Put the debug build
