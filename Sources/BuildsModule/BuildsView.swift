@@ -321,7 +321,7 @@ struct BuildsSettings: View {
                     }
                 }
                 HStack {
-                    Button("Add repository…") { Task { await module.chooseRepository() } }
+                    Button("Add Repository…") { Task { await module.chooseRepository() } }
                     if let error = module.addError {
                         Text(error.message).foregroundStyle(.secondary).lineLimit(2)
                     }

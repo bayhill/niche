@@ -145,7 +145,7 @@ struct ClaudeSettingsView: View {
                         case .denied?:
                             Text("Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation").foregroundStyle(.secondary)
                         case .notAsked?:
-                            Button("Allow controlling \(app.name)") { module.requestTerminalControl(app) }
+                            Button("Allow Controlling \(app.name)") { module.requestTerminalControl(app) }
                                 .disabled(!module.canRequestWindowAccess)
                         case .unknown?, nil:
                             Text("Open \(app.name) to set this up").foregroundStyle(.secondary)
@@ -191,15 +191,15 @@ struct ClaudeSettingsView: View {
                     Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin. Remove it, or turn alerts back on.")
                 }
                 if !module.canChangeAlerts {
-                    Text("Turn the Claude module on to set up alerts.").foregroundStyle(.secondary)
+                    Text("Turn on Claude above to set up alerts.").foregroundStyle(.secondary)
                 }
                 HStack {
                     switch module.alertsState {
                     case .on:
-                        Button("Turn off") { Task { await module.uninstallHooks() } }
+                        Button("Turn Off") { Task { await module.uninstallHooks() } }
                     case .offStillRegistered:
                         Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
-                        Button("Turn on") { Task { await module.installHooks() } }
+                        Button("Turn On") { Task { await module.installHooks() } }
                     case .off, .unavailable:
                         Button("Install") { Task { await module.installHooks() } }
                             .buttonStyle(.borderedProminent)

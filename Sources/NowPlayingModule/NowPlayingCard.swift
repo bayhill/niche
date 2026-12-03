@@ -203,7 +203,7 @@ struct NowPlayingSettings: View {
             LabeledContent("System Now Playing") {
                 HStack {
                     Text(checkLabel).foregroundStyle(.secondary)
-                    Button("Check again") { module.checkAgain() }.disabled(module.isChecking)
+                    Button("Check Again") { module.checkAgain() }.disabled(module.isChecking)
                 }
             }
             if module.phase == .needsConnect {

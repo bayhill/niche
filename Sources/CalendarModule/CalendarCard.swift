@@ -107,17 +107,17 @@ struct CalendarSettings: View {
                     Picker("Show beside the notch", selection: settings.binding(CalendarModule.leadMinutes)) {
                         ForEach(CalendarModule.leadChoices, id: \.self) { Text("\($0) minutes before").tag($0) }
                     }
-                    Picker("Nudge before a meeting", selection: settings.binding(CalendarModule.nudgeMinutes)) {
+                    Picker("Remind before a meeting", selection: settings.binding(CalendarModule.nudgeMinutes)) {
                         ForEach(CalendarModule.nudgeChoices, id: \.self) { Text($0 == 0 ? "Off" : "\($0) minutes before").tag($0) }
                     }
                 } footer: {
-                    Text("Calls nudge at \(Int(MeetingNudge.callLead / 60)) minutes. A meeting with a place to go uses the time above.")
+                    Text("For a call, the reminder comes \(Int(MeetingNudge.callLead / 60)) minutes before. A meeting with a place to go uses the time above.")
                 }
                 Section {
                     Toggle("Pause music when joining", isOn: settings.binding(CalendarModule.pauseOnJoin))
                 }
             } else {
-                Text("Available once the module is running")
+                Text("Available once Calendar is on.")
             }
         }
         .formStyle(.grouped)
