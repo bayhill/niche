@@ -69,6 +69,41 @@ import Testing
         #expect(days.flatMap(\.meetings).map(\.id) == ["kept"])
     }
 
+    @Test func allDayEventsGoUnderEveryDayTheyCoverAndAreNotCounted() {
+        let days = make([
+            Self.event("trip", Self.at(day: 2, 0), Self.at(day: 5, 0), allDay: true, title: "Trip"),
+            Self.event("lucia", Self.at(day: 4, 0), Self.at(day: 4, 23, 59), allDay: true, title: " Lucia "),
+            Self.event("after", Self.at(day: 6, 0), Self.at(day: 7, 0), allDay: true),
+            Self.event("cancelled", Self.at(0), Self.at(day: 4, 0), allDay: true, cancelled: true),
+            Self.event("declined", Self.at(0), Self.at(day: 4, 0), allDay: true, declined: true),
+            Self.event("home", Self.at(0), Self.at(day: 4, 0), calendarID: "home", allDay: true),
+            Self.event("blank", Self.at(day: 5, 0), Self.at(day: 6, 0), allDay: true, title: "  "),
+        ], excluded: ["home"])
+        #expect(days.map(\.allDay) == [["Trip"], ["Trip", "Lucia"], ["Untitled"]])
+        #expect(days.allSatisfy { $0.meetings.isEmpty && $0.count == nil && !$0.isEmpty })
+        #expect(days[0].allDayTitle == "All day \u{00B7} Trip" && days[0].allDayMore == nil)
+        #expect(days[1].allDayTitle == "All day \u{00B7} Trip" && days[1].allDayMore == "+1")
+    }
+
+    @Test func pageSaysWhatToDoWhenItHasNoDays() {
+        let none = make([])
+        let allDay = make([Self.event("trip", Self.at(0), Self.at(day: 4, 0), allDay: true)])
+        #expect(CalendarPageCopy(.granted, agenda: none) == .empty)
+        #expect(CalendarPageCopy(.granted, agenda: allDay) == nil)
+        #expect(CalendarPageCopy(.notDetermined, agenda: []) == .connect)
+        for access in [CalendarAccess.denied, .restricted, .writeOnly] { #expect(CalendarPageCopy(access, agenda: []) == .denied) }
+
+        #expect(CalendarPageCopy.empty.title == "No meetings in the next three days")
+        #expect(CalendarPageCopy.empty.message == "Choose which calendars show in Settings")
+        #expect(CalendarPageCopy.empty.button == nil)
+        #expect(CalendarPageCopy.connect.title == "Today and the next two days")
+        #expect(CalendarPageCopy.connect.message == "Meetings a day to a column, with a join button for calls")
+        #expect(CalendarPageCopy.connect.button == "Connect calendar")
+        #expect(CalendarPageCopy.denied.title == "Calendar access is off")
+        #expect(CalendarPageCopy.denied.message == "Privacy & Security \u{203A} Calendars")
+        #expect(CalendarPageCopy.denied.button == "Open System Settings")
+    }
+
     @Test func ordersAsTheCardDoes() {
         let zoom = URL(string: "https://acme.zoom.us/j/812345678")
         let days = make([

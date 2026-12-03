@@ -66,6 +66,22 @@ import Testing
         let quiet = SampleEventSource(events: [
             CalendarEvent(id: "sync", title: "Weekly sync", start: at(2, 9), end: at(2, 9.5), url: meet),
         ])
+        let long = SampleEventSource(events: [
+            CalendarEvent(id: "workshop", title: "Cross-team roadmap workshop for the spring release and beyond",
+                          start: at(0, 10.5), end: at(0, 12),
+                          location: "Conference room Kungsholmen, fourth floor, Hantverkargatan 25, Stockholm",
+                          notes: "Join <\(teams)>"),
+            CalendarEvent(id: "offsite", title: "Company offsite at the archipelago conference centre", start: at(0, 0),
+                          end: at(2, 0), isAllDay: true),
+            CalendarEvent(id: "visit", title: "Supplier visit with the procurement and quality assurance teams",
+                          start: at(1, 13), end: at(1, 15), location: "Reception, Building C, Torsplan 8, Solna"),
+        ])
+        let allDayOnly = SampleEventSource(events: [
+            CalendarEvent(id: "holiday", title: "Lucia", start: at(0, 0), end: at(1, 0), isAllDay: true),
+            CalendarEvent(id: "trip", title: "Trip to Gothenburg", start: at(1, 0), end: at(3, 0), isAllDay: true),
+            CalendarEvent(id: "birthday", title: "Anna\u{2019}s birthday", start: at(1, 0), end: at(2, 0), isAllDay: true),
+            CalendarEvent(id: "leave", title: "Parental leave", start: at(1, 0), end: at(2, 0), isAllDay: true),
+        ])
         func module(_ source: SampleEventSource) -> CalendarModule {
             let m = CalendarModule(source: source, now: { now }, openURL: { _ in })
             m.refresh()
@@ -74,6 +90,8 @@ import Testing
         let cases: [(String, CalendarModule)] = [
             ("calendar-page-days", module(busy)),
             ("calendar-page-quiet", module(quiet)),
+            ("calendar-page-long", module(long)),
+            ("calendar-page-allday", module(allDayOnly)),
             ("calendar-page-empty", module(SampleEventSource())),
             ("calendar-page-connect", module(SampleEventSource(access: .notDetermined))),
             ("calendar-page-denied", module(SampleEventSource(access: .denied))),
@@ -85,6 +103,8 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: url.path))
         }
         #expect(module(busy).agenda.map(\.meetings.count) == [6, 2, 0])
+        #expect(module(busy).agenda.map(\.allDay) == [[], ["Focus"], []])
+        #expect(module(allDayOnly).agenda.map(\.allDay.count) == [1, 3, 1])
         print("snapshots in \(Self.dir.path)")
     }
 }

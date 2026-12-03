@@ -24,32 +24,20 @@ struct CalendarPage: View {
 
     var body: some View {
         Group {
-            switch module.access {
-            case .granted:
-                if module.agenda.allSatisfy(\.meetings.isEmpty) {
-                    GlassCard {
-                        EmptyState(
-                            symbol: "calendar", title: "No meetings in the next three days",
-                            message: "Meetings from the calendars chosen in Settings show here, a day to a column."
-                        )
-                        .notchHero(.calendar)
-                    }
-                    .transition(.opacity)
-                } else {
-                    days.transition(.opacity)
-                }
-            case .notDetermined:
+            if let copy = CalendarPageCopy(module.access, agenda: module.agenda) {
                 GlassCard {
-                    Prompt(message: "Meetings for today and the next two days, with a join button", button: "Connect calendar", symbol: "calendar") {
-                        Task { await module.connect() }
+                    PagePrompt(copy: copy) {
+                        switch copy {
+                        case .connect: Task { await module.connect() }
+                        case .denied: module.openPrivacySettings()
+                        case .empty: break
+                        }
                     }
                 }
-            case .denied, .restricted, .writeOnly:
-                GlassCard {
-                    Prompt(message: "Allow calendar access", button: "Open System Settings", symbol: nil) {
-                        module.openPrivacySettings()
-                    }
-                }
+                .id(copy)
+                .transition(.opacity)
+            } else {
+                days.transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -58,20 +46,43 @@ struct CalendarPage: View {
 
     private var days: some View {
         let heroID = module.agenda.lazy.flatMap(\.meetings).first?.id
+        // With no meetings at all, the glyph flies into the first all-day line instead.
+        let allDayHero = heroID == nil ? module.agenda.first { !$0.allDay.isEmpty }?.id : nil
         return HStack(alignment: .top, spacing: PanelLayout.gap) {
             ForEach(module.agenda) { day in
-                DayColumn(day: day, heroID: heroID, nextID: module.meeting?.event.id, imminent: module.isImminent,
-                          scrolls: scrolls, join: module.join)
+                DayColumn(day: day, heroID: heroID, allDayHero: day.id == allDayHero, nextID: module.meeting?.event.id,
+                          imminent: module.isImminent, scrolls: scrolls, join: module.join)
             }
         }
     }
 }
 
-/// One day: its name, how many meetings, and the meetings.
+/// The page's centred message when it has no days to show, with the button that is the next step.
+private struct PagePrompt: View {
+    let copy: CalendarPageCopy
+    let action: () -> Void
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.s) {
+            EmptyState(symbol: copy.symbol, title: copy.title, message: copy.message)
+                .fixedSize(horizontal: false, vertical: true)
+                .notchHero(.calendar)
+            if let button = copy.button {
+                GlassButton(button, symbol: copy == .connect ? "calendar" : nil, action: action).fixedSize()
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .motionAppear()
+    }
+}
+
+/// One day: its name, how many meetings, its all-day events in one line, and the meetings.
 private struct DayColumn: View {
     let day: AgendaDay
     /// The meeting whose glyph the wing's glyph flies into: the first on the page.
     let heroID: String?
+    /// This day's all-day line takes the hero, as there are no meetings on the page.
+    let allDayHero: Bool
     /// The card's next meeting, whose join button takes the accent once it is imminent.
     let nextID: String?
     let imminent: Bool
@@ -87,6 +98,9 @@ private struct DayColumn: View {
                     Text(count).notchStyle(.caption).lineLimit(1).fixedSize().contentTransition(.numericText())
                 }
             }
+            if let allDay = day.allDayTitle {
+                AllDayLine(title: allDay, more: day.allDayMore, isHero: allDayHero)
+            }
             if day.meetings.isEmpty {
                 Text(day.emptyTitle).notchStyle(.caption).lineLimit(1)
             } else {
@@ -101,6 +115,30 @@ private struct DayColumn: View {
                 }
             }
         }
+    }
+}
+
+/// A day's all-day events: the first one's title, and how many more.
+private struct AllDayLine: View {
+    let title: String
+    let more: String?
+    let isHero: Bool
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+            glyph.frame(width: 14)
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.xs) {
+                Text(title).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                if let more { Text(more).notchStyle(.caption).lineLimit(1).fixedSize() }
+            }
+            Spacer(minLength: 0)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var glyph: some View {
+        let image = Image(systemName: "sun.max").font(NotchTextStyle.label.font).foregroundStyle(Tokens.Colors.textTertiary)
+        if isHero { image.notchHero(.calendar) } else { image }
     }
 }
 
