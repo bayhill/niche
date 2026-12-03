@@ -115,7 +115,7 @@ enum PhonesCopy {
         let plugIn = "Plug in a phone or tablet and unlock it"
         if missing.isSuperset(of: [.xcode, .adb]) {
             return (
-                "Install Xcode or Android's adb to list phones",
+                "Install Xcode or Android's adb to list devices",
                 "Xcode finds iPhones and iPads; the Android platform tools (adb) find Android devices."
             )
         } else if missing.contains(.xcode) {
@@ -132,18 +132,18 @@ enum PhonesCopy {
         switch phones.count {
         case 0: empty(missing: missing).title
         case 1: "Unlock or plug in \(phones[0].name)"
-        default: "No phone in reach · unlock one, or plug it in"
+        default: "No device in reach · unlock one, or plug it in"
         }
     }
 
     /// "How it works", on the tab: what the module is for, then where each of its three parts comes from.
     enum Guide {
         static let title = "How it works"
-        static let intro = "For React Native apps: which project's code each phone runs, and whether it shows changes live."
+        static let intro = "For React Native apps: which project's code each device runs, and whether it shows changes live."
         static let steps = [
-            "Phones: an iPhone or iPad paired in Xcode, or an Android device with USB debugging on.",
+            "Devices: an iPhone or iPad paired in Xcode, or an Android device with USB debugging on.",
             "Code: a project with its dev server (Metro) running, named after its Claude Code window.",
-            "Run opens the app on a phone with that code. A green dot: changes show as they are saved.",
+            "Run opens the app on a device with that code. A green dot: changes show as they are saved.",
         ]
         static let open = "How it works"
         static let close = "Back to builds and dev servers"
@@ -165,6 +165,10 @@ enum PhonesCopy {
         }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
+        }
+        /// Live, but not from the project it was last built from or sent to: the orange dot.
+        static func liveElsewhere(_ code: String, phone: String, via: String) -> String {
+            "The app on \(phone) shows changes from \(code), not from the project it was last built from or sent to. Connected by \(via)."
         }
         static func notLive(phone: String, via: String) -> String {
             "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
@@ -505,7 +509,9 @@ struct PhonesReading {
             let code = branch(port: port)
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: "Live from \(code)", buttons: [], help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
+                detail: "Live from \(code)", buttons: [],
+                help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
+                    : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : Card.Button(
                     title: "Restart app", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
                 ),

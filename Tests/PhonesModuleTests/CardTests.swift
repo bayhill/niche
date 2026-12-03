@@ -224,7 +224,7 @@ struct PhonesCardTests {
         texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8"),
-                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.unreachable, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
                   PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.start("develop")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)

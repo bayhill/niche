@@ -386,13 +386,7 @@ struct PhonesPageContent: View {
     let perform: (CardAction) -> Void
     var scrolls = true
     /// "How it works" takes the second column: asked for with its button, and there unasked while nothing is listed.
-    @State private var showsGuide: Bool
-
-    /// - Parameter showsGuide: opens "How it works" from the start, for a snapshot of it.
-    init(page: PhonesPageModel, perform: @escaping (CardAction) -> Void, scrolls: Bool = true, showsGuide: Bool = false) {
-        self.page = page; self.perform = perform; self.scrolls = scrolls
-        _showsGuide = State(initialValue: showsGuide)
-    }
+    @State private var showsGuide = false
 
     var body: some View {
         HStack(alignment: .top, spacing: PanelLayout.gap) {
