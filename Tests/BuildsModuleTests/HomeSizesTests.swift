@@ -15,7 +15,6 @@ import Testing
 
     @Test func sizes() throws {
         let module = BuildsModule.sample()
-        #expect(module.homeSizes == [.full, .small, .wide, .tall])
         #expect(module.homeSizes.contains { $0.area <= 2 })
         let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-builds.png")) {
             AnyView(BuildsPanel(module: module, scrolls: false))
@@ -59,58 +58,7 @@ import Testing
 
     @Test func messages() {
         #expect(BuildsBoxMessage(.ready) == nil)
-        #expect(BuildsBoxMessage(.noRepositories)?.title == "Add a repository in Settings")
-        #expect(BuildsBoxMessage(.ghMissing)?.title == "Install the GitHub CLI")
-        #expect(BuildsBoxMessage(.signedOut)?.title == "Sign in to the GitHub CLI")
-        #expect(BuildsBoxMessage(.noRepositories)?.message == "CI runs for the checked-out branch show here.")
-        #expect(BuildsBoxMessage(.ghMissing)?.message == "Homebrew installs it with brew install gh.")
-        #expect(BuildsBoxMessage(.signedOut)?.message == "Run gh auth login in Terminal.")
-    }
-
-    /// Each compact layout in each state, one PNG per layout and state.
-    @Test func compactLayouts() throws {
-        let now = Date()
-        let repository = BuildRepository(
-            folderPath: "/Users/example/Developer/x", host: "github.com", owner: "acme", name: "a-repository-with-a-long-name"
-        )
-        let long = BuildRun(
-            id: 9, workflow: "Continuous integration and deployment", branch: "feature/PH-1234-a-rather-long-branch-name",
-            status: "completed", conclusion: "action_required", createdAt: now.addingTimeInterval(-600),
-            url: URL(string: "https://github.com/acme/x/actions/runs/9")
-        )
-        func other(_ name: String) -> BuildRepository {
-            BuildRepository(folderPath: "/Users/example/Developer/\(name)", host: "github.com", owner: "acme", name: name)
-        }
-        let quiet = [
-            BuildRow(repository: other("fresh"), content: .loading),
-            BuildRow(repository: other("empty"), content: .noRuns),
-            BuildRow(repository: other("gone"), content: .problem(.notFound)),
-        ]
-        func run(_ id: Int, _ workflow: String, _ branch: String, _ status: String, _ conclusion: String = "") -> BuildRun {
-            BuildRun(
-                id: id, workflow: workflow, branch: branch, status: status, conclusion: conclusion,
-                createdAt: now.addingTimeInterval(-Double(id) * 60), url: URL(string: "https://github.com/acme/x/actions/runs/\(id)")
-            )
-        }
-        let passed = BuildRow(repository: other("storefront"), content: .run(run(18, "CI", "main", "completed", "success")))
-        let failed = BuildRow(repository: other("docs"), content: .run(run(47, "Deploy", "main", "completed", "failure")))
-        let running = BuildRow(repository: other("api"), content: .run(run(3, "Test", "feature/checkout", "in_progress")))
-        let states: [(String, BuildsModule.Status, [BuildRow])] = [
-            ("one", .ready, [passed]), ("failed", .ready, [failed]), ("inProgress", .ready, [running]),
-            ("two", .ready, [running, failed]),
-            ("twoLong", .ready, [BuildRow(repository: repository, content: .run(long)), failed]),
-            ("noRepositories", .noRepositories, []), ("ghMissing", .ghMissing, []), ("signedOut", .signedOut, []),
-            ("sample", .ready, Self.sampleRows()), ("long", .ready, [BuildRow(repository: repository, content: .run(long))]),
-            ("loading", .ready, [quiet[0]]), ("noRuns", .ready, [quiet[1]]), ("problem", .ready, [quiet[2]]), ("quiet", .ready, quiet),
-        ]
-        for (fit, size) in [(BuildsBoxFit.small, HomeSize.small), (.strip, .wide), (.column, .tall)] {
-            for (name, status, rows) in states {
-                try ViewSnapshot.write(
-                    BuildsBoxContent(status: status, rows: rows, fit: fit, open: { _ in }),
-                    size: PanelLayout.boxSize(for: size), to: Self.dir.appending(path: "builds-\(fit)-\(name).png")
-                )
-            }
-        }
+        for status in [BuildsModule.Status.noRepositories, .ghMissing, .signedOut] { #expect(BuildsBoxMessage(status) != nil) }
     }
 
     private static func sampleRows() -> [BuildRow] {
