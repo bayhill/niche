@@ -57,14 +57,13 @@ struct PhonesCardTests {
         let card = module.card
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS · Compiling · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
-        #expect(card.rows[0].detail == "Live updates · cable")
-        // Live: "Showing" its branch on the right, a menu of the other branches, no buttons.
-        #expect(card.rows[0].showing == "HB-1204" && card.rows[0].buttons.isEmpty)
+        // Live: the line names its project, a menu holds the other ones, no buttons.
+        #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
-        #expect(card.rows[1].showing == "develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
-        #expect(card.rows[0].restart?.title == "Restart the app on HB-1204")
+        #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
+        #expect(card.rows[0].restart?.title == "Restart app")
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
-        #expect(card.servers?.text == "App servers: develop on 8081 · HB-1204 on 8082")
+        #expect(card.servers?.text == "Ready to run: develop · HB-1204")
         let url = try write(card, "sample")
         #expect(FileManager.default.fileExists(atPath: url.path))
         // The module's own view, as Home draws it at 2×2 and at 3×2.
@@ -131,18 +130,18 @@ struct PhonesCardTests {
         let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
         let snapshot = Snapshot(sessions: sessions, checkedAt: now)
         let card = PhonesCardModel(snapshot: snapshot, connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(card.emptyTitle == "Plug in a phone or join the Mac's Wi‑Fi")
-        #expect(card.servers?.text == "No app server for HB-1205" && card.servers?.button?.title == "Start one")
+        #expect(card.emptyTitle == "Plug in a phone or tablet and unlock it")
+        #expect(card.servers?.text == "No dev server for HB-1205" && card.servers?.button?.title == "Start one")
         _ = try write(card, "no-phone")
 
         let start = StartRecord(port: 8083, at: now.addingTimeInterval(-12), log: "/Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
         let starting = PhonesCardModel(snapshot: snapshot, connects: [:], starts: ["s1": start], dismissed: [], now: now, rules: .standard)
-        #expect(starting.servers?.text == "Starting an app server for HB-1205 · 0:12" && starting.servers?.button == nil)
+        #expect(starting.servers?.text == "Starting a dev server for HB-1205 · 0:12" && starting.servers?.button == nil)
         let late = PhonesCardModel(
             snapshot: snapshot, connects: [:], starts: ["s1": start], dismissed: [], now: now.addingTimeInterval(60), rules: .standard
         )
         // The path would be cut on the card: the line points at the log, the help text names it.
-        #expect(late.servers?.text == "The app server for HB-1205 didn't start · see its log")
+        #expect(late.servers?.text == "The dev server for HB-1205 didn't start · see its log")
         #expect(late.servers?.help == "Its output: /Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
         #expect(late.servers?.button?.title == "Try again")
         _ = try write(late, "start-failed")
@@ -158,12 +157,12 @@ struct PhonesCardTests {
         let server = AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "HB-1-x", ownerSessionID: "s1")
         let card = PhonesCardModel(snapshot: Snapshot(servers: [server], sessions: sessions, checkedAt: now), connects: [:],
                                    starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(card.servers?.button == nil && card.servers?.text == "App servers: HB-1 on 8081")
+        #expect(card.servers?.button == nil && card.servers?.text == "Ready to run: HB-1")
         // A session beside it, not under it, is not.
         let beside = SessionFile(sessionID: "s4", cwd: "/w/ab", branch: "HB-4-x", isAppFolder: true, updatedAt: ms(now))
         let other = PhonesCardModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
                                     connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(other.servers?.text == "No app server for HB-4" && other.servers?.button?.title == "Start one")
+        #expect(other.servers?.text == "No dev server for HB-4" && other.servers?.button?.title == "Start one")
         #expect(PhonesLogic.servingPort(for: sessions[2], servers: [server]) == 8081)
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }
@@ -186,10 +185,10 @@ struct PhonesCardTests {
         }
         // Built from s1, live on s2's server: the other branch.
         #expect(row(livePort: 8081)?.mark == .dot(.other, pulsing: false))
-        #expect(row(livePort: 8081)?.detail == "Live updates · cable" && row(livePort: 8081)?.showing == "develop")
+        #expect(row(livePort: 8081)?.detail == "Live from develop")
         #expect(row(livePort: 8081)?.choices.map(\.title) == ["HB-1"])
-        // On none: one Show button for the one server or each, a Show menu for two.
-        #expect(row(livePort: nil)?.showing == nil && row(livePort: nil)?.buttons.isEmpty == true)
+        // On none: a Run menu for the two servers, and no button.
+        #expect(row(livePort: nil)?.menuTitle == "Run" && row(livePort: nil)?.buttons.isEmpty == true)
         #expect(row(livePort: nil)?.choices.map(\.title) == ["develop", "HB-1"])
         // Named after the Claude Code window a server belongs to, whatever its branch is called.
         let named = PhonesCardModel(
@@ -197,7 +196,7 @@ struct PhonesCardTests {
                                servers: servers, sessions: sessions, checkedAt: now),
             connects: [:], starts: [:], dismissed: [], now: now, rules: .standard, windowNames: ["s1": "Login colours", "s2": " "]
         ).rows.first
-        #expect(named?.showing == "Login colours")
+        #expect(named?.detail == "Live from Login colours")
         // A window with no name yet keeps the branch.
         #expect(named?.choices.map(\.title) == ["develop"])
         #expect(row(livePort: 8082)?.mark == .dot(.live, pulsing: false))
@@ -216,9 +215,18 @@ struct PhonesCardTests {
 
     @Test func theCardsWordsKeepToTheCopyRules() {
         var texts = BuildErrorKind.allCases.map(PhonesCopy.buildError)
-        texts += [PhonesCopy.empty, PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
+        texts += [PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
                   PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.releaseCopy, PhonesCopy.unreachable,
-                  PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.emptyMessage]
+                  PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.approval, PhonesCopy.notLive, PhonesCopy.nothingToRun]
+        for missing in [[], [.xcode], [.adb], [.xcode, .adb]] as [Set<PhoneTool>] {
+            texts += [PhonesCopy.empty(missing: missing).title, PhonesCopy.empty(missing: missing).message]
+        }
+        texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
+        texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
+                  PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8"),
+                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.noServer, PhonesCopy.Help.unreachable, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
+                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.start("develop")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         texts += [PhonesCopy.StartError.folder, PhonesCopy.StartError.ports, PhonesCopy.StartError.noPort,
                   PhonesCopy.StartError.noNpx, PhonesCopy.StartError.failed, PhonesCopy.StartError.seeLog]

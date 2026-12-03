@@ -19,7 +19,7 @@ extension PhonesLogic {
     public static let keptIDsPerPhone = 5
 
     /// What a row says when a Connect's wait ran out.
-    public static let connectTimedOut = "The app didn't reach the app server in time."
+    public static let connectTimedOut = "The app didn't reach the dev server in time."
     /// What a row says when a Connect failed with no reason recorded.
     public static let connectFailed = "The app wouldn't start on the phone. Open it by hand, then try again."
 

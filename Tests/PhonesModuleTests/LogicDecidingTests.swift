@@ -227,7 +227,7 @@ struct LogicDecidingTests {
         let c = ConnectRecord(phoneID: "u1", status: .connecting, port: 8082, at: Date(timeIntervalSince1970: 1))
         func at(_ seconds: TimeInterval) -> Date { Date(timeIntervalSince1970: seconds) }
         #expect(PhonesLogic.state(of: asa, myPort: 8082, connect: c, now: at(20)) == .connecting)
-        #expect(PhonesLogic.state(of: asa, myPort: 8082, connect: c, now: at(31)) == .failed(reason: "The app didn't reach the app server in time."))
+        #expect(PhonesLogic.state(of: asa, myPort: 8082, connect: c, now: at(31)) == .failed(reason: "The app didn't reach the dev server in time."))
         #expect(PhonesLogic.state(of: asa, myPort: 8082, connect: c, now: at(40)) == .failed(reason: PhonesLogic.connectTimedOut))
         var live = asa
         live.livePort = 8082

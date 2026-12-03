@@ -106,17 +106,78 @@ extension SessionFile.Build.Platform {
 
 /// The card's words for what went wrong, in Niche's voice.
 enum PhonesCopy {
-    static let empty = "Plug in a phone or join the Mac's Wi‑Fi"
-    /// Under `empty` where there is room: what a phone gets once it is there.
-    static let emptyMessage = "Each one shows here with the branch it runs live."
+    /// The module's name: its tab, its Settings pane and its cards' header.
+    static let title = "Phones"
+
+    /// The empty list's next action, and under it what a phone needs before the Mac lists it; without the tools
+    /// that find them, which to install.
+    static func empty(missing: Set<PhoneTool>) -> (title: String, message: String) {
+        let plugIn = "Plug in a phone or tablet and unlock it"
+        if missing.isSuperset(of: [.xcode, .adb]) {
+            return (
+                "Install Xcode or Android's adb to list phones",
+                "Xcode finds iPhones and iPads; the Android platform tools (adb) find Android devices."
+            )
+        } else if missing.contains(.xcode) {
+            return (plugIn, "Android: turn on USB debugging. iPhones and iPads need Xcode, which isn't installed.")
+        } else if missing.contains(.adb) {
+            return (plugIn, "iPhone and iPad: pair it in Xcode. Android devices need adb, which wasn't found.")
+        }
+        return (plugIn, "iPhone and iPad: pair it in Xcode. Android: turn on USB debugging.")
+    }
 
     /// The card's line while it can reach no phone: the next action, or, when the Mac knows phones it can't reach
     /// now (which the card leaves out), that they are there. The action first, so a long name is what gets cut.
-    static func noneReachable(known phones: [Phone]) -> String {
+    static func noneReachable(known phones: [Phone], missing: Set<PhoneTool> = []) -> String {
         switch phones.count {
-        case 0: empty
+        case 0: empty(missing: missing).title
         case 1: "Unlock or plug in \(phones[0].name)"
-        default: "No phone reachable · unlock one, or plug it in"
+        default: "No phone in reach · unlock one, or plug it in"
+        }
+    }
+
+    /// "How it works", on the tab: what the module is for, then where each of its three parts comes from.
+    enum Guide {
+        static let title = "How it works"
+        static let intro = "For React Native apps: which project's code each phone runs, and whether it shows changes live."
+        static let steps = [
+            "Phones: an iPhone or iPad paired in Xcode, or an Android device with USB debugging on.",
+            "Code: a project with its dev server (Metro) running, named after its Claude Code window.",
+            "Run opens the app on a phone with that code. A green dot: changes show as they are saved.",
+        ]
+        static let open = "How it works"
+        static let close = "Back to builds and dev servers"
+    }
+
+    /// What the pointer says over each part, for what a short line leaves out.
+    enum Help {
+        static func run(_ code: String, on phone: String) -> String {
+            "Opens the app on \(phone) with the code from \(code). Changes saved there then show on it at once."
+        }
+        static func runMenu(on phone: String) -> String {
+            "Opens the app on \(phone) with the code from the chosen Claude Code window."
+        }
+        static func switchMenu(on phone: String) -> String {
+            "Restarts the app on \(phone) with another Claude Code window's code."
+        }
+        static func restart(on phone: String) -> String {
+            "Restart the app on \(phone), for when changes have stopped showing"
+        }
+        static func live(_ code: String, phone: String, via: String) -> String {
+            "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
+        }
+        static func notLive(phone: String, via: String) -> String {
+            "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
+        }
+        static let noServer = "A phone runs code from a React Native project's dev server (Metro). Start one in the project, and it shows here to run."
+        static let unreachable = "The Mac knows this device but can't reach it. Unlock it, then plug it in or join the Mac's Wi‑Fi. An iPhone or iPad may ask to trust this Mac."
+        static let approval = "Android asks once for each Mac whether to allow USB debugging. With no prompt on its screen, unplug it and plug it in again."
+        static let releaseCopy = "A release build has live changes switched off. A debug build, installed from the project, shows them."
+        static func ready(_ servers: [String]) -> String {
+            "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
+        }
+        static func start(_ code: String) -> String {
+            "Starts Metro, React Native's dev server, in the project of \(code), so a phone can run its code."
         }
     }
 
@@ -153,14 +214,20 @@ enum PhonesCopy {
     static let noAdb = "Android's adb wasn't found. Install the Android platform tools, then try again."
     static let unknownApp = "Which app is this project's isn't known yet. Build it to the phone once."
     /// A Connect to a server whose folder holds no React Native app and no session: which app it serves can't be told.
-    static let unknownServer = "This app server's folder has no React Native app, so which app to open isn't known."
-    static let releaseCopy = "Has a release copy, which never gets live changes."
+    static let unknownServer = "This dev server's folder has no React Native app, so which app to open isn't known."
+    static let releaseCopy = "Has a release build of the app, which can't show live changes."
     /// A phone the Mac knows but can't reach now (the page lists it; the card leaves it out).
-    static let unreachable = "Not reachable · unlock it, or plug it in"
+    static let unreachable = "Out of reach · unlock it, or plug it in"
+    /// An Android phone that has not yet allowed this Mac to debug it.
+    static let approval = "Tap Allow on the phone's USB debugging prompt"
+    /// A phone in reach whose app follows no project, with one to run beside it.
+    static let notLive = "Not showing live changes"
+    /// A phone in reach with no project to run.
+    static let nothingToRun = "No dev server running yet"
     /// The page's servers column with nothing in it: the next action.
-    static let noServer = "No app server: start Metro in an app's folder"
+    static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
-    static let pluginNote = "The build-watch plugin for Claude Code adds each session's build progress, Ask Claude to fix it and Start one."
+    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here and a dev server can be started from this page."
 
     /// Why Start one could not start a server, after "didn't start · ".
     enum StartError {
@@ -208,6 +275,8 @@ struct PhonesCardModel: Sendable, Equatable {
         var title: String
         var action: CardAction
         var prominent = false
+        /// What the pointer says over it: what pressing it does, in a sentence.
+        var help: String?
         var id: CardAction { action }
     }
 
@@ -237,15 +306,18 @@ struct PhonesCardModel: Sendable, Equatable {
         var isStacked = false
         /// More than the row shows: a tool's own error line, for the pointer and VoiceOver.
         var help: String?
-        /// Shows a small Restart button: the app on the phone again, on the server it is live on. The title is its
-        /// label. A dropped Fast Refresh connection never comes back by itself, and the server cannot tell.
+        /// Restarts the app on the phone, on the server it is live on: "Restart app" on the page, an icon with its
+        /// `help` as the label on a card. A dropped Fast Refresh connection never comes back by itself, and the
+        /// server cannot tell.
         var restart: Button?
-        /// The branch a live phone shows, drawn on the right by name: a menu of `choices` when there
-        /// are other servers to switch to, plain words when not.
-        var showing: String?
-        /// The other servers' branches (each choice's title), as a menu: under the live one's name for a live phone,
-        /// under "Show" for a phone on none with two or more to choose from. One menu holds however many there are.
+        /// How the Mac reaches the phone ("cable", "Wi‑Fi"), beside its name on the page; `nil` for one out of reach.
+        var link: String?
+        /// The other projects the phone can run (each choice's title), as one menu however many there are: under
+        /// "Switch to" for a live phone, under "Run" for a phone on none with two or more to choose from.
         var choices: [Button] = []
+        /// The menu's title while there are `choices`.
+        var menuTitle: String?
+        var menuHelp: String?
     }
 
     struct ServerLine: Sendable, Equatable {
@@ -405,43 +477,52 @@ struct PhonesReading {
         return put.filter { at in servers.contains { $0.port == at.1 } }.max { $0.0 < $1.0 }?.1
     }
 
-    /// One phone's row: where it is live, a Connect under way or failed, a release copy, or nothing; and a Show
-    /// button for the one other server, or a Show menu for two or more. A phone the Mac can't reach has no buttons.
+    /// One phone's row: the project it runs live, an opening under way or failed, a release build, or nothing; and
+    /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach, or one that
+    /// has not allowed it yet, has no buttons.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
         typealias Card = PhonesCardModel
         guard phone.link != .off else {
-            return Card.Row(id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.unreachable, buttons: [])
+            return Card.Row(
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.unreachable, buttons: [],
+                help: PhonesCopy.Help.unreachable
+            )
+        }
+        let via = PhonesCopy.link(phone.link)
+        guard !phone.needsApproval else {
+            return Card.Row(
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
+                detail: PhonesCopy.naming(PhonesCopy.approval, for: phone.kind), buttons: [], help: PhonesCopy.Help.approval, link: via
+            )
         }
         let record = connects[phone.id]
         let state = rules.state(phone, record?.port ?? homePort(phone) ?? phone.livePort, record, now)
-        let via = PhonesCopy.link(phone.link)
         let others = servers.filter { $0.port != phone.livePort }
         let choices = others.map { Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
-        // A phone on no server: one Show button for the one server, a Show menu for more.
-        let show = others.count == 1 ? choices.map { Card.Button(title: "Show \($0.title)", action: $0.action) } : []
-        let showChoices = others.count > 1 ? choices : []
         switch state {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
+            let code = branch(port: port)
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                // Where it is live is on the right, by name: the line says that it gets changes, and how.
-                detail: "Live updates · \(via)", buttons: [],
+                detail: "Live from \(code)", buttons: [], help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : Card.Button(
-                    title: "Restart the app on \(branch(port: port))", action: .show(phoneID: phone.id, port: port)
+                    title: "Restart app", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
                 ),
-                showing: branch(port: port), choices: choices
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch to",
+                menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
         case .connecting:
             return Card.Row(
                 id: phone.id, mark: .dot(.working, pulsing: true), title: phone.name,
-                detail: "Restarting the app on \(branch(port: record?.port ?? 0))…", buttons: []
+                detail: "Opening the app with \(branch(port: record?.port ?? 0))…", buttons: [], link: via
             )
         case .failed(let reason):
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
                 detail: PhonesCopy.naming(reason, for: phone.kind),
-                buttons: record.map { [Card.Button(title: "Try again", action: .tryAgain(phoneID: phone.id, port: $0.port))] } ?? []
+                buttons: record.map { [Card.Button(title: "Try again", action: .tryAgain(phoneID: phone.id, port: $0.port))] } ?? [],
+                link: via
             )
         case .releaseCopy:
             // Only a session's plugin can put the debug build back: without one, the row says so and offers nothing.
@@ -450,12 +531,24 @@ struct PhonesReading {
             }
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseCopy,
-                buttons: back ?? []
+                buttons: back ?? [], help: PhonesCopy.Help.releaseCopy, link: via
             )
         case .off:
-            let detail = servers.isEmpty ? "No app server · \(via)" : "Not connected · \(via)"
+            guard !servers.isEmpty else {
+                return Card.Row(
+                    id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.nothingToRun,
+                    buttons: [], help: PhonesCopy.Help.noServer, link: via
+                )
+            }
+            // One Run button for the one project, a Run menu for more.
+            let run = others.count == 1 ? choices.map {
+                Card.Button(title: "Run \($0.title)", action: $0.action, help: PhonesCopy.Help.run($0.title, on: phone.name))
+            } : []
+            let menu = others.count > 1
             return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: detail, buttons: show, choices: showChoices
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: run,
+                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: menu ? choices : [],
+                menuTitle: menu ? "Run" : nil, menuHelp: PhonesCopy.Help.runMenu(on: phone.name)
             )
         }
     }
@@ -470,20 +563,20 @@ struct PhonesReading {
         let name = windowNames[s.sessionID].flatMap { $0.isEmpty ? nil : $0 } ?? rules.shortBranch(s.branch)
         let tryAgain = Card.Button(title: "Try again", action: .startServer(sessionID: s.sessionID))
         if let start = starts[s.sessionID], let error = start.error {
-            return Card.ServerLine(text: "The app server for \(name) didn't start · \(error)", tone: .problem, button: tryAgain)
+            return Card.ServerLine(text: "The dev server for \(name) didn't start · \(error)", tone: .problem, button: tryAgain)
         } else if let start = starts[s.sessionID], start.isListening || now.timeIntervalSince(start.at) < PhonesTimers.start {
             return Card.ServerLine(
-                text: "Starting an app server for \(name) · \(PhonesCopy.clock(now.timeIntervalSince(start.at)))", tone: .working
+                text: "Starting a dev server for \(name) · \(PhonesCopy.clock(now.timeIntervalSince(start.at)))", tone: .working
             )
         } else if let start = starts[s.sessionID] {
             return Card.ServerLine(
-                text: "The app server for \(name) didn't start · \(PhonesCopy.StartError.seeLog)", tone: .problem,
+                text: "The dev server for \(name) didn't start · \(PhonesCopy.StartError.seeLog)", tone: .problem,
                 button: tryAgain, help: start.log.map { "Its output: \($0)" }
             )
         }
         return Card.ServerLine(
-            text: "No app server for \(name)", tone: .other,
-            button: Card.Button(title: "Start one", action: .startServer(sessionID: s.sessionID))
+            text: "No dev server for \(name)", tone: .other,
+            button: Card.Button(title: "Start one", action: .startServer(sessionID: s.sessionID), help: PhonesCopy.Help.start(name))
         )
     }
 }
@@ -517,8 +610,8 @@ extension PhonesCardModel {
         var rows = reachable.prefix(phoneRoom).map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
-        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: snapshot.phones) : nil
-        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.emptyMessage : nil
+        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: snapshot.phones, missing: snapshot.missingTools) : nil
+        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
 
         // The servers line, only when there is room under the rows.
         let roomForServers = rows.count + (reachable.isEmpty ? 1 : 0) < Self.maxRows
@@ -527,8 +620,12 @@ extension PhonesCardModel {
         } else if let s = reading.unserved.first {
             self.servers = reading.startLine(s)
         } else if !reading.servers.isEmpty {
-            let list = reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" }.joined(separator: " · ")
-            self.servers = ServerLine(text: "App servers: \(list)", tone: .live)
+            // By name alone: a port says nothing on a card, and the pointer gives it.
+            let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
+            self.servers = ServerLine(
+                text: "Ready to run: \(list)", tone: .live,
+                help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
+            )
         } else {
             self.servers = nil
         }
@@ -539,7 +636,7 @@ extension PhonesCardModel {
 /// with its branch and its session, and Start one for each session without one. The columns scroll; nothing is cut
 /// for room.
 struct PhonesPageModel: Sendable, Equatable {
-    /// One app server: its branch, its port, whose it is and who is live on it.
+    /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
     struct Server: Sendable, Equatable, Identifiable {
         var port: Int
         var title: String
@@ -566,10 +663,12 @@ struct PhonesPageModel: Sendable, Equatable {
     var emptyMessage: String?
     /// What the Claude Code plugin would add, shown while no session file is there.
     var pluginNote: String?
-    /// "2 phones", or `nil` with none.
+    /// "2 devices", or `nil` with none.
     var phoneCount: String?
-    /// "1 app server", or `nil` with none.
+    /// "1 dev server", or `nil` with none.
     var serverCount: String?
+    /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
+    var isFirstRun: Bool
 
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], starts: [String: StartRecord], dismissed: Set<String>,
@@ -589,27 +688,27 @@ struct PhonesPageModel: Sendable, Equatable {
         }
         servers = reading.servers.map { server in
             let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port }.map(\.name)
-            let owner = reading.session(server.ownerSessionID).map { "Session in \(Self.folderName($0.cwd))" }
-                ?? server.projectName.map { "\($0) · no session" } ?? "No session"
-            let liveText = live.isEmpty ? "no phone live" : live.joined(separator: ", ") + " live"
+            // The same name its phones' rows use; the branch after it only when that says more.
+            let title = reading.branch(of: server)
+            let branch = server.branch.flatMap { $0 == title ? nil : $0 }
+            // With no session to name it, the app in its folder.
+            let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
+            let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
             return Server(
-                port: server.port, title: server.branch ?? reading.branch(of: server),
-                detail: "\(server.port) · \(owner) · \(liveText)", tone: live.isEmpty ? .off : .live
+                port: server.port, title: title,
+                detail: ([liveText, branch, project].compactMap(\.self) + ["port \(server.port)"]).joined(separator: " · "),
+                tone: live.isEmpty ? .off : .live
             )
         }
         self.starts = reading.unserved.map(reading.startLine)
-        emptyTitle = snapshot.phones.isEmpty ? PhonesCopy.empty : nil
-        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.emptyMessage : nil
+        let empty = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
+        emptyTitle = empty?.title
+        emptyMessage = empty?.message
         pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
         let phones = snapshot.phones.count, servers = reading.servers.count
-        phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "phone" : "phones")"
-        serverCount = servers == 0 ? nil : "\(servers) app \(servers == 1 ? "server" : "servers")"
-    }
-
-    /// The last part of a folder's path ("/Users/sample/Projects/app" → "app").
-    static func folderName(_ path: String) -> String {
-        let name = (PhonesLogic.trimmedPath(path) as NSString).lastPathComponent
-        return name.isEmpty ? path : name
+        phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
+        serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
+        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && self.starts.isEmpty
     }
 }
 

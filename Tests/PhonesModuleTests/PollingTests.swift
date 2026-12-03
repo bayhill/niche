@@ -107,7 +107,7 @@ struct PollingTests {
         try rig.write(session(at: rig.clock.now))
         await rig.module.readSessions()
         await rig.module.refreshDevices()
-        #expect(rig.module.card.servers?.text.hasPrefix("Starting an app server for HB-1205") == true)
+        #expect(rig.module.card.servers?.text.hasPrefix("Starting a dev server for HB-1205") == true)
         // Nothing listens any more: it didn't start.
         tools.answer(listenLsof, CommandResult(status: 1))
         await rig.module.refreshDevices()
@@ -234,14 +234,14 @@ struct PollingTests {
         try await Task.sleep(for: .milliseconds(50))
         // While the launch runs, past the 30 s wait, the row still says it is connecting.
         rig.clock.advance(40)
-        #expect(rig.module.card.rows.first?.detail == "Restarting the app on HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
         gated.open()
         await waitFor { rig.module.connects[udid].map { $0.at == rig.clock.now } ?? false }
         try await Task.sleep(for: .milliseconds(50))
         #expect(tools.lines("xcrun devicectl device process launch").count == 1)
         // The wait starts when the launch returns.
         rig.clock.advance(20)
-        #expect(rig.module.card.rows.first?.detail == "Restarting the app on HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
         rig.clock.advance(11)
         #expect(rig.module.card.rows.first?.detail == PhonesLogic.connectTimedOut)
         #expect(rig.module.sentTo[udid] == SentRecord(port: 8082, at: rig.clock.now.addingTimeInterval(-31)))

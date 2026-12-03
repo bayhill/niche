@@ -63,15 +63,16 @@ struct PhonesPageTests {
         #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to fix it"])
         #expect(page.builds[0].row?.id == "build-s2-Android")
         #expect(page.builds[1].line.text == "iOS · Compiling · 0:42 of 2:30")
-        // Each server with its branch, its session or its folder's app, and who is live on it.
-        #expect(page.servers.map(\.title) == ["develop", "HB-1204-tidy-the-settings", "main"])
-        #expect(page.servers[0].detail == "8081 · Session in harbour-app-main · Pixel 8 live")
-        #expect(page.servers[1].detail == "8082 · Session in harbour-app · Åsa's iPhone live" && page.servers[1].tone == .live)
-        #expect(page.servers[2].detail == "8085 · lighthouse · no session · no phone live" && page.servers[2].tone == .off)
+        // Each server under the name its phones' rows use, with who is live on it, its branch when that says more,
+        // its folder's app when no session names it, and its port.
+        #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
+        #expect(page.servers[0].detail == "Live on Pixel 8 · port 8081")
+        #expect(page.servers[1].detail == "Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082" && page.servers[1].tone == .live)
+        #expect(page.servers[2].detail == "On no phone yet · lighthouse · port 8085" && page.servers[2].tone == .off)
         // s3 has no server.
-        #expect(page.starts.map(\.text) == ["No app server for HB-1210"])
+        #expect(page.starts.map(\.text) == ["No dev server for HB-1210"])
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
-        #expect(page.phoneCount == "4 phones" && page.serverCount == "3 app servers")
+        #expect(page.phoneCount == "4 devices" && page.serverCount == "3 dev servers")
         _ = try write(page, "busy")
     }
 
@@ -98,7 +99,7 @@ struct PhonesPageTests {
         _ = try write(page, "no-plugin")
 
         let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(empty.emptyTitle == PhonesCopy.empty && empty.phones.isEmpty && empty.servers.isEmpty)
+        #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.phones.isEmpty && empty.servers.isEmpty)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
         _ = try write(empty, "empty")
     }

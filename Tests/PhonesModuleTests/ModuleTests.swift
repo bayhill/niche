@@ -315,7 +315,7 @@ struct PhonesModuleTests {
             "xcrun devicectl device process launch --terminate-existing --device \(udid) harbourApp -- -RCT_jsLocation danas-macbook-air.local:8082",
         ])
         #expect(rig.module.connects[udid]?.status == .connecting)
-        #expect(rig.module.card.rows.first?.detail == "Restarting the app on HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
     }
 
     @Test func anIPhoneWithNoStoredIDIsFoundByTheProjectName() async throws {
