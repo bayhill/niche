@@ -9,7 +9,7 @@ import Testing
 /// $TMPDIR/niche-snapshots for checking them.
 @MainActor
 @Suite struct HomeSizesTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     @Test func sizes() throws {
         let module = PhonesModule.sample()

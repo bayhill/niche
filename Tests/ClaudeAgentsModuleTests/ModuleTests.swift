@@ -204,7 +204,7 @@ final class RecordingActivator: SessionActivating {
     }
 
     @Test func snapshots() throws {
-        let out = FileManager.default.temporaryDirectory.appending(path: "niche-claude-snapshots", directoryHint: .isDirectory)
+        let out = snapshotTemp.appending(path: "niche-claude-snapshots", directoryHint: .isDirectory)
         let sample = ClaudeAgentsModule.sample()
         let card = try ViewSnapshot.write(module: sample, to: out.appending(path: "card-many-off.png"))
         let now = Date()

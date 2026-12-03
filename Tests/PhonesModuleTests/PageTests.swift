@@ -8,7 +8,7 @@ import Testing
 @Suite("Phones page")
 @MainActor
 struct PhonesPageTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
     let now = Date(timeIntervalSince1970: 1_764_763_200)
 
     private func write(_ page: PhonesPageModel, _ name: String) throws -> URL {

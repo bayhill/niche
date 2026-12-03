@@ -331,7 +331,7 @@ struct TwoBuildsModuleTests {
 @Suite("Two builds at once: card and page")
 @MainActor
 struct TwoBuildsCardTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     private func snapshot(_ sessions: [SessionFile]) -> Snapshot {
         Snapshot(

@@ -8,7 +8,7 @@ import Testing
 @Suite("Phones card")
 @MainActor
 struct PhonesCardTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
     let now = Date(timeIntervalSince1970: 1_764_763_200)
 
     /// Three phones, two servers, a failed build in s1, a failed Connect and a release copy.
