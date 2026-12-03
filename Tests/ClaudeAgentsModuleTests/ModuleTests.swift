@@ -9,7 +9,11 @@ import Testing
 @MainActor
 final class RecordingActivator: SessionActivating {
     var pids: [Int32] = []
-    func activateHost(ofProcess pid: Int32) -> Bool { pids.append(pid); return true }
+    var cwds: [String] = []
+    var extensionSessions: [String?] = []
+    func activateHost(ofProcess pid: Int32, cwd: String, extensionSession: String?) -> Bool {
+        pids.append(pid); cwds.append(cwd); extensionSessions.append(extensionSession); return true
+    }
 }
 
 @MainActor
@@ -75,7 +79,7 @@ final class RecordingActivator: SessionActivating {
         #expect(module.hookStatus == .cliNotFound || module.hookStatus == .notInstalled)
 
         module.activate(session)
-        #expect(activator.pids == [me])
+        #expect(activator.pids == [me] && activator.cwds == ["/Users/dev/projects/demo"] && activator.extensionSessions == [nil], "a cli session has no extension tab")
         module.openAlertSettings()
         #expect(opened == [.claudeAgents])
 

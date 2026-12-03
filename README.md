@@ -59,6 +59,7 @@ with the name above. The app is signed with the hardened runtime either way.
 |---|---|---|
 | Calendar (full access) | Next meeting is connected | Reading the next event and its meeting link |
 | Automation of Spotify or Music | Now Playing falls back to AppleScript | Asking the player what is playing |
+| Automation of Terminal or iTerm | Its button under Settings › Claude › Opening a session is pressed | Bringing forward the window and tab that run a Claude Code session |
 | Desktop, Documents or Downloads folder | Screenshots is switched on, or a file there is converted | Listing recent screenshots; writing the WebP next to the original |
 | Pasting from other apps | Clipboard is switched on | Reading what was copied |
 
@@ -104,8 +105,9 @@ What it reads:
 
 - **Clipboard** is off by default, skips anything marked concealed or transient and anything copied from a
   password manager, and is never written to disk.
-- **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running. The module is
-  on by default; switch it off under Settings › General › Modules.
+- **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running, and the
+  automatic session title from each session's transcript under `~/.claude/projects` (only the title line; nothing
+  else in the transcript is kept). The module is on by default; switch it off under Settings › General › Modules.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
   tool input or tool output; a session title, which Claude Code may derive from the prompt, is one of them), and the

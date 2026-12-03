@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import NotchCore
 import Observation
@@ -69,6 +70,7 @@ public final class ClaudeAgentsModule: NotchModule {
     @ObservationIgnored private var reducer = SessionReducer()
     @ObservationIgnored private var registryReader: RegistryReader?
     @ObservationIgnored private var spoolReader: SpoolReader?
+    @ObservationIgnored private var titleReader: TranscriptTitleReader?
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var watchers: [URL: any DispatchSourceFileSystemObject] = [:]
     @ObservationIgnored private var refreshing = false
@@ -147,6 +149,7 @@ public final class ClaudeAgentsModule: NotchModule {
         let spool = dirs.appSupport.appending(path: "claude-events", directoryHint: .isDirectory)
         spoolDirectory = spool
         spoolReader = SpoolReader(directory: spool)
+        titleReader = TranscriptTitleReader(projects: dirs.home.appending(path: ".claude/projects", directoryHint: .isDirectory))
         reducer = SessionReducer()
         if installer == nil {
             installer = HookInstaller(
@@ -154,7 +157,10 @@ public final class ClaudeAgentsModule: NotchModule {
                 runner: runner, now: clock
             )
         }
-        if activator == nil { activator = HostAppActivator(inspector: inspector) }
+        if activator == nil {
+            let locks = IDELockReader(directory: dirs.home.appending(path: ".claude/ide", directoryHint: .isDirectory))
+            activator = HostAppActivator(inspector: inspector, locks: locks)
+        }
         if let installer {
             hookStatus = await Task.detached { installer.prepare(); return installer.status() }.value
         }
@@ -207,8 +213,14 @@ public final class ClaudeAgentsModule: NotchModule {
         repeat {
             refreshAgain = false
             let now = clock()
-            let (snapshot, events) = await Task.detached { (registryReader.read(), spoolReader.drain(now: now)) }.value
+            let titleReader = self.titleReader
+            let (snapshot, events, titles) = await Task.detached {
+                let snapshot = registryReader.read()
+                let titles = titleReader?.titles(for: snapshot.records.map { ($0.sessionID, $0.cwd ?? "") }, now: now) ?? [:]
+                return (snapshot, spoolReader.drain(now: now), titles)
+            }.value
             reducer.applyRegistry(snapshot, now: now)
+            reducer.applyAITitles(titles)
             for event in events { reducer.apply(event) }
             reducer.prune(now: now)
             publish(now: clock())
@@ -257,10 +269,70 @@ public final class ClaudeAgentsModule: NotchModule {
 
     // MARK: Actions
 
-    /// Brings the app hosting the session to the front.
+    /// Brings the session's own window to the front where it can be found, otherwise the app hosting it.
     public func activate(_ session: ClaudeSession) {
         guard let pid = session.pid else { return }
-        activator?.activateHost(ofProcess: pid)
+        activator?.activateHost(ofProcess: pid, cwd: session.cwd, extensionSession: session.entrypoint == .vscode ? session.id : nil)
+    }
+
+    /// Whether Accessibility is granted, which lets a click raise the exact terminal window or editor window when
+    /// the folder alone cannot pick it. Read when Settings appears; reading never prompts.
+    public private(set) var windowAccessGranted = false
+
+    /// The sample module never asks; the live one may ask from Settings whether or not the module is on.
+    public var canRequestWindowAccess: Bool { !isSample }
+
+    @ObservationIgnored private var accessWatch: Task<Void, Never>?
+
+    public func refreshWindowAccess() {
+        guard !isSample else { return }
+        let granted = LiveWindowAccessibility().isTrusted
+        if granted != windowAccessGranted { windowAccessGranted = granted }
+    }
+
+    /// Shows macOS's Accessibility alert, then watches for the grant in System Settings for up to two minutes so
+    /// the status updates without reopening Settings. Only from the Settings button.
+    public func requestWindowAccess() {
+        guard canRequestWindowAccess else { return }
+        LiveWindowAccessibility.requestTrust()
+        refreshWindowAccess()
+        accessWatch?.cancel()
+        accessWatch = Task { [weak self] in
+            for _ in 0..<120 where !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(1))
+                guard let self else { return }
+                self.refreshWindowAccess()
+                if self.windowAccessGranted { return }
+            }
+        }
+    }
+
+    /// Terminal apps installed on this Mac, and whether Niche may select their tabs. Read when Settings appears;
+    /// reading never prompts.
+    public private(set) var terminalPermissions: [TerminalApp: AutomationPermission] = [:]
+
+    public var installedTerminals: [TerminalApp] {
+        TerminalApp.allCases.filter { NSWorkspace.shared.urlForApplication(withBundleIdentifier: $0.bundleID) != nil }
+    }
+
+    public func refreshTerminalPermissions() {
+        guard !isSample else { return }
+        let apps = installedTerminals
+        Task {
+            let states = await Task.detached {
+                Dictionary(uniqueKeysWithValues: apps.map { ($0, LiveTerminalAutomation().permission(for: $0)) })
+            }.value
+            if states != terminalPermissions { terminalPermissions = states }
+        }
+    }
+
+    /// Shows macOS's Automation alert for `app`. Only from the Settings button.
+    public func requestTerminalControl(_ app: TerminalApp) {
+        guard canRequestWindowAccess else { return }
+        Task {
+            let state = await Task.detached { LiveTerminalAutomation().requestPermission(for: app) }.value
+            terminalPermissions[app] = state
+        }
     }
 
     public func openAlertSettings() {

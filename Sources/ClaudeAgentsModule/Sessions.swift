@@ -133,12 +133,17 @@ public struct SessionReducer: Sendable {
     public var config: Config
     public private(set) var registryAvailable = false
     private var registry: [String: RegistryTrack] = [:]
+    /// Claude Code's automatic titles (the VS Code tab names) by session id, from `TranscriptTitleReader`.
+    private var aiTitles: [String: String] = [:]
     private var hooks: [String: HookTrack] = [:]
     /// Session id → when it was last seen in the registry. Pruned an hour after it leaves.
     private var seenInRegistry: [String: Date] = [:]
     private var ended: [String: Date] = [:]
 
     public init(config: Config = Config()) { self.config = config }
+
+    /// Replaces the automatic titles; sessions missing from `titles` have none.
+    public mutating func applyAITitles(_ titles: [String: String]) { aiTitles = titles }
 
     // MARK: Input
 
@@ -249,7 +254,7 @@ public struct SessionReducer: Sendable {
             }
             let cwd = reg?.record.cwd ?? hook?.cwd ?? ""
             out.append(ClaudeSession(
-                id: id, pid: reg?.record.pid, cwd: cwd, title: Self.title(reg?.record, hookTitle: hook?.title, cwd: cwd),
+                id: id, pid: reg?.record.pid, cwd: cwd, title: Self.title(reg?.record, aiTitle: aiTitles[id], hookTitle: hook?.title, cwd: cwd),
                 entrypoint: Entrypoint(reg?.record.entrypoint), state: state, since: since, lastEvent: lastEvent
             ))
         }
@@ -329,10 +334,12 @@ public struct SessionReducer: Sendable {
         }
     }
 
-    /// The registry's name unless it is only a cwd slug, then the hook's custom title, then the folder name.
-    static func title(_ record: RegistryRecord?, hookTitle: String?, cwd: String) -> String {
+    /// The registry's name unless it is only a cwd slug (a /rename wins), then Claude Code's automatic title (as on
+    /// the VS Code tab), then the hook's custom title, then the folder name.
+    static func title(_ record: RegistryRecord?, aiTitle: String? = nil, hookTitle: String?, cwd: String) -> String {
         let name = record?.name?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         if !name.isEmpty, record?.nameSource != "derived" { return name }
+        if let aiTitle, !aiTitle.isEmpty { return aiTitle }
         if let hookTitle, !hookTitle.isEmpty { return hookTitle }
         let folder = URL(fileURLWithPath: cwd).lastPathComponent
         if !cwd.isEmpty, !folder.isEmpty, folder != "/" { return folder }

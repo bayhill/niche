@@ -81,7 +81,7 @@ private struct SessionRow: View {
         .motion(Motion.morph, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(session.title), \(SessionPresentation.detailLine(for: state))")
-        .accessibilityHint(session.pid == nil ? "" : "Brings the app running this session to the front")
+        .accessibilityHint(session.pid == nil ? "" : "Brings the window running this session to the front")
     }
 
     @ViewBuilder private var dot: some View {
@@ -123,6 +123,33 @@ struct ClaudeSettingsView: View {
                 .disabled(!module.canChangeAlerts)
                 Text("Names the waiting session and what it wants, such as \u{201C}Allow Bash\u{201D}. Project names are then visible on screen, including while screen sharing.")
                     .foregroundStyle(.secondary)
+            }
+            Section("Opening a session") {
+                Text("Clicking a session brings its own window forward. For VS Code and Cursor the folder is enough. For Terminal and iTerm, allowing Niche to control them selects the exact window and tab. Accessibility finds other windows by their title. Without these, the app comes forward.")
+                    .foregroundStyle(.secondary)
+                ForEach(module.installedTerminals) { app in
+                    LabeledContent(app.name) {
+                        switch module.terminalPermissions[app] {
+                        case .granted?:
+                            Label("Allowed", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
+                        case .denied?:
+                            Text("Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation").foregroundStyle(.secondary)
+                        case .notAsked?:
+                            Button("Allow controlling \(app.name)") { module.requestTerminalControl(app) }
+                                .disabled(!module.canRequestWindowAccess)
+                        case .unknown?, nil:
+                            Text("Open \(app.name) to set this up").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                LabeledContent("Accessibility") {
+                    if module.windowAccessGranted {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
+                    } else {
+                        Button("Allow\u{2026}") { module.requestWindowAccess() }
+                            .disabled(!module.canRequestWindowAccess)
+                    }
+                }
             }
             if let plan = module.plan {
                 Section(module.alertsState == .on ? "Installed with" : "What install does") {
@@ -183,7 +210,11 @@ struct ClaudeSettingsView: View {
             }
         }
         .formStyle(.grouped)
-        .onAppear { module.reloadPlan() }
+        .onAppear {
+            module.reloadPlan()
+            module.refreshWindowAccess()
+            module.refreshTerminalPermissions()
+        }
     }
 
     private var statusText: String {
