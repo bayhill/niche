@@ -18,6 +18,8 @@ final class NotchViewModel {
     var layout: NotchLayout
     /// Enabled modules, in the order given to the controller.
     var modules: [any NotchModule] = []
+    /// `NotchSettings.homeArrangement`: `nil` draws the default Home.
+    var arrangement: HomeArrangement?
     var fpsText: String?
     /// Briefly mounts the expanded panel and drop target invisibly at launch, so the first real open does not pay for
     /// building fonts, symbols and layers mid-animation.
@@ -430,19 +432,17 @@ private struct BandView: View {
 
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
-        let pages = PanelContent.pages(model.modules)
+        let pages = PanelContent.pages(model.modules, arrangement: model.arrangement)
+        let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
+        let leading = Array(pages.prefix(leadingCount))
+        let trailing = Array(pages.dropFirst(leadingCount))
         HStack(spacing: 0) {
-            HStack(spacing: Tokens.Spacing.xs) {
+            HStack(spacing: BandLayout.spacing) {
                 BandButton(symbol: "square.grid.2x2", label: "Home", selected: model.page == nil, selection: selection) {
                     model.onSelectPage(nil)
                 }
                 .motionAppear(0)
-                ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    BandButton(symbol: page.symbol, label: page.title, selected: model.page == page.id, selection: selection) {
-                        model.onSelectPage(page.id)
-                    }
-                    .motionAppear(index + 1)
-                }
+                tabs(leading, from: 1)
                 Spacer(minLength: 0)
             }
             .padding(.leading, PanelLayout.contentInsets.leading)
@@ -450,8 +450,9 @@ private struct BandView: View {
 
             Color.clear.frame(width: notchWidth)
 
-            HStack(spacing: Tokens.Spacing.xs) {
+            HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
+                tabs(trailing, from: leading.count + 1)
                 BandButton(symbol: "gearshape", label: "Settings", selected: false, selection: selection) {
                     model.onOpenSettings()
                 }
@@ -459,6 +460,15 @@ private struct BandView: View {
             }
             .padding(.trailing, PanelLayout.contentInsets.trailing)
             .frame(width: side)
+        }
+    }
+
+    private func tabs(_ pages: [PageEntry], from first: Int) -> some View {
+        ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+            BandButton(symbol: page.symbol, label: page.title, selected: model.page == page.id, selection: selection) {
+                model.onSelectPage(page.id)
+            }
+            .motionAppear(first + index)
         }
     }
 }
@@ -491,40 +501,67 @@ private struct PageContainer: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let module = PanelContent.pageModule(model.page, in: model.modules) {
+            if let module = PanelContent.pageModule(model.page, in: model.modules, arrangement: model.arrangement) {
                 module.panelView()
                     .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
                     .motionAppear(1)
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                HomeView(modules: model.modules)
+                HomeView(modules: model.modules, arrangement: model.arrangement)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
     }
 }
 
-private struct HomeView: View {
+struct HomeView: View {
     let modules: [any NotchModule]
+    let arrangement: HomeArrangement?
 
     var body: some View {
-        let cards = PanelContent.dashboard(modules)
-        let frames = DashboardLayout.frames(for: Set(cards.map(\.slot)))
         ZStack(alignment: .topLeading) {
-            if cards.isEmpty {
-                EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Enable a module in Settings.")
-                    .motionAppear(1)
-            }
-            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                if let frame = frames[card.slot] {
-                    card.module.panelView()
-                        .frame(width: frame.width, height: frame.height)
-                        .motionAppear(index + 1)
-                        .offset(x: frame.minX, y: frame.minY)
-                }
+            if let arrangement {
+                arranged(
+                    PanelContent.homeCards(modules, arrangement: arrangement),
+                    anyBox: !PanelContent.homeCards(modules, arrangement: arrangement, all: true).isEmpty
+                )
+            } else {
+                standard(PanelContent.dashboard(modules))
             }
         }
         .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height, alignment: .topLeading)
+    }
+
+    /// Today's Home: the cards in their slots, missing columns closed up and centred.
+    @ViewBuilder private func standard(_ cards: [DashboardCard]) -> some View {
+        let frames = DashboardLayout.frames(for: Set(cards.map(\.slot)))
+        if cards.isEmpty { empty }
+        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+            if let frame = frames[card.slot] {
+                box(card.module, size: card.slot.homeBox.size, frame: frame, index: index)
+            }
+        }
+    }
+
+    /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
+    @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
+        if !anyBox { empty }
+        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+            box(card.module, size: card.box.size, frame: card.frame, index: index)
+        }
+    }
+
+    private func box(_ module: any NotchModule, size: HomeSize, frame: CGRect, index: Int) -> some View {
+        module.panelView()
+            .environment(\.homeBoxSize, size)
+            .frame(width: frame.width, height: frame.height)
+            .motionAppear(index + 1)
+            .offset(x: frame.minX, y: frame.minY)
+    }
+
+    private var empty: some View {
+        EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Enable a module in Settings.")
+            .motionAppear(1)
     }
 }

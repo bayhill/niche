@@ -46,6 +46,14 @@ struct DashboardCard: Identifiable {
     let module: any NotchModule
 }
 
+/// One box on Home, from the user's arrangement.
+struct HomeCard: Identifiable {
+    let id: ModuleID
+    let box: HomeBox
+    let frame: CGRect
+    let module: any NotchModule
+}
+
 /// One icon in the band.
 struct PageEntry: Identifiable, Equatable {
     let id: ModuleID
@@ -91,5 +99,101 @@ enum PanelContent {
     static func pageModule(_ id: ModuleID?, in modules: [any NotchModule]) -> (any NotchModule)? {
         guard let id, let module = modules.first(where: { $0.id == id }), case .page = module.placement else { return nil }
         return module
+    }
+
+    // MARK: Arranged Home
+
+    /// What resolving an arrangement needs from each module, in module order.
+    static func homeModules(_ modules: [any NotchModule]) -> [HomeArrangement.Module] {
+        modules.map { HomeArrangement.Module(id: $0.id, defaultBox: $0.placement.defaultHomeBox, sizes: $0.homeSizes) }
+    }
+
+    /// The stored arrangement as drawn for these (switched-on) modules: every one a box or a tab.
+    static func resolved(_ arrangement: HomeArrangement, _ modules: [any NotchModule]) -> HomeArrangement {
+        arrangement.resolved(for: homeModules(modules))
+    }
+
+    /// Today's Home as an arrangement, for the first edit: each card's slot as its box (a wide card in place of the
+    /// center and trailing ones), and every other module a tab.
+    static func seed(_ modules: [any NotchModule]) -> HomeArrangement {
+        let cards = dashboard(modules)
+        let boxes = Dictionary(cards.map { ($0.id, $0.slot.homeBox) }, uniquingKeysWith: { first, _ in first })
+        return HomeArrangement(entries: modules.map { HomeArrangement.Entry(id: $0.id, box: boxes[$0.id]) })
+    }
+
+    /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
+    /// `all` keeps them (the editor shows every box).
+    static func homeCards(_ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false) -> [HomeCard] {
+        let resolved = resolved(arrangement, modules)
+        return modules.compactMap { module in
+            guard let box = resolved.box(module.id) else { return nil }
+            if !all, module.placement == .hidden || !module.hasHomeContent { return nil }
+            return HomeCard(id: module.id, box: box, frame: HomeGrid.frame(for: box), module: module)
+        }
+    }
+
+    /// With an arrangement, every module that is not on Home and not hidden is a tab: pages by `order`, then former
+    /// dashboard cards in module order. Without one, `.page` modules as before.
+    static func pages(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> [PageEntry] {
+        guard let arrangement else { return pages(modules) }
+        let resolved = resolved(arrangement, modules)
+        return modules.enumerated()
+            .compactMap { index, module -> (Int, Int, PageEntry)? in
+                guard module.placement != .hidden, resolved.box(module.id) == nil else { return nil }
+                let order = if case .page(let order) = module.placement { order } else { Int.max }
+                return (order, index, PageEntry(id: module.id, title: module.title, symbol: module.symbol))
+            }
+            .sorted { ($0.0, $0.1) < ($1.0, $1.1) }
+            .map(\.2)
+    }
+
+    static func pageModule(_ id: ModuleID?, in modules: [any NotchModule], arrangement: HomeArrangement?) -> (any NotchModule)? {
+        guard let arrangement else { return pageModule(id, in: modules) }
+        guard let id, pages(modules, arrangement: arrangement).contains(where: { $0.id == id }) else { return nil }
+        return modules.first { $0.id == id }
+    }
+}
+
+/// How the band's icons share its two sides: Home and the tabs on the leading side, as many as fit, and the rest on
+/// the trailing side before the panel's own buttons.
+enum BandLayout {
+    static let iconSize: CGFloat = 26
+    static let spacing = Tokens.Spacing.xs
+
+    /// How many icons fit in `width`.
+    static func capacity(_ width: CGFloat) -> Int {
+        max(0, Int(((width + spacing) / (iconSize + spacing)).rounded(.down)))
+    }
+
+    /// How many of `tabs` go on the leading side (after Home); the rest go on the trailing side.
+    static func leadingTabs(_ tabs: Int, leadingWidth: CGFloat) -> Int {
+        min(tabs, max(0, capacity(leadingWidth) - 1))
+    }
+}
+
+/// Moves the old Phones setting ("Show on Home, in place of Now Playing and Convert") into an arrangement, once.
+enum HomeMigration {
+    /// The setting the arrangement replaced. Read once, then removed.
+    static let phonesOnHome = SettingsKey<Bool>("phones.showOnHome", default: false)
+
+    /// When the old setting was on and Phones is switched on, and nothing has been arranged yet: Phones at 2×2 in the
+    /// place of Now Playing and Convert, which get tabs of their own. The old setting is removed either way.
+    @MainActor
+    static func run(settings: SettingsStore, modules: [any NotchModule]) {
+        guard settings.get(phonesOnHome) else { return }
+        settings.reset(phonesOnHome)
+        guard settings.get(NotchSettings.homeArrangement) == nil, modules.contains(where: { $0.id == .phones }) else { return }
+        settings.set(NotchSettings.homeArrangement, phonesOnHome(PanelContent.homeModules(modules)))
+    }
+
+    /// Every card in its default box, Phones in the wide card's, and the cards it covers on tabs.
+    static func phonesOnHome(_ modules: [HomeArrangement.Module]) -> HomeArrangement {
+        let phones = DashboardSlot.wide.homeBox
+        var entries = [HomeArrangement.Entry(id: .phones, box: phones)]
+        for module in modules where module.id != .phones {
+            guard let box = module.defaultBox else { continue }
+            entries.append(HomeArrangement.Entry(id: module.id, box: box.overlaps(phones) ? nil : box))
+        }
+        return HomeArrangement(entries: entries)
     }
 }

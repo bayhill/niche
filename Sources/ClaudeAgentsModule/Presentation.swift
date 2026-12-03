@@ -180,4 +180,11 @@ public struct SessionCardContent: Sendable, Equatable {
 public enum ClaudeAgentsModuleLayout {
     /// Rows that fit the 210 × 87 `leadingBottom` card.
     public static let visibleRows = 2
+    /// One two-line row (a 12 pt body line over an 11 pt caption line) and the gap after it.
+    static let rowPitch: CGFloat = 28 + Tokens.Spacing.xs
+
+    /// Rows that fit a card of `height`, inside its padding: 2 in one row of Home, 5 in two rows or on a tab.
+    public static func visibleRows(forHeight height: CGFloat) -> Int {
+        max(1, Int(((height - 2 * Tokens.Spacing.m + Tokens.Spacing.xs) / rowPitch).rounded(.down)))
+    }
 }

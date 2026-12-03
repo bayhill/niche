@@ -16,6 +16,8 @@ public enum NotchSettings {
     public static let reopenLastPage = SettingsKey("notch.reopenLastPage", default: true)
     /// The tab used last (a module id), empty for Home. Written by the notch, not shown in Settings.
     public static let lastPage = SettingsKey("notch.lastPage", default: "")
+    /// How the user arranged Home; `nil` until it is first edited, which keeps the default Home.
+    public static let homeArrangement = SettingsKey<HomeArrangement?>("notch.homeArrangement", default: nil)
 }
 
 /// Owns the notch window: placement, click-through, hover/drag/drop detection, the hotkey and the expanded panel.
@@ -126,6 +128,7 @@ public final class NotchController: NotchControlling {
         self.container = container
 
         rebuildScreen()
+        HomeMigration.run(settings: settings, modules: enabledModules)
         refreshModules()
         observeSettings()
         installMonitors()
@@ -491,14 +494,19 @@ public final class NotchController: NotchControlling {
 
     private func refreshModules() {
         let modules = enabledModules
+        let arrangement = settings.get(NotchSettings.homeArrangement)
         let signature = modules.map { ModuleSignature(id: $0.id, placement: $0.placement) }
-        if signature != moduleSignature {
+        if signature != moduleSignature || arrangement != model.arrangement {
             moduleSignature = signature
             model.modules = modules
+            model.arrangement = arrangement
             // The open page's module was disabled or stopped being a page: fall back to Home.
-            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules) == nil { send(.selectPage(nil)) }
+            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules, arrangement: arrangement) == nil {
+                send(.selectPage(nil))
+            }
             // The remembered page went the same way: the next opening is Home.
-            if let remembered = machine.rememberedPage, PanelContent.pageModule(remembered, in: modules) == nil {
+            if let remembered = machine.rememberedPage,
+               PanelContent.pageModule(remembered, in: modules, arrangement: arrangement) == nil {
                 machine.rememberedPage = nil
                 settings.set(NotchSettings.lastPage, "")
             }
@@ -513,6 +521,7 @@ public final class NotchController: NotchControlling {
             }
             _ = settings.get(CoreSettings.disabledModules)
             _ = settings.get(CoreSettings.enabledModules)
+            _ = settings.get(NotchSettings.homeArrangement)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.running else { return }
@@ -730,7 +739,7 @@ public final class NotchController: NotchControlling {
     }
 
     private func startDemo() {
-        let firstPage = PanelContent.pages(enabledModules).first?.id
+        let firstPage = PanelContent.pages(enabledModules, arrangement: model.arrangement).first?.id
         let steps: [(NotchState, ModuleID?, Bool)] = [
             (.closed, nil, false), (.activity, nil, false), (.hover, nil, false), (.nudge, nil, false), (.drop, nil, false),
             (.drop, nil, true),

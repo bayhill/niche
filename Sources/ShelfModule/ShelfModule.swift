@@ -13,6 +13,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     public let title = "Shelf"
     public let symbol = "tray.full"
     public let placement: PanelPlacement = .page(order: 10)
+    /// The page, or two columns of it: the strip scrolls sideways.
+    public let homeSizes: [HomeSize] = [.full, .large]
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.

@@ -143,6 +143,18 @@ public enum PanelLayout {
         }
     }
 
+    /// One cell of Home's 3 × 2 grid (`HomeGrid`): the leading column's top card.
+    public static var cellSize: CGSize { cardSize(for: .leadingTop) }
+
+    /// Size of a Home box of `size` cells, gaps included: 1×1 is a leading card, 1×2 a center card, 2×2 the wide card.
+    public static func boxSize(for size: HomeSize) -> CGSize {
+        let cell = cellSize
+        return CGSize(
+            width: CGFloat(size.columns) * cell.width + CGFloat(max(0, size.columns - 1)) * gap,
+            height: CGFloat(size.rows) * cell.height + CGFloat(max(0, size.rows - 1)) * gap
+        )
+    }
+
     /// Size available to a `.page` module.
     public static var pageSize: CGSize {
         CGSize(

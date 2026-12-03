@@ -13,7 +13,7 @@ import SwiftUI
 /// plugin it still lists the phones and the app servers and connects them, finding each server's app from its
 /// folder's package.json.
 ///
-/// A tab of its own; a setting puts the compact card on Home instead, in place of Now Playing and Convert.
+/// A tab of its own until Home is arranged to hold it: the compact card at 2×2, the page at 3×2.
 /// Off until switched on in Settings.
 @MainActor
 @Observable
@@ -22,25 +22,19 @@ public final class PhonesModule: NotchModule {
     public let title = "Phones"
     public let symbol = "iphone.gen3"
 
-    /// Show the compact card on Home, in the place of Now Playing and Convert, instead of a tab of its own.
-    public static let showOnHomeKey = SettingsKey<Bool>("phones.showOnHome", default: false)
     /// Where the tab sits: after Dev servers, before Builds.
     public static let pageOrder = 55
 
-    /// A tab of its own, unless `showOnHomeKey` is on: then the wide card on Home, only while there is a phone in
-    /// reach or an app-folder session to show, and hidden otherwise, so the center and trailing cards come back.
-    public var placement: PanelPlacement {
-        guard showsOnHome else { return .page(order: Self.pageOrder) }
-        let hasAppSession = snapshot.sessions.contains { $0.isAppFolder }
-        let hasPhone = snapshot.phones.contains { $0.link != .off }
-        return hasPhone || hasAppSession ? .dashboard(.wide) : .hidden
+    /// A tab of its own until Home is arranged to hold it.
+    public let placement: PanelPlacement = .page(order: PhonesModule.pageOrder)
+    /// The compact card at 2×2, the page at 3×2.
+    public let homeSizes: [HomeSize] = [.large, .full]
+
+    /// On Home, only while there is a phone in reach or an app-folder session to show; its cells stay empty otherwise.
+    public var hasHomeContent: Bool {
+        snapshot.sessions.contains { $0.isAppFolder } || snapshot.phones.contains { $0.link != .off }
     }
 
-    /// `showOnHomeKey`, once `start` has handed over the settings; off before.
-    var showsOnHome: Bool { settings?.get(Self.showOnHomeKey) ?? false }
-
-    /// From `start`. Observed, so the placement follows the setting.
-    var settings: SettingsStore?
     /// The last reading of phones, servers and sessions.
     public internal(set) var snapshot: Snapshot
     /// The last Connect per phone id, until its app reaches the server it was sent to.
@@ -178,7 +172,6 @@ public final class PhonesModule: NotchModule {
         guard !running else { return }
         running = true
         log = context.log
-        settings = context.settings
         sessionsSeeded = false
         if !isFixture {
             startDevicePolling()
@@ -276,16 +269,8 @@ public final class PhonesModule: NotchModule {
         )
     }
 
-    /// The compact card on Home, else the page.
-    public func panelView() -> AnyView {
-        if case .dashboard = placement { return AnyView(PhonesCard(module: self)) }
-        return AnyView(PhonesPage(module: self))
-    }
-
-    public func settingsView() -> AnyView? {
-        guard let settings else { return nil }
-        return AnyView(PhonesSettings(settings: settings))
-    }
+    /// The compact card in a Home box smaller than the whole grid, else the page.
+    public func panelView() -> AnyView { AnyView(PhonesPanel(module: self)) }
 }
 
 /// A runner that runs nothing, for fixtures.

@@ -16,6 +16,8 @@ public final class ClaudeAgentsModule: NotchModule {
     public let title = "Claude"
     public let symbol = "sparkles"
     public let placement: PanelPlacement = .dashboard(.leadingBottom)
+    /// Its card lists as many sessions as the box is tall.
+    public let homeSizes: [HomeSize] = [.small, .tall, .wide, .large]
     public var requirements: [PermissionRequirement] {
         [PermissionRequirement(
             .claudeHooks, optional: true,

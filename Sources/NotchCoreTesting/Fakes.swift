@@ -15,6 +15,13 @@ public final class FakeModule: NotchModule {
     public var title: String
     public var symbol: String
     public var placement: PanelPlacement
+    /// `nil`: what the placement offers by default.
+    public var offeredSizes: [HomeSize]?
+    public var homeSizes: [HomeSize] {
+        get { offeredSizes ?? placement.defaultHomeSizes }
+        set { offeredSizes = newValue }
+    }
+    public var hasHomeContent = true
     public var liveActivity: LiveActivity?
     public var nudge: Nudge?
     public var requirements: [PermissionRequirement] = []

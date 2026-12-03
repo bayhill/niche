@@ -24,6 +24,8 @@ public final class ScreenshotsModule: NotchModule {
     public let title = "Screenshots"
     public let symbol = "camera.viewfinder"
     public let placement: PanelPlacement = .page(order: 30)
+    /// The page, or two columns of it: the strip scrolls sideways.
+    public let homeSizes: [HomeSize] = [.full, .large]
 
     public enum Status: Sendable, Equatable {
         /// Not asked for yet (or switched off): no folder and no file access. The page offers "Show screenshots".

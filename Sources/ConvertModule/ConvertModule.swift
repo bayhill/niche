@@ -93,6 +93,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let title = "Convert"
     public let symbol = "photo"
     public let placement: PanelPlacement = .dashboard(.trailing)
+    /// Both rows of Home: the card needs its full height.
+    public let homeSizes: [HomeSize] = [.tall, .large, .full]
 
     public private(set) var liveActivity: LiveActivity?
     /// Newest batch first, files in drop order within a batch. Older batches keep at most `visibleLimit` rows.

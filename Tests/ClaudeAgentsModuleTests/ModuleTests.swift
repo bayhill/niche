@@ -198,6 +198,9 @@ final class RecordingActivator: SessionActivating {
         // inside the 12 pt card padding.
         let inner = PanelLayout.cardSize(for: .leadingBottom).height - 2 * Tokens.Spacing.m
         #expect(2 * 28 + Tokens.Spacing.xs <= inner)
+        #expect(ClaudeAgentsModuleLayout.visibleRows(forHeight: PanelLayout.boxSize(for: .small).height) == ClaudeAgentsModuleLayout.visibleRows)
+        #expect(ClaudeAgentsModuleLayout.visibleRows(forHeight: PanelLayout.boxSize(for: .tall).height) == 5)
+        #expect(5 * 28 + 4 * Tokens.Spacing.xs <= PanelLayout.pageSize.height - 2 * Tokens.Spacing.m)
     }
 
     @Test func snapshots() throws {

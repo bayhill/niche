@@ -25,7 +25,7 @@ Glass.
   8081–8099) running here: which phone is live on which branch, and a button to restart a phone's app on another
   server. With the build-watch plugin for Claude Code (a separate plugin, not part of this repository), also each
   session's build progress, Ask Claude to fix it, and starting an app server for a session. A tab of its own, or a
-  card on Home in place of Now Playing and Convert. Off until switched on in Settings.
+  box on Home. Off until switched on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -56,8 +56,9 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
 - **Dev servers, Builds and Phones** are switched on under Settings › General › Modules. **Clipboard** and
   **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
-- **Phones** has a tab of its own; Settings › Phones puts a compact card on Home instead, in place of Now Playing and
-  Convert, which keep working. Show restarts a phone's app on another app server. Without the build-watch plugin for
+- **Home** is a grid of three columns and two rows. Once it has been arranged, each module is a box of whole cells
+  on it, or has a tab of its own in the band.
+- **Phones** has a tab of its own until it is put on Home, as a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
 - **Launch at login** is off until it is switched on in Settings › General.

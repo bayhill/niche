@@ -23,6 +23,8 @@ public final class CalendarModule: NotchModule {
     public let title = "Calendar"
     public let symbol = "calendar"
     public let placement = PanelPlacement.dashboard(.leadingTop)
+    /// One row of Home, as wide as it is given.
+    public let homeSizes: [HomeSize] = [.small, .wide, .banner]
     public let requirements = [PermissionRequirement(.calendar, rationale: "Shows the next meeting beside the notch and joins it with one click.")]
 
     public private(set) var access: CalendarAccess

@@ -2,12 +2,17 @@ import NotchCore
 import SwiftUI
 
 /// The half-height dashboard card (210 × 87): the two most important sessions as two-line rows, with a "+N" count
-/// and, while alerts are off, one quiet bell beside the second row. No header: the rows are the content.
+/// and, while alerts are off, one quiet bell beside the last row. No header: the rows are the content. Two rows of
+/// Home tall, or on its own tab, it lists as many sessions as fit.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState)
+        let height = size.map { PanelLayout.boxSize(for: $0).height } ?? PanelLayout.pageSize.height
+        let content = SessionCardContent.make(
+            sessions: module.sessions, alerts: module.alertsState, limit: ClaudeAgentsModuleLayout.visibleRows(forHeight: height)
+        )
         GlassCard(spacing: 0) {
             if content.rows.isEmpty {
                 EmptyState(symbol: "sparkles", title: "No sessions running", compact: true)

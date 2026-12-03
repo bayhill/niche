@@ -44,6 +44,8 @@ public final class ClipboardModule: NotchModule {
     public let title = "Clipboard"
     public let symbol = "doc.on.clipboard"
     public let placement: PanelPlacement = .page(order: 20)
+    /// The page, or two columns of it: the strip scrolls sideways.
+    public let homeSizes: [HomeSize] = [.full, .large]
     public let requirements = [
         PermissionRequirement(
             .pasteboard, optional: true,

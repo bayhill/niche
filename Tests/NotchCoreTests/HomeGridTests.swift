@@ -1,0 +1,245 @@
+import CoreGraphics
+import Foundation
+import NotchCore
+import Testing
+
+private func box(_ column: Int, _ row: Int, _ size: HomeSize) -> HomeBox { HomeBox(column: column, row: row, size: size) }
+
+/// Today's Home as an arrangement: Next meeting and Claude in the leading column, Now Playing and Convert beside them.
+private let today = HomeArrangement(boxes: [
+    ("calendar", box(0, 0, .small)), ("claudeAgents", box(0, 1, .small)),
+    ("nowPlaying", box(1, 0, .tall)), ("convert", box(2, 0, .tall)),
+])
+
+private let sizes: [ModuleID: [HomeSize]] = [
+    "calendar": [.small, .wide], "claudeAgents": [.small, .tall, .wide, .large], "nowPlaying": [.tall, .large],
+    "convert": [.tall, .large], "shelf": [.full, .large], "phones": [.large, .full],
+]
+
+@Suite("Home grid")
+struct HomeGridTests {
+    // MARK: Sizes and frames
+
+    @Test func sizesAreWholeCellsWithTheGapsBetween() {
+        #expect(PanelLayout.cellSize == CGSize(width: 210, height: 87))
+        #expect(PanelLayout.boxSize(for: .small) == PanelLayout.cardSize(for: .leadingTop))
+        #expect(PanelLayout.boxSize(for: .tall) == PanelLayout.cardSize(for: .center))
+        #expect(PanelLayout.boxSize(for: .large) == PanelLayout.cardSize(for: .wide))
+        #expect(PanelLayout.boxSize(for: .wide) == CGSize(width: 430, height: 87))
+        #expect(PanelLayout.boxSize(for: .banner) == CGSize(width: 650, height: 87))
+        #expect(PanelLayout.boxSize(for: .full) == CGSize(width: 650, height: 184))
+        #expect(HomeSize.all.map(\.description) == ["1×1", "1×2", "2×1", "2×2", "3×1", "3×2"])
+        #expect([HomeSize.full, .tall, .small, .wide].sorted(by: HomeSize.ascending) == [.small, .wide, .tall, .full])
+    }
+
+    @Test func eachSlotIsItsBoxOfTheGrid() {
+        #expect(DashboardSlot.leadingTop.homeBox == box(0, 0, .small))
+        #expect(DashboardSlot.leadingBottom.homeBox == box(0, 1, .small))
+        #expect(DashboardSlot.center.homeBox == box(1, 0, .tall))
+        #expect(DashboardSlot.trailing.homeBox == box(2, 0, .tall))
+        #expect(DashboardSlot.wide.homeBox == box(1, 0, .large))
+        #expect(PanelPlacement.dashboard(.center).defaultHomeBox == box(1, 0, .tall))
+        #expect(PanelPlacement.page(order: 1).defaultHomeBox == nil)
+        #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeSizes == [.small])
+        #expect(PanelPlacement.page(order: 1).defaultHomeSizes == [.full])
+        #expect(PanelPlacement.hidden.defaultHomeSizes.isEmpty)
+    }
+
+    /// The same frames as today's full Home: the three columns centred in the page, one point in.
+    @Test func framesMatchTodaysHome() {
+        let frames = today.frames()
+        #expect(frames["calendar"] == CGRect(x: 1, y: 0, width: 210, height: 87))
+        #expect(frames["claudeAgents"] == CGRect(x: 1, y: 97, width: 210, height: 87))
+        #expect(frames["nowPlaying"] == CGRect(x: 221, y: 0, width: 210, height: 184))
+        #expect(frames["convert"] == CGRect(x: 441, y: 0, width: 210, height: 184))
+        #expect(HomeGrid.frame(for: box(1, 0, .large)) == CGRect(x: 221, y: 0, width: 430, height: 184))
+        #expect(HomeGrid.frame(for: box(0, 1, .banner)) == CGRect(x: 1, y: 97, width: 650, height: 87))
+        #expect(HomeGrid.frame(for: box(0, 0, .full)).size == PanelLayout.boxSize(for: .full))
+    }
+
+    @Test func aPointFindsItsCellClampedToTheGrid() {
+        #expect(HomeGrid.cell(at: CGPoint(x: 5, y: 5)) == (0, 0))
+        #expect(HomeGrid.cell(at: CGPoint(x: 300, y: 120)) == (1, 1))
+        #expect(HomeGrid.cell(at: CGPoint(x: 640, y: 10)) == (2, 0))
+        #expect(HomeGrid.cell(at: CGPoint(x: -50, y: 500)) == (0, 1))
+        #expect(HomeGrid.cell(at: CGPoint(x: 5000, y: -9)) == (2, 0))
+    }
+
+    @Test func boxesKnowTheirBoundsAndOverlaps() {
+        #expect(box(2, 1, .small).isInBounds)
+        #expect(!box(2, 0, .wide).isInBounds)
+        #expect(!box(0, 1, .tall).isInBounds)
+        #expect(!box(-1, 0, .small).isInBounds)
+        #expect(!box(0, 0, HomeSize(columns: 0, rows: 1)).isInBounds)
+        #expect(box(1, 0, .large).overlaps(box(2, 1, .small)))
+        #expect(!box(0, 0, .tall).overlaps(box(1, 0, .tall)))
+        #expect(box(0, 0, .full).contains(box(1, 1, .wide)))
+        #expect(!box(1, 0, .tall).contains(box(1, 0, .wide)))
+    }
+
+    // MARK: Validation and resolving
+
+    @Test func validationChecksBoundsSizesAndOverlaps() {
+        #expect(today.isValid(sizes: sizes))
+        #expect(!HomeArrangement(boxes: [("calendar", box(2, 1, .wide))]).isValid(sizes: sizes))
+        #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .tall))]).isValid(sizes: sizes), "1×2 is not offered")
+        #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("convert", box(0, 0, .tall))]).isValid(sizes: sizes))
+        #expect(!HomeArrangement(boxes: [("unknown", box(0, 0, .small))]).isValid(sizes: sizes))
+        #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("calendar", box(1, 0, .small))]).isValid(sizes: sizes))
+        #expect(HomeArrangement(boxes: [], tabs: ["calendar"]).isValid(sizes: sizes))
+    }
+
+    let modules: [HomeArrangement.Module] = [
+        .init(id: "convert", defaultBox: box(2, 0, .tall), sizes: [.tall, .large]),
+        .init(id: "shelf", sizes: [.full, .large]),
+        .init(id: "nowPlaying", defaultBox: box(1, 0, .tall), sizes: [.tall, .large]),
+        .init(id: "calendar", defaultBox: box(0, 0, .small), sizes: [.small, .wide]),
+        .init(id: "claudeAgents", defaultBox: box(0, 1, .small), sizes: [.small, .tall, .wide, .large]),
+        .init(id: "phones", sizes: [.large, .full]),
+    ]
+
+    @Test func anEmptyArrangementResolvesToTheDefaultBoxesAndTabs() {
+        let resolved = HomeArrangement().resolved(for: modules)
+        #expect(resolved.entries.map(\.id) == modules.map(\.id))
+        #expect(resolved.box("convert") == box(2, 0, .tall))
+        #expect(resolved.box("nowPlaying") == box(1, 0, .tall))
+        #expect(resolved.box("calendar") == box(0, 0, .small))
+        #expect(resolved.box("claudeAgents") == box(0, 1, .small))
+        #expect(resolved.box("shelf") == nil && resolved.box("phones") == nil)
+        #expect(resolved.isValid(sizes: sizes))
+    }
+
+    @Test func aModuleNotNamedTakesItsDefaultBoxOnlyWhenItIsFree() {
+        let stored = HomeArrangement(boxes: [("phones", box(1, 0, .large))], tabs: ["calendar"])
+        let resolved = stored.resolved(for: modules)
+        #expect(resolved.box("phones") == box(1, 0, .large))
+        #expect(resolved.box("convert") == nil && resolved.box("nowPlaying") == nil, "their cells are taken")
+        #expect(resolved.box("calendar") == nil, "a tab by choice stays a tab")
+        #expect(resolved.box("claudeAgents") == box(0, 1, .small))
+    }
+
+    @Test func unknownEntriesAreDroppedAndOverlapsGoByModuleOrder() {
+        let stored = HomeArrangement(boxes: [
+            ("gone", box(0, 0, .full)),
+            ("calendar", box(1, 0, .small)),
+            ("convert", box(1, 0, .tall)),
+            ("claudeAgents", box(2, 1, .tall)),
+            ("shelf", box(0, 0, .tall)),
+        ])
+        let resolved = stored.resolved(for: modules)
+        #expect(resolved.entry("gone") == nil)
+        // Convert comes before Calendar in module order, so it keeps the cell they share.
+        #expect(resolved.box("convert") == box(1, 0, .tall))
+        #expect(resolved.box("calendar") == box(0, 0, .small), "dropped, then its default box was free")
+        #expect(resolved.box("claudeAgents") == box(0, 1, .small), "out of bounds, so its default")
+        #expect(resolved.box("shelf") == nil, "a size Shelf does not offer")
+        #expect(resolved.isValid(sizes: sizes))
+    }
+
+    @Test func badJSONDecodesToNothing() throws {
+        let decoder = JSONDecoder()
+        #expect((try? decoder.decode(HomeArrangement.self, from: Data("{\"entries\": 3}".utf8))) == nil)
+        let good = try JSONEncoder().encode(today)
+        #expect(try decoder.decode(HomeArrangement.self, from: good) == today)
+        let tab = try decoder.decode(HomeArrangement.self, from: Data(#"{"entries":[{"id":"shelf"}]}"#.utf8))
+        #expect(tab.entry("shelf") == HomeArrangement.Entry(id: "shelf", box: nil))
+    }
+
+    @Test func savingCarriesOverModulesThatAreOff() {
+        let stored = HomeArrangement(boxes: [("convert", box(2, 0, .tall)), ("calendar", box(0, 0, .small))], tabs: ["clipboard"])
+        let edited = HomeArrangement(boxes: [("phones", box(1, 0, .large))])
+        let saved = edited.keeping(othersFrom: stored)
+        #expect(saved.box("phones") == box(1, 0, .large))
+        #expect(saved.entry("convert") == HomeArrangement.Entry(id: "convert", box: nil), "its cells are taken now")
+        #expect(saved.box("calendar") == box(0, 0, .small))
+        #expect(saved.entry("clipboard") != nil)
+        #expect(edited.keeping(othersFrom: nil) == edited)
+    }
+
+    // MARK: Moving
+
+    @Test func movingIntoFreeCells() throws {
+        let one = HomeArrangement(boxes: [("calendar", box(0, 0, .small))])
+        #expect(try #require(one.moving("calendar", toColumn: 2, row: 1)).box("calendar") == box(2, 1, .small))
+        #expect(one.moving("calendar", toColumn: 0, row: 0) == one)
+        #expect(one.moving("calendar", toColumn: 3, row: 0) == nil)
+        #expect(one.moving("nowhere", toColumn: 1, row: 0) == nil)
+    }
+
+    @Test func boxesOfTheSameSizeTradePlaces() throws {
+        let swapped = try #require(today.moving("nowPlaying", toColumn: 2, row: 0))
+        #expect(swapped.box("nowPlaying") == box(2, 0, .tall) && swapped.box("convert") == box(1, 0, .tall))
+        let leading = try #require(today.moving("claudeAgents", toColumn: 0, row: 0))
+        #expect(leading.box("claudeAgents") == box(0, 0, .small) && leading.box("calendar") == box(0, 1, .small))
+        #expect(leading.isValid(sizes: sizes))
+    }
+
+    /// A tall box dropped on the leading column swaps with both small cards as a block.
+    @Test func aColumnTradesPlacesWithAColumn() throws {
+        let moved = try #require(today.moving("convert", toColumn: 0, row: 0))
+        #expect(moved.box("convert") == box(0, 0, .tall))
+        #expect(moved.box("calendar") == box(2, 0, .small) && moved.box("claudeAgents") == box(2, 1, .small))
+        #expect(moved.box("nowPlaying") == box(1, 0, .tall))
+        #expect(moved.isValid(sizes: sizes))
+    }
+
+    @Test func aMoveIsRefusedWhenWhatItLandsOnDoesNotFitWhereItWas() {
+        // A small box cannot take half of a tall one.
+        #expect(today.moving("calendar", toColumn: 1, row: 0) == nil)
+        // A large box shifted by one column would trade with what then overlaps it.
+        let large = HomeArrangement(boxes: [("phones", box(0, 0, .large)), ("convert", box(2, 0, .tall))])
+        #expect(large.moving("phones", toColumn: 1, row: 0) == nil)
+        // Into free cells it overlapped itself: fine.
+        let alone = HomeArrangement(boxes: [("phones", box(0, 0, .large))])
+        #expect(alone.moving("phones", toColumn: 1, row: 0)?.box("phones") == box(1, 0, .large))
+    }
+
+    // MARK: Resizing
+
+    @Test func resizingSnapsToTheNearestOfferedSize() throws {
+        let one = HomeArrangement(boxes: [("claudeAgents", box(0, 0, .small))])
+        let supported = sizes["claudeAgents"]!
+        #expect(try #require(one.resizing("claudeAgents", toward: .large, supported: supported)).box("claudeAgents") == box(0, 0, .large))
+        // 3×2 is clamped to what the module offers: 2×2.
+        #expect(one.resizing("claudeAgents", toward: .full, supported: supported)?.box("claudeAgents") == box(0, 0, .large))
+        // Past the edge is clamped to the grid first.
+        #expect(one.resizing("claudeAgents", toward: HomeSize(columns: 9, rows: 1), supported: supported)?.box("claudeAgents") == box(0, 0, .wide))
+        // Toward nothing: the smallest.
+        #expect(one.resizing("claudeAgents", toward: HomeSize(columns: 0, rows: 0), supported: supported)?.box("claudeAgents") == box(0, 0, .small))
+        // From the last column only 1-wide sizes fit.
+        let edge = HomeArrangement(boxes: [("claudeAgents", box(2, 0, .small))])
+        #expect(edge.resizing("claudeAgents", toward: .large, supported: supported)?.box("claudeAgents") == box(2, 0, .tall))
+    }
+
+    @Test func resizingIsRefusedOnACollision() {
+        #expect(today.resizing("calendar", toward: .wide, supported: sizes["calendar"]!) == nil)
+        #expect(today.resizing("nowPlaying", toward: .large, supported: sizes["nowPlaying"]!) == nil)
+        #expect(today.resizing("nowPlaying", toward: .tall, supported: sizes["nowPlaying"]!) == today)
+        #expect(today.resizing("nowhere", toward: .tall, supported: [.tall]) == nil)
+        #expect(today.resizing("calendar", toward: .tall, supported: []) == nil)
+    }
+
+    // MARK: Removing and adding
+
+    @Test func removingMakesATab() {
+        let removed = today.removing("nowPlaying")
+        #expect(removed.entry("nowPlaying") == HomeArrangement.Entry(id: "nowPlaying", box: nil))
+        #expect(removed.onHome == ["calendar", "claudeAgents", "convert"])
+        #expect(HomeArrangement().removing("shelf").entry("shelf") != nil)
+    }
+
+    @Test func addingTakesTheFirstFreeSpotAtTheSmallestSize() throws {
+        let removed = today.removing("nowPlaying")
+        #expect(removed.adding("phones", sizes: [.large, .full]) == nil, "2×2 does not fit in one free column")
+        #expect(removed.adding("shelf", sizes: [.full, .large]) == nil)
+        let tall = try #require(removed.adding("clipboard", sizes: [.large, .tall]))
+        #expect(tall.box("clipboard") == box(1, 0, .tall))
+        #expect(tall.isValid(sizes: ["clipboard": [.large, .tall]].merging(sizes) { a, _ in a }))
+        // Row by row from the top left.
+        let empty = HomeArrangement(boxes: [("calendar", box(0, 0, .small))])
+        #expect(empty.adding("claudeAgents", sizes: [.small, .large])?.box("claudeAgents") == box(1, 0, .small))
+        #expect(empty.firstFreeSpot(for: [.banner]) == box(0, 1, .banner))
+        #expect(empty.adding("calendar", sizes: [.small]) == nil, "already on Home")
+        #expect(today.firstFreeSpot(for: HomeSize.all) == nil)
+    }
+}

@@ -38,47 +38,28 @@ struct PhonesModuleTests {
         #expect(module.send(.askFix, to: "sample-session-1", serial: nil, port: nil) == nil)
     }
 
-    @Test func aTabOfItsOwnUntilHomeIsAskedFor() async throws {
-        let rig = try Rig(); defer { rig.cleanUp() }
-        let module = rig.module
-        // Before `start` and with the setting off: a tab, whatever there is to show.
+    @Test func aTabOfItsOwnThatOffersTheCardAndThePageOnHome() {
+        let module = PhonesModule.sample()
         #expect(module.placement == .page(order: PhonesModule.pageOrder))
-        let settings = SettingsStore.ephemeral()
-        module.settings = settings
-        module.snapshot = Snapshot(phones: [Phone(name: "Pixel", kind: .android, id: "S1", link: .cable)], checkedAt: rig.clock.now)
-        #expect(module.placement == .page(order: PhonesModule.pageOrder))
-        #expect(PhonesModule.showOnHomeKey.name == "phones.showOnHome" && PhonesModule.showOnHomeKey.defaultValue == false)
-        settings.set(PhonesModule.showOnHomeKey, true)
-        #expect(module.placement == .dashboard(.wide))
-        settings.set(PhonesModule.showOnHomeKey, false)
-        #expect(module.placement == .page(order: PhonesModule.pageOrder))
-        // `start` hands the app's settings over, and Settings gets a pane for them.
-        #expect(module.settingsView() != nil)
-        let fresh = try Rig(); defer { fresh.cleanUp() }
-        #expect(fresh.module.settingsView() == nil)
-        let context = fresh.env.context(for: .phones)
-        context.settings.set(PhonesModule.showOnHomeKey, true)
-        await fresh.module.start(context)
-        fresh.module.snapshot = module.snapshot
-        #expect(fresh.module.placement == .dashboard(.wide))
+        #expect(module.homeSizes == [.large, .full])
+        #expect(module.settingsView() == nil)
     }
 
-    @Test func onHomeTheCardShowsOnlyWithAPhoneInReachOrAnAppSession() throws {
+    @Test func onHomeItHasSomethingOnlyWithAPhoneInReachOrAnAppSession() throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let module = rig.module
-        let settings = SettingsStore.ephemeral()
-        settings.set(PhonesModule.showOnHomeKey, true)
-        module.settings = settings
         let at = rig.clock.now
-        #expect(module.placement == .hidden)
+        #expect(!module.hasHomeContent)
         module.snapshot = Snapshot(sessions: [SessionFile(sessionID: "s", cwd: "/x", isAppFolder: false, updatedAt: 1)], checkedAt: at)
-        #expect(module.placement == .hidden)
+        #expect(!module.hasHomeContent)
         module.snapshot.sessions[0].isAppFolder = true
-        #expect(module.placement == .dashboard(.wide))
+        #expect(module.hasHomeContent)
         module.snapshot = Snapshot(phones: [Phone(name: "iPad", kind: .iPad, id: "U", link: .off)], checkedAt: at)
-        #expect(module.placement == .hidden)
+        #expect(!module.hasHomeContent)
         module.snapshot = Snapshot(phones: [Phone(name: "Pixel", kind: .android, id: "S1", link: .cable)], checkedAt: at)
-        #expect(module.placement == .dashboard(.wide))
+        #expect(module.hasHomeContent)
+        // Its tab stays whatever there is to show.
+        #expect(module.placement == .page(order: PhonesModule.pageOrder))
     }
 
     // MARK: Polling

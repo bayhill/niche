@@ -67,11 +67,9 @@ struct PhonesCardTests {
         #expect(card.servers?.text == "App servers: develop on 8081 · HB-1204 on 8082")
         let url = try write(card, "sample")
         #expect(FileManager.default.fileExists(atPath: url.path))
-        // The module's own view, as Home draws it with the setting on.
-        let settings = SettingsStore.ephemeral()
-        settings.set(PhonesModule.showOnHomeKey, true)
-        module.settings = settings
-        try ViewSnapshot.write(module: module, to: Self.dir.appending(path: "phones-sample-module.png"))
+        // The module's own view, as Home draws it at 2×2 and at 3×2.
+        try ViewSnapshot.write(module: module, size: .large, to: Self.dir.appending(path: "phones-sample-module.png"))
+        try ViewSnapshot.write(module: module, size: .full, to: Self.dir.appending(path: "phones-sample-module-full.png"))
         print("snapshots in \(Self.dir.path)")
     }
 

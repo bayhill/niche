@@ -377,24 +377,21 @@ private struct PageList<Content: View>: View {
     }
 }
 
-// MARK: - Settings
+// MARK: - Panel
 
-struct PhonesSettings: View {
-    let settings: SettingsStore
+/// The compact card in a Home box smaller than the whole grid, the page on its own tab or across all of Home.
+struct PhonesPanel: View {
+    let module: PhonesModule
+    /// `false` for snapshots: a scroll view draws nothing off-screen.
+    var scrolls = true
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        Form {
-            Section {
-                Toggle("Show on Home, in place of Now Playing and Convert", isOn: settings.binding(PhonesModule.showOnHomeKey))
-            } footer: {
-                Text(
-                    "Off: Phones has a tab of its own. On: a compact card takes the place of Now Playing and Convert on "
-                        + "Home while a phone or an app session is there. Both keep working: drops still convert, and "
-                        + "what is playing still shows beside the notch."
-                )
-            }
+        if let size, size != .full {
+            PhonesCard(module: module)
+        } else {
+            PhonesPage(module: module, scrolls: scrolls)
         }
-        .formStyle(.grouped)
     }
 }
 
