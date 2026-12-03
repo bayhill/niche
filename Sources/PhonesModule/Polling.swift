@@ -80,6 +80,8 @@ struct RoundResult: Sendable {
     /// devicectl and the branches were read this round.
     var wasSlow: Bool
     var apple: [AppleDevice]
+    /// Whether devicectl's answer said Xcode is missing; `nil` when it was not asked this round.
+    var xcodeMissing: Bool?
     var links: LinkFacts
     var macName: String?
     var learned: [String: [String]]
@@ -121,6 +123,7 @@ extension PhonesModule {
         metroMemory = round.memory
         links = round.links
         apple = round.apple
+        if let missing = round.xcodeMissing { xcodeMissing = missing }
         if round.wasSlow {
             lastUSB = round.usb
             appleReadAt = at
@@ -172,9 +175,13 @@ extension PhonesModule {
         var folders = input.folders.filter { pid, _ in listeners.contains { $0.pid == pid } }
         let wasSlow = usb != input.lastUSB || input.appleDue
         var apple = input.apple
+        var xcodeMissing: Bool?
         if wasSlow {
             let list = await runner.run(ToolPaths.xcrun, arguments: ["devicectl", "list", "devices"], timeout: timeout)
             if list.succeeded { apple = rules.appleDevices(list.text) }
+            xcodeMissing = PhonesLogic.xcodeIsMissing(
+                status: list.status, stderr: String(decoding: list.stderr, as: UTF8.self), timedOut: list.timedOut
+            )
             for (pid, facts) in folders {
                 folders[pid]?.branch = await branch(of: facts.folder, git: input.tools.git, runner: runner)
             }
@@ -234,8 +241,16 @@ extension PhonesModule {
         }
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
-            usb: usb, wasSlow: wasSlow, apple: apple, links: links, macName: macName, learned: learned, phones: phones
+            usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned, phones: phones
         )
+    }
+
+    /// The tools the last readings found this Mac without.
+    var missingTools: Set<PhoneTool> {
+        var missing: Set<PhoneTool> = []
+        if xcodeMissing { missing.insert(.xcode) }
+        if let tools, tools.adb == nil, !tools.shellTimedOut { missing.insert(.adb) }
+        return missing
     }
 
     /// Settles the Connects against where the phones are live, and publishes the snapshot.
@@ -257,7 +272,7 @@ extension PhonesModule {
 
         let next = Snapshot(
             phones: phones, servers: servers(sessions: snapshot.sessions), sessions: snapshot.sessions,
-            macName: macName, checkedAt: at
+            macName: macName, missingTools: missingTools, checkedAt: at
         )
         settleStarts(servers: next.servers, sessions: next.sessions)
         publish(next)

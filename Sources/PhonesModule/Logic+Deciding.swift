@@ -127,7 +127,9 @@ extension PhonesLogic {
         for device in android {
             let isAttached = device.state == "device" || device.state == "unauthorized"
             let link: PhoneLink = !isAttached ? .off : device.isUSB ? .cable : .wifi
-            list.append(Phone(name: device.model, kind: .android, id: device.serial, link: link))
+            list.append(Phone(
+                name: device.model, kind: .android, id: device.serial, link: link, needsApproval: device.state == "unauthorized"
+            ))
         }
         return list
     }

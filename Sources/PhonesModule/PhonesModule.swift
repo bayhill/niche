@@ -83,6 +83,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var toolsRetried = false
     @ObservationIgnored var apple: [AppleDevice] = []
     @ObservationIgnored var appleReadAt: Date?
+    /// devicectl's last answer said Xcode is not installed.
+    @ObservationIgnored var xcodeMissing = false
     @ObservationIgnored var lastUSB: Set<PhoneKind>?
     @ObservationIgnored var serverFacts: [ServerFacts] = []
     @ObservationIgnored var folders: [Int32: FolderFacts] = [:]

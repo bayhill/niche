@@ -30,9 +30,13 @@ public struct Phone: Sendable, Equatable, Identifiable {
     public var link: PhoneLink
     /// The port of the app server its app is live on, when it is.
     public var livePort: Int?
+    /// An Android device adb lists as unauthorized: attached, and asking on its own screen whether to allow this Mac
+    /// to debug it. Nothing can be sent to it until that is allowed.
+    public var needsApproval: Bool
 
-    public init(name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil) {
+    public init(name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false) {
         self.name = name; self.kind = kind; self.id = id; self.link = link; self.livePort = livePort
+        self.needsApproval = needsApproval
     }
 }
 
@@ -133,6 +137,14 @@ public struct ConnectRecord: Sendable, Equatable {
     }
 }
 
+/// A tool the phones are found with.
+public enum PhoneTool: String, Sendable, Equatable, Hashable, CaseIterable {
+    /// Xcode's `devicectl`, which lists iPhones and iPads.
+    case xcode
+    /// Android's `adb`, which lists Android devices.
+    case adb
+}
+
 /// One reading of everything the card shows.
 public struct Snapshot: Sendable, Equatable {
     public var phones: [Phone]
@@ -141,11 +153,16 @@ public struct Snapshot: Sendable, Equatable {
     public var sessions: [SessionFile]
     /// The Mac's Bonjour name ("danas-macbook-air.local"), which an iOS Connect points the app at.
     public var macName: String?
+    /// The tools this Mac lacks, so the empty list can say what to install rather than only "plug in a phone".
+    public var missingTools: Set<PhoneTool>
     public var checkedAt: Date
 
-    public init(phones: [Phone] = [], servers: [AppServer] = [], sessions: [SessionFile] = [], macName: String? = nil, checkedAt: Date) {
+    public init(
+        phones: [Phone] = [], servers: [AppServer] = [], sessions: [SessionFile] = [], macName: String? = nil,
+        missingTools: Set<PhoneTool> = [], checkedAt: Date
+    ) {
         self.phones = phones; self.servers = servers; self.sessions = sessions; self.macName = macName
-        self.checkedAt = checkedAt
+        self.missingTools = missingTools; self.checkedAt = checkedAt
     }
 
     public static func empty(at date: Date) -> Snapshot { Snapshot(checkedAt: date) }

@@ -83,4 +83,16 @@ struct LogicReadersTests {
         #expect(!PhonesLogic.isReleaseCopy(dumpsys: Fixtures.dumpsysDebug))
         #expect(!PhonesLogic.isReleaseCopy(dumpsys: Fixtures.dumpsysMissing))
     }
+
+    @Test func aFailedDevicectlSaysWhetherXcodeIsMissing() {
+        // The command line tools alone, no developer folder at all, and xcrun not starting.
+        let noTool = #"xcrun: error: unable to find utility "devicectl", not a developer tool or in PATH"#
+        #expect(PhonesLogic.xcodeIsMissing(status: 72, stderr: noTool, timedOut: false))
+        #expect(PhonesLogic.xcodeIsMissing(status: 1, stderr: "xcode-select: note: No developer tools were found.", timedOut: false))
+        #expect(PhonesLogic.xcodeIsMissing(status: -1, stderr: "", timedOut: false))
+        // An answer, a slow one, and a failure of devicectl's own are not a missing Xcode.
+        #expect(!PhonesLogic.xcodeIsMissing(status: 0, stderr: "", timedOut: false))
+        #expect(!PhonesLogic.xcodeIsMissing(status: 72, stderr: noTool, timedOut: true))
+        #expect(!PhonesLogic.xcodeIsMissing(status: 1, stderr: "ERROR: The operation couldn't be completed.", timedOut: false))
+    }
 }

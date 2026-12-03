@@ -96,6 +96,9 @@ struct LogicDecidingTests {
         ])
         let unauthorized = AndroidDevice(serial: "R5", model: "R5", state: "unauthorized", isUSB: true)
         #expect(PhonesLogic.phones(apple: [], android: [unauthorized], usb: []).map(\.link) == [.cable])
+        // Attached, and waiting for "Allow USB debugging" on its screen; the others ask for nothing.
+        #expect(PhonesLogic.phones(apple: [], android: [unauthorized], usb: []).map(\.needsApproval) == [true])
+        #expect(PhonesLogic.phones(apple: [], android: android, usb: []).allSatisfy { !$0.needsApproval })
         // Apple first, then Android.
         let apple = PhonesLogic.appleDevices(devicectlTable: Fixtures.devicectlList)
         #expect(PhonesLogic.phones(apple: apple, android: android, usb: []).map(\.kind) == [.iPhone, .iPad, .android, .android, .android])

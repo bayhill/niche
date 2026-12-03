@@ -110,6 +110,25 @@ struct PhonesModuleTests {
         #expect(tools.lines("xcrun devicectl list").count == 2)
     }
 
+    @Test func aReadingNotesTheToolsTheMacLacks() async throws {
+        // adb is on the login shell's PATH and devicectl answers: nothing is missing.
+        let found = try Rig(); defer { found.cleanUp() }
+        await found.module.refreshDevices()
+        #expect(found.module.snapshot.missingTools.isEmpty)
+
+        // No adb on PATH, and xcrun finds no devicectl.
+        let tools = Tools(path: "/usr/bin")
+        tools.fail("xcrun devicectl list devices", stderr: #"xcrun: error: unable to find utility "devicectl""#, status: 72)
+        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        #expect(rig.module.snapshot.missingTools == [.xcode, .adb])
+        // Xcode installed since: the next slow round takes the note away.
+        tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
+        rig.clock.advance(11)
+        await rig.module.refreshDevices()
+        #expect(rig.module.snapshot.missingTools == [.adb])
+    }
+
     @Test func aDeadConnectionIsNotLive() async throws {
         let tools = Tools()
         tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")

@@ -31,6 +31,15 @@ extension PhonesLogic {
         device.state.hasPrefix("connected") || device.state.hasPrefix("available")
     }
 
+    /// Whether a failed `xcrun devicectl` says Xcode is not there, rather than that it was slow or had nothing to
+    /// list: xcrun could not be started, or it found no such tool (the command line tools alone have no devicectl),
+    /// or no developer folder at all.
+    public nonisolated static func xcodeIsMissing(status: Int32, stderr: String, timedOut: Bool) -> Bool {
+        guard !timedOut, status != 0 else { return false }
+        return status == -1
+            || TextPattern.matches("unable to find utility|xcode-select|developer tools", stderr, options: .caseInsensitive)
+    }
+
     /// `androidDevices`, widened to unauthorized and offline devices, which the plugin dropped, and without emulators,
     /// which it kept.
     nonisolated static func readAndroidDevices(_ list: String) -> [AndroidDevice] {
