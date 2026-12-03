@@ -295,6 +295,9 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// cells that its new place does not cover): together by the smallest shift that fits them all, keeping their places
     /// relative to each other; failing that, one by one, each as close to where it was as the others allow. Refused
     /// when they cannot all fit there. Moving to where it already is changes nothing.
+    ///
+    /// When they cannot, and the box landed on exactly one other, the two swap (`swapping`), so a small box dropped on
+    /// a large one does what the large one dropped on the small one does.
     public func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let to = HomeBox(column: column, row: row, size: from.size)
@@ -303,8 +306,64 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         let landedOn = boxes.filter { $0.id != id && $0.box.overlaps(to) }
         if landedOn.isEmpty { return replacing([id: to]) }
         let freed = Set(from.cells).subtracting(to.cells)
-        guard let placed = Self.place(landedOn, in: freed, grid: grid) else { return nil }
-        return replacing(placed.merging([id: to]) { _, new in new })
+        if let placed = Self.place(landedOn, in: freed, grid: grid) {
+            return replacing(placed.merging([id: to]) { _, new in new })
+        }
+        guard landedOn.count == 1 else { return nil }
+        return swapping(id, from: from, with: landedOn[0].id, droppedAt: to)
+    }
+
+    /// The box `id` (from `from`) dropped at `drop` on `other`, which goes where `id` came from; each keeps its size.
+    /// Best, the two fill exactly the cells they had together; failing that, `other` goes to the free place nearest
+    /// `id`'s old one. Among the places `id` can take inside the two boxes' bounds, the one nearest the drop wins, so
+    /// letting go over one half of a larger box or the other decides which side the small one ends up. `nil` when no
+    /// place works.
+    private func swapping(_ id: ModuleID, from: HomeBox, with other: ModuleID, droppedAt drop: HomeBox) -> HomeArrangement? {
+        guard let theirs = box(other) else { return nil }
+        let union = Set(from.cells).union(theirs.cells)
+        let bounds = (
+            columns: min(from.column, theirs.column)...max(from.columns.upperBound, theirs.columns.upperBound) - 1,
+            rows: min(from.row, theirs.row)...max(from.rows.upperBound, theirs.rows.upperBound) - 1
+        )
+        let rest = boxes.filter { $0.id != id && $0.id != other }.map(\.box)
+        func free(_ box: HomeBox, besides: HomeBox? = nil) -> Bool {
+            box.isInBounds(grid) && !rest.contains { $0.overlaps(box) } && besides.map { !$0.overlaps(box) } != false
+        }
+        func distance(_ a: HomeBox, _ b: HomeBox) -> Int { abs(a.column - b.column) + abs(a.row - b.row) }
+        // Where the moved box can go: inside the two boxes' bounds, never back where it was.
+        var mine: [HomeBox] = []
+        for row in bounds.rows {
+            for column in bounds.columns {
+                let box = HomeBox(column: column, row: row, size: from.size)
+                if box != from, free(box) { mine.append(box) }
+            }
+        }
+        mine.sort { a, b in
+            let da = distance(a, drop), db = distance(b, drop)
+            return da != db ? da < db : (a.row, a.column) < (b.row, b.column)
+        }
+        // Where the other can go, nearest the moved box's old place first, then nearest its own.
+        var places: [HomeBox] = []
+        for row in 0..<grid.rows {
+            for column in 0..<grid.columns { places.append(HomeBox(column: column, row: row, size: theirs.size)) }
+        }
+        places.sort { a, b in
+            let fa = distance(a, from), fb = distance(b, from)
+            if fa != fb { return fa < fb }
+            let ta = distance(a, theirs), tb = distance(b, theirs)
+            return ta != tb ? ta < tb : (a.row, a.column) < (b.row, b.column)
+        }
+        // Exactly the cells they had together.
+        for moved in mine {
+            for place in places where free(place, besides: moved) && Set(moved.cells).union(place.cells) == union {
+                return replacing([id: moved, other: place])
+            }
+        }
+        // Else anywhere free.
+        for moved in mine {
+            if let place = places.first(where: { free($0, besides: moved) }) { return replacing([id: moved, other: place]) }
+        }
+        return nil
     }
 
     /// With an empty column added at the right; `nil` at `HomeGrid.maximum`'s columns.

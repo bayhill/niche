@@ -41,17 +41,15 @@ struct HomeEditView: View {
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
             }
-            if let target = target(in: current) {
-                let frame = HomeGrid.frame(for: target)
-                RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                    .fill(Tokens.Colors.accentWash)
-                    .overlay {
-                        RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
-                            .strokeBorder(Tokens.Colors.accent, lineWidth: 1.5)
-                    }
+            // Where the dragged box lands, filled; where the boxes it moves go, outlined.
+            ForEach(moveTargets(in: current), id: \.id) { item in
+                let frame = HomeGrid.frame(for: item.box)
+                let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+                shape.fill(item.id == gesture?.id ? Tokens.Colors.accentWash : .clear)
+                    .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: item.id == gesture?.id ? 1.5 : 1) }
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
-                    .motion(Motion.quick, value: target)
+                    .motion(Motion.quick, value: item.box)
             }
             ForEach(cards) { card in
                 box(card, in: current)
@@ -133,16 +131,22 @@ struct HomeEditView: View {
         return resized.box(card.id) ?? card.box
     }
 
-    /// Where a dragged box would land, outlined while it is allowed.
-    private func target(in current: HomeArrangement) -> HomeBox? {
+    /// The arrangement a dragged box would make if let go now: `nil` when refused.
+    private func moved(in current: HomeArrangement) -> HomeArrangement? {
         guard let gesture, gesture.kind == .move, let from = current.box(gesture.id) else { return nil }
         let origin = HomeGrid.frame(for: from).origin
         let cell = HomeGrid.snappedCell(
             origin: CGPoint(x: origin.x + gesture.translation.width, y: origin.y + gesture.translation.height),
             size: from.size, grid: current.grid
         )
-        guard current.moving(gesture.id, toColumn: cell.column, row: cell.row) != nil else { return nil }
-        return HomeBox(column: cell.column, row: cell.row, size: from.size)
+        return current.moving(gesture.id, toColumn: cell.column, row: cell.row)
+    }
+
+    /// Before release, every box the drop would put somewhere new: the dragged one (by a move or a swap) and the
+    /// ones it moves, at their new places.
+    private func moveTargets(in current: HomeArrangement) -> [(id: ModuleID, box: HomeBox)] {
+        guard let moved = moved(in: current) else { return [] }
+        return moved.boxes.filter { current.box($0.id) != $0.box }
     }
 
     private func resized(_ card: HomeCard, by translation: CGSize, in current: HomeArrangement) -> HomeArrangement? {
@@ -158,8 +162,7 @@ struct HomeEditView: View {
             }
             .onEnded { value in
                 defer { Motion.animate(Motion.morph) { gesture = nil } }
-                guard let target = target(in: current) else { return }
-                if let moved = current.moving(card.id, toColumn: target.column, row: target.row), moved != current {
+                if let moved = moved(in: current), moved != current {
                     Haptics.tick()
                     model.onArrange(moved)
                 }

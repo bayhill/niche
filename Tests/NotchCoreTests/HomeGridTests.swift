@@ -340,6 +340,54 @@ struct HomeGridTests {
         #expect(used.box("calendar") == box(0, 0, .small) && used.box("convert") == box(2, 0, .tall))
     }
 
+    // MARK: Swapping
+
+    /// The user's case: Claude (1×2) beside Phones (2×2). Phones dropped on Claude and Claude dropped anywhere on
+    /// Phones make the same Home.
+    @Test func aSmallBoxDroppedOnALargeOneSwapsLikeTheReverse() throws {
+        let home = HomeArrangement(boxes: [("claude", box(0, 0, .tall)), ("phones", box(1, 0, .large))])
+        let reverse = try #require(home.moving("phones", toColumn: 0, row: 0))
+        #expect(reverse.box("phones") == box(0, 0, .large) && reverse.box("claude") == box(2, 0, .tall))
+        for column in [1, 2] {
+            let swapped = try #require(home.moving("claude", toColumn: column, row: 0), "column \(column)")
+            #expect(swapped == reverse, "column \(column)")
+        }
+    }
+
+    @Test func aOneByOneDroppedOnATwoByTwoSwaps() throws {
+        let home = HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("phones", box(1, 0, .large))])
+        for column in [1, 2] {
+            let swapped = try #require(home.moving("calendar", toColumn: column, row: 0), "column \(column)")
+            #expect(swapped.box("phones") == box(0, 0, .large) && swapped.box("calendar") == box(2, 0, .small), "column \(column)")
+        }
+    }
+
+    /// Where the exact swap is blocked by a third box, the covered box goes to the free place nearest the moved box's
+    /// old one; with none, the move is refused.
+    @Test func aSwapBlockedByAThirdBoxFallsBackOrIsRefused() throws {
+        let full = HomeArrangement(boxes: [
+            ("calendar", box(0, 0, .small)), ("claude", box(0, 1, .small)), ("phones", box(1, 0, .large)),
+        ])
+        #expect(full.moving("calendar", toColumn: 2, row: 0) == nil)
+        #expect(full.moving("calendar", toColumn: 1, row: 1) == nil)
+        var roomy = full
+        roomy.grid = HomeSize(columns: 3, rows: 3)
+        let fallen = try #require(roomy.moving("calendar", toColumn: 2, row: 0))
+        #expect(fallen.box("calendar") == box(2, 0, .small))
+        #expect(fallen.box("phones") == box(1, 1, .large))
+        #expect(fallen.box("claude") == box(0, 1, .small))
+    }
+
+    /// With no exact swap, the half of the larger box the small one is let go over decides where it ends up.
+    @Test func theHalfOfTheLargerBoxDecidesWhereTheSmallOneGoes() throws {
+        var home = HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("phones", box(1, 0, .large))])
+        home.grid = HomeSize(columns: 3, rows: 3)
+        let left = try #require(home.moving("calendar", toColumn: 1, row: 0))
+        #expect(left.box("calendar") == box(1, 0, .small) && left.box("phones") == box(0, 1, .large))
+        let right = try #require(home.moving("calendar", toColumn: 2, row: 0))
+        #expect(right.box("calendar") == box(2, 0, .small) && right.box("phones") == box(0, 0, .large))
+    }
+
     // MARK: Adding with room made
 
     private static let allSizes: [ModuleID: [HomeSize]] = [
