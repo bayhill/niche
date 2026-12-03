@@ -26,6 +26,11 @@ enum ColourBoxFit: Equatable, Sendable {
     var emptyTitle: String {
         self == .small ? "Pick a colour" : "Pick a colour anywhere on screen"
     }
+
+    /// Under the title where two rows leave room for a second line; the one-row fits have none.
+    var emptyMessage: String? {
+        self == .column ? "Picks are kept here, newest first." : nil
+    }
 }
 
 /// What a compact box shows: the newest pick, and as many earlier ones as its fit has room for. Pure.
@@ -92,7 +97,7 @@ struct ColourBoxContentView: View {
                     EarlierSwatches(picks: content.earlier, format: format, copy: copy)
                 }
             } else {
-                EmptyState(symbol: "eyedropper", title: fit.emptyTitle, compact: fit != .column)
+                EmptyState(symbol: "eyedropper", title: fit.emptyTitle, message: fit.emptyMessage, compact: fit != .column)
                     .transition(.opacity)
             }
         }

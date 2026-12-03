@@ -9,7 +9,9 @@ import Testing
 /// $TMPDIR/niche-snapshots for checking them.
 @MainActor
 @Suite struct HomeSizesTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    /// $TMPDIR as set, which Foundation's `temporaryDirectory` no longer follows on macOS 26.
+    static let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory(), isDirectory: true)
+        .appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     @Test func sizes() throws {
         let module = ColourModule.sample()
@@ -27,6 +29,8 @@ import Testing
         #expect(ColourBoxFit(.wide) == .strip && ColourBoxFit(.banner) == .strip)
         #expect(ColourBoxFit(.tall) == .column && ColourBoxFit(.large) == .column)
         #expect(ColourBoxFit.small.emptyTitle == "Pick a colour" && ColourBoxFit.strip.emptyTitle == "Pick a colour anywhere on screen")
+        #expect(ColourBoxFit.column.emptyMessage == "Picks are kept here, newest first.")
+        #expect(ColourBoxFit.small.emptyMessage == nil && ColourBoxFit.strip.emptyMessage == nil)
     }
 
     @Test func aBoxShowsTheNewestPickAndAsManyEarlierOnesAsFit() {
@@ -41,16 +45,22 @@ import Testing
         #expect(none.newest == nil && none.earlier.isEmpty)
     }
 
-    /// Each compact layout with no pick, and with the sample in every format (OKLCH and Display P3 are the widest),
-    /// one PNG per layout and state.
+    /// Each compact layout with no pick, one pick, the sample in every format (OKLCH and Display P3 are the widest),
+    /// a full history and a pick just copied, one PNG per layout and state.
     @Test func compactLayouts() throws {
-        let picks = ColourSamples.picks(now: Date())
-        let cases: [(String, [ColourPick], ColourFormat)] = [("empty", [], .hex)]
-            + ColourFormat.allCases.map { ("\($0)", picks, $0) }
+        let now = Date()
+        let picks = ColourSamples.picks(now: now)
+        let many = (0..<12).map { i in
+            ColourPick(colour: Colour(oklchLightness: 0.3 + Double(i) * 0.05, chroma: 0.12, hue: Double(i) * 30), pickedAt: now)
+        }
+        let one = [ColourPick(colour: Colour(rgb8: 0xE0, 0x6C, 0x3B), pickedAt: now.addingTimeInterval(-90))]
+        let cases: [(String, [ColourPick], ColourFormat, ColourPick.ID?)] = [("empty", [], .hex, nil), ("one", one, .hex, nil)]
+            + ColourFormat.allCases.map { ("\($0)", picks, $0, nil) }
+            + [("many-oklch", many, .oklch, nil), ("copied", picks, .displayP3, picks[0].id)]
         for (fit, size) in [(ColourBoxFit.small, HomeSize.small), (.strip, .wide), (.column, .tall)] {
-            for (name, picks, format) in cases {
+            for (name, picks, format, copied) in cases {
                 try ViewSnapshot.write(
-                    ColourBoxContentView(picks: picks, format: format, copiedID: nil, fit: fit, pick: {}, copy: { _ in }),
+                    ColourBoxContentView(picks: picks, format: format, copiedID: copied, fit: fit, pick: {}, copy: { _ in }),
                     size: PanelLayout.boxSize(for: size), to: Self.dir.appending(path: "colour-\(fit)-\(name).png")
                 )
             }
