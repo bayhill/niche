@@ -252,7 +252,7 @@ private struct BuildStatus: View {
         case .running(let progress?):
             ProgressRing(progress: progress, size: 11, lineWidth: 2)
         case .running(nil):
-            SpinnerRing(size: 11, lineWidth: 2)
+            SpinnerRing(size: 11)
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill").font(NotchTextStyle.caption.font)
                 .foregroundStyle(TintRole.warning.color)

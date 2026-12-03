@@ -100,15 +100,20 @@ public extension TintRole {
     }
 }
 
-/// Type scale. Use `Text(...).notchStyle(.title)`.
+/// Type scale. Use `Text(...).notchStyle(.title)`. The system font at pinned sizes, since every frame in the notch is
+/// fixed: each style is the macOS text style it stands for, a point or two smaller.
 public enum NotchTextStyle: Sendable, CaseIterable {
-    /// 13 semibold, primary. Card titles, the main line of a row.
+    /// 13 semibold, primary. A widget's primary line (the meeting, the track). macOS's headline.
     case title
-    /// 12 regular, primary.
+    /// 12 regular, primary. Row titles. macOS's body.
     case body
-    /// 11 regular, secondary. Details, timestamps.
+    /// 11 regular, secondary. Details. macOS's callout.
     case caption
-    /// 10 semibold uppercase-tracking, tertiary. Section labels.
+    /// 11 regular with monospaced digits, secondary. Ages and counts in a detail line ("4m").
+    case captionNumeric
+    /// 11 regular, tertiary. A quiet aside: a header's count, a note under a list. macOS's footnote.
+    case footnote
+    /// 10 semibold, tertiary, tracked. Small labels inside a widget (not headers: those are `SectionHeader`).
     case label
     /// 12 medium with monospaced digits, primary. Sizes, percentages, countdowns.
     case numeric
@@ -121,7 +126,8 @@ public enum NotchTextStyle: Sendable, CaseIterable {
         switch self {
         case .title: .system(size: 13, weight: .semibold)
         case .body: .system(size: 12)
-        case .caption: .system(size: 11)
+        case .caption, .footnote: .system(size: 11)
+        case .captionNumeric: .system(size: 11).monospacedDigit()
         case .label: .system(size: 10, weight: .semibold)
         case .numeric: .system(size: 12, weight: .medium).monospacedDigit()
         case .display: .system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()
@@ -132,8 +138,8 @@ public enum NotchTextStyle: Sendable, CaseIterable {
     public var color: Color {
         switch self {
         case .title, .body, .numeric, .display, .wing: Tokens.Colors.textPrimary
-        case .caption: Tokens.Colors.textSecondary
-        case .label: Tokens.Colors.textTertiary
+        case .caption, .captionNumeric: Tokens.Colors.textSecondary
+        case .label, .footnote: Tokens.Colors.textTertiary
         }
     }
 }

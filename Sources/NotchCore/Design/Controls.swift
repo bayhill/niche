@@ -2,47 +2,14 @@ import SwiftUI
 
 public enum GlassProminence: Sendable { case standard, accent }
 
-/// Capsule button in interactive Liquid Glass.
-public struct GlassButtonStyle: ButtonStyle {
-    private let prominence: GlassProminence
-    public init(prominence: GlassProminence = .standard) { self.prominence = prominence }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(Tokens.Colors.textPrimary)
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .glassEffect(glass, in: .capsule)
-            .scaleEffect(configuration.isPressed ? 0.95 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
-            .contentShape(.capsule)
-    }
-
-    private var glass: Glass {
+public extension View {
+    /// The system Liquid Glass button style, small: `.glass`, or `.glassProminent` in the accent for `.accent`. The
+    /// system draws the press, focus and disabled states. At most one accent button per visible panel.
+    @ViewBuilder func glassButtonStyle(_ prominence: GlassProminence = .standard) -> some View {
         switch prominence {
-        case .standard: .regular.interactive()
-        case .accent: .regular.tint(Tokens.Colors.accentGlass).interactive()
+        case .standard: buttonStyle(.glass).controlSize(.small)
+        case .accent: buttonStyle(.glassProminent).tint(Tokens.Colors.accent).controlSize(.small)
         }
-    }
-}
-
-/// Circular icon button in interactive Liquid Glass.
-public struct GlassIconButtonStyle: ButtonStyle {
-    private let size: CGFloat
-    private let tint: TintRole
-    public init(size: CGFloat = 28, tint: TintRole = .primary) { self.size = size; self.tint = tint }
-
-    public func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .labelStyle(.iconOnly)
-            .font(.system(size: size * 0.44, weight: .semibold))
-            .foregroundStyle(tint.color)
-            .frame(width: size, height: size)
-            .glassEffect(.regular.interactive(), in: .circle)
-            .scaleEffect(configuration.isPressed ? 0.90 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
-            .contentShape(.circle)
     }
 }
 
@@ -75,6 +42,7 @@ public struct PlainIconButtonStyle: ButtonStyle {
     }
 }
 
+/// A text button in the system's Liquid Glass (`glassButtonStyle`). Title case, like any macOS button ("Turn On").
 public struct GlassButton: View {
     private let title: String
     private let symbol: String?
@@ -89,7 +57,7 @@ public struct GlassButton: View {
         Button(action: action) {
             if let symbol { Label(title, systemImage: symbol) } else { Text(title) }
         }
-        .buttonStyle(GlassButtonStyle(prominence: prominence))
+        .glassButtonStyle(prominence)
     }
 }
 
@@ -121,11 +89,13 @@ public struct GlassMenuButton: View {
         }
         .menuStyle(.button)
         .menuIndicator(.hidden)
-        .buttonStyle(GlassButtonStyle())
+        .glassButtonStyle()
         .fixedSize()
     }
 }
 
+/// An icon button: a circle of the system's Liquid Glass (`.glass`), or `plain`, borderless with a hover fill, for
+/// dense rows and headers. Its label is the accessibility label and the tooltip.
 public struct GlassIconButton: View {
     public enum Kind: Sendable { case glass, plain }
     private let symbol: String
@@ -135,7 +105,9 @@ public struct GlassIconButton: View {
     private let tint: TintRole
     private let action: () -> Void
 
-    /// - Parameter label: accessibility label and tooltip.
+    /// - Parameters:
+    ///   - label: accessibility label and tooltip: the action, in title case ("Remove from Shelf").
+    ///   - size: the button's diameter.
     public init(
         _ symbol: String, label: String, kind: Kind = .glass, size: CGFloat = 28, tint: TintRole = .primary,
         action: @escaping () -> Void
@@ -143,12 +115,26 @@ public struct GlassIconButton: View {
         self.symbol = symbol; self.label = label; self.kind = kind; self.size = size; self.tint = tint; self.action = action
     }
 
+    /// The system's small glass circle pads its label by this much on each side.
+    static let glassInset: CGFloat = 3
+
     public var body: some View {
-        let button = Button(action: action) { Label(label, systemImage: symbol) }
         Group {
             switch kind {
-            case .glass: button.buttonStyle(GlassIconButtonStyle(size: size, tint: tint))
-            case .plain: button.buttonStyle(PlainIconButtonStyle(size: size, tint: tint))
+            case .glass:
+                Button(action: action) {
+                    Label(label, systemImage: symbol)
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: size * 0.44, weight: .semibold))
+                        .foregroundStyle(tint.color)
+                        .frame(width: size - 2 * Self.glassInset, height: size - 2 * Self.glassInset)
+                }
+                .buttonStyle(.glass)
+                .buttonBorderShape(.circle)
+                .controlSize(.small)
+            case .plain:
+                Button(action: action) { Label(label, systemImage: symbol) }
+                    .buttonStyle(PlainIconButtonStyle(size: size, tint: tint))
             }
         }
         .help(label)
@@ -156,7 +142,10 @@ public struct GlassIconButton: View {
 }
 
 /// Makes a whole row/card behave like a button: hover fill and press scale. For "click to reveal in Finder" rows.
+/// It pads the row by `inset` sideways; `.rowBleed()` takes that back so the row's content lines up with the card's.
 public struct RowButtonStyle: ButtonStyle {
+    /// The hover fill's room on each side of the row's content.
+    public static let inset: CGFloat = 6
     public init() {}
     public func makeBody(configuration: Configuration) -> some View { RowLabel(configuration: configuration) }
 
@@ -166,7 +155,7 @@ public struct RowButtonStyle: ButtonStyle {
         var body: some View {
             let shape = RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
             configuration.label
-                .padding(.horizontal, 6)
+                .padding(.horizontal, RowButtonStyle.inset)
                 .padding(.vertical, 4)
                 .background(hovering ? Tokens.Colors.cardFillHover : .clear, in: shape)
                 .scaleEffect(configuration.isPressed ? 0.98 : 1)
@@ -175,5 +164,67 @@ public struct RowButtonStyle: ButtonStyle {
                 .onHover { hovering = $0 }
                 .contentShape(shape)
         }
+    }
+}
+
+/// Press feedback for a whole card that is a button: the row's scale, without its padding and hover fill (a
+/// `GlassCard(hoverable: true)` hovers itself).
+public struct CardPressStyle: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.98 : 1)
+            .motion(Motion.press, value: configuration.isPressed)
+    }
+}
+
+public extension View {
+    /// Pulls a `RowButtonStyle` row out by its `inset`, so its text lines up with the card's while its hover fill
+    /// runs into the card's padding.
+    func rowBleed() -> some View { padding(.horizontal, -RowButtonStyle.inset) }
+}
+
+/// A setting in a card with a few fixed choices: its name, then the chosen value, which opens a native menu of the
+/// others with a check beside the current one.
+public struct MenuRow<Value: Hashable>: View {
+    public struct Choice: Identifiable {
+        public let value: Value
+        public let title: String
+        public var id: Value { value }
+        public init(_ value: Value, _ title: String) { self.value = value; self.title = title }
+    }
+
+    private let label: String
+    private let value: Binding<Value>
+    private let choices: [Choice]
+
+    public init(label: String, value: Binding<Value>, choices: [Choice]) {
+        self.label = label; self.value = value; self.choices = choices
+    }
+
+    public var body: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text(label).notchStyle(.body).lineLimit(1)
+            Spacer(minLength: Tokens.Spacing.xs)
+            Menu {
+                Picker(label, selection: value) {
+                    ForEach(choices) { choice in Text(choice.title).tag(choice.value) }
+                }
+                .pickerStyle(.inline)
+                .labelsHidden()
+            } label: {
+                HStack(spacing: 3) {
+                    Text(choices.first { $0.value == value.wrappedValue }?.title ?? "").notchStyle(.numeric).lineLimit(1)
+                    Image(systemName: "chevron.up.chevron.down").font(.system(size: 9, weight: .semibold))
+                        .foregroundStyle(Tokens.Colors.textSecondary)
+                }
+            }
+            .menuStyle(.button)
+            .menuIndicator(.hidden)
+            .buttonStyle(.plain)
+            .fixedSize()
+        }
+        .frame(height: 22)
+        .accessibilityElement(children: .combine)
     }
 }

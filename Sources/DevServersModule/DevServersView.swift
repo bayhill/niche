@@ -179,7 +179,7 @@ struct ServerRow: View {
             }
             Group {
                 if note == .stopping {
-                    SpinnerRing(size: 12, lineWidth: 2, tint: .secondary).frame(width: Self.actionSize, height: Self.actionSize)
+                    SpinnerRing(size: 12).frame(width: Self.actionSize, height: Self.actionSize)
                 } else {
                     let armed = note == .confirmStop
                     GlassIconButton(

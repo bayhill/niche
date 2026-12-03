@@ -31,9 +31,13 @@ wrong or missing something, change it there, deliberately, rather than working a
 1. **Read `Sources/NotchCore` first.** It is the contract: `NotchModule`, `LiveActivity`, drop routing, services,
    `SettingsStore`, `AppDirectories`, and the design kit in `Sources/NotchCore/Design`.
 2. **Design kit only.** Views are built from `GlassCard` (including `ambient:` for Now Playing), `GlassButton`,
-   `GlassIconButton`, `RowButtonStyle`, `SectionHeader`, `ResultRow`, `EmptyState`, `ProgressRing`, `SpinnerRing`,
-   `PositionBar`, `StatusDot`, `EqualizerBars`, `CountdownText`, `Text(...).notchStyle(_)`, `Format`, `Tokens`,
-   `PanelLayout`, and `Motion`. No literal colours, fonts, corner radii, materials or animation curves in module code.
+   `GlassIconButton`, `GlassMenuButton`, `RowButtonStyle` with `.rowBleed()`, `CardPressStyle`, `SectionHeader`,
+   `ResultRow`, `CardRow`, `MenuRow`, `StatePrompt`, `EmptyState`, `ProgressRing`, `SpinnerRing`, `PositionBar`,
+   `StatusDot`, `EqualizerBars`, `Swatch`, `AgeText`, `CountdownText`, `Text(...).notchStyle(_)`, `Format`,
+   `Tokens`, `PanelLayout`, `HomeFit` and `Motion`. The kit wraps Apple's own controls wherever one fits (the glass
+   button styles, the spinner, the progress bar, symbol effects), so module code never styles a control itself. No
+   literal colours, fonts, corner radii, materials or animation curves in module code, and no private copy of a kit
+   component.
    Text follows the content rules: sentence case, no "you" or "we", no exclamation marks, and an empty state names
    the next action.
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and

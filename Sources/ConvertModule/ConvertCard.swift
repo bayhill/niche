@@ -127,7 +127,7 @@ private struct FileRow: View {
             if let progress {
                 ProgressRing(progress: progress, size: 16, lineWidth: 2)
             } else {
-                SpinnerRing(size: 16, lineWidth: 2)
+                SpinnerRing(size: 16)
             }
         }
         if isHero { ring.notchHero(.convert) } else { ring }

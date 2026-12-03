@@ -250,7 +250,7 @@ struct StatusMark: View {
 
     @ViewBuilder private func mark(for state: BuildState) -> some View {
         switch state {
-        case .running: SpinnerRing(size: 14, lineWidth: 2, tint: .accent)
+        case .running: SpinnerRing(size: 14)
         case .queued: StatusDot(.secondary, pulsing: true)
         case .waiting: StatusDot(.warning, pulsing: true)
         case .passed: symbol("checkmark.circle.fill", .success)
