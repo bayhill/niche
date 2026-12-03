@@ -39,7 +39,7 @@ nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
 
 /// The lines the page and the boxes share.
 nonisolated enum ScreenshotsCopy {
-    /// The dormant page's first line.
+    /// What the tab says before it has started.
     static let offTitle = "Recent screenshots, ready to drag out, convert or shelve"
     static let offMessage = "macOS may ask for access to the folder they are saved in."
     static let deniedMessage = "Privacy & Security › Files and Folders lists Niche."
@@ -50,7 +50,7 @@ nonisolated enum ScreenshotsCopy {
 
 /// What a compact box says instead of screenshots: the page's message in one line, with its first action.
 nonisolated struct ScreenshotsCompactNotice: Equatable, Sendable {
-    enum Action: Equatable, Sendable { case show, openSettings }
+    enum Action: Equatable, Sendable { case openSettings }
 
     let symbol: String
     let title: String
@@ -61,7 +61,7 @@ nonisolated struct ScreenshotsCompactNotice: Equatable, Sendable {
     /// `nil` while there are screenshots to show.
     init?(status: ScreenshotsModule.Status, isEmpty: Bool, folderAccess: FolderAccess?) {
         switch status {
-        case .off: (symbol, title, message, action) = ("camera.viewfinder", "Show recent screenshots", ScreenshotsCopy.offMessage, .show)
+        case .off: (symbol, title, message, action) = ("camera.viewfinder", ScreenshotsCopy.offTitle, ScreenshotsCopy.offMessage, nil)
         case .watching where isEmpty && folderAccess == .denied:
             (symbol, title, message, action) = ("lock", "Allow folder access", ScreenshotsCopy.deniedMessage, .openSettings)
         case .watching where isEmpty:
@@ -72,7 +72,6 @@ nonisolated struct ScreenshotsCompactNotice: Equatable, Sendable {
 
     var actionTitle: String? {
         switch action {
-        case .show: "Show screenshots"
         case .openSettings: "Open Settings"
         case nil: nil
         }
@@ -115,7 +114,6 @@ struct ScreenshotsCompactCard: View {
             if let notice = ScreenshotsCompactNotice(status: module.status, isEmpty: shots.isEmpty, folderAccess: module.folderAccess) {
                 ScreenshotsNoticeLine(notice: notice, detailed: fit.rows > 1) { action in
                     switch action {
-                    case .show: module.enable()
                     case .openSettings: module.openPrivacySettings()
                     }
                 }
@@ -165,7 +163,7 @@ struct ScreenshotsNoticeLine: View {
                             .lineLimit(3).fixedSize(horizontal: false, vertical: true)
                     }
                 }
-                GlassButton(title, prominence: action == .show ? .accent : .standard) { perform(action) }
+                GlassButton(title) { perform(action) }
                     .lineLimit(1).fixedSize()
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)

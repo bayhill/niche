@@ -21,13 +21,13 @@ public struct ScreenshotClip: Sendable, Equatable {
 
 /// Recent screenshots, ready to drag out, copy, convert or shelve.
 ///
-/// Dormant until the user asks for it (`enabledKey`): until then no folder and no file is touched. Once on, the
-/// folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file. Nothing is
+/// Off until it is turned on in Settings, the one switch it has: until then it is not started, and no folder and no
+/// file is touched. Once started, the folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file. Nothing is
 /// persisted, and no screenshot is ever moved, renamed, copied or deleted.
 @MainActor
 @Observable
 public final class ScreenshotsModule: NotchModule {
-    /// The user's consent to look for screenshots. Off by default.
+    /// The switch the tab once had. Settings' own switch replaced it; `CoreSettings.migrateTabSwitch` reads it once.
     public static let enabledKey = SettingsKey<Bool>("screenshots.enabled", default: false)
     /// Show a new screenshot beside the notch for a few seconds.
     public static let showBesideNotchKey = SettingsKey<Bool>("screenshots.showBesideNotch", default: true)
@@ -44,7 +44,7 @@ public final class ScreenshotsModule: NotchModule {
     public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
 
     public enum Status: Sendable, Equatable {
-        /// Not asked for yet (or switched off): no folder and no file access. The page offers "Show screenshots".
+        /// Not started (switched off in Settings): no folder and no file access.
         case off
         /// The screenshot folder is being watched.
         case watching
@@ -199,14 +199,10 @@ public final class ScreenshotsModule: NotchModule {
         self.context = context
         log = context.log
         if !isFixture {
-            // `mayPrompt` means the user asked for this module's feature in onboarding or Settings: that is the
-            // consent the "Show screenshots" button would otherwise collect.
-            if context.mayPrompt, !context.settings.get(Self.enabledKey) { context.settings.set(Self.enabledKey, true) }
-            if context.settings.get(Self.enabledKey) {
-                // The click that set `enabledKey` is when macOS asked for the folder. Reading it here asks again
-                // only if macOS has forgotten that answer (an ad-hoc rebuild is a new app to it).
-                beginWatching(requestingAccess: context.mayPrompt)
-            }
+            // Being started is the consent: the module runs only while it is turned on in Settings. `mayPrompt` means
+            // that switch was just turned on, so macOS may ask for the folder now; at launch, reading it asks again
+            // only if macOS has forgotten the answer (an ad-hoc rebuild is a new app to it).
+            beginWatching(requestingAccess: context.mayPrompt)
             schedulePruning()
         }
         context.log.notice("started")
@@ -221,23 +217,9 @@ public final class ScreenshotsModule: NotchModule {
 
     // MARK: User actions
 
-    /// The click on "Show screenshots" (or the Settings switch): the consent to search and to read the files.
-    public func enable() {
-        guard let context, !isFixture else { return }
-        context.settings.set(Self.enabledKey, true)
-        beginWatching(requestingAccess: true)
-    }
-
-    /// Stops looking and forgets everything listed. No file is touched.
-    public func disable() {
-        guard !isFixture else { return }
-        context?.settings.set(Self.enabledKey, false)
-        stopWatching()
-    }
-
     /// "Try again" after macOS refused access: asks again and reads the folder again.
     public func retry() {
-        guard !isFixture, context?.settings.get(Self.enabledKey) == true else { return }
+        guard !isFixture, running else { return }
         stopWatching()
         beginWatching(requestingAccess: true)
     }

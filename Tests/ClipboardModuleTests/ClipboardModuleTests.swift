@@ -32,11 +32,8 @@ private struct Harness {
 
     func start(mayPrompt: Bool = false) async { await module.start(env.context(for: .clipboard, mayPrompt: mayPrompt)) }
 
-    /// Starts and turns monitoring on, as the user's click would.
-    func startMonitoring() async {
-        await start()
-        module.turnOn()
-    }
+    /// Starts as turning it on in Settings does: the switch was just turned on, so it may ask.
+    func startMonitoring() async { await start(mayPrompt: true) }
 
     func texts() -> [String] {
         module.entries.compactMap { if case .text(let t) = $0.content { t } else { nil } }
@@ -58,10 +55,9 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(h.module.settingsView() == nil)  // no settings store before start
     }
 
-    @Test func offByDefaultAndNeverReadsThePasteboard() async throws {
+    /// Settings' switch is the consent: until the module is started, nothing is read.
+    @Test func neverReadsThePasteboardBeforeItIsStarted() async throws {
         let h = try Harness(pollInterval: .milliseconds(10)); defer { h.finish() }
-        await h.start(mayPrompt: true)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey) == false)
         #expect(h.module.status == .off)
         h.pasteboard.copy(text: "hello")
         h.module.poll()
@@ -75,7 +71,6 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         h.pasteboard.copy(text: "copied before consent")
         await h.startMonitoring()
         #expect(h.module.status == .monitoring)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey))
         h.module.poll()
         #expect(h.module.entries.isEmpty)
         #expect(h.pasteboard.contentReads == 0)
@@ -298,7 +293,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(!h.module.canConvert)
     }
 
-    @Test func clearAndTurnOffForgetEverything() async throws {
+    @Test func clearForgetsEverythingAndKeepsRecording() async throws {
         let h = try Harness(pollInterval: .milliseconds(10)); defer { h.finish() }
         await h.startMonitoring()
         h.pasteboard.copy(text: "x")
@@ -307,15 +302,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(h.module.entries.isEmpty)
         h.pasteboard.copy(text: "y")
         h.module.poll()
-        h.module.turnOff()
-        #expect(h.module.status == .off)
-        #expect(h.module.entries.isEmpty)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey) == false)
-        let reads = h.pasteboard.reads
-        h.pasteboard.copy(text: "z")
-        try await Task.sleep(for: .milliseconds(80))
-        h.module.poll()
-        #expect(h.pasteboard.reads == reads)
+        #expect(h.texts() == ["y"])
     }
 
     @Test func deniedAccessIsReportedAndNothingIsRead() async throws {
@@ -346,7 +333,6 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
     @Test(arguments: [PasteboardAccess.ask, .notDetermined])
     func relaunchDoesNotPromptUnasked(access: PasteboardAccess) async throws {
         let h = try Harness(access: access); defer { h.finish() }
-        h.env.settings.set(ClipboardModule.enabledKey, true)
         await h.start(mayPrompt: false)
         #expect(h.module.status == .paused)
         h.pasteboard.copy(text: "x")
@@ -358,12 +344,10 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
 
     @Test func relaunchResumesWhenAllowedOrPromptingIsAllowed() async throws {
         let allowed = try Harness(access: .allowed); defer { allowed.finish() }
-        allowed.env.settings.set(ClipboardModule.enabledKey, true)
         await allowed.start(mayPrompt: false)
         #expect(allowed.module.status == .monitoring)
 
         let asking = try Harness(access: .ask); defer { asking.finish() }
-        asking.env.settings.set(ClipboardModule.enabledKey, true)
         await asking.start(mayPrompt: true)
         #expect(asking.module.status == .monitoring)
     }
@@ -630,8 +614,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         try ViewSnapshot.write(module: off, to: dir.appending(path: "clipboard-off.png"))
 
         let denied = ClipboardModule(pasteboard: InMemoryPasteboard(access: .denied), openPrivacySettings: {})
-        await denied.start(env.context(for: .clipboard))
-        denied.turnOn()
+        await denied.start(env.context(for: .clipboard, mayPrompt: true))
         try ViewSnapshot.write(module: denied, to: dir.appending(path: "clipboard-denied.png"))
         #expect(FileManager.default.fileExists(atPath: dir.appending(path: "clipboard.png").path))
         denied.stop()

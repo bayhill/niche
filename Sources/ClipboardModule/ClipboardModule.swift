@@ -6,7 +6,7 @@ import SwiftUI
 
 /// Where the history stands.
 public enum ClipboardStatus: Sendable, Equatable {
-    /// The user has not turned it on (the default). The pasteboard is not touched at all.
+    /// Not started: it is off in Settings (the default). The pasteboard is not touched at all.
     case off
     /// Turned on earlier, but reading now could raise the system's paste alert and nobody asked this session.
     /// Waits for a click on "Resume".
@@ -33,6 +33,7 @@ public struct FrontmostApp: Sendable, Equatable {
 @MainActor
 @Observable
 public final class ClipboardModule: NotchModule {
+    /// The switch the tab once had. Settings' own switch replaced it; `CoreSettings.migrateTabSwitch` reads it once.
     public static let enabledKey = SettingsKey<Bool>("clipboard.enabled", default: false)
     /// Number of text entries kept; image entries scale with it (see `ClipboardLimits(historySize:)`).
     public static let historySizeKey = SettingsKey<Int>("clipboard.historySize", default: 50)
@@ -116,7 +117,7 @@ public final class ClipboardModule: NotchModule {
         isFixture = true
     }
 
-    /// The history the app runs, over the general pasteboard. Off until the user turns it on.
+    /// The history the app runs, over the general pasteboard. Off until it is turned on in Settings.
     public static func live() -> ClipboardModule { ClipboardModule(pasteboard: SystemPasteboard.general()) }
 
     /// Built-in sample entries over an in-memory pasteboard. Never touches the real pasteboard.
@@ -139,11 +140,13 @@ public final class ClipboardModule: NotchModule {
         self.context = context
         if !isFixture {
             history.limits = ClipboardLimits(historySize: context.settings.get(Self.historySizeKey))
-            if context.settings.get(Self.enabledKey) {
-                // Reading could raise the system alert; only do it unprompted if macOS already allows it silently.
-                if context.mayPrompt || pasteboard.access == .allowed { beginMonitoring() } else { status = pasteboard.access == .denied ? .denied : .paused }
+            // Being started is the consent: the module runs only while it is turned on in Settings. Reading could raise
+            // the system alert, so it reads unprompted only if macOS already allows it silently, or if the switch was
+            // just turned on (`mayPrompt`).
+            if context.mayPrompt || pasteboard.access == .allowed {
+                beginMonitoring()
             } else {
-                status = .off
+                status = pasteboard.access == .denied ? .denied : .paused
             }
         }
         context.log.notice("started")
@@ -165,23 +168,6 @@ public final class ClipboardModule: NotchModule {
     }
 
     // MARK: User actions
-
-    /// The user's click on "Turn on" is the consent to read the pasteboard.
-    public func turnOn() {
-        context?.settings.set(Self.enabledKey, true)
-        beginMonitoring()
-    }
-
-    /// Stops reading and forgets everything.
-    public func turnOff() {
-        context?.settings.set(Self.enabledKey, false)
-        stopPolling()
-        Motion.animate(Motion.morph) {
-            history.clear()
-            status = .off
-        }
-        thumbnails.removeAll()
-    }
 
     /// Resume after a relaunch (`paused`) or retry after a denial.
     public func resume() { beginMonitoring() }

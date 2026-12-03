@@ -57,8 +57,8 @@ with the name above. The app is signed with the hardened runtime either way.
   button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
-- **Dev servers, Builds and Test devices** are switched on under Settings › General › Modules. **Clipboard** and
-  **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
+- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are switched on under Settings › General › Modules,
+  their one switch. Any module can be switched off in the same list.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a box to move it (boxes it lands on move into the cells it left), drag its corner to resize it, press "–" to
   take it off Home (it keeps its tab), and "+" in the band to add any module that is not on Home: room is

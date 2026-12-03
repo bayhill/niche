@@ -52,7 +52,7 @@ import Testing
 
     @Test func compactNotices() {
         #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: false, folderAccess: .denied) == nil)
-        #expect(ScreenshotsCompactNotice(status: .off, isEmpty: true, folderAccess: nil)?.action == .show)
+        #expect(ScreenshotsCompactNotice(status: .off, isEmpty: true, folderAccess: nil)?.action == nil)
         #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .denied)?.action == .openSettings)
         #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .granted)?.action == nil)
     }

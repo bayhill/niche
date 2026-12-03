@@ -87,8 +87,9 @@ public enum CoreSettings {
     public static let disabledModules = SettingsKey<[String]>("core.disabledModules", default: [])
     /// Opt-in module ids the user has switched on.
     public static let enabledModules = SettingsKey<[String]>("core.enabledModules", default: [])
-    /// Modules that are off until switched on in Settings: tools that only some people have a use for.
-    public static let optInModules: Set<ModuleID> = [.devServers, .builds, .phones]
+    /// Modules that are off until turned on in Settings: tools that only some people have a use for, and the two that
+    /// read what is private (the clipboard, the screenshot folder), for which turning them on is the consent.
+    public static let optInModules: Set<ModuleID> = [.clipboard, .screenshots, .devServers, .builds, .phones]
 
     /// Whether a module runs and shows in the notch.
     /// - Parameter fixtures: a `--fixtures` run, which shows every module with its sample data.
@@ -106,5 +107,16 @@ public enum CoreSettings {
         // One list names what is on, the other what is off.
         if on == optIn { listed.insert(id.rawValue) } else { listed.remove(id.rawValue) }
         settings.set(key, listed.sorted())
+    }
+
+    /// Clipboard and Screenshots once had a second switch, inside their tab (`tabSwitch`), under Settings' own; now
+    /// Settings' switch is the only one. A module whose tab switch was on, and that was not switched off in Settings,
+    /// stays on; every other one is off, as it did nothing before either. The old switch is removed, so this runs once
+    /// in effect, and a module turned off later is never turned back on by it.
+    @MainActor
+    public static func migrateTabSwitch(_ id: ModuleID, tabSwitch: SettingsKey<Bool>, in settings: SettingsStore) {
+        guard settings.get(tabSwitch) else { return }
+        settings.reset(tabSwitch)
+        if !settings.get(disabledModules).contains(id.rawValue) { setEnabled(id, true, in: settings) }
     }
 }

@@ -64,7 +64,7 @@ struct ScreenshotsPage: View {
             ZStack {
                 switch module.status {
                 case .off:
-                    ShowPrompt { module.enable() }
+                    EmptyState(symbol: "camera.viewfinder", title: ScreenshotsCopy.offTitle)
                         .transition(.opacity)
                 case .watching where shots.isEmpty && module.folderAccess == .denied:
                     StatusMessage(
@@ -99,22 +99,6 @@ struct ScreenshotsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .task { await module.retryUnreadable() }
-    }
-}
-
-/// The dormant page, in the manner of Calendar's "Connect calendar": one line, one button, one line of detail.
-private struct ShowPrompt: View {
-    let action: () -> Void
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.s) {
-            Text(ScreenshotsCopy.offTitle).notchStyle(.caption).lineLimit(1)
-            GlassButton("Show screenshots", symbol: "camera.viewfinder", prominence: .accent, action: action).fixedSize()
-            Text(ScreenshotsCopy.offMessage)
-                .font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary).lineLimit(1)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .motionAppear()
     }
 }
 
@@ -239,25 +223,13 @@ private extension View {
     }
 }
 
-/// Settings pane: on/off, and the note beside the notch.
+/// Settings pane: the note beside the notch. The switch is the pane's own, above it.
 struct ScreenshotsSettings: View {
     let module: ScreenshotsModule
     let settings: SettingsStore
 
     var body: some View {
         Form {
-            Section {
-                Toggle("Show recent screenshots", isOn: Binding(
-                    get: { settings.get(ScreenshotsModule.enabledKey) },
-                    set: { $0 ? module.enable() : module.disable() }
-                ))
-            } footer: {
-                Text(
-                    "Screenshots from the last 24 hours, read from the folder macOS saves them in. Files are never "
-                        + "moved, renamed or deleted, and nothing is kept after quitting. macOS may ask for access to "
-                        + "the folder screenshots are saved in."
-                )
-            }
             Section {
                 Toggle("Show new screenshots beside the notch", isOn: settings.binding(ScreenshotsModule.showBesideNotchKey))
             } footer: {

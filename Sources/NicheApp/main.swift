@@ -24,6 +24,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let directories = AppDirectories.live
     private var modules: [any NotchModule] = []
     private var running: Set<ModuleID> = []
+    /// The first pass of `syncModules`, at launch, is done: a module started after it was just turned on in Settings.
+    private var launched = false
     private var converter: (any ImageConverting)?
     private var shelf: (any ShelfAccepting)?
     private var playback: (any PlaybackControlling)?
@@ -58,6 +60,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         for dir in [directories.appSupport, directories.caches] {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
+
+        // Before anything reads whether a module is on.
+        CoreSettings.migrateTabSwitch(.clipboard, tabSwitch: ClipboardModule.enabledKey, in: settings)
+        CoreSettings.migrateTabSwitch(.screenshots, tabSwitch: ScreenshotsModule.enabledKey, in: settings)
 
         let convert = debug.fixtures ? ConvertModule.sample() : ConvertModule.live()
         let shelf = debug.fixtures ? ShelfModule.sample() : ShelfModule.live()
@@ -114,7 +120,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     /// Starts modules that are enabled and stops ones switched off in Settings, now and whenever the setting changes.
     /// A stopped module does no work at all (a disabled Clipboard must not keep recording), and the shared
-    /// services of a disabled module are withdrawn so nothing hands it work.
+    /// services of a disabled module are withdrawn so nothing hands it work. A module started after launch was just
+    /// turned on in Settings: that is the consent its permission prompts wait for (`mayPrompt`).
     private func syncModules() {
         let fixtures = debug.fixtures
         let enabledIDs = withObservationTracking {
@@ -128,7 +135,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             if enabled, !running.contains(id) {
                 running.insert(id)
                 let context = ModuleContext(
-                    services: services, settings: settings, directories: directories, mayPrompt: false, log: Log.logger(for: id)
+                    services: services, settings: settings, directories: directories, mayPrompt: launched,
+                    log: Log.logger(for: id)
                 )
                 Task { [weak self] in
                     // The setting may have flipped back before this task ran.
@@ -143,6 +151,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         services.converter = running.contains(.convert) ? converter : nil
         services.shelf = running.contains(.shelf) ? shelf : nil
         services.playback = running.contains(.nowPlaying) ? playback : nil
+        launched = true
     }
 
     /// Shows the welcome note once. Nothing is switched on here: launch at login stays off until it is chosen in Settings.

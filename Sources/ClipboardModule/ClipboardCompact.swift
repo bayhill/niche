@@ -54,7 +54,7 @@ nonisolated enum ClipboardCopy {
 
 /// What a compact box says instead of clips: the page's message in one line, with its first action.
 nonisolated struct ClipboardCompactNotice: Equatable, Sendable {
-    enum Action: Equatable, Sendable { case turnOn, resume, openSettings }
+    enum Action: Equatable, Sendable { case resume, openSettings }
 
     let symbol: String
     let title: String
@@ -65,7 +65,7 @@ nonisolated struct ClipboardCompactNotice: Equatable, Sendable {
     /// `nil` while there are clips to show.
     init?(status: ClipboardStatus, isEmpty: Bool) {
         switch status {
-        case .off: (symbol, title, message, action) = ("doc.on.clipboard", "Turn on clipboard history", ClipboardCopy.offMessage, .turnOn)
+        case .off: (symbol, title, message, action) = ("doc.on.clipboard", "Clipboard history", ClipboardCopy.offMessage, nil)
         case .paused: (symbol, title, message, action) = ("pause.circle", "Resume clipboard history", ClipboardCopy.pausedMessage, .resume)
         case .denied: (symbol, title, message, action) = ("hand.raised", "Allow clipboard access", ClipboardCopy.deniedMessage, .openSettings)
         case .monitoring where isEmpty:
@@ -76,7 +76,6 @@ nonisolated struct ClipboardCompactNotice: Equatable, Sendable {
 
     var actionTitle: String? {
         switch action {
-        case .turnOn: "Turn on"
         case .resume: "Resume"
         case .openSettings: "Open Settings"
         case nil: nil
@@ -119,7 +118,6 @@ struct ClipboardCompactCard: View {
             if let notice = ClipboardCompactNotice(status: module.status, isEmpty: entries.isEmpty) {
                 ClipboardNoticeLine(notice: notice, detailed: fit.rows > 1) { action in
                     switch action {
-                    case .turnOn: module.turnOn()
                     case .resume: module.resume()
                     case .openSettings: module.openSettings()
                     }

@@ -52,13 +52,8 @@ struct ClipboardPage: View {
             ZStack {
                 switch module.status {
                 case .off:
-                    StatusMessage(
-                        symbol: "doc.on.clipboard", title: "Turn on clipboard history",
-                        message: ClipboardCopy.offMessage
-                    ) {
-                        GlassButton("Turn on", symbol: "power", prominence: .accent) { module.turnOn() }
-                    }
-                    .transition(.opacity)
+                    EmptyState(symbol: "doc.on.clipboard", title: "Clipboard history", message: ClipboardCopy.offMessage)
+                        .transition(.opacity)
                 case .paused:
                     StatusMessage(
                         symbol: "pause.circle", title: "Resume clipboard history",
@@ -215,7 +210,7 @@ nonisolated enum ClipCardText {
     }
 }
 
-/// Settings pane: on/off, history size, and what is never recorded.
+/// Settings pane: history size, and what is never recorded. The switch is the pane's own, above it.
 struct ClipboardSettings: View {
     let module: ClipboardModule
     let settings: SettingsStore
@@ -223,10 +218,6 @@ struct ClipboardSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Keep a history of copied text and images", isOn: Binding(
-                    get: { settings.get(ClipboardModule.enabledKey) },
-                    set: { $0 ? module.turnOn() : module.turnOff() }
-                ))
                 Picker("History size", selection: Binding(
                     get: { settings.get(ClipboardModule.historySizeKey) },
                     set: { module.setHistorySize($0) }

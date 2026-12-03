@@ -58,7 +58,7 @@ import Testing
     @Test func compactNotices() {
         #expect(ClipboardCompactNotice(status: .monitoring, isEmpty: false) == nil)
         #expect(ClipboardCompactNotice(status: .monitoring, isEmpty: true)?.action == nil)
-        #expect(ClipboardCompactNotice(status: .off, isEmpty: true)?.action == .turnOn)
+        #expect(ClipboardCompactNotice(status: .off, isEmpty: true)?.action == nil)
         #expect(ClipboardCompactNotice(status: .paused, isEmpty: false)?.action == .resume)
         #expect(ClipboardCompactNotice(status: .denied, isEmpty: true)?.action == .openSettings)
     }

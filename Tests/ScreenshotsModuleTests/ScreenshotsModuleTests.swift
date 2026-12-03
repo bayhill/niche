@@ -69,9 +69,8 @@ struct Rig {
     let revealed = Revealed()
     let module: ScreenshotsModule
 
-    init(enabled: Bool = false, activityDuration: Duration = .seconds(30)) throws {
+    init(activityDuration: Duration = .seconds(30)) throws {
         env = try TestEnvironment()
-        if enabled { env.settings.set(ScreenshotsModule.enabledKey, true) }
         let clock = clock, revealed = revealed
         module = ScreenshotsModule(
             source: source, thumbnails: thumbnails, now: { clock.now }, reveal: { revealed.urls.append($0) },
@@ -173,33 +172,24 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(ScreenshotsModule.showBesideNotchKey.defaultValue == true)
     }
 
-    @Test func dormantUntilTheUserAsks() async throws {
+    /// Settings' switch is the consent: nothing is touched until the module is started, and starting it as the switch
+    /// is turned on (`mayPrompt`) asks for the folder first, then queries.
+    @Test func touchesNothingUntilTurnedOn() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
-        await rig.start()
         #expect(rig.module.status == .off)
-        #expect(rig.source.calls.isEmpty)  // no query, no folder access
+        #expect(rig.source.calls.isEmpty)
         #expect(await rig.thumbnails.requests.isEmpty)
-        #expect(rig.module.settingsView() != nil)
 
-        // The click on "Show screenshots": folder first, then the query.
-        rig.module.enable()
+        await rig.start(mayPrompt: true)
         try await eventually { rig.source.isRunning }
         #expect(rig.source.calls == ["access", "start"])
         #expect(rig.module.status == .watching)
         #expect(rig.module.folderAccess == .granted)
-        #expect(rig.env.settings.get(ScreenshotsModule.enabledKey))
+        #expect(rig.module.settingsView() != nil)
     }
 
-    @Test func mayPromptTurnsItOn() async throws {
+    @Test func aStartAtLaunchRunsOnlyTheQuery() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
-        await rig.start(mayPrompt: true)
-        try await eventually { rig.source.isRunning }
-        #expect(rig.source.calls == ["access", "start"])
-        #expect(rig.env.settings.get(ScreenshotsModule.enabledKey))
-    }
-
-    @Test func enabledEarlierStartsOnlyTheQuery() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
         await rig.start()
         // Without mayPrompt: no folder access, just the index.
         #expect(rig.source.calls == ["start"])
@@ -211,14 +201,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func startIsIdempotent() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         await rig.start()
         #expect(rig.source.startCount == 1)
     }
 
     @Test func onlyNewScreenshotsAreAnnounced() async throws {
-        let rig = try Rig(enabled: true, activityDuration: .milliseconds(150)); defer { rig.cleanUp() }
+        let rig = try Rig(activityDuration: .milliseconds(150)); defer { rig.cleanUp() }
         await rig.start()
         let old = rig.shot("old", minutesAgo: 10)
         rig.source.send([old], initial: true)
@@ -252,7 +242,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func settingTurnsTheActivityOff() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         rig.source.send([rig.shot("one")])
@@ -268,7 +258,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func unreadableNewScreenshotStillAnnouncedWithASymbol() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         let shot = rig.shot("locked")
@@ -281,7 +271,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func goneFileIsDropped() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let gone = rig.shot("gone", minutesAgo: 2), kept = rig.shot("kept", minutesAgo: 3)
         await rig.thumbnails.set(.missing, for: gone.url)
@@ -295,7 +285,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func unreadableTileStaysAndCanRetry() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let shot = rig.shot("locked", minutesAgo: 1)
         await rig.thumbnails.set(.unreadable, for: shot.url)
@@ -314,7 +304,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func thumbnailsAreCachedPerFileAndModification() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         var shot = rig.shot("edited", minutesAgo: 1)
         rig.source.send([shot], initial: true)
@@ -331,8 +321,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     @Test func deniedFolderAccessIsKnown() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         rig.source.access = .denied
-        await rig.start()
-        rig.module.enable()
+        await rig.start(mayPrompt: true)
         try await eventually { rig.source.isRunning }
         #expect(rig.module.folderAccess == .denied)
         rig.module.retry()
@@ -341,7 +330,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func convertAndShelfGoThroughServices() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let shot = rig.shot("pr", minutesAgo: 1)
         #expect(rig.module.canConvert)
@@ -364,14 +353,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func revealGoesToTheInjectedClosure() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         let shot = rig.shot("find-me")
         rig.module.reveal(shot)
         #expect(rig.revealed.urls == [[shot.url]])
     }
 
     @Test func stopStopsTheSourceAndForgets() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         rig.source.send([rig.shot("new")])
@@ -388,17 +377,6 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         rig.source.send([rig.shot("new")], initial: true)
         #expect(rig.module.screenshots.count == 1)
         #expect(rig.module.liveActivity == nil)
-    }
-
-    @Test func disableStopsAndForgets() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
-        await rig.start()
-        rig.source.send([rig.shot("a")], initial: true)
-        rig.module.disable()
-        #expect(!rig.source.isRunning)
-        #expect(rig.module.status == .off)
-        #expect(rig.module.screenshots.isEmpty)
-        #expect(!rig.env.settings.get(ScreenshotsModule.enabledKey))
     }
 
     @Test func sampleTouchesNothing() async throws {
@@ -456,18 +434,17 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         let dormant = try Rig(); defer { dormant.cleanUp() }
         await dormant.start()
 
-        let empty = try Rig(enabled: true); defer { empty.cleanUp() }
+        let empty = try Rig(); defer { empty.cleanUp() }
         await empty.start()
         empty.source.send([], initial: true)
 
         let denied = try Rig(); defer { denied.cleanUp() }
         denied.source.access = .denied
-        await denied.start()
-        denied.module.enable()
+        await denied.start(mayPrompt: true)
         try await eventually { denied.source.isRunning }
         denied.source.send([], initial: true)
 
-        let locked = try Rig(enabled: true); defer { locked.cleanUp() }
+        let locked = try Rig(); defer { locked.cleanUp() }
         await locked.start()
         let shots = [locked.shot("a", minutesAgo: 1), locked.shot("b", minutesAgo: 14)]
         await locked.thumbnails.set(.unreadable, for: shots[0].url)
