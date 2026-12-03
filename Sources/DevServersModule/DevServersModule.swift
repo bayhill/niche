@@ -20,6 +20,8 @@ public final class DevServersModule: NotchModule {
     public let title = "Dev servers"
     public let symbol = "server.rack"
     public let placement: PanelPlacement = .page(order: 50)
+    /// The page across all of Home first, as before Home could be arranged; then the compact lists.
+    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall]
 
     public enum Phase: Sendable, Equatable {
         /// Not listed yet.
@@ -328,7 +330,7 @@ public final class DevServersModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(DevServersPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(DevServersPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings else { return nil }
