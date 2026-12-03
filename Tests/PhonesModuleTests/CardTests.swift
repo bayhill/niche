@@ -73,6 +73,28 @@ struct PhonesCardTests {
         print("snapshots in \(Self.dir.path)")
     }
 
+    /// The 1×2 column and the 2×1 strip, for the sample (a build running, two phones) and for a failed build.
+    @Test func compactLayouts() throws {
+        let sample = PhonesModule.sample().card
+        let (snapshot, connects) = failedState()
+        let failed = PhonesCardModel(snapshot: snapshot, connects: connects, starts: [:], dismissed: [], now: now, rules: .standard)
+        var idle = sample
+        idle.build = nil
+        for (name, card) in [("sample", sample), ("failed-build", failed), ("no-build", idle)] {
+            try ViewSnapshot.write(
+                PhonesColumnContent(card: card, perform: { _ in }), size: PanelLayout.boxSize(for: .tall),
+                to: Self.dir.appending(path: "phones-column-\(name).png")
+            )
+            try ViewSnapshot.write(
+                PhonesStripContent(card: card, perform: { _ in }), size: PanelLayout.boxSize(for: .wide),
+                to: Self.dir.appending(path: "phones-strip-\(name).png")
+            )
+        }
+        #expect(PhonesCardFit(.tall) == .column && PhonesCardFit(.wide) == .strip && PhonesCardFit(.large) == .standard)
+        #expect(PhonesColumnContent.rows(sample).map(\.title) == ["Test iPhone", "Pixel 8"])
+        #expect(PhonesColumnContent.rows(failed).map(\.id) == ["U1", "build"])
+    }
+
     @Test func aFailedBuildTakesTheLastRow() throws {
         let (snapshot, connects) = failedState()
         let card = PhonesCardModel(snapshot: snapshot, connects: connects, starts: [:], dismissed: [], now: now, rules: .standard)

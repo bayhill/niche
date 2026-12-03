@@ -5,11 +5,16 @@ import SwiftUI
 /// build's reason), then the app servers when there is room. Everything truncates; nothing grows the card.
 struct PhonesCard: View {
     let module: PhonesModule
+    var fit: PhonesCardFit = .standard
 
     var body: some View {
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            PhonesCardContent(card: module.card, perform: module.perform)
+            switch fit {
+            case .standard: PhonesCardContent(card: module.card, perform: module.perform)
+            case .column: PhonesColumnContent(card: module.card, perform: module.perform)
+            case .strip: PhonesStripContent(card: module.card, perform: module.perform)
+            }
         }
         .onAppear { module.cardAppeared() }
         .onDisappear { module.cardDisappeared() }
@@ -44,6 +49,134 @@ struct PhonesCardContent: View {
             }
         }
         .motion(Motion.morph, value: card)
+    }
+}
+
+/// Which of the card's layouts a Home box gets.
+enum PhonesCardFit: Equatable {
+    /// 2×2: the header with the build, up to three rows and the servers line.
+    case standard
+    /// 1×2: one column, full height. The build is the header; each phone stacks its name, state and Show.
+    case column
+    /// 2×1: one row of Home. The build and the first phone, or the first two phones.
+    case strip
+
+    init(_ size: HomeSize) {
+        self = size.columns == 1 ? .column : size.rows == 1 ? .strip : .standard
+    }
+}
+
+/// The 1×2 card: the build in the header, then up to two phones, each its name with the refresh at the right, its
+/// state line, and Show under them.
+struct PhonesColumnContent: View {
+    let card: PhonesCardModel
+    let perform: (CardAction) -> Void
+    /// Two stacked phones fill the column; more are on the tab.
+    static let maxRows = 2
+
+    /// The first rows, except that a failed build's row (with Ask Claude to fix it) takes the last place.
+    static func rows(_ card: PhonesCardModel) -> [PhonesCardModel.Row] {
+        let phones = card.rows.filter { !$0.isStacked }
+        guard let build = card.rows.first(where: \.isStacked) else { return Array(phones.prefix(maxRows)) }
+        return Array(phones.prefix(maxRows - 1)) + [build]
+    }
+
+    var body: some View {
+        GlassCard {
+            if let build = card.build {
+                BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
+            } else {
+                SectionHeader("Phones", symbol: "iphone.gen3")
+            }
+            if let empty = card.emptyTitle {
+                EmptyState(symbol: "iphone.gen3", title: empty, compact: true).hero(card.build == nil).transition(.opacity)
+            }
+            ForEach(Array(Self.rows(card).enumerated()), id: \.element.id) { index, row in
+                StackedPhoneRow(row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0, perform: perform)
+                    .motionAppear(index)
+            }
+            Spacer(minLength: 0)
+        }
+        .motion(Motion.morph, value: card)
+    }
+}
+
+/// The 2×1 card: one row of Home. With a build, the build over the first phone; without, the first two phones.
+struct PhonesStripContent: View {
+    let card: PhonesCardModel
+    let perform: (CardAction) -> Void
+
+    var body: some View {
+        GlassCard(spacing: Tokens.Spacing.xs) {
+            if let build = card.build {
+                BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
+            }
+            if let empty = card.emptyTitle {
+                EmptyState(symbol: "iphone.gen3", title: empty, compact: true).hero(card.build == nil).transition(.opacity)
+            }
+            let rows = card.rows.filter { !$0.isStacked }.prefix(card.build == nil ? 2 : 1)
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                PhoneRowView(row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0, perform: perform)
+                    .motionAppear(index)
+            }
+            Spacer(minLength: 0)
+        }
+        .motion(Motion.morph, value: card)
+    }
+}
+
+/// One phone in a narrow column: the mark, its name and the refresh (or dismiss) at the right; the state line under
+/// it; then the buttons and Show.
+private struct StackedPhoneRow: View {
+    let row: PhonesCardModel.Row
+    let isHero: Bool
+    let perform: (CardAction) -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            HStack(spacing: Tokens.Spacing.s) {
+                PhoneMark(mark: row.mark).frame(width: 14).hero(isHero)
+                Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                Spacer(minLength: Tokens.Spacing.xs)
+                if let restart = row.restart {
+                    GlassIconButton("arrow.clockwise", label: restart.title, kind: .plain, size: 22, tint: .secondary) { perform(restart.action) }
+                }
+                if let dismiss = row.dismiss {
+                    GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
+                }
+            }
+            Group {
+                Text(row.detail).notchStyle(.caption).lineLimit(row.isStacked ? 2 : 1).truncationMode(.tail)
+                if !row.buttons.isEmpty || row.showing != nil || !row.choices.isEmpty {
+                    HStack(spacing: Tokens.Spacing.xs) {
+                        ForEach(row.buttons) { button in
+                            GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                                .lineLimit(1)
+                        }
+                        ShowControl(row: row, perform: perform)
+                    }
+                    .padding(.top, 2)
+                }
+            }
+            .padding(.leading, 14 + Tokens.Spacing.s)
+        }
+        .help(row.help ?? "")
+        .accessibilityElement(children: .contain)
+        .accessibilityHint(row.help ?? "")
+    }
+}
+
+/// A row's mark: a status dot, or a symbol for a build.
+private struct PhoneMark: View {
+    let mark: PhonesCardModel.Row.Mark
+
+    var body: some View {
+        switch mark {
+        case .dot(let tone, let pulsing):
+            StatusDot(tone.tint, pulsing: pulsing)
+        case .symbol(let symbol, let tone):
+            Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
+        }
     }
 }
 
@@ -388,7 +521,7 @@ struct PhonesPanel: View {
 
     var body: some View {
         if let size, size != .full {
-            PhonesCard(module: module)
+            PhonesCard(module: module, fit: PhonesCardFit(size))
         } else {
             PhonesPage(module: module, scrolls: scrolls)
         }

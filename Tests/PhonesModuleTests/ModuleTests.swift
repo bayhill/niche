@@ -41,7 +41,7 @@ struct PhonesModuleTests {
     @Test func aTabOfItsOwnThatOffersTheCardAndThePageOnHome() {
         let module = PhonesModule.sample()
         #expect(module.placement == .page(order: PhonesModule.pageOrder))
-        #expect(module.homeSizes == [.large, .full])
+        #expect(module.homeSizes == [.tall, .wide, .large, .full])
         #expect(module.settingsView() == nil)
     }
 

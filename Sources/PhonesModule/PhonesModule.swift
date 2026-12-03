@@ -27,8 +27,8 @@ public final class PhonesModule: NotchModule {
 
     /// A tab of its own until Home is arranged to hold it.
     public let placement: PanelPlacement = .page(order: PhonesModule.pageOrder)
-    /// The compact card at 2×2, the page at 3×2.
-    public let homeSizes: [HomeSize] = [.large, .full]
+    /// The compact card at 1×2, 2×1 and 2×2, the page at 3×2.
+    public let homeSizes: [HomeSize] = [.tall, .wide, .large, .full]
 
     /// On Home, only while there is a phone in reach or an app-folder session to show; its cells stay empty otherwise.
     public var hasHomeContent: Bool {
