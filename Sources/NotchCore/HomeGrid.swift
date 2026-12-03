@@ -119,6 +119,9 @@ public enum HomeGrid {
         )
     }
 
+    /// How far, at most, a box being resized gives past its smallest or largest size before springing back.
+    public static let stopGive: CGFloat = 6
+
     /// The distance from one cell to the next, gap included.
     public static var pitch: CGSize {
         CGSize(width: PanelLayout.cellSize.width + PanelLayout.gap, height: PanelLayout.cellSize.height + PanelLayout.gap)
@@ -158,6 +161,30 @@ public extension PanelPlacement {
 public extension EnvironmentValues {
     /// The size of the Home box a module's `panelView()` is drawn in; `nil` on its own tab, at `PanelLayout.pageSize`.
     @Entry var homeBoxSize: HomeSize? = nil
+}
+
+/// A resize drag in progress (`HomeArrangement.resizePreview`).
+public struct HomeResizePreview: Equatable, Sendable {
+    /// The box's size following the pointer, in points, between the smallest and largest sizes the module offers
+    /// there, axis by axis (the grid's edges included), with a little give past them.
+    public var free: CGSize
+    /// Where the box goes on release: from the same top-left cell, the offered size nearest to `free`.
+    public var target: HomeBox
+    /// `false` when `target` would overlap another box: release changes nothing.
+    public var allowed: Bool
+    /// Pulled past the smallest or largest size it can have: the box gives a little and goes no further.
+    public var atStop: Bool
+}
+
+/// The tap felt when a resize reaches a stop: once on arriving, not again until the box has left it.
+public struct ResizeStopFeedback: Sendable {
+    private var atStop = false
+    public init() {}
+    /// Calls `perform` when `atStop` is newly true.
+    public mutating func update(atStop: Bool, perform: () -> Void) {
+        if atStop, !self.atStop { perform() }
+        self.atStop = atStop
+    }
 }
 
 /// What the user chose for Home: for each module, a box of cells or not on Home. Every module that is switched on has
@@ -438,7 +465,50 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// Resizes a box from its top-left cell toward `target`: clamped to the grid, then to the supported size nearest
     /// to it (fewest cells away, then the smaller). Refused when that size would overlap another box.
     public func resizing(_ id: ModuleID, toward target: HomeSize, supported: [HomeSize]) -> HomeArrangement? {
+        guard let from = box(id), let to = snappedResize(from, toward: target, supported: supported) else { return nil }
+        if to == from { return self }
+        if collides(id, to) { return nil }
+        return replacing([id: to])
+    }
+
+    /// What a resize drag shows while the corner of `id`'s box is `translation` points from where it was grabbed:
+    /// the box's free size, following the pointer, and the box it would snap to on release. `nil` when `id` has no box
+    /// or offers no size that fits from its top-left cell.
+    ///
+    /// The free size stops, axis by axis, at the smallest and largest sizes the module offers that fit there (the
+    /// grid's edges included); past a stop it gives only `HomeGrid.stopGive` points, less the further it is pulled.
+    public func resizePreview(_ id: ModuleID, dragging translation: CGSize, supported: [HomeSize]) -> HomeResizePreview? {
         guard let from = box(id) else { return nil }
+        let fitting = supported.filter { HomeBox(column: from.column, row: from.row, size: $0).isInBounds(grid) }
+        guard !fitting.isEmpty else { return nil }
+        func points(_ columns: Int, _ rows: Int) -> CGSize {
+            HomeGrid.frame(for: HomeBox(column: from.column, row: from.row, size: HomeSize(columns: columns, rows: rows))).size
+        }
+        let lower = points(fitting.map(\.columns).min()!, fitting.map(\.rows).min()!)
+        let upper = points(fitting.map(\.columns).max()!, fitting.map(\.rows).max()!)
+        let start = HomeGrid.frame(for: from).size
+        let width = Self.stopped(start.width + translation.width, lower.width, upper.width)
+        let height = Self.stopped(start.height + translation.height, lower.height, upper.height)
+        let held = CGSize(width: width.held, height: height.held)
+        guard let target = snappedResize(from, toward: HomeGrid.snappedSize(held), supported: supported) else { return nil }
+        return HomeResizePreview(
+            free: CGSize(width: width.shown, height: height.shown), target: target,
+            allowed: target == from || !collides(id, target), atStop: width.past || height.past
+        )
+    }
+
+    /// One axis of a resize drag: `raw` held between the stops, shown with a little give past them.
+    private static func stopped(_ raw: CGFloat, _ lower: CGFloat, _ upper: CGFloat) -> (held: CGFloat, shown: CGFloat, past: Bool) {
+        let give = HomeGrid.stopGive
+        func resisted(_ distance: CGFloat) -> CGFloat { give * distance / (distance + give) }
+        if raw < lower { return (lower, lower - resisted(lower - raw), true) }
+        if raw > upper { return (upper, upper + resisted(raw - upper), true) }
+        return (raw, raw, false)
+    }
+
+    /// `from` resized from its top-left cell toward `target`, clamped to the grid, to the offered size nearest to it
+    /// (fewest cells away, then the smaller), wherever the other boxes are.
+    private func snappedResize(_ from: HomeBox, toward target: HomeSize, supported: [HomeSize]) -> HomeBox? {
         let clamped = HomeSize(
             columns: min(max(target.columns, 1), grid.columns - from.column),
             rows: min(max(target.rows, 1), grid.rows - from.row)
@@ -449,10 +519,11 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             let db = abs(b.columns - clamped.columns) + abs(b.rows - clamped.rows)
             return da != db ? da < db : HomeSize.ascending(a, b)
         }) else { return nil }
-        let to = HomeBox(column: from.column, row: from.row, size: size)
-        if to == from { return self }
-        if boxes.contains(where: { $0.id != id && $0.box.overlaps(to) }) { return nil }
-        return replacing([id: to])
+        return HomeBox(column: from.column, row: from.row, size: size)
+    }
+
+    private func collides(_ id: ModuleID, _ box: HomeBox) -> Bool {
+        boxes.contains { $0.id != id && $0.box.overlaps(box) }
     }
 
     /// Takes a box off Home; the module keeps the tab it always has.

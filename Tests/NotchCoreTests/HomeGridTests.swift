@@ -388,6 +388,93 @@ struct HomeGridTests {
         #expect(right.box("calendar") == box(2, 0, .small) && right.box("phones") == box(0, 0, .large))
     }
 
+    // MARK: Resizing by the corner
+
+    /// The free size follows the pointer; the target is the offered size nearest to it, from the same top-left cell.
+    @Test func aResizeSnapsTheFreeSizeToTheNearestOfferedSize() throws {
+        let home = HomeArrangement(boxes: [("claude", box(0, 0, .small))])
+        let sizes: [HomeSize] = [.small, .tall, .wide, .large]
+        let cell = PanelLayout.cellSize
+        for (pointer, expected) in [
+            (CGSize.zero, HomeSize.small),
+            (CGSize(width: 100, height: 0), .small),   // short of half a column
+            (CGSize(width: 120, height: 0), .wide),    // past half a column
+            (CGSize(width: 0, height: 60), .tall),
+            (CGSize(width: 120, height: 50), .large),
+            (CGSize(width: 120, height: 40), .wide),
+        ] {
+            let preview = try #require(home.resizePreview("claude", dragging: pointer, supported: sizes))
+            #expect(preview.target == box(0, 0, expected), "\(pointer)")
+            #expect(preview.allowed && !preview.atStop, "\(pointer)")
+            #expect(preview.free == CGSize(width: cell.width + pointer.width, height: cell.height + pointer.height), "\(pointer)")
+        }
+        // Released, it becomes the target.
+        let wide = try #require(home.resizePreview("claude", dragging: CGSize(width: 120, height: 0), supported: sizes))
+        #expect(home.resizing("claude", toward: wide.target.size, supported: sizes)?.box("claude") == box(0, 0, .wide))
+    }
+
+    /// Past the largest size that fits (here the grid's edge cuts off the banner), the box gives a few points and no
+    /// more, and snaps to that largest size.
+    @Test func aResizeStopsAtTheLargestSizeThatFits() throws {
+        let home = HomeArrangement(boxes: [("claude", box(1, 0, .small))])
+        let preview = try #require(home.resizePreview(
+            "claude", dragging: CGSize(width: 1000, height: 1000), supported: [.small, .wide, .banner, .large]
+        ))
+        let largest = HomeGrid.frame(for: box(1, 0, .large)).size
+        #expect(preview.target == box(1, 0, .large))
+        #expect(preview.atStop)
+        #expect(preview.free.width > largest.width && preview.free.width < largest.width + HomeGrid.stopGive)
+        #expect(preview.free.height > largest.height && preview.free.height < largest.height + HomeGrid.stopGive)
+        // Pulled a little past, it gives less than pulled.
+        let near = try #require(home.resizePreview("claude", dragging: CGSize(width: 230, height: 0), supported: [.small, .wide]))
+        let wide = HomeGrid.frame(for: box(1, 0, .wide)).size
+        #expect(near.atStop && near.free.width - wide.width < 10 && near.free.height == wide.height)
+    }
+
+    /// The smallest size is a stop too, axis by axis, at the module's smallest offered width and height, not one cell.
+    @Test func aResizeStopsAtTheSmallestOfferedSize() throws {
+        let home = HomeArrangement(boxes: [("phones", box(0, 0, .large))])
+        let large = HomeGrid.frame(for: box(0, 0, .large)).size
+        let both = try #require(home.resizePreview("phones", dragging: CGSize(width: -300, height: -150), supported: [.large, .full]))
+        #expect(both.target == box(0, 0, .large) && both.atStop)
+        #expect(both.free.width < large.width && both.free.width > large.width - HomeGrid.stopGive)
+        #expect(both.free.height < large.height && both.free.height > large.height - HomeGrid.stopGive)
+        // Offering a one-column size frees the width but not the height.
+        let tall = HomeGrid.frame(for: box(0, 0, .tall)).size
+        let narrow = try #require(home.resizePreview("phones", dragging: CGSize(width: -220, height: -150), supported: [.tall, .large]))
+        #expect(narrow.target == box(0, 0, .tall))
+        #expect(narrow.free.width == tall.width && narrow.free.height < tall.height && narrow.atStop)
+        // Inside the stops: no stop.
+        let free = try #require(home.resizePreview("phones", dragging: CGSize(width: -100, height: 0), supported: [.tall, .large]))
+        #expect(!free.atStop && free.free.width == large.width - 100)
+    }
+
+    /// A target that would overlap another box is refused: shown so, and releasing changes nothing.
+    @Test func aResizeOntoAnotherBoxIsRefused() throws {
+        let home = HomeArrangement(boxes: [("claude", box(0, 0, .small)), ("music", box(1, 0, .tall))])
+        let sizes: [HomeSize] = [.small, .wide]
+        let preview = try #require(home.resizePreview("claude", dragging: CGSize(width: 150, height: 0), supported: sizes))
+        #expect(preview.target == box(0, 0, .wide))
+        #expect(!preview.allowed)
+        #expect(home.resizing("claude", toward: preview.target.size, supported: sizes) == nil)
+        // Back within its own cell, allowed again.
+        #expect(try #require(home.resizePreview("claude", dragging: CGSize(width: 20, height: 0), supported: sizes)).allowed)
+    }
+
+    /// The tap at a stop: once on arriving, again only after leaving and coming back.
+    @Test func theStopTapPlaysOncePerArrival() {
+        var feedback = ResizeStopFeedback()
+        var taps = 0
+        for atStop in [false, true, true, true, false, false, true, true] {
+            feedback.update(atStop: atStop) { taps += 1 }
+        }
+        #expect(taps == 2)
+        // A new drag starting at a stop taps at once.
+        var next = ResizeStopFeedback()
+        next.update(atStop: true) { taps += 1 }
+        #expect(taps == 3)
+    }
+
     // MARK: Adding with room made
 
     private static let allSizes: [ModuleID: [HomeSize]] = [

@@ -15,6 +15,8 @@ struct HomeEditView: View {
     let margins: CGSize
     /// The box being moved or resized, and how far the pointer has gone.
     @State private var gesture: EditGesture?
+    /// The tap on reaching a resize's smallest or largest size.
+    @State private var stopFeedback = ResizeStopFeedback()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Both "+" past the edges, shown without the pointer there (for snapshots).
@@ -50,6 +52,9 @@ struct HomeEditView: View {
                     .frame(width: frame.width, height: frame.height)
                     .offset(x: frame.minX, y: frame.minY)
                     .motion(Motion.quick, value: item.box)
+            }
+            if let preview = resizePreview(in: current) {
+                ResizeTarget(preview: preview)
             }
             ForEach(cards) { card in
                 box(card, in: current)
@@ -105,12 +110,16 @@ struct HomeEditView: View {
     }
 
     private func box(_ card: HomeCard, in current: HomeArrangement) -> some View {
-        let size = shownBox(card, in: current)
-        let frame = HomeGrid.frame(for: size)
+        var frame = HomeGrid.frame(for: card.box)
+        // Resizing: the box's corner follows the pointer; the snapped size shows behind it.
+        if let gesture, gesture.id == card.id, gesture.kind == .resize,
+           let preview = current.resizePreview(card.id, dragging: gesture.translation, supported: card.module.homeSizes) {
+            frame.size = preview.free
+        }
         let moving = gesture?.id == card.id && gesture?.kind == .move ? gesture?.translation ?? .zero : .zero
         let active = gesture?.id == card.id
         return EditableBox(
-            card: card, size: size.size, lifted: active,
+            card: card, size: card.box.size, lifted: active,
             onRemove: {
                 Haptics.tick()
                 model.onArrange(current.removing(card.id))
@@ -123,12 +132,12 @@ struct HomeEditView: View {
         .gesture(moveGesture(card, in: current))
     }
 
-    /// The box as drawn: while its handle is dragged, the size it would snap to (if allowed).
-    private func shownBox(_ card: HomeCard, in current: HomeArrangement) -> HomeBox {
-        guard let gesture, gesture.id == card.id, gesture.kind == .resize,
-              let resized = resized(card, by: gesture.translation, in: current)
-        else { return card.box }
-        return resized.box(card.id) ?? card.box
+    /// The resize in progress, if any: the box's free size and where it would snap.
+    private func resizePreview(in current: HomeArrangement) -> HomeResizePreview? {
+        guard let gesture, gesture.kind == .resize,
+              let module = model.modules.first(where: { $0.id == gesture.id })
+        else { return nil }
+        return current.resizePreview(gesture.id, dragging: gesture.translation, supported: module.homeSizes)
     }
 
     /// The arrangement a dragged box would make if let go now: `nil` when refused.
@@ -149,10 +158,13 @@ struct HomeEditView: View {
         return moved.boxes.filter { current.box($0.id) != $0.box }
     }
 
+    /// The arrangement after a resize released with the corner `translation` from where it was grabbed; `nil` when
+    /// refused (the snapped size would overlap another box).
     private func resized(_ card: HomeCard, by translation: CGSize, in current: HomeArrangement) -> HomeArrangement? {
-        let frame = HomeGrid.frame(for: card.box)
-        let toward = HomeGrid.snappedSize(CGSize(width: frame.width + translation.width, height: frame.height + translation.height))
-        return current.resizing(card.id, toward: toward, supported: card.module.homeSizes)
+        guard let preview = current.resizePreview(card.id, dragging: translation, supported: card.module.homeSizes),
+              preview.allowed
+        else { return nil }
+        return current.resizing(card.id, toward: preview.target.size, supported: card.module.homeSizes)
     }
 
     private func moveGesture(_ card: HomeCard, in current: HomeArrangement) -> some Gesture {
@@ -174,9 +186,15 @@ struct HomeEditView: View {
             DragGesture(minimumDistance: 1, coordinateSpace: .named(Self.space))
                 .onChanged { value in
                     gesture = EditGesture(id: card.id, kind: .resize, translation: value.translation)
+                    let preview = current.resizePreview(card.id, dragging: value.translation, supported: card.module.homeSizes)
+                    stopFeedback.update(atStop: preview?.atStop ?? false, perform: Haptics.tick)
                 }
                 .onEnded { value in
-                    defer { Motion.animate(Motion.morph) { gesture = nil } }
+                    // From the pointer's free size to the snapped one (or back, when refused), with the kit's spring.
+                    defer {
+                        stopFeedback = ResizeStopFeedback()
+                        Motion.animate(Motion.morph) { gesture = nil }
+                    }
                     if let resized = resized(card, by: value.translation, in: current), resized != current {
                         Haptics.tick()
                         model.onArrange(resized)
@@ -202,6 +220,31 @@ private struct EditGesture: Equatable {
     let id: ModuleID
     let kind: Kind
     let translation: CGSize
+}
+
+/// Behind a box being resized, the size it will snap to on release: tinted with the accent, or, when that size would
+/// overlap another box and release will change nothing, dashed in the warning colour.
+private struct ResizeTarget: View {
+    let preview: HomeResizePreview
+
+    var body: some View {
+        let frame = HomeGrid.frame(for: preview.target)
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        Group {
+            if preview.allowed {
+                shape.fill(Tokens.Colors.accentWash)
+                    .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: 1.5) }
+            } else {
+                shape.fill(Tokens.Colors.warningWash)
+                    .overlay { shape.strokeBorder(Tokens.Colors.warning, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
+            }
+        }
+        .frame(width: frame.width, height: frame.height)
+        .offset(x: frame.minX, y: frame.minY)
+        .motion(Motion.morph, value: preview.target)
+        .motion(Motion.quick, value: preview.allowed)
+        .accessibilityHidden(true)
+    }
 }
 
 /// The room past one edge of the grid while arranging: a quiet "+" while the pointer is in it, brighter on its own
@@ -243,6 +286,8 @@ private struct EditableBox: View {
         card.module.panelView()
             .environment(\.homeBoxSize, size)
             .allowsHitTesting(false)
+            // While its corner is dragged the box is drawn at the pointer's free size, its content still at its own.
+            .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
             .overlay {
                 RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
                     .strokeBorder(lifted ? Tokens.Colors.accent : Tokens.Colors.cardStroke, lineWidth: lifted ? 1.5 : 1)

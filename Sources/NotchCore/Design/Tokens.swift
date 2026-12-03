@@ -18,6 +18,8 @@ public enum Tokens {
         public static let accentGlass = accent.opacity(0.75)
         public static let success = Color(red: 0.30, green: 0.85, blue: 0.48)
         public static let warning = Color(red: 1.0, green: 0.66, blue: 0.20)
+        /// Behind something refused: a resize that would overlap another box.
+        public static let warningWash = warning.opacity(0.10)
         /// Tint mixed into the panel's Liquid Glass.
         public static let glassTint = Color.black.opacity(0.55)
         /// How dark the surface stays below the black cap (0 = pure glass, 1 = black).
