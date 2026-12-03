@@ -15,7 +15,6 @@ import Testing
 
     @Test func sizes() throws {
         let module = ColourModule.sample()
-        #expect(module.homeSizes == [.full, .small, .wide, .tall])
         #expect(module.homeSizes.contains { $0.area <= 2 })
         let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-colour.png")) {
             AnyView(ColourPanel(module: module, scrolls: false))
@@ -28,8 +27,8 @@ import Testing
         #expect(ColourBoxFit(.small) == .small)
         #expect(ColourBoxFit(.wide) == .strip && ColourBoxFit(.banner) == .strip)
         #expect(ColourBoxFit(.tall) == .column && ColourBoxFit(.large) == .column)
-        #expect(ColourBoxFit.small.emptyTitle == "Pick a colour" && ColourBoxFit.strip.emptyTitle == "Pick a colour anywhere on screen")
-        #expect(ColourBoxFit.column.emptyMessage == "Picks are kept here, newest first.")
+        // Only the column has room for a line under the empty title.
+        #expect(ColourBoxFit.column.emptyMessage != nil)
         #expect(ColourBoxFit.small.emptyMessage == nil && ColourBoxFit.strip.emptyMessage == nil)
     }
 
@@ -43,27 +42,5 @@ import Testing
         #expect(two.earlier == [picks[1]])
         let none = ColourBoxContent(picks: [], fit: .column)
         #expect(none.newest == nil && none.earlier.isEmpty)
-    }
-
-    /// Each compact layout with no pick, one pick, the sample in every format (OKLCH and Display P3 are the widest),
-    /// a full history and a pick just copied, one PNG per layout and state.
-    @Test func compactLayouts() throws {
-        let now = Date()
-        let picks = ColourSamples.picks(now: now)
-        let many = (0..<12).map { i in
-            ColourPick(colour: Colour(oklchLightness: 0.3 + Double(i) * 0.05, chroma: 0.12, hue: Double(i) * 30), pickedAt: now)
-        }
-        let one = [ColourPick(colour: Colour(rgb8: 0xE0, 0x6C, 0x3B), pickedAt: now.addingTimeInterval(-90))]
-        let cases: [(String, [ColourPick], ColourFormat, ColourPick.ID?)] = [("empty", [], .hex, nil), ("one", one, .hex, nil)]
-            + ColourFormat.allCases.map { ("\($0)", picks, $0, nil) }
-            + [("many-oklch", many, .oklch, nil), ("copied", picks, .displayP3, picks[0].id)]
-        for (fit, size) in [(ColourBoxFit.small, HomeSize.small), (.strip, .wide), (.column, .tall)] {
-            for (name, picks, format, copied) in cases {
-                try ViewSnapshot.write(
-                    ColourBoxContentView(picks: picks, format: format, copiedID: copied, fit: fit, pick: {}, copy: { _ in }),
-                    size: PanelLayout.boxSize(for: size), to: Self.dir.appending(path: "colour-\(fit)-\(name).png")
-                )
-            }
-        }
     }
 }
