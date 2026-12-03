@@ -188,3 +188,65 @@ public enum ClaudeAgentsModuleLayout {
         max(1, Int(((height - 2 * Tokens.Spacing.m + Tokens.Spacing.xs) / rowPitch).rounded(.down)))
     }
 }
+
+/// What the Claude page shows: every session in the card's order, each with what it is doing, its folder and the
+/// app it runs in, and whether the quiet "Enable alerts" affordance appears. Pure.
+public struct SessionPageContent: Sendable, Equatable {
+    public struct Row: Sendable, Equatable, Identifiable {
+        public var session: ClaudeSession
+        /// "Asking permission to use Bash", "Working".
+        public var state: String
+        /// "~/projects/niche · VS Code".
+        public var place: String
+        public var id: String { session.id }
+    }
+
+    public var rows: [Row]
+    /// "1 session", "5 sessions"; `nil` when there are none.
+    public var count: String?
+    public var showsEnableAlerts: Bool
+
+    /// `home` is the home folder's path, shown as "~".
+    public static func make(sessions: [ClaudeSession], alerts: AlertsState, home: String?) -> SessionPageContent {
+        let ordered = SessionReducer.latestDoneFirst(sessions)
+        let rows = ordered.map { session in
+            Row(
+                session: session, state: SessionPresentation.detailLine(for: session.state),
+                place: [folder(session.cwd, home: home), host(session.entrypoint)].compactMap(\.self).joined(separator: " \u{00B7} ")
+            )
+        }
+        return SessionPageContent(
+            rows: rows, count: rows.isEmpty ? nil : rows.count == 1 ? "1 session" : "\(rows.count) sessions",
+            showsEnableAlerts: alerts != .on && !rows.isEmpty
+        )
+    }
+
+    /// The folder with the home folder as "~"; `nil` when there is none.
+    public static func folder(_ cwd: String, home: String?) -> String? {
+        let path = cwd.count > 1 && cwd.hasSuffix("/") ? String(cwd.dropLast()) : cwd
+        guard !path.isEmpty else { return nil }
+        guard let home, !home.isEmpty else { return path }
+        let root = home.count > 1 && home.hasSuffix("/") ? String(home.dropLast()) : home
+        if path == root { return "~" }
+        if path.hasPrefix(root + "/") { return "~" + path.dropFirst(root.count) }
+        return path
+    }
+
+    /// The app the session runs in, as people call it; `nil` when unknown.
+    public static func host(_ entrypoint: Entrypoint) -> String? {
+        switch entrypoint {
+        case .cli: "Terminal"
+        case .vscode: "VS Code"
+        case .desktop: "Claude app"
+        case .unknown: nil
+        case .other(let name): name
+        }
+    }
+}
+
+/// What the module draws in the box it is given: its card in any Home box, its page on its own tab.
+enum ClaudePanelFit: Equatable {
+    case card, page
+
+    init(_ size: HomeSize?) { self = size == nil ? .page : .card }
+}

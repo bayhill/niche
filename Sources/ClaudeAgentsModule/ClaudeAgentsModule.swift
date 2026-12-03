@@ -82,6 +82,8 @@ public final class ClaudeAgentsModule: NotchModule {
     @ObservationIgnored private var settings: SettingsStore?
     @ObservationIgnored private var spoolDirectory: URL?
     @ObservationIgnored private var sampleAlertsOn = false
+    /// The home folder's path, which the page shows as "~". Known once started; the sample's is "/Users/dev".
+    @ObservationIgnored private(set) var homePath: String?
 
     /// - Parameters:
     ///   - directories: filesystem roots; `nil` uses the ones handed to `start` (the app's).
@@ -112,6 +114,7 @@ public final class ClaudeAgentsModule: NotchModule {
         self.hookStatus = hookStatus
         sampleAlertsOn = hookStatus == .installed
         plan = SampleHookInstaller().plan()
+        homePath = "/Users/dev"
     }
 
     /// Reads the real registry and the app's spool folder; installs only when the user asks in Settings.
@@ -147,6 +150,7 @@ public final class ClaudeAgentsModule: NotchModule {
             return
         }
         let dirs = directories ?? context.directories
+        homePath = dirs.home.path
         registryReader = RegistryReader(directory: dirs.home.appending(path: ".claude/sessions", directoryHint: .isDirectory), inspector: inspector)
         let spool = dirs.appSupport.appending(path: "claude-events", directoryHint: .isDirectory)
         spoolDirectory = spool
@@ -384,7 +388,7 @@ public final class ClaudeAgentsModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ClaudeCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(ClaudePanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(ClaudeSettingsView(module: self)) }
 }
