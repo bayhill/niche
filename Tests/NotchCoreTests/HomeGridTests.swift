@@ -195,15 +195,51 @@ struct HomeGridTests {
         #expect(moved.isValid(sizes: sizes))
     }
 
-    @Test func aMoveIsRefusedWhenWhatItLandsOnDoesNotFitWhereItWas() {
-        // A small box cannot take half of a tall one.
-        #expect(today.moving("calendar", toColumn: 1, row: 0) == nil)
-        // A large box shifted by one column would trade with what then overlaps it.
+    /// Phones dragged to the left of the two small cards: they move together into the column it freed.
+    @Test func aLargeBoxMovedLeftPutsWhatItCoversInTheColumnItFreed() throws {
+        let start = HomeArrangement(boxes: [
+            ("calendar", box(0, 0, .small)), ("claudeAgents", box(0, 1, .small)), ("phones", box(1, 0, .large)),
+        ])
+        let moved = try #require(start.moving("phones", toColumn: 0, row: 0))
+        #expect(moved.box("phones") == box(0, 0, .large))
+        #expect(moved.box("calendar") == box(2, 0, .small) && moved.box("claudeAgents") == box(2, 1, .small))
+        #expect(moved.isValid(sizes: sizes))
+        // And back again: the mirror case.
+        let back = try #require(moved.moving("phones", toColumn: 1, row: 0))
+        #expect(back == start)
+    }
+
+    /// A large box moved one column onto a tall one: the tall one takes the column it left.
+    @Test func aLargeBoxMovedRightPutsATallOneInTheColumnItFreed() throws {
         let large = HomeArrangement(boxes: [("phones", box(0, 0, .large)), ("convert", box(2, 0, .tall))])
-        #expect(large.moving("phones", toColumn: 1, row: 0) == nil)
-        // Into free cells it overlapped itself: fine.
+        let moved = try #require(large.moving("phones", toColumn: 1, row: 0))
+        #expect(moved.box("phones") == box(1, 0, .large) && moved.box("convert") == box(0, 0, .tall))
+        // Into free cells it overlapped itself: nothing else moves.
         let alone = HomeArrangement(boxes: [("phones", box(0, 0, .large))])
         #expect(alone.moving("phones", toColumn: 1, row: 0)?.box("phones") == box(1, 0, .large))
+    }
+
+    /// Boxes that cannot keep their places relative to each other are fitted one by one, as close as they can be.
+    @Test func whatDoesNotFitTogetherIsFittedOneByOne() throws {
+        // A wide box dropped on the bottom row covers two small cards; the cells it freed are a column apart.
+        let start = HomeArrangement(boxes: [
+            ("calendar", box(0, 1, .small)), ("claudeAgents", box(1, 1, .small)), ("banner", box(0, 0, .wide)),
+        ])
+        let moved = try #require(start.moving("banner", toColumn: 0, row: 1))
+        #expect(moved.box("banner") == box(0, 1, .wide))
+        #expect(moved.box("calendar") == box(0, 0, .small) && moved.box("claudeAgents") == box(1, 0, .small))
+    }
+
+    @Test func aMoveIsRefusedWhenWhatItLandsOnDoesNotFitWhereItWas() {
+        // A small box cannot take half of a tall one: one freed cell for a box of two.
+        #expect(today.moving("calendar", toColumn: 1, row: 0) == nil)
+        // Phones over both tall cards, leaving one column: two tall boxes do not fit in it.
+        let three = HomeArrangement(boxes: [
+            ("phones", box(0, 0, .tall)), ("nowPlaying", box(1, 0, .tall)), ("convert", box(2, 0, .tall)),
+        ])
+        #expect(three.moving("nowPlaying", toColumn: 2, row: 0)?.box("convert") == box(1, 0, .tall))
+        let wide = HomeArrangement(boxes: [("phones", box(0, 0, .large)), ("nowPlaying", box(2, 0, .small)), ("convert", box(2, 1, .small))])
+        #expect(wide.moving("nowPlaying", toColumn: 0, row: 0) == nil, "one freed cell, a 2×2 to place")
     }
 
     // MARK: Resizing

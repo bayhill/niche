@@ -31,6 +31,13 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static func ascending(_ a: HomeSize, _ b: HomeSize) -> Bool { (a.area, a.rows, a.columns) < (b.area, b.rows, b.columns) }
 }
 
+/// One cell of Home's grid.
+public struct HomeCell: Hashable, Sendable {
+    public var column: Int
+    public var row: Int
+    public init(column: Int, row: Int) { self.column = column; self.row = row }
+}
+
 /// A rectangle of whole cells on Home: its top-left cell and its size.
 public struct HomeBox: Hashable, Codable, Sendable, CustomStringConvertible {
     public var column: Int
@@ -41,6 +48,9 @@ public struct HomeBox: Hashable, Codable, Sendable, CustomStringConvertible {
 
     public var columns: Range<Int> { column..<(column + size.columns) }
     public var rows: Range<Int> { row..<(row + size.rows) }
+
+    /// The cells it covers, row by row.
+    public var cells: [HomeCell] { rows.flatMap { row in columns.map { HomeCell(column: $0, row: row) } } }
 
     public var isInBounds: Bool {
         column >= 0 && row >= 0 && column + size.columns <= HomeGrid.columns && row + size.rows <= HomeGrid.rows
@@ -230,27 +240,57 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     // MARK: Editing
 
-    /// Moves a box so its top-left cell is (`column`, `row`). Boxes it would land on trade places with it as a block,
-    /// when every one of them lies wholly inside its new rectangle and they all fit where it was; otherwise the move
-    /// is refused. Moving to where it already is changes nothing.
+    /// Moves a box so its top-left cell is (`column`, `row`). Boxes it lands on move into the cells it freed (its old
+    /// cells that its new place does not cover): together by the smallest shift that fits them all, keeping their places
+    /// relative to each other; failing that, one by one, each as close to where it was as the others allow. Refused
+    /// when they cannot all fit there. Moving to where it already is changes nothing.
     public func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let to = HomeBox(column: column, row: row, size: from.size)
         guard to.isInBounds else { return nil }
         if to == from { return self }
-        let others = boxes.filter { $0.id != id }
-        let landedOn = others.filter { $0.box.overlaps(to) }
-        guard landedOn.allSatisfy({ to.contains($0.box) }) else { return nil }
-        let dx = from.column - to.column, dy = from.row - to.row
-        var moved: [ModuleID: HomeBox] = [id: to]
-        for item in landedOn {
-            let box = HomeBox(column: item.box.column + dx, row: item.box.row + dy, size: item.box.size)
-            guard box.isInBounds, !box.overlaps(to) else { return nil }
-            moved[item.id] = box
+        let landedOn = boxes.filter { $0.id != id && $0.box.overlaps(to) }
+        if landedOn.isEmpty { return replacing([id: to]) }
+        let freed = Set(from.cells).subtracting(to.cells)
+        guard let placed = Self.place(landedOn, in: freed) else { return nil }
+        return replacing(placed.merging([id: to]) { _, new in new })
+    }
+
+    /// Puts `items` into `cells`, every box wholly inside them and clear of the others; `nil` when they do not fit.
+    static func place(_ items: [(id: ModuleID, box: HomeBox)], in cells: Set<HomeCell>) -> [ModuleID: HomeBox]? {
+        func fits(_ box: HomeBox) -> Bool { box.isInBounds && Set(box.cells).isSubset(of: cells) }
+        // Together: the smallest shift (fewest cells, then leftmost, then topmost) that fits them all.
+        var shifts: [(dx: Int, dy: Int)] = []
+        for dx in -HomeGrid.columns...HomeGrid.columns {
+            for dy in -HomeGrid.rows...HomeGrid.rows { shifts.append((dx, dy)) }
         }
-        let staying = others.filter { moved[$0.id] == nil }
-        for box in moved.values where staying.contains(where: { $0.box.overlaps(box) }) { return nil }
-        return replacing(moved)
+        shifts.sort { a, b in
+            let da = abs(a.dx) + abs(a.dy), db = abs(b.dx) + abs(b.dy)
+            return da != db ? da < db : (a.dx, a.dy) < (b.dx, b.dy)
+        }
+        for (dx, dy) in shifts {
+            let shifted = items.map { ($0.id, HomeBox(column: $0.box.column + dx, row: $0.box.row + dy, size: $0.box.size)) }
+            if shifted.allSatisfy({ fits($0.1) }) { return Dictionary(uniqueKeysWithValues: shifted) }
+        }
+        // One by one: every way of placing them, the one moving them least in all.
+        var best: (cost: Int, boxes: [ModuleID: HomeBox])?
+        func search(_ index: Int, _ taken: Set<HomeCell>, _ placed: [ModuleID: HomeBox], _ cost: Int) {
+            if let best, cost >= best.cost { return }
+            guard index < items.count else { best = (cost, placed); return }
+            let item = items[index]
+            for row in 0..<HomeGrid.rows {
+                for column in 0..<HomeGrid.columns {
+                    let box = HomeBox(column: column, row: row, size: item.box.size)
+                    guard fits(box), taken.isDisjoint(with: box.cells) else { continue }
+                    var next = placed
+                    next[item.id] = box
+                    let moved = abs(column - item.box.column) + abs(row - item.box.row)
+                    search(index + 1, taken.union(box.cells), next, cost + moved)
+                }
+            }
+        }
+        search(0, [], [:], 0)
+        return best?.boxes
     }
 
     /// Resizes a box from its top-left cell toward `target`: clamped to the grid, then to the supported size nearest
