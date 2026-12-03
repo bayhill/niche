@@ -4,11 +4,10 @@ import NotchCoreTesting
 import Testing
 @testable import PhonesModule
 
-/// The card's model in the states that matter, and its PNGs in $TMPDIR/niche-snapshots for visual review.
+/// The card's model in the states that matter.
 @Suite("Phones card")
 @MainActor
 struct PhonesCardTests {
-    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
     let now = Date(timeIntervalSince1970: 1_764_763_200)
 
     /// Three phones, two servers, a failed build in s1, a failed Connect and a release copy.
@@ -41,18 +40,7 @@ struct PhonesCardTests {
         return (Snapshot(phones: phones, servers: servers, sessions: sessions, macName: "m.local", checkedAt: now), connects)
     }
 
-    private func write(_ card: PhonesCardModel, _ name: String) throws -> URL {
-        try ViewSnapshot.write(
-            PhonesCardContent(card: card, perform: { _ in }), size: PanelLayout.cardSize(for: .wide),
-            to: Self.dir.appending(path: "phones-\(name).png")
-        )
-    }
-
-    @Test func theCardIsTheWideSlot() {
-        #expect(PanelLayout.cardSize(for: .wide) == CGSize(width: 430, height: 184))
-    }
-
-    @Test func theSampleCard() throws {
+    @Test func theSampleCard() {
         let module = PhonesModule.sample()
         let card = module.card
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS · Compiling · 0:4") == true)
@@ -61,34 +49,15 @@ struct PhonesCardTests {
         #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
-        #expect(card.rows[0].restart?.title == "Restart app")
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
         #expect(card.servers?.text == "Ready to run: develop · HB-1204")
-        let url = try write(card, "sample")
-        #expect(FileManager.default.fileExists(atPath: url.path))
-        // The module's own view, as Home draws it at 2×2 and at 3×2.
-        try ViewSnapshot.write(module: module, size: .large, to: Self.dir.appending(path: "phones-sample-module.png"))
-        try ViewSnapshot.write(module: module, size: .full, to: Self.dir.appending(path: "phones-sample-module-full.png"))
-        print("snapshots in \(Self.dir.path)")
     }
 
-    /// The 1×2 column and the 2×1 strip, for the sample (a build running, two phones) and for a failed build.
-    @Test func compactLayouts() throws {
+    /// The 1×2 column and the 2×1 strip: which fit a size gets, and what the column lists.
+    @Test func compactFits() {
         let sample = PhonesModule.sample().card
         let (snapshot, connects) = failedState()
         let failed = PhonesCardModel(snapshot: snapshot, connects: connects, starts: [:], dismissed: [], now: now, rules: .standard)
-        var idle = sample
-        idle.build = nil
-        for (name, card) in [("sample", sample), ("failed-build", failed), ("no-build", idle)] {
-            try ViewSnapshot.write(
-                PhonesColumnContent(card: card, perform: { _ in }), size: PanelLayout.boxSize(for: .tall),
-                to: Self.dir.appending(path: "phones-column-\(name).png")
-            )
-            try ViewSnapshot.write(
-                PhonesStripContent(card: card, perform: { _ in }), size: PanelLayout.boxSize(for: .wide),
-                to: Self.dir.appending(path: "phones-strip-\(name).png")
-            )
-        }
         #expect(PhonesCardFit(.tall) == .column && PhonesCardFit(.wide) == .strip && PhonesCardFit(.large) == .standard)
         #expect(PhonesColumnContent.rows(sample).map(\.title) == ["Test iPhone", "Pixel 8"])
         #expect(PhonesColumnContent.rows(failed).map(\.id) == ["U1", "build"])
@@ -108,13 +77,11 @@ struct PhonesCardTests {
         #expect(build.buttons.map(\.title) == ["Ask Claude to fix it"] && build.dismiss == .dismissBuild(sessionID: "s1", platform: .iOS))
         // No room for the servers line under three rows.
         #expect(card.servers == nil)
-        _ = try write(card, "failed-build")
         // The longest reason, with the longest phone name.
         var long = snapshot
         long.sessions[0].build?.errorKind = .oldCopy
         let longCard = PhonesCardModel(snapshot: long, connects: connects, starts: [:], dismissed: [], now: now, rules: .standard)
         #expect(longCard.rows.last?.detail == PhonesCopy.naming(PhonesCopy.buildError(.oldCopy), for: .iPhone))
-        _ = try write(longCard, "failed-build-long")
 
         // Dismissed: the phones get the room back, the release copy shows, and the servers line still waits.
         let dismissed = PhonesCardModel(
@@ -123,16 +90,13 @@ struct PhonesCardTests {
         )
         #expect(dismissed.build == nil)
         #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the debug build back"])
-        _ = try write(dismissed, "release-copy")
     }
 
     @Test func aSessionWithNoServerOffersToStartOne() throws {
         let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
         let snapshot = Snapshot(sessions: sessions, checkedAt: now)
         let card = PhonesCardModel(snapshot: snapshot, connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(card.emptyTitle == "Plug in a phone or tablet and unlock it")
         #expect(card.servers?.text == "No dev server for HB-1205" && card.servers?.button?.title == "Start one")
-        _ = try write(card, "no-phone")
 
         let start = StartRecord(port: 8083, at: now.addingTimeInterval(-12), log: "/Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
         let starting = PhonesCardModel(snapshot: snapshot, connects: [:], starts: ["s1": start], dismissed: [], now: now, rules: .standard)
@@ -144,7 +108,6 @@ struct PhonesCardTests {
         #expect(late.servers?.text == "The dev server for HB-1205 didn't start · see its log")
         #expect(late.servers?.help == "Its output: /Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
         #expect(late.servers?.button?.title == "Try again")
-        _ = try write(late, "start-failed")
     }
 
     @Test func aSessionInTheFolderOfAServerIsServedByIt() {

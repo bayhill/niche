@@ -326,13 +326,10 @@ struct TwoBuildsModuleTests {
     }
 }
 
-/// The card's header with two builds, taking turns in step with the wing; the page lists both. PNGs in
-/// $TMPDIR/niche-snapshots.
+/// The card's header with two builds, taking turns in step with the wing; the page lists both.
 @Suite("Two builds at once: card and page")
 @MainActor
 struct TwoBuildsCardTests {
-    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
-
     private func snapshot(_ sessions: [SessionFile]) -> Snapshot {
         Snapshot(
             phones: [
@@ -362,30 +359,17 @@ struct TwoBuildsCardTests {
             let platform = try #require(card(two, at: offset).build?.platform)
             #expect(wing?.trailing == platform.glyph(tint: .secondary))
         }
-        let url = try ViewSnapshot.write(
-            PhonesCardContent(card: card(two, at: 0), perform: { _ in }), size: PanelLayout.cardSize(for: .wide),
-            to: Self.dir.appending(path: "phones-two-builds-ios.png")
-        )
-        try ViewSnapshot.write(
-            PhonesCardContent(card: card(two, at: 3), perform: { _ in }), size: PanelLayout.cardSize(for: .wide),
-            to: Self.dir.appending(path: "phones-two-builds-android.png")
-        )
-        #expect(FileManager.default.fileExists(atPath: url.path))
     }
 
-    @Test func twoFailedBuildsTakeTurnsWithTheirRow() throws {
+    @Test func twoFailedBuildsTakeTurnsWithTheirRow() {
         let two = snapshot([session(builds: [failed(.iOS, started: 200, ended: 100), failed(.android, started: 90, ended: 5)])])
         let first = card(two, at: 0), second = card(two, at: 3)
         #expect(first.build?.text == "iOS build failed after 1:40" && first.rows.last?.detail == PhonesCopy.naming(PhonesCopy.buildError(.signing), for: .iPhone))
         #expect(second.build?.text == "Android build failed after 1:25" && second.rows.last?.detail == PhonesCopy.buildError(.phoneFull))
         #expect(second.rows.last?.dismiss == .dismissBuild(sessionID: "s1", platform: .android))
-        try ViewSnapshot.write(
-            PhonesCardContent(card: second, perform: { _ in }), size: PanelLayout.cardSize(for: .wide),
-            to: Self.dir.appending(path: "phones-two-builds-failed.png")
-        )
     }
 
-    @Test func thePageListsBothBuildsWithoutTurns() throws {
+    @Test func thePageListsBothBuildsWithoutTurns() {
         let two = snapshot([session(builds: [running(.iOS, since: 84, estimate: 150), running(.android, since: 50, estimate: 100)])])
         for offset in [0.0, 3] {
             let page = PhonesPageModel(
@@ -393,11 +377,6 @@ struct TwoBuildsCardTests {
             )
             #expect(page.builds.map(\.id) == ["s1/Android", "s1/iOS"])  // The latest first, as ever.
         }
-        let page = PhonesPageModel(snapshot: two, connects: [:], starts: [:], dismissed: [], now: turnStart, rules: .standard)
-        try ViewSnapshot.write(
-            PhonesPageContent(page: page, perform: { _ in }, scrolls: false), size: PanelLayout.pageSize,
-            to: Self.dir.appending(path: "phones-page-two-builds.png")
-        )
     }
 
     @Test func pastItsEstimateABuildShowsOnlyItsTime() {

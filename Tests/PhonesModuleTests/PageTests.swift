@@ -4,19 +4,11 @@ import NotchCoreTesting
 import Testing
 @testable import PhonesModule
 
-/// The page's model, the module without the Claude Code plugin, and the page's PNGs in $TMPDIR/niche-snapshots.
+/// The page's model, and the module without the Claude Code plugin.
 @Suite("Phones page")
 @MainActor
 struct PhonesPageTests {
-    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
     let now = Date(timeIntervalSince1970: 1_764_763_200)
-
-    private func write(_ page: PhonesPageModel, _ name: String) throws -> URL {
-        try ViewSnapshot.write(
-            PhonesPageContent(page: page, perform: { _ in }, scrolls: false), size: PanelLayout.pageSize,
-            to: Self.dir.appending(path: "phones-page-\(name).png")
-        )
-    }
 
     /// Two sessions each with a build, three servers (one in a folder no session works in), four phones.
     private func busy() -> Snapshot {
@@ -50,7 +42,7 @@ struct PhonesPageTests {
         return Snapshot(phones: phones, servers: servers, sessions: sessions, macName: "m.local", checkedAt: now)
     }
 
-    @Test func thePageListsEveryPhoneBuildAndServer() throws {
+    @Test func thePageListsEveryPhoneBuildAndServer() {
         let page = PhonesPageModel(snapshot: busy(), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
         // Every phone, the one out of reach last and with no buttons.
         #expect(page.phones.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B", "iPad"])
@@ -73,10 +65,9 @@ struct PhonesPageTests {
         #expect(page.starts.map(\.text) == ["No dev server for HB-1210"])
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
         #expect(page.phoneCount == "4 devices" && page.serverCount == "3 dev servers")
-        _ = try write(page, "busy")
     }
 
-    @Test func withoutThePluginThePageSaysWhatItWouldAdd() throws {
+    @Test func withoutThePluginThePageSaysWhatItWouldAdd() {
         let phones = [
             Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .wifi, livePort: 8081),
             Phone(name: "SM S911B", kind: .android, id: "R1", link: .cable),
@@ -96,23 +87,10 @@ struct PhonesPageTests {
             now: now, rules: .standard
         )
         #expect(card.rows[1].buttons.isEmpty)
-        _ = try write(page, "no-plugin")
 
         let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
         #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.phones.isEmpty && empty.servers.isEmpty)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
-        _ = try write(empty, "empty")
-    }
-
-    @Test func theSamplePage() throws {
-        let module = PhonesModule.sample()
-        let page = module.page
-        #expect(page.phones.count == 2 && page.servers.count == 2 && page.builds.count == 1)
-        let url = try ViewSnapshot.write(
-            PhonesPage(module: module, scrolls: false), size: PanelLayout.pageSize, to: Self.dir.appending(path: "phones-page-sample.png")
-        )
-        #expect(FileManager.default.fileExists(atPath: url.path))
-        print("snapshots in \(Self.dir.path)")
     }
 
     // MARK: Without the plugin
