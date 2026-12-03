@@ -24,6 +24,8 @@ final class NotchViewModel {
     var editing = false
     /// The "+" list is open over Home being edited.
     var addingToHome = false
+    /// The welcome card shows in place of Home (`NotchStateMachine.welcoming`).
+    var welcoming = false
     var fpsText: String?
     /// Briefly mounts the expanded panel and drop target invisibly at launch, so the first real open does not pay for
     /// building fonts, symbols and layers mid-animation.
@@ -32,6 +34,7 @@ final class NotchViewModel {
     @ObservationIgnored var onSelectPage: (ModuleID?) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: () -> Void = {}
     @ObservationIgnored var onEditHome: (Bool) -> Void = { _ in }
+    @ObservationIgnored var onWelcomeDone: () -> Void = {}
     /// An edit of Home, already applied to `editable`: the controller stores it.
     @ObservationIgnored var onArrange: (HomeArrangement) -> Void = { _ in }
     /// A column added while arranging, and whether at the leading side: the panel grows to that side.
@@ -438,6 +441,8 @@ struct ExpandedView: View {
         VStack(spacing: 0) {
             BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth, notchOffset: notchOffset)
                 .frame(height: bandHeight)
+                // Over the page, so an icon's hover label can hang below the band.
+                .zIndex(1)
             PageContainer(model: model, grid: grid, margins: margins)
                 .frame(width: page.width + 2 * margins.width, height: page.height + margins.height)
                 .padding(PanelLayout.contentInsets)
@@ -461,10 +466,25 @@ private struct BandView: View {
         let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
         let leading = Array(pages.prefix(leadingCount))
         let trailing = Array(pages.dropFirst(leadingCount))
-        if model.editing {
+        if model.welcoming {
+            welcoming(side: side)
+        } else if model.editing {
             editing(leading: max(0, side + notchOffset), trailing: max(0, side - notchOffset))
         } else {
             browsing(side: side, pages: pages, leading: leading, trailing: trailing)
+        }
+    }
+
+    /// While the welcome card shows: its title on the leading side, and nothing to choose until it is answered.
+    private func welcoming(side: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Text("Welcome to Niche")
+                .notchStyle(.title)
+                .lineLimit(1)
+                .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
+                .frame(width: side, alignment: .leading)
+                .motionAppear(0)
+            Spacer(minLength: 0)
         }
     }
 
@@ -499,7 +519,7 @@ private struct BandView: View {
     private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: BandLayout.spacing) {
-                BandButton(symbol: "square.grid.2x2", label: "Home", selected: model.page == nil, selection: selection) {
+                BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection) {
                     model.onSelectPage(nil)
                 }
                 .motionAppear(0)
@@ -514,6 +534,8 @@ private struct BandView: View {
             HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
                 tabs(trailing, from: leading.count + 1)
+                // The panel's own buttons stand apart from the tabs.
+                if !trailing.isEmpty { Color.clear.frame(width: BandLayout.groupGap) }
                 if model.page == nil {
                     BandButton(symbol: "rectangle.3.group", label: "Arrange Home", selected: false, selection: selection) {
                         model.onEditHome(true)
@@ -557,7 +579,7 @@ private struct BandButton: View {
                         .matchedGeometryEffect(id: "band.selection", in: selection)
                 }
             }
-            .help(label)
+            .hoverLabel(label)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
@@ -573,7 +595,11 @@ private struct PageContainer: View {
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let module = PanelContent.pageModule(model.page, in: model.modules) {
+            if model.welcoming {
+                WelcomeView(onDone: model.onWelcomeDone)
+                    .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+                    .transition(.notchContent(reduceMotion: reduceMotion))
+            } else if let module = PanelContent.pageModule(model.page, in: model.modules) {
                 module.panelView()
                     .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
                     .motionAppear(1)
@@ -590,7 +616,8 @@ private struct PageContainer: View {
                     } else {
                         HomeView(
                             modules: model.modules, arrangement: model.arrangement, grid: grid,
-                            arrives: !settlesFromArranging, onOpen: model.onSelectPage
+                            arrives: !settlesFromArranging, onOpen: model.onSelectPage,
+                            onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
                         )
                         .transition(.opacity)
                     }
@@ -613,6 +640,9 @@ struct HomeView: View {
     /// Selects a module's tab, which it always has: a double click on its box, anywhere its own controls do not take
     /// the click.
     var onOpen: (ModuleID) -> Void = { _ in }
+    /// The empty Home's buttons.
+    var onArrange: () -> Void = {}
+    var onOpenSettings: () -> Void = {}
 
     var body: some View {
         ZStack(alignment: .topLeading) {
@@ -641,10 +671,7 @@ struct HomeView: View {
 
     /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
     @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
-        if !anyBox {
-            EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Arrange Home to add a module.")
-                .motionAppear(1)
-        }
+        if !anyBox { empty }
         ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
             box(card.module, size: card.box.size, frame: card.frame, index: index)
         }
@@ -671,13 +698,53 @@ struct HomeView: View {
         }
     }
 
-    /// Every module that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.
+    /// Every feature that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.
     private var empty: some View {
         let anyTab = !PanelContent.pages(modules).isEmpty
-        return EmptyState(
-            symbol: "square.grid.2x2", title: "Nothing on Home yet",
-            message: anyTab ? "Arrange Home to add a module." : "Enable a module in Settings."
+        return StatePrompt(
+            symbol: "house", title: "Nothing on Home yet",
+            message: anyTab ? "Widgets you add appear here." : "Turn on a feature in Niche Settings to add its widget.",
+            action: anyTab
+                ? StateAction("Arrange Home", perform: onArrange)
+                : StateAction("Open Niche Settings", perform: onOpenSettings)
         )
-            .motionAppear(1)
+    }
+}
+
+// MARK: - Welcome
+
+/// The first launch's card, in place of Home: three tips, one line each, and the one button that answers it.
+struct WelcomeView: View {
+    let onDone: () -> Void
+
+    /// The tips, in the order they are needed.
+    static let tips: [(symbol: String, text: String)] = [
+        ("cursorarrow.click", "Click the notch or press ⌃⌥N to open Niche."),
+        ("photo.on.rectangle.angled", "Drop images on the notch to convert them to WebP."),
+        ("rectangle.3.group", "Arrange Home to choose its widgets."),
+    ]
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.m) {
+            HStack(spacing: PanelLayout.gap) {
+                ForEach(Array(Self.tips.enumerated()), id: \.offset) { index, tip in
+                    GlassCard {
+                        Image(systemName: tip.symbol)
+                            .font(NotchTextStyle.display.font)
+                            .foregroundStyle(Tokens.Colors.accent)
+                            .frame(height: 28)
+                            .accessibilityHidden(true)
+                        Text(tip.text).notchStyle(.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .motionAppear(index + 1)
+                }
+            }
+            GlassButton("Continue", prominence: .accent, action: onDone)
+                .fixedSize()
+                .keyboardShortcut(.defaultAction)
+                .motionAppear(Self.tips.count + 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Welcome to Niche")
     }
 }

@@ -25,8 +25,8 @@ public final class CalendarModule: NotchModule {
     public let placement = PanelPlacement.dashboard(.leadingTop)
     /// First of the tabs: the next meeting is what is looked at most.
     public let tabOrder = 2
-    /// One row of Home, as wide as it is given.
-    public let homeSizes: [HomeSize] = [.small, .wide, .banner]
+    /// One row of Home, as wide as it is given, or one column two rows tall (where a fresh install's Home puts it).
+    public let homeSizes: [HomeSize] = [.small, .tall, .wide, .banner]
     public let requirements = [PermissionRequirement(.calendar, rationale: "Shows the next meeting beside the notch and joins it with one click.")]
 
     public private(set) var access: CalendarAccess

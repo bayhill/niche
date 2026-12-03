@@ -55,18 +55,6 @@ private struct GeneralPane: View {
 
     var body: some View {
         Form {
-            if !model.settings.get(AppSettings.onboarded) {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Welcome to Niche").font(.title2.weight(.semibold))
-                        Text("Drag images onto the notch to convert them to WebP, right next to the original. Click the notch or press ⌃⌥N to open the panel. Each module on the left can be set up or switched off at any time. Niche does not open at login unless that is switched on below.")
-                            .foregroundStyle(.secondary)
-                        Button("Got it") { model.settings.set(AppSettings.onboarded, true) }
-                            .buttonStyle(.borderedProminent).padding(.top, 4)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
             Section("Startup") {
                 Toggle("Open Niche at login", isOn: Binding(
                     get: { model.launchAtLogin },

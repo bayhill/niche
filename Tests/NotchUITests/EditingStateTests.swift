@@ -131,4 +131,36 @@ struct EditingStateTests {
         #expect(home.editing)
         #expect(home != NotchStateMachine(state: .expanded))
     }
+
+    // MARK: Welcome
+
+    /// The welcome card opens Home with the notch closed and holds it, past the leave and idle delays, a click outside,
+    /// a drag and the band, until it is answered; then the panel closes like any other once the pointer is away.
+    @Test func theWelcomeHoldsThePanelUntilItIsAnswered() {
+        var m = NotchStateMachine()
+        m.send(.beginWelcome, now: t0)
+        #expect(m.state == .expanded && m.page == nil && m.welcoming && m.visual.welcoming)
+        #expect(m.deadlines.isEmpty)
+        m.send(.pointerEntered, now: at(0.1))
+        m.send(.pointerExited, now: at(0.2))
+        m.advance(to: at(10))
+        m.send(.clickOutside, now: at(10))
+        m.send(.hotkey, now: at(10))
+        m.send(.dragNear, now: at(10))
+        m.send(.selectPage("shelf"), now: at(10))
+        m.send(.beginEditing, now: at(10))
+        #expect(m.state == .expanded && m.page == nil && m.welcoming && !m.editing)
+
+        m.send(.endWelcome, now: at(11))
+        #expect(!m.welcoming && m.deadlines[.leave] != nil)
+        m.advance(to: at(12))
+        #expect(m.state == .closed)
+    }
+
+    @Test func escapeAnswersTheWelcome() {
+        var m = NotchStateMachine()
+        m.send(.beginWelcome, now: t0)
+        m.send(.escape, now: at(1))
+        #expect(!m.welcoming && m.state == .expanded)
+    }
 }

@@ -71,6 +71,8 @@ public final class NotchController: NotchControlling {
     /// The pointer left the bar; a held activity is released at this instant (the leave delay).
     private var holdReleaseAt: NotchInstant?
     private var holdTask: Task<Void, Never>?
+    /// Called once when the welcome card is answered.
+    private var welcomeAnswered: (@MainActor () -> Void)?
 
     private struct ModuleSignature: Equatable { var id: ModuleID; var placement: PanelPlacement }
 
@@ -118,6 +120,7 @@ public final class NotchController: NotchControlling {
             self.send(.collapse)
         }
         model.onEditHome = { [weak self] on in self?.send(on ? .beginEditing : .endEditing) }
+        model.onWelcomeDone = { [weak self] in self?.send(.endWelcome) }
         model.onArrange = { [weak self] arrangement in self?.saveArrangement(arrangement) }
         model.onAddColumn = { [weak self] arrangement, leading in self?.growArrangement(arrangement, toLeading: leading) }
         // The module clears its nudge; observing `nudge` brings the notch back to rest.
@@ -198,6 +201,17 @@ public final class NotchController: NotchControlling {
     public func collapse() { send(.collapse) }
     public func toggle() { send(.toggle) }
 
+    /// Opens the panel on the welcome card, a moment after launch so the notch has settled, and calls `answered` once
+    /// it is answered (its button, Escape, or the panel closing some other way). For a fresh install only.
+    public func welcome(answered: @escaping @MainActor () -> Void) {
+        welcomeAnswered = answered
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.running else { return }
+            self.send(.beginWelcome)
+        }
+    }
+
     /// Opens the panel on Home in edit mode (the playground's `--edit-home`).
     public func editHome() {
         if machine.state != .expanded { send(.expand(page: nil)) }
@@ -258,6 +272,10 @@ public final class NotchController: NotchControlling {
         }
         if !before.editing, machine.editing { arrangingOffset = 0 }
         if before.editing, !machine.editing { trimArrangement() }
+        if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
+            welcomeAnswered = nil
+            answered()
+        }
         if before.visual != machine.visual { render(from: before) }
         updateHold(from: before)
     }
@@ -321,11 +339,13 @@ public final class NotchController: NotchControlling {
             model.hintVisible = HoverHint.isVisible(state: machine.state, openOnHover: machine.openOnHover)
             model.layout = layout
             model.editing = machine.editing
+            model.welcoming = machine.welcoming
             if !machine.editing { model.addingToHome = false }
         }
-        // Escape reaches the panel only while it is key: take key focus for editing, hand it back after.
-        if machine.editing, !before.editing { panel?.makeKey() }
-        if before.state == .expanded, machine.state != .expanded || (before.editing && !machine.editing) { relinquishKeyFocus() }
+        // Escape reaches the panel only while it is key: take key focus for editing and the welcome, hand it back after.
+        let holding = machine.editing || machine.welcoming, held = before.editing || before.welcoming
+        if holding, !held { panel?.makeKey() }
+        if before.state == .expanded, machine.state != .expanded || (held && !holding) { relinquishKeyFocus() }
         updatePointer(NSEvent.mouseLocation)
     }
 

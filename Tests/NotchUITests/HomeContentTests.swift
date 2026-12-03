@@ -20,7 +20,7 @@ private func appModules() -> [FakeModule] {
         make(.shelf, .page(order: 10), [.full, .large]),
         make(.clipboard, .page(order: 20), [.full, .large]),
         make(.nowPlaying, .dashboard(.center), [.tall, .large, .full]),
-        make(.calendar, .dashboard(.leadingTop), [.small, .wide, .banner]),
+        make(.calendar, .dashboard(.leadingTop), [.small, .tall, .wide, .banner]),
         make(.claudeAgents, .dashboard(.leadingBottom), [.small, .tall, .wide, .large]),
         make(.colour, .page(order: 40), [.full]),
         make(.phones, .page(order: 55), [.large, .full]),
@@ -178,6 +178,42 @@ struct HomeContentTests {
         #expect(!settings.get(HomeMigration.phonesOnHome), "removed either way")
         #expect(HomeMigration.phonesOnHome.name == "phones.showOnHome")
         #expect(NotchSettings.homeArrangement.name == "notch.homeArrangement" && NotchSettings.homeArrangement.defaultValue == nil)
+    }
+
+    // MARK: First run
+
+    /// A fresh install's Home, as drawn: three 1×2 columns, Claude's only when Claude Code is set up, else Convert's;
+    /// the one left out keeps its tab, and every other module is off Home.
+    @Test func aFreshInstallStartsWithThreeColumns() throws {
+        let modules = appModules()
+        for hasClaudeCode in [true, false] {
+            let settings = SettingsStore.ephemeral()
+            FirstRun.prepareHome(settings, hasClaudeCode: hasClaudeCode)
+            let drawn = PanelContent.resolved(try #require(settings.get(NotchSettings.homeArrangement)), modules)
+            let third: ModuleID = hasClaudeCode ? .claudeAgents : .convert
+            #expect(Set(drawn.boxes.map(\.id)) == [.calendar, .nowPlaying, third])
+            #expect(drawn.box(.calendar) == box(0, 0, .tall))
+            #expect(drawn.box(.nowPlaying) == box(1, 0, .tall))
+            #expect(drawn.box(third) == box(2, 0, .tall))
+            #expect(drawn.box(hasClaudeCode ? .convert : .claudeAgents) == nil)
+            #expect(PanelContent.pages(modules).count == modules.count, "every module keeps its tab")
+        }
+    }
+
+    /// Only a fresh install: an arrangement already stored is never replaced, and an install that answered the welcome
+    /// (or its Settings note) keeps the Home it has.
+    @Test func theStartingHomeNeverReplacesAnother() {
+        let stored = HomeArrangement(boxes: [(.shelf, box(0, 0, .full))])
+        let arranged = SettingsStore.ephemeral()
+        arranged.set(NotchSettings.homeArrangement, stored)
+        FirstRun.prepareHome(arranged, hasClaudeCode: true)
+        #expect(arranged.get(NotchSettings.homeArrangement) == stored)
+
+        let onboarded = SettingsStore.ephemeral()
+        onboarded.set(FirstRun.onboarded, true)
+        FirstRun.prepareHome(onboarded, hasClaudeCode: true)
+        #expect(onboarded.get(NotchSettings.homeArrangement) == nil)
+        #expect(FirstRun.onboarded.name == "app.onboarded")
     }
 
     // MARK: Band

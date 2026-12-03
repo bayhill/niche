@@ -23,6 +23,8 @@ final class NotchPanel: NSPanel {
         ignoresMouseEvents = true
         // Stay up when the app is hidden ("Hide Others"); the controller also unhides on didHide.
         canHide = false
+        // Niche is an accessory app and almost never active; without this, AppKit shows no tooltip (`.help`) in it.
+        allowsToolTipsWhenApplicationIsInactive = true
     }
 
     // Key only for text input inside a module (becomesKeyOnlyIfNeeded); never main.

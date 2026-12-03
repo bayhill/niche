@@ -98,13 +98,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.settingsWindow?.show(pane: module)
         }
 
+        let firstRun = !isDebugRun && isInstalledApp && FirstRun.isNeeded(settings)
+        if firstRun { FirstRun.prepareHome(settings, hasClaudeCode: Self.hasClaudeCode) }
+
         let notch = NotchController(modules: modules, services: services, settings: settings, directories: directories, debug: debug)
         self.notch = notch
         notch.start()
 
         syncModules()
         trackMenuBarIcon()
-        if !isDebugRun, isInstalledApp { firstRunIfNeeded() }
+        if firstRun { welcome() }
         log.notice("started; modules: \(self.modules.map(\.id.rawValue).joined(separator: ","), privacy: .public)")
     }
 
@@ -154,9 +157,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         launched = true
     }
 
-    /// Shows the welcome note once. Nothing is switched on here: launch at login stays off until it is chosen in Settings.
-    private func firstRunIfNeeded() {
-        if !settings.get(AppSettings.onboarded) { settingsWindow?.show() }
+    /// Opens the notch on the welcome card, once. Nothing is turned on here: launch at login stays off until it is
+    /// chosen in Settings.
+    private func welcome() {
+        notch?.welcome { [settings] in settings.set(FirstRun.onboarded, true) }
+    }
+
+    /// Whether Claude Code is set up on this Mac: its folder exists. Only the folder is looked at, nothing in it.
+    private static var hasClaudeCode: Bool {
+        FileManager.default.fileExists(atPath: FileManager.default.homeDirectoryForCurrentUser.appending(path: ".claude").path)
     }
 
     // MARK: Menu bar icon

@@ -161,6 +161,8 @@ enum PanelContent {
 enum BandLayout {
     static let iconSize: CGFloat = 26
     static let spacing = Tokens.Spacing.xs
+    /// Between the last tab and the panel's own buttons (Arrange and Settings).
+    static let groupGap = Tokens.Spacing.s
 
     /// How many icons fit in `width`.
     static func capacity(_ width: CGFloat) -> Int {
