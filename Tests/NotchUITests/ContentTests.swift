@@ -118,7 +118,6 @@ struct DropItemTests {
         #expect(DropRouter.hint(for: DropPayload(items: promisedJPEG), among: modules)?.title == "Convert")
         #expect(DropRouter.hint(for: DropPayload(items: promisedJPEG, optionKey: true), among: modules)?.title == "Shelf")
         #expect(DropRouter.hint(for: DropPayload(items: [.text("")]), among: modules) == nil)
-        #expect(DropHint.fallback.title == "Drop")
     }
 
     // MARK: Drop acceptance

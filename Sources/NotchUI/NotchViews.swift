@@ -59,7 +59,7 @@ struct NotchRootView: View {
         }
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Niche")
-        // A click on the nudge does not expand, so it gets no "click to expand" hint either.
+        // A click on the nudge does not expand, so it gets no "Click to open" hint either.
         .accessibilityHint(
             model.state == .expanded || model.state == .nudge
                 ? "" : HoverHint.text(hasFiles: !(model.activity?.files.isEmpty ?? true))
@@ -255,7 +255,7 @@ private struct WingsView: View {
     }
 }
 
-/// "Click to expand Niche" below the notch, emerging from it as it swells.
+/// "Click to open" below the notch, emerging from it as it swells.
 private struct HoverHintView: View, Animatable {
     var progress: Double
     let text: String

@@ -63,7 +63,7 @@ public enum NotchGeometry {
     /// How far the body (between the ears) reaches left and right of the notch's edges.
     /// - Parameters:
     ///   - wings: resolved wing widths for the activity and hover states.
-    ///   - hoverHint: the hover state shows the "Click to expand" hint and swells by `hoverGrowth`;
+    ///   - hoverHint: the hover state shows the "Click to open" hint and swells by `hoverGrowth`;
     ///     otherwise (open-on-hover) it only swells by `hoverGrowthCompact`.
     ///   - grid: the Home grid the expanded panel is sized for.
     ///   - arranging: Home is being arranged: the expanded panel has room for its "+" buttons.

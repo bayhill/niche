@@ -90,19 +90,19 @@ struct HomeEditView: View {
         // Behind the grid: a box's controls reach a little past its corners, and stay above the rooms' hover areas.
         .background(alignment: .topLeading) {
             if margins.width > 0, let wider = current.addingColumnAtLeft() {
-                AddEdge(label: "Add a column on the left", shown: showsAddButtons) { addColumn(wider, leading: true) }
+                AddEdge(label: "Add a Column on the Left", shown: showsAddButtons) { addColumn(wider, leading: true) }
                     .frame(width: margins.width, height: page.height)
             }
         }
         .background(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
-                AddEdge(label: "Add a column on the right", shown: showsAddButtons) { addColumn(wider, leading: false) }
+                AddEdge(label: "Add a Column on the Right", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
             }
         }
         .background(alignment: .bottom) {
             if margins.height > 0, let taller = current.addingRow() {
-                AddEdge(label: "Add a row", shown: showsAddButtons) { add(taller) }
+                AddEdge(label: "Add a Row", shown: showsAddButtons) { add(taller) }
                     .frame(width: page.width, height: margins.height)
             }
         }
@@ -401,7 +401,7 @@ private struct EditableBox: View {
             .gesture(move)
             // Beside the box's own gesture, not inside it: a press on a control never lifts the box.
             .overlay(alignment: .topLeading) {
-                GlassIconButton("minus", label: "Take \(card.module.title) off Home", size: look.badgeSize, action: onRemove)
+                GlassIconButton("minus", label: "Remove \(card.module.title) from Home", size: look.badgeSize, action: onRemove)
                     .offset(x: -look.badgeOverhang, y: -look.badgeOverhang)
                     .scaleEffect(controls || reduceMotion ? 1 : look.badgeArrival)
                     .opacity(controls ? 1 : 0)
@@ -443,11 +443,11 @@ private struct AddList: View {
     var body: some View {
         GlassCard(padding: Tokens.Spacing.s, spacing: Tokens.Spacing.xs) {
             if entries.isEmpty {
-                EmptyState(symbol: "square.grid.2x2", title: "Everything is on Home", message: "Every module has a box.", compact: true)
+                EmptyState(symbol: "house", title: "Everything is on Home", message: "Every feature has a widget.", compact: true)
             } else {
                 SectionHeader("Add to Home", symbol: "plus")
                 if full {
-                    Text("Home is full. Remove a box to add another.")
+                    Text("Home is full. Remove a widget to add another.")
                         .notchStyle(.caption)
                         .fixedSize(horizontal: false, vertical: true)
                         .transition(.opacity)
