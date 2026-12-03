@@ -681,7 +681,8 @@ struct CopyTests {
         #expect(clips.written.first?.fileURL == png.url && clips.written.first?.imageType == "public.png")
         // The button shows a tick for this one only, then goes back.
         #expect(module.isCopied(png) && !module.isCopied(shot("Screenshot 2.png")))
-        try await Task.sleep(for: .milliseconds(300))
+        // Waits for the tick to go, however busy the machine is.
+        for _ in 0..<200 where module.isCopied(png) { try await Task.sleep(for: .milliseconds(25)) }
         #expect(!module.isCopied(png))
     }
 
