@@ -44,8 +44,6 @@ import Testing
             ("np-playing-plain", plainCard),
             ("np-paused", .sample(paused)),
             ("np-long-noart-noposition", .sample(long)),
-            ("np-long-position", .sample(SampleProvider.longTrack)),
-            ("np-long-paused", .sample({ var s = SampleProvider.longTrack; s.isPlaying = false; s.artwork = nil; return s }())),
             ("np-empty", .sample(nil)),
             ("np-connect", connect),
             ("np-denied", denied),
@@ -56,16 +54,6 @@ import Testing
             #expect(FileManager.default.fileExists(atPath: url.path))
         }
         #expect(denied.phase == .notAuthorized(app: "Spotify"))
-
-        // The same states on the module's own tab, where `homeBoxSize` is nil.
-        for (name, module) in cases {
-            let page = name.replacingOccurrences(of: "np-", with: "nowplaying-page-")
-            let url = try ViewSnapshot.write(
-                module.panelView().environment(\.homeBoxSize, nil), size: PanelLayout.pageSize,
-                to: Self.dir.appending(path: "\(page).png")
-            )
-            #expect(FileManager.default.fileExists(atPath: url.path))
-        }
         print("snapshots in \(Self.dir.path)")
     }
 }

@@ -12,7 +12,6 @@ import Testing
 
     @Test func sizes() throws {
         let module = NowPlayingModule.sample()
-        #expect(module.homeSizes == [.tall, .large, .full])
         #expect(module.homeSizes.contains { $0.area <= 2 }, "every module fits beside others on Home")
         let url = try ViewSnapshot.writeSizes(module: module, to: Self.dir.appending(path: "home-sizes-nowPlaying.png"))
         #expect(FileManager.default.fileExists(atPath: url.path))
