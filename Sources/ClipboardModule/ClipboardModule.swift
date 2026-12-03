@@ -44,8 +44,8 @@ public final class ClipboardModule: NotchModule {
     public let title = "Clipboard"
     public let symbol = "doc.on.clipboard"
     public let placement: PanelPlacement = .page(order: 20)
-    /// The page, or two columns of it: the strip scrolls sideways.
-    public let homeSizes: [HomeSize] = [.full, .large]
+    /// The page, or two columns of it (the strip scrolls sideways); the newest few clips as rows in one or two cells.
+    public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
     public let requirements = [
         PermissionRequirement(
             .pasteboard, optional: true,
@@ -315,7 +315,7 @@ public final class ClipboardModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ClipboardPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ClipboardPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings = context?.settings else { return nil }
