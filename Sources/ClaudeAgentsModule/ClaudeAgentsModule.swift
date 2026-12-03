@@ -34,6 +34,8 @@ public final class ClaudeAgentsModule: NotchModule {
     public private(set) var plan: InstallPlan?
     public private(set) var lastResult: InstallResult?
     public private(set) var isChangingHooks = false
+    /// The app each session runs in, by session id, where its process tree shows one: "iTerm", "Cursor".
+    public private(set) var hostApps: [String: String] = [:]
 
     /// Set only by a successful `installHooks()` and cleared first by `uninstallHooks()`. The spool folder that the
     /// bridge writes to exists only while this is true and the module is running.
@@ -69,6 +71,9 @@ public final class ClaudeAgentsModule: NotchModule {
     @ObservationIgnored private let runner: any ProcessRunning
     @ObservationIgnored private let pollInterval: Duration
     @ObservationIgnored private var activator: (any SessionActivating)?
+    @ObservationIgnored private let hostNaming: (any HostAppNaming)?
+    /// Sessions whose app has been looked up, found or not; each is looked up once.
+    @ObservationIgnored private var namedSessions: Set<String> = []
     @ObservationIgnored private var installer: (any HookInstalling)?
     @ObservationIgnored private let isSample: Bool
     @ObservationIgnored private var reducer = SessionReducer()
@@ -91,6 +96,7 @@ public final class ClaudeAgentsModule: NotchModule {
     ///   - directories: filesystem roots; `nil` uses the ones handed to `start` (the app's).
     ///   - bundledPlugin: the plugin marketplace inside the app bundle (`Contents/Resources/ClaudePlugin`).
     ///   - installer: overrides the `HookInstaller` built from `directories` and `runner`.
+    ///   - hostNaming: names the app a session runs in; `nil` leaves the page with the entrypoint's name.
     public init(
         directories: AppDirectories?,
         bundledPlugin: URL?,
@@ -99,17 +105,19 @@ public final class ClaudeAgentsModule: NotchModule {
         runner: any ProcessRunning = SystemProcessRunner(),
         activator: (any SessionActivating)? = nil,
         installer: (any HookInstalling)? = nil,
+        hostNaming: (any HostAppNaming)? = nil,
         pollInterval: Duration = .seconds(3)
     ) {
         self.directories = directories; self.bundledPlugin = bundledPlugin; self.clock = clock
         self.inspector = inspector; self.runner = runner; self.activator = activator; self.installer = installer
-        self.pollInterval = pollInterval; self.isSample = false
+        self.hostNaming = hostNaming; self.pollInterval = pollInterval; self.isSample = false
     }
 
     /// Fixed sessions and install status, touching nothing on the system. Backs `sample()` and snapshots.
-    init(sampleSessions: [ClaudeSession], now: Date, hookStatus: HookInstallStatus = .notInstalled) {
+    init(sampleSessions: [ClaudeSession], now: Date, hookStatus: HookInstallStatus = .notInstalled, apps: [String: String] = [:]) {
         directories = nil; bundledPlugin = nil; clock = { Date() }; inspector = SystemProcessInspector()
-        runner = SystemProcessRunner(); pollInterval = .seconds(3); isSample = true
+        runner = SystemProcessRunner(); pollInterval = .seconds(3); isSample = true; hostNaming = nil
+        hostApps = apps
         installer = SampleHookInstaller()
         sessions = SessionReducer.ordered(sampleSessions)
         liveActivity = ClaudeActivity.make(for: sessions, now: now)
@@ -121,7 +129,10 @@ public final class ClaudeAgentsModule: NotchModule {
 
     /// Reads the real registry and the app's spool folder; installs only when the user asks in Settings.
     public static func live() -> ClaudeAgentsModule {
-        ClaudeAgentsModule(directories: nil, bundledPlugin: Bundle.main.resourceURL?.appending(path: "ClaudePlugin", directoryHint: .isDirectory))
+        ClaudeAgentsModule(
+            directories: nil, bundledPlugin: Bundle.main.resourceURL?.appending(path: "ClaudePlugin", directoryHint: .isDirectory),
+            hostNaming: LiveHostAppNaming()
+        )
     }
 
     /// Fake sessions in every state. Touches nothing on the system.
@@ -137,7 +148,7 @@ public final class ClaudeAgentsModule: NotchModule {
             s("sample-3", "lanternfly", "/Users/dev/projects/lanternfly", .working, ago: 380),
             s("sample-4", "garden-clock", "/Users/dev/projects/garden-clock", .finished(at: now.addingTimeInterval(-40)), ago: 40),
             s("sample-5", "dotfiles", "/Users/dev/dotfiles", .idle(since: now.addingTimeInterval(-3900)), ago: 3900),
-        ], now: now)
+        ], now: now, apps: ["sample-1": "iTerm", "sample-3": "Ghostty"])
     }
 
     // MARK: Lifecycle
@@ -238,9 +249,24 @@ public final class ClaudeAgentsModule: NotchModule {
 
     private func publish(now: Date) {
         let next = reducer.sessions(now: now)
+        nameHostApps(of: next)
         if next != sessions { Motion.animate(Motion.morph) { sessions = next } }
         let activity = ClaudeActivity.make(for: next, now: now, showNames: showsNamesInNotch)
         if activity != liveActivity { liveActivity = activity }
+    }
+
+    /// Looks up the app of each new command-line or extension session once it has a process, and forgets ended ones.
+    private func nameHostApps(of sessions: [ClaudeSession]) {
+        guard let hostNaming else { return }
+        let ids = Set(sessions.map(\.id))
+        namedSessions.formIntersection(ids)
+        var apps = hostApps.filter { ids.contains($0.key) }
+        for session in sessions where !namedSessions.contains(session.id) {
+            guard let pid = session.pid, session.entrypoint == .cli || session.entrypoint == .vscode else { continue }
+            namedSessions.insert(session.id)
+            if let name = hostNaming.appName(hosting: pid) { apps[session.id] = name }
+        }
+        if apps != hostApps { hostApps = apps }
     }
 
     private func refreshHookStatus() {

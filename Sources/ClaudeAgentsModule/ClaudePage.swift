@@ -24,7 +24,9 @@ struct ClaudePage: View {
     var scrolls = true
 
     var body: some View {
-        let content = SessionPageContent.make(sessions: module.sessions, alerts: module.alertsState, home: module.homePath)
+        let content = SessionPageContent.make(
+            sessions: module.sessions, alerts: module.alertsState, home: module.homePath, apps: module.hostApps
+        )
         GlassCard {
             SectionHeader("Claude windows", symbol: "sparkles") {
                 HStack(spacing: Tokens.Spacing.xs) {
@@ -55,36 +57,65 @@ struct ClaudePage: View {
     }
 }
 
-/// Two columns of sessions that scroll when they overflow.
+/// Two columns of sessions that scroll when they overflow. The list is as tall as the whole rows that fit, so no row
+/// is cut at its foot, scrolling settles on a row, and a quiet line under it counts the sessions below.
 private struct SessionGrid: View {
     let rows: [SessionPageContent.Row]
     let now: Date
     let scrolls: Bool
     let activate: (ClaudeSession) -> Void
+    /// The row at the top of the list as it scrolls.
+    @State private var firstRow = 0
 
     var body: some View {
+        GeometryReader { proxy in
+            let fit = ClaudeAgentsModuleLayout.wholePageRows(forHeight: proxy.size.height)
+            let height = ClaudeAgentsModuleLayout.pageGridHeight(rows: fit)
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                list(fit: fit).frame(height: height, alignment: .top)
+                // Only where the line fits under the rows: 2 rows leave about 26 pt on the page.
+                if proxy.size.height - height >= 18,
+                   let more = ClaudeAgentsModuleLayout.moreBelow(sessions: rows.count, firstRow: firstRow, rowsInView: fit) {
+                    Text(more).font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary).lineLimit(1)
+                        .contentTransition(.numericText())
+                        .transition(.opacity)
+                }
+            }
+            .motion(Motion.quick, value: firstRow)
+        }
+    }
+
+    @ViewBuilder private func list(fit: Int) -> some View {
+        Group {
+            if scrolls {
+                ScrollView(.vertical, showsIndicators: false) { grid(rows).scrollTargetLayout() }
+                    .contentMargins(.vertical, 4, for: .scrollContent)
+                    .scrollTargetBehavior(.viewAligned)
+                    .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .onScrollGeometryChange(for: Int.self) { geometry in
+                        Int((geometry.contentOffset.y + geometry.contentInsets.top) / ClaudeAgentsModuleLayout.pageRowPitch)
+                    } action: { _, row in firstRow = row }
+            } else {
+                // Only the rows the list shows at rest.
+                grid(Array(rows.prefix(fit * 2))).padding(.vertical, 4).frame(maxHeight: .infinity, alignment: .top)
+            }
+        }
+        // The list reaches past the card's padding, so the rows' hover fill bleeds out and the rows line up with the
+        // header.
+        .padding(.horizontal, -6)
+        .padding(.vertical, -4)
+    }
+
+    private func grid(_ shown: [SessionPageContent.Row]) -> some View {
         let columns = [GridItem(.flexible(), spacing: Tokens.Spacing.m), GridItem(.flexible(), spacing: Tokens.Spacing.m)]
-        let grid = LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Spacing.xs) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+        return LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Spacing.xs) {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
                 SessionPageRow(row: row, now: now, isHero: index == 0) { activate(row.session) }
                     .motionAppear(min(index, 6))
                     .transition(.opacity)
             }
         }
-        // Room for the rows' hover fill, which bleeds past them.
         .padding(.horizontal, 6)
-        .padding(.vertical, 4)
-        Group {
-            if scrolls {
-                ScrollView(.vertical, showsIndicators: false) { grid }
-                    .scrollEdgeEffectStyle(.soft, for: .vertical)
-            } else {
-                Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
-            }
-        }
-        // …and the list reaches as far out, so the rows line up with the header.
-        .padding(.horizontal, -6)
-        .padding(.vertical, -4)
     }
 }
 
@@ -114,6 +145,7 @@ private struct SessionPageRow: View {
                             .lineLimit(1).truncationMode(.middle)
                     }
                 }
+                .frame(height: ClaudeAgentsModuleLayout.pageRowHeight, alignment: .top)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

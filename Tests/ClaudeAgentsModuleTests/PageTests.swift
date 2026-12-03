@@ -9,7 +9,7 @@ import Testing
 /// The page: what each session's row says, in what order, and snapshots of it in $TMPDIR/niche-snapshots.
 @MainActor
 @Suite struct PageTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
     static let now = Date(timeIntervalSinceReferenceDate: 800_000_000)
 
     static func session(
@@ -48,6 +48,39 @@ import Testing
         #expect(SessionPageContent.host(.cli) == "Terminal")
     }
 
+    @Test func rowsNameTheAppFoundAboveTheSession() {
+        let content = SessionPageContent.make(sessions: [
+            Self.session("iterm", .working, ago: 5),
+            Self.session("cursor", .working, ago: 5, entrypoint: .vscode),
+            Self.session("plain", .working, ago: 5),
+            Self.session("desktop", .working, ago: 5, entrypoint: .desktop),
+        ], alerts: .on, home: "/Users/dev", apps: ["iterm": "iTerm", "cursor": "Cursor", "desktop": "Claude"])
+        let byID = Dictionary(uniqueKeysWithValues: content.rows.map { ($0.id, $0.place) })
+        #expect(byID["iterm"] == "~/projects/iterm \u{00B7} iTerm")
+        #expect(byID["cursor"] == "~/projects/cursor \u{00B7} Cursor")
+        #expect(byID["plain"] == "~/projects/plain \u{00B7} Terminal", "no app found: the entrypoint's name")
+        #expect(byID["desktop"] == "~/projects/desktop \u{00B7} Claude app", "the desktop app is named by its entrypoint")
+    }
+
+    @Test func thePageShowsOnlyWholeRows() {
+        // The page's list sits below the header in the card's padding: about 136 pt of the 184.
+        #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: 136) == 2)
+        #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: 20) == 1, "always at least one")
+        for rows in 1...5 {
+            let height = ClaudeAgentsModuleLayout.pageGridHeight(rows: rows)
+            #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: height) == rows)
+            #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: height - 1) == rows - 1 || rows == 1)
+        }
+    }
+
+    @Test func countsTheSessionsBelowTheRowsInView() {
+        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 4, firstRow: 0, rowsInView: 2) == nil)
+        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 5, firstRow: 0, rowsInView: 2) == "1 more session below")
+        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 0, rowsInView: 2) == "8 more sessions below")
+        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 3, rowsInView: 2) == "2 more sessions below")
+        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 4, rowsInView: 2) == nil, "scrolled to the end")
+    }
+
     @Test func ordersAsTheCardDoesAndOffersAlertsOnlyWithSessions() {
         let sessions = [
             Self.session("working", .working, ago: 30),
@@ -77,9 +110,16 @@ import Testing
             s("a-very-deeply-nested-monorepo-package", .working, ago: 20, .vscode,
               cwd: "/Users/dev/projects/monorepo/packages/design-system/components/a-very-deeply-nested-monorepo-package"),
         ]
+        let dozen = (1...12).map { i in
+            s(i == 3 ? "refactor-the-registry-reader-to-share-one-process-table" : "session-\(i)",
+              i.isMultiple(of: 4) ? .needsPermission(detail: "Edit") : .working, ago: TimeInterval(i * 70),
+              i.isMultiple(of: 3) ? .vscode : .cli)
+        }
+        let apps = ["niche": "iTerm", "lanternfly": "Ghostty", "session-1": "Warp", "session-2": "iTerm", "session-3": "Cursor"]
         let cases: [(String, ClaudeAgentsModule)] = [
             ("claude-page-sample", .sample()),
-            ("claude-page-many", ClaudeAgentsModule(sampleSessions: many, now: now, hookStatus: .installed)),
+            ("claude-page-many", ClaudeAgentsModule(sampleSessions: many, now: now, hookStatus: .installed, apps: apps)),
+            ("claude-page-twelve", ClaudeAgentsModule(sampleSessions: dozen, now: now, hookStatus: .installed, apps: apps)),
             ("claude-page-one", ClaudeAgentsModule(sampleSessions: [s("lanternfly", .working, ago: 380)], now: now, hookStatus: .installed)),
             ("claude-page-empty", ClaudeAgentsModule(sampleSessions: [], now: now, hookStatus: .notInstalled)),
         ]

@@ -187,6 +187,29 @@ public enum ClaudeAgentsModuleLayout {
     public static func visibleRows(forHeight height: CGFloat) -> Int {
         max(1, Int(((height - 2 * Tokens.Spacing.m + Tokens.Spacing.xs) / rowPitch).rounded(.down)))
     }
+
+    /// A page row's three lines (a 12 pt title over two 11 pt captions), kept whether or not it has a place line so
+    /// every row of the grid is the same height.
+    static let pageRowHeight: CGFloat = 45
+    /// A page row inside `RowButtonStyle`'s 4 pt padding, and the gap after it.
+    static let pageRowPitch: CGFloat = pageRowHeight + 2 * 4 + Tokens.Spacing.xs
+
+    /// Whole rows of the page's two-column grid that fit `height`, at least one: 2 at `PanelLayout.pageSize`.
+    public static func wholePageRows(forHeight height: CGFloat) -> Int {
+        max(1, Int(((height + Tokens.Spacing.xs) / pageRowPitch).rounded(.down)))
+    }
+
+    /// The height `rows` whole page rows take, with the gaps between them.
+    public static func pageGridHeight(rows: Int) -> CGFloat {
+        CGFloat(max(1, rows)) * pageRowPitch - Tokens.Spacing.xs
+    }
+
+    /// The line under the page's list when sessions lie below the rows in view: "1 more session below". `firstRow`
+    /// is the first row in view, `rowsInView` how many whole rows show; two sessions to a row. `nil` when none.
+    public static func moreBelow(sessions: Int, firstRow: Int, rowsInView: Int) -> String? {
+        let below = sessions - (max(0, firstRow) + rowsInView) * 2
+        return below <= 0 ? nil : below == 1 ? "1 more session below" : "\(below) more sessions below"
+    }
 }
 
 /// What the Claude page shows: every session in the card's order, each with what it is doing, its folder and the
@@ -206,13 +229,17 @@ public struct SessionPageContent: Sendable, Equatable {
     public var count: String?
     public var showsEnableAlerts: Bool
 
-    /// `home` is the home folder's path, shown as "~".
-    public static func make(sessions: [ClaudeSession], alerts: AlertsState, home: String?) -> SessionPageContent {
+    /// `home` is the home folder's path, shown as "~". `apps` names the app each session runs in, by session id, where
+    /// its process tree showed one (`HostAppNaming`).
+    public static func make(
+        sessions: [ClaudeSession], alerts: AlertsState, home: String?, apps: [String: String] = [:]
+    ) -> SessionPageContent {
         let ordered = SessionReducer.latestDoneFirst(sessions)
         let rows = ordered.map { session in
             Row(
                 session: session, state: SessionPresentation.detailLine(for: session.state),
-                place: [folder(session.cwd, home: home), host(session.entrypoint)].compactMap(\.self).joined(separator: " \u{00B7} ")
+                place: [folder(session.cwd, home: home), host(session.entrypoint, app: apps[session.id])]
+                    .compactMap(\.self).joined(separator: " \u{00B7} ")
             )
         }
         return SessionPageContent(
@@ -232,11 +259,13 @@ public struct SessionPageContent: Sendable, Equatable {
         return path
     }
 
-    /// The app the session runs in, as people call it; `nil` when unknown.
-    public static func host(_ entrypoint: Entrypoint) -> String? {
+    /// The app the session runs in, as people call it; `nil` when unknown. `app`, the app found above the session's
+    /// process, names a command-line or extension session better than its entrypoint does: iTerm rather than
+    /// "Terminal", Cursor rather than "VS Code".
+    public static func host(_ entrypoint: Entrypoint, app: String? = nil) -> String? {
         switch entrypoint {
-        case .cli: "Terminal"
-        case .vscode: "VS Code"
+        case .cli: app ?? "Terminal"
+        case .vscode: app ?? "VS Code"
         case .desktop: "Claude app"
         case .unknown: nil
         case .other(let name): name
