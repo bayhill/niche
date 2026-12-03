@@ -121,6 +121,21 @@ enum PanelContent {
         return HomeArrangement(entries: modules.map { HomeArrangement.Entry(id: $0.id, box: boxes[$0.id]) })
     }
 
+    /// What the editor starts from: the stored arrangement as drawn, or today's Home when nothing is stored yet.
+    static func editable(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> HomeArrangement {
+        arrangement.map { resolved($0, modules) } ?? seed(modules)
+    }
+
+    /// Modules "+" can put on Home: not on it yet, offering some size, and with room for one of their sizes.
+    static func addable(_ modules: [any NotchModule], to arrangement: HomeArrangement) -> [PageEntry] {
+        modules.compactMap { module in
+            guard module.placement != .hidden, arrangement.box(module.id) == nil,
+                  arrangement.firstFreeSpot(for: module.homeSizes) != nil
+            else { return nil }
+            return PageEntry(id: module.id, title: module.title, symbol: module.symbol)
+        }
+    }
+
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
     /// `all` keeps them (the editor shows every box).
     static func homeCards(_ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false) -> [HomeCard] {

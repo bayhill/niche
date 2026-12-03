@@ -7,9 +7,10 @@ import SwiftUI
 // Runs the real NotchController with fake modules covering every placement and every live-activity glyph.
 //
 //   swift run NotchPlayground [DebugOptions flags] [--glyph symbol|progress|text|countdown|image|equalizer|nowplaying|nowplaying-short|nowplaying-long|files]
-//                             [--no-activity] [--quit-after <seconds>] [--hover-opens] [--wide]
+//                             [--no-activity] [--quit-after <seconds>] [--hover-opens] [--wide] [--edit-home]
 //
 // `--wide` adds a card in the wide slot, which takes the place of the center and trailing cards on Home.
+// `--edit-home` opens on Home in edit mode, with a sample arrangement and one free cell for "+".
 
 private struct PlaygroundOptions {
     var glyph: String?
@@ -17,6 +18,7 @@ private struct PlaygroundOptions {
     var quitAfter: Double?
     var hoverOpens = false
     var wide = false
+    var editHome = false
 
     init(_ args: [String]) {
         var it = args.makeIterator()
@@ -27,6 +29,7 @@ private struct PlaygroundOptions {
             case "--quit-after": quitAfter = it.next().flatMap(Double.init)
             case "--hover-opens": hoverOpens = true
             case "--wide": wide = true
+            case "--edit-home": editHome = true
             default: break
             }
         }
@@ -208,8 +211,23 @@ MainActor.assumeIsolated {
             leadingText: "2 files ready", files: files, expiresAt: .now.addingTimeInterval(6), accessibilityLabel: "Converted 2 files"
         )
     }
+    if options.editHome {
+        let sizes: [ModuleID: [HomeSize]] = [
+            .nowPlaying: [.small, .wide], .calendar: [.small, .wide, .banner], .convert: [.tall, .large],
+            .claudeAgents: [.tall, .large, .small], .shelf: [.full, .large], .clipboard: [.full, .large],
+        ]
+        for module in modules { if let offered = sizes[module.id] { module.homeSizes = offered } }
+        settings.set(NotchSettings.homeArrangement, HomeArrangement(
+            boxes: [
+                (.claudeAgents, HomeBox(column: 0, row: 0, size: .tall)), (.convert, HomeBox(column: 1, row: 0, size: .tall)),
+                (.nowPlaying, HomeBox(column: 2, row: 0, size: .small)),
+            ],
+            tabs: [.calendar]
+        ))
+    }
     let controller = NotchController(modules: modules, services: services, settings: settings, directories: directories, debug: debug)
     controller.start()
+    if options.editHome { controller.editHome() }
 
     if let seconds = options.quitAfter {
         Task {

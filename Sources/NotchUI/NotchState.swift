@@ -71,6 +71,9 @@ public enum NotchEvent: Sendable, Equatable {
     case ownDragBegan
     /// `accepted`: the drag ended with a non-empty operation (the files landed somewhere).
     case ownDragEnded(accepted: Bool)
+    /// The Edit button on Home / Done. While editing Home, the panel holds open: leaving it, a click outside and drags
+    /// do not close it, and Escape ends the editing instead.
+    case beginEditing, endEditing
     case timer(NotchTimer)
 }
 
@@ -115,6 +118,8 @@ public struct NotchStateMachine: Sendable, Equatable {
     /// A drag of the activity's files out of the bar is in flight: it never opens our own drop target, and leaving
     /// the bar mid-drag does not end hover until the drag is over.
     public private(set) var ownDragInFlight = false
+    /// Home is being arranged (expanded, on Home): the panel holds open until editing ends or the user closes it.
+    public private(set) var editing = false
     public var openOnHover: Bool
     /// Opening without naming a page lands on `rememberedPage` rather than Home.
     public var remembersPage: Bool
@@ -143,7 +148,7 @@ public struct NotchStateMachine: Sendable, Equatable {
             && a.openOnHover == b.openOnHover && a.ownDragInFlight == b.ownDragInFlight
             && a.deadlines == b.deadlines && a.resume?.page == b.resume?.page && a.resume?.transient == b.resume?.transient
             && a.lateDropUntil == b.lateDropUntil
-            && a.remembersPage == b.remembersPage && a.rememberedPage == b.rememberedPage
+            && a.remembersPage == b.remembersPage && a.rememberedPage == b.rememberedPage && a.editing == b.editing
     }
 
     /// Where the notch returns to when nothing is going on: a pending nudge, else the activity, else nothing.
@@ -159,10 +164,11 @@ public struct NotchStateMachine: Sendable, Equatable {
         public var dropTargeted: Bool
         public var hasActivity: Bool
         public var hasNudge: Bool
+        public var editing: Bool
     }
 
     public var visual: Visual {
-        Visual(state: state, page: page, dropTargeted: dropTargeted, hasActivity: hasActivity, hasNudge: hasNudge)
+        Visual(state: state, page: page, dropTargeted: dropTargeted, hasActivity: hasActivity, hasNudge: hasNudge, editing: editing)
     }
 
     /// Whether a drop delivered now should be taken: while the target is showing, or shortly after a highlighted
@@ -189,7 +195,7 @@ public struct NotchStateMachine: Sendable, Equatable {
             switch state {
             case .closed, .activity: cancel(.dwell, &fx)
             case .hover: if !ownDragInFlight { go(restState, &fx) }
-            case .expanded: if transient { cancel(.idle, &fx); schedule(.leave, at: now + Self.leaveDelay, &fx) }
+            case .expanded: if transient && !editing { cancel(.idle, &fx); schedule(.leave, at: now + Self.leaveDelay, &fx) }
             case .nudge, .drop: break
             }
 
@@ -220,10 +226,14 @@ public struct NotchStateMachine: Sendable, Equatable {
             }
 
         case .clickOutside:
-            if state == .expanded { go(restState, &fx) }
+            if state == .expanded && !editing { go(restState, &fx) }
 
         case .escape:
-            if state == .expanded || state == .hover { go(restState, &fx) }
+            if editing {
+                editing = false
+            } else if state == .expanded || state == .hover {
+                go(restState, &fx)
+            }
 
         case .hotkey, .toggle:
             switch state {
@@ -235,7 +245,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .expand(let target):
             switch state {
             case .drop: resume = (target, resume?.transient ?? true)
-            case .expanded: page = target
+            case .expanded: if !editing { page = target }
             case .closed, .activity, .hover, .nudge: expand(page: target, opening: .request, now: now, &fx)
             }
 
@@ -243,7 +253,7 @@ public struct NotchStateMachine: Sendable, Equatable {
             if state == .drop { resume = nil } else if state != restState { go(restState, &fx) }
 
         case .selectPage(let target):
-            guard state == .expanded else { break }
+            guard state == .expanded, !editing else { break }
             page = target
             // Going Home is a choice in itself: the next opening lands there too.
             if target == nil { rememberedPage = nil }
@@ -270,8 +280,8 @@ public struct NotchStateMachine: Sendable, Equatable {
             openOnHover = value
 
         case .dragNear:
-            // Our own outgoing drag is never a drop candidate.
-            guard !ownDragInFlight else { break }
+            // Our own outgoing drag is never a drop candidate, and no drop target opens over Home being edited.
+            guard !ownDragInFlight, !editing else { break }
             switch state {
             case .drop: break
             case .expanded:
@@ -305,6 +315,17 @@ public struct NotchStateMachine: Sendable, Equatable {
             // Files delivered, or the pointer ended up elsewhere: settle back. Never expand.
             if state == .hover && (accepted || !pointerInside) { go(restState, &fx) }
 
+        case .beginEditing:
+            // Only Home is edited. Like a click inside, it keeps the panel open.
+            guard state == .expanded, page == nil else { break }
+            editing = true
+            transient = false
+            cancel(.leave, &fx)
+            cancel(.idle, &fx)
+
+        case .endEditing:
+            editing = false
+
         case .dropped:
             if state == .drop {
                 resume = nil
@@ -332,7 +353,7 @@ public struct NotchStateMachine: Sendable, Equatable {
 
     private mutating func go(_ next: NotchState, _ fx: inout [NotchEffect]) {
         if next != .closed && next != .activity { cancel(.dwell, &fx) }
-        if next != .expanded { cancel(.leave, &fx); cancel(.idle, &fx); transient = false }
+        if next != .expanded { cancel(.leave, &fx); cancel(.idle, &fx); transient = false; editing = false }
         if next != .drop { cancel(.dropGrace, &fx) }
         if next == .drop { lateDropUntil = nil }
         dropTargeted = false

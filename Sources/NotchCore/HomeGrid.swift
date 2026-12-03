@@ -83,6 +83,24 @@ public enum HomeGrid {
         return (min(max(column, 0), columns - 1), min(max(row, 0), rows - 1))
     }
 
+    /// The top-left cell nearest to where a box of `size` is being dragged (its top-left corner at `origin`), kept so
+    /// the whole box stays in the grid.
+    public static func snappedCell(origin: CGPoint, size: HomeSize, in area: CGSize = PanelLayout.pageSize) -> (column: Int, row: Int) {
+        let start = frame(for: HomeBox(column: 0, row: 0, size: .small), in: area).origin
+        let column = Int(((origin.x - start.x) / pitch.width).rounded())
+        let row = Int(((origin.y - start.y) / pitch.height).rounded())
+        return (min(max(column, 0), max(0, columns - size.columns)), min(max(row, 0), max(0, rows - size.rows)))
+    }
+
+    /// The whole number of cells nearest to a box being resized to `size` points, at least 1×1 (not clamped to the
+    /// grid: `HomeArrangement.resizing` does that).
+    public static func snappedSize(_ size: CGSize) -> HomeSize {
+        HomeSize(
+            columns: max(1, Int(((size.width + PanelLayout.gap) / pitch.width).rounded())),
+            rows: max(1, Int(((size.height + PanelLayout.gap) / pitch.height).rounded()))
+        )
+    }
+
     /// The distance from one cell to the next, gap included.
     public static var pitch: CGSize {
         CGSize(width: PanelLayout.cellSize.width + PanelLayout.gap, height: PanelLayout.cellSize.height + PanelLayout.gap)

@@ -65,6 +65,26 @@ struct HomeGridTests {
         #expect(HomeGrid.cell(at: CGPoint(x: 5000, y: -9)) == (2, 0))
     }
 
+    @Test func aDraggedBoxSnapsToTheNearestCellAndStaysInTheGrid() {
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 1, y: 0), size: .small) == (0, 0))
+        // Just under halfway to the next cell stays; just past it moves.
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 1 + 109, y: 0), size: .small) == (0, 0))
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 1 + 111, y: 49), size: .small) == (1, 1))
+        // A tall box cannot start in the bottom row, a large one not in the last column.
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 441, y: 97), size: .tall) == (2, 0))
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: 900, y: -40), size: .large) == (1, 0))
+        #expect(HomeGrid.snappedCell(origin: CGPoint(x: -300, y: 300), size: .full) == (0, 0))
+    }
+
+    @Test func aResizedBoxSnapsToWholeCells() {
+        #expect(HomeGrid.snappedSize(PanelLayout.boxSize(for: .small)) == .small)
+        #expect(HomeGrid.snappedSize(PanelLayout.boxSize(for: .large)) == .large)
+        #expect(HomeGrid.snappedSize(CGSize(width: 210 + 105, height: 87 + 40)) == .small)
+        #expect(HomeGrid.snappedSize(CGSize(width: 210 + 115, height: 87 + 55)) == .large)
+        #expect(HomeGrid.snappedSize(CGSize(width: -50, height: 0)) == .small)
+        #expect(HomeGrid.snappedSize(CGSize(width: 2000, height: 87)) == HomeSize(columns: 9, rows: 1))
+    }
+
     @Test func boxesKnowTheirBoundsAndOverlaps() {
         #expect(box(2, 1, .small).isInBounds)
         #expect(!box(2, 0, .wide).isInBounds)

@@ -20,6 +20,10 @@ final class NotchViewModel {
     var modules: [any NotchModule] = []
     /// `NotchSettings.homeArrangement`: `nil` draws the default Home.
     var arrangement: HomeArrangement?
+    /// Home is being arranged (`NotchStateMachine.editing`).
+    var editing = false
+    /// The "+" list is open over Home being edited.
+    var addingToHome = false
     var fpsText: String?
     /// Briefly mounts the expanded panel and drop target invisibly at launch, so the first real open does not pay for
     /// building fonts, symbols and layers mid-animation.
@@ -27,6 +31,11 @@ final class NotchViewModel {
 
     @ObservationIgnored var onSelectPage: (ModuleID?) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onEditHome: (Bool) -> Void = { _ in }
+    /// An edit of Home, already applied to `editable`: the controller stores it.
+    @ObservationIgnored var onArrange: (HomeArrangement) -> Void = { _ in }
+    /// "Off" for a box taken off Home: switch the module off.
+    @ObservationIgnored var onSwitchOff: (ModuleID) -> Void = { _ in }
     @ObservationIgnored var onNudgeAction: (Nudge) -> Void = { _ in }
     @ObservationIgnored var onNudgeDismiss: (Nudge) -> Void = { _ in }
 
@@ -406,7 +415,7 @@ struct NudgeView: View {
 
 // MARK: - Expanded panel
 
-private struct ExpandedView: View {
+struct ExpandedView: View {
     let model: NotchViewModel
     let notchWidth: CGFloat
     let bodyWidth: CGFloat
@@ -433,9 +442,43 @@ private struct BandView: View {
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
         let pages = PanelContent.pages(model.modules, arrangement: model.arrangement)
+        // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
         let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
         let leading = Array(pages.prefix(leadingCount))
         let trailing = Array(pages.dropFirst(leadingCount))
+        if model.editing {
+            editing(side: side)
+        } else {
+            browsing(side: side, pages: pages, leading: leading, trailing: trailing)
+        }
+    }
+
+    /// While Home is edited: what to do on the leading side; "+" and Done on the trailing side.
+    private func editing(side: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Text("Drag to move, corner to resize")
+                .notchStyle(.caption)
+                .lineLimit(1)
+                .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
+                .frame(width: side, alignment: .leading)
+                .motionAppear(0)
+            Color.clear.frame(width: notchWidth)
+            HStack(spacing: BandLayout.spacing) {
+                Spacer(minLength: 0)
+                BandButton(symbol: "plus", label: "Add to Home", selected: model.addingToHome, selection: selection) {
+                    Motion.animate(Motion.morph) { model.addingToHome.toggle() }
+                }
+                .motionAppear(1)
+                GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
+                    .fixedSize()
+                    .motionAppear(2)
+            }
+            .padding(.trailing, PanelLayout.contentInsets.trailing)
+            .frame(width: side)
+        }
+    }
+
+    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: BandLayout.spacing) {
                 BandButton(symbol: "square.grid.2x2", label: "Home", selected: model.page == nil, selection: selection) {
@@ -453,6 +496,12 @@ private struct BandView: View {
             HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
                 tabs(trailing, from: leading.count + 1)
+                if model.page == nil {
+                    BandButton(symbol: "pencil", label: "Edit Home", selected: false, selection: selection) {
+                        model.onEditHome(true)
+                    }
+                    .motionAppear(pages.count + 1)
+                }
                 BandButton(symbol: "gearshape", label: "Settings", selected: false, selection: selection) {
                     model.onOpenSettings()
                 }
@@ -507,6 +556,9 @@ private struct PageContainer: View {
                     .motionAppear(1)
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
+            } else if model.editing {
+                HomeEditView(model: model)
+                    .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
                 HomeView(modules: model.modules, arrangement: model.arrangement)
                     .transition(.notchContent(reduceMotion: reduceMotion))
@@ -546,7 +598,10 @@ struct HomeView: View {
 
     /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
     @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
-        if !anyBox { empty }
+        if !anyBox {
+            EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Edit Home with the pencil to add a module.")
+                .motionAppear(1)
+        }
         ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
             box(card.module, size: card.box.size, frame: card.frame, index: index)
         }

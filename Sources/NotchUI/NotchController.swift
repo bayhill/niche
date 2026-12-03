@@ -112,6 +112,12 @@ public final class NotchController: NotchControlling {
             self.services.openSettings?(nil)
             self.send(.collapse)
         }
+        model.onEditHome = { [weak self] on in self?.send(on ? .beginEditing : .endEditing) }
+        model.onArrange = { [weak self] arrangement in self?.saveArrangement(arrangement) }
+        model.onSwitchOff = { [weak self] id in
+            guard let self else { return }
+            CoreSettings.setEnabled(id, false, in: self.settings)
+        }
         // The module clears its nudge; observing `nudge` brings the notch back to rest.
         model.onNudgeAction = { [weak self] nudge in self?.nudgeOwner(nudge)?.performNudgeAction(nudge.id) }
         model.onNudgeDismiss = { [weak self] nudge in self?.nudgeOwner(nudge)?.dismissNudge(nudge.id) }
@@ -190,6 +196,19 @@ public final class NotchController: NotchControlling {
     public func collapse() { send(.collapse) }
     public func toggle() { send(.toggle) }
 
+    /// Opens the panel on Home in edit mode (the playground's `--edit-home`).
+    public func editHome() {
+        if machine.state != .expanded { send(.expand(page: nil)) }
+        send(.selectPage(nil))
+        send(.beginEditing)
+    }
+
+    /// Stores an edit of Home at once. Modules that are switched off keep their entries, as a tab where their box
+    /// would now overlap one.
+    private func saveArrangement(_ arrangement: HomeArrangement) {
+        settings.set(NotchSettings.homeArrangement, arrangement.keeping(othersFrom: settings.get(NotchSettings.homeArrangement)))
+    }
+
     // MARK: - State
 
     private func send(_ event: NotchEvent) {
@@ -261,8 +280,12 @@ public final class NotchController: NotchControlling {
             model.dropTargeted = machine.dropTargeted
             model.hintVisible = HoverHint.isVisible(state: machine.state, openOnHover: machine.openOnHover)
             model.layout = layout
+            model.editing = machine.editing
+            if !machine.editing { model.addingToHome = false }
         }
-        if before.state == .expanded, machine.state != .expanded { relinquishKeyFocus() }
+        // Escape reaches the panel only while it is key: take key focus for editing, hand it back after.
+        if machine.editing, !before.editing { panel?.makeKey() }
+        if before.state == .expanded, machine.state != .expanded || (before.editing && !machine.editing) { relinquishKeyFocus() }
         updatePointer(NSEvent.mouseLocation)
     }
 

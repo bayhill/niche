@@ -56,8 +56,10 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
 - **Dev servers, Builds and Phones** are switched on under Settings › General › Modules. **Clipboard** and
   **Screenshots** have their own switch inside their tab. Any module can be switched off in the same list.
-- **Home** is a grid of three columns and two rows. Once it has been arranged, each module is a box of whole cells
-  on it, or has a tab of its own in the band.
+- **Home** is a grid of three columns and two rows, arranged in place: the pencil beside Settings starts editing.
+  Drag a box to move it (boxes it lands on trade places with it), drag its corner to resize it, press "–" to take it
+  off Home (to a tab of its own, or off), and "+" in the band to add a module where there is room. Every change is
+  kept at once; Done or Escape ends editing. A module that is not on Home has a tab in the band.
 - **Phones** has a tab of its own until it is put on Home, as a compact card (2×2) or its whole page (3×2). Show restarts a phone's app on another app server. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
