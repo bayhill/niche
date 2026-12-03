@@ -112,6 +112,7 @@ import Testing
             #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * ScreenshotsTileFit.margin <= width)
         }
         #expect(ScreenshotsTileFit(nil).count == 4 && ScreenshotsTileFit(.full).count == 4 && ScreenshotsTileFit(.large).count == 3)
+        #expect(ScreenshotsTileFit(nil).showsFileSize && ScreenshotsTileFit(.full).showsFileSize && !ScreenshotsTileFit(.large).showsFileSize)
     }
 
     /// The page's lines, and what a tall box says under a notice's title.

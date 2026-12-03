@@ -9,8 +9,14 @@ nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
     /// The scroll view's content margin on each side, which the row has to leave room for.
     static let margin: CGFloat = 1
 
+    /// The narrowest tile whose footer holds the file size beside the largest pixel sizes ("3600 × 2338  2.7 MB").
+    static let fileSizeWidth: CGFloat = 150
+
     let count: Int
     let width: CGFloat
+
+    /// Whether the tiles show the file size: all of them or none, so a strip never mixes footers.
+    var showsFileSize: Bool { width >= Self.fileSizeWidth }
 
     init(width available: CGFloat) {
         let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
@@ -80,7 +86,7 @@ struct ScreenshotsPage: View {
                 case .watching:
                     TileRow(scrolls: scrolls) {
                         ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
-                            ScreenshotTile(shot: shot, module: module, isHero: index == 0)
+                            ScreenshotTile(shot: shot, module: module, isHero: index == 0, showsFileSize: fit.showsFileSize)
                                 .frame(width: fit.width)
                                 .motionAppear(min(index, 6))
                                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
@@ -154,6 +160,8 @@ struct ScreenshotTile: View {
     let module: ScreenshotsModule
     /// The newest tile's picture is where the live activity's thumbnail lands.
     let isHero: Bool
+    /// `false` in a narrow strip (2×2), where the pixel size, which tells screenshots apart, needs the footer to itself.
+    var showsFileSize = true
 
     static let actionSize: CGFloat = 20
 
@@ -170,15 +178,12 @@ struct ScreenshotTile: View {
                 }
                 .frame(height: Self.actionSize)
                 picture(result)
-                // The pixel size tells screenshots apart, so a narrow tile (2×2) drops the file size rather than cut it.
-                ViewThatFits(in: .horizontal) {
-                    HStack(spacing: Tokens.Spacing.xs) {
-                        Text(shot.pixelSize?.text ?? "").notchStyle(.caption).lineLimit(1).fixedSize()
-                        Spacer(minLength: Tokens.Spacing.xs)
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Text(shot.pixelSize?.text ?? "").notchStyle(.caption).lineLimit(1)
+                    Spacer(minLength: Tokens.Spacing.xs)
+                    if showsFileSize {
                         Text(shot.bytes.map(Format.bytes) ?? "").notchStyle(.caption).lineLimit(1).fixedSize()
                     }
-                    Text(shot.pixelSize?.text ?? "").notchStyle(.caption).lineLimit(1)
-                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
         }
