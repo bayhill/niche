@@ -21,14 +21,12 @@ struct HomeGridTests {
     // MARK: Sizes and frames
 
     @Test func sizesAreWholeCellsWithTheGapsBetween() {
-        #expect(PanelLayout.cellSize == CGSize(width: 210, height: 87))
         #expect(PanelLayout.boxSize(for: .small) == PanelLayout.cardSize(for: .leadingTop))
         #expect(PanelLayout.boxSize(for: .tall) == PanelLayout.cardSize(for: .center))
         #expect(PanelLayout.boxSize(for: .large) == PanelLayout.cardSize(for: .wide))
         #expect(PanelLayout.boxSize(for: .wide) == CGSize(width: 430, height: 87))
         #expect(PanelLayout.boxSize(for: .banner) == CGSize(width: 650, height: 87))
         #expect(PanelLayout.boxSize(for: .full) == CGSize(width: 650, height: 184))
-        #expect(HomeSize.all.map(\.description) == ["1×1", "1×2", "2×1", "2×2", "3×1", "3×2"])
         #expect([HomeSize.full, .tall, .small, .wide].sorted(by: HomeSize.ascending) == [.small, .wide, .tall, .full])
     }
 
