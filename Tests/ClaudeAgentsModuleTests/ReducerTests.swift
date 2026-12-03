@@ -403,3 +403,12 @@ import Testing
         #expect(SessionCardContent.make(sessions: [], alerts: .off).rows.isEmpty)
     }
 }
+
+@Suite struct CardRowFitTests {
+    @Test func theCardShowsOnlyWholeRows() {
+        #expect(ClaudeAgentsModuleLayout.wholeCardRows(forHeight: 80, rowHeight: 36) == 2)
+        #expect(ClaudeAgentsModuleLayout.wholeCardRows(forHeight: 71, rowHeight: 36) == 1, "a row that would be cut is left for scrolling")
+        #expect(ClaudeAgentsModuleLayout.wholeCardRows(forHeight: 20, rowHeight: 36) == 1, "at least one")
+        #expect(ClaudeAgentsModuleLayout.wholeCardRows(forHeight: 80, rowHeight: 0) == 1, "before the row is measured")
+    }
+}

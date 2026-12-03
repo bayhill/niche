@@ -188,6 +188,12 @@ public enum ClaudeAgentsModuleLayout {
         max(1, Int(((height - 2 * Tokens.Spacing.m + Tokens.Spacing.xs) / rowPitch).rounded(.down)))
     }
 
+    /// Whole card rows of `rowHeight` that fit `height`, at least one, so no row is cut at the card's foot.
+    public static func wholeCardRows(forHeight height: CGFloat, rowHeight: CGFloat) -> Int {
+        guard rowHeight > 0 else { return 1 }
+        return max(1, Int((height / rowHeight).rounded(.down)))
+    }
+
     /// A page row's three lines (a 12 pt title over two 11 pt captions), kept whether or not it has a place line so
     /// every row of the grid is the same height.
     static let pageRowHeight: CGFloat = 45

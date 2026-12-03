@@ -5,6 +5,8 @@ import SwiftUI
 /// holds; while alerts are off, a quiet bell on each row. Headed "Claude windows", as the other cards are headed.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
+    /// One row's height with its hover fill, measured from the first row: the list shows whole rows of it.
+    @State private var rowHeight: CGFloat = 36
 
     var body: some View {
         // All of them: the list scrolls past what the box holds.
@@ -16,27 +18,30 @@ struct ClaudeCard: View {
                 EmptyState(symbol: "sparkles", title: "No sessions running", compact: true)
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    // Every session, scrolling past what the box holds: the latest to finish on top.
-                    ScrollView(.vertical) {
-                        // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
-                        VStack(alignment: .leading, spacing: 0) {
-                            ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
-                                SessionRow(
-                                    session: session, now: context.date, isHero: index == 0,
-                                    showsAlertsOff: content.showsEnableAlerts, openAlertSettings: module.openAlertSettings
-                                ) { module.activate(session) }
-                                    .transition(.opacity)
+                    // Every session, scrolling past what the box holds: the most recently active on top. The list is
+                    // as tall as the whole rows that fit, and scrolling settles on a row, so no row is cut at its foot.
+                    GeometryReader { proxy in
+                        let fit = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: proxy.size.height, rowHeight: rowHeight)
+                        ScrollView(.vertical) {
+                            // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
+                            VStack(alignment: .leading, spacing: 0) {
+                                ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
+                                    SessionRow(
+                                        session: session, now: context.date, isHero: index == 0,
+                                        showsAlertsOff: content.showsEnableAlerts, openAlertSettings: module.openAlertSettings
+                                    ) { module.activate(session) }
+                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if index == 0 { rowHeight = $0 } }
+                                        .transition(.opacity)
+                                }
                             }
+                            .scrollTargetLayout()
+                            .motion(Motion.morph, value: content.rows)
                         }
-                        .motion(Motion.morph, value: content.rows)
-                        // Room inside the scroll view for the rows' hover fill, which bleeds past them.
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 4)
+                        .scrollIndicators(.never)
+                        .scrollTargetBehavior(.viewAligned)
+                        .scrollEdgeEffectStyle(.soft, for: .vertical)
+                        .frame(height: CGFloat(fit) * rowHeight, alignment: .top)
                     }
-                    .scrollIndicators(.never)
-                    // …and the scroll view reaches as far out, so the rows sit where they did and keep round corners.
-                    .padding(.horizontal, -6)
-                    .padding(.vertical, -4)
                 }
                 Spacer(minLength: 0)
             }
