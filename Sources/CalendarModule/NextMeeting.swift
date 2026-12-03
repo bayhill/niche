@@ -19,11 +19,15 @@ public enum NextMeetingSelector {
     /// Timed, not cancelled, not declined, not over, starting within the horizon, in an included calendar;
     /// sorted by start (then joinable first, then shorter first, then title).
     public static func candidates(_ events: [CalendarEvent], now: Date, excludedCalendars: Set<String> = []) -> [CalendarEvent] {
+        ordered(events.filter {
+            !$0.isAllDay && !$0.isCancelled && !$0.isDeclined && !excludedCalendars.contains($0.calendarID)
+                && $0.end > now && $0.start < now.addingTimeInterval(horizon) && $0.end > $0.start
+        })
+    }
+
+    /// By start, then joinable first, then shorter first, then title.
+    public static func ordered(_ events: [CalendarEvent]) -> [CalendarEvent] {
         events
-            .filter {
-                !$0.isAllDay && !$0.isCancelled && !$0.isDeclined && !excludedCalendars.contains($0.calendarID)
-                    && $0.end > now && $0.start < now.addingTimeInterval(horizon) && $0.end > $0.start
-            }
             .map { ($0, $0.link != nil) }
             .sorted { a, b in
                 if a.0.start != b.0.start { return a.0.start < b.0.start }

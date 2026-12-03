@@ -29,6 +29,8 @@ public final class CalendarModule: NotchModule {
 
     public private(set) var access: CalendarAccess
     public private(set) var meeting: NextMeeting?
+    /// Today's and the next days' meetings, for the page. Empty while access is not granted.
+    public private(set) var agenda: [AgendaDay] = []
     public private(set) var liveActivity: LiveActivity?
     public private(set) var nudge: Nudge?
     /// Join button gets the accent once the countdown has started.
@@ -131,6 +133,12 @@ public final class CalendarModule: NotchModule {
         open(link)
     }
 
+    /// Joins a meeting on the page.
+    public func join(_ meeting: AgendaMeeting) {
+        guard let link = meeting.link else { return }
+        open(link)
+    }
+
     /// Joins: pauses what is playing (unless switched off), then opens the service's own app when it is installed and
     /// the link has an app form, else the browser link.
     private func open(_ link: MeetingLink) {
@@ -180,12 +188,20 @@ public final class CalendarModule: NotchModule {
         guard access == .granted else {
             nudgedEvent = nil
             set(meeting: nil, activity: nil, imminent: false, nudge: nil)
+            if !agenda.isEmpty { agenda = [] }
             if running { schedule(at: t.addingTimeInterval(60)) }
             return
         }
         let excluded = Set(settings?.get(Self.excludedCalendars) ?? [])
-        let window = source.events(from: t.addingTimeInterval(-NextMeetingSelector.horizon / 2), to: t.addingTimeInterval(NextMeetingSelector.horizon))
+        // One read covers the card's horizon and the page's days; each keeps only its own.
+        let days = CalendarAgenda.window(now: t)
+        let window = source.events(
+            from: min(t.addingTimeInterval(-NextMeetingSelector.horizon / 2), days.lowerBound),
+            to: max(t.addingTimeInterval(NextMeetingSelector.horizon), days.upperBound)
+        )
         let candidates = NextMeetingSelector.candidates(window, now: t, excludedCalendars: excluded)
+        let newAgenda = CalendarAgenda.make(events: window, now: t, excludedCalendars: excluded)
+        if newAgenda != agenda { Motion.animate(Motion.morph) { agenda = newAgenda } }
         let next = NextMeetingSelector.select(candidates: candidates, now: t)
         let activity = MeetingActivity.make(candidates: candidates, now: t, lead: lead)
         let imminent = next.map { $0.isNow || $0.event.start.timeIntervalSince(t) <= lead } ?? false
@@ -217,7 +233,7 @@ public final class CalendarModule: NotchModule {
         }
     }
 
-    public func panelView() -> AnyView { AnyView(CalendarCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(CalendarPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(CalendarSettings(module: self, settings: settings)) }
 }

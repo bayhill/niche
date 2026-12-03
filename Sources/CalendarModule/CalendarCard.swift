@@ -67,7 +67,7 @@ private struct MeetingView: View {
     }
 }
 
-private struct Prompt: View {
+struct Prompt: View {
     let message: String
     let button: String
     let symbol: String?
