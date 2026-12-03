@@ -452,7 +452,7 @@ private struct BandView: View {
 
             HStack(spacing: Tokens.Spacing.xs) {
                 Spacer(minLength: 0)
-                BandButton(symbol: "slider.horizontal.3", label: "Settings", selected: false, selection: selection) {
+                BandButton(symbol: "gearshape", label: "Settings", selected: false, selection: selection) {
                     model.onOpenSettings()
                 }
                 .motionAppear(pages.count + 1)
