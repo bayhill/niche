@@ -175,10 +175,16 @@ public enum PanelLayout {
         )
     }
 
-    /// Room around Home's grid while it is arranged: on each side and below, for the "+" that adds a column or a
-    /// row. The same at every grid size, so the grid does not move when the last column or row is added and its "+"
-    /// goes.
-    public static let arrangingMargins = CGSize(width: 32, height: 32)
+    /// The "+" past an edge of Home's grid while it is arranged.
+    public static let addButtonSize: CGFloat = 24
+
+    /// Room around Home's grid while it is arranged, the same on each side and below: just the "+" that adds a column
+    /// or a row, with `Tokens.Spacing.xs` around it (28 pt). The same at every grid size, so the grid does not move when
+    /// the last column or row is added and its "+" goes. None above: there is no "+" there, and room would move every
+    /// box down as arranging starts; the band keeps its own gap.
+    public static let arrangingMargins = CGSize(
+        width: addButtonSize + Tokens.Spacing.xs, height: addButtonSize + Tokens.Spacing.xs
+    )
 
     /// Expanded panel content for Home with a grid of `grid` cells, with `arrangingMargins` while it is arranged.
     public static func expandedSize(for grid: HomeSize, arranging: Bool) -> CGSize {

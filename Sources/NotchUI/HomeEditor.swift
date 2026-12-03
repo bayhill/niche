@@ -262,7 +262,7 @@ private struct AddEdge: View {
             .contentShape(.rect)
             .overlay {
                 if hovering || shown {
-                    GlassIconButton("plus", label: label, size: 24, tint: onButton ? .primary : .secondary, action: action)
+                    GlassIconButton("plus", label: label, size: PanelLayout.addButtonSize, tint: onButton ? .primary : .secondary, action: action)
                         .onHover { onButton = $0 }
                         .transition(.opacity)
                 }

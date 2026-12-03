@@ -242,8 +242,15 @@ struct GeometryTests {
                     #expect(metrics.frame.contains(l.visibleRect), "\(label)")
                     // Arranging leaves the room for the "+" on each side of the grid.
                     if arranging {
-                        #expect(l.homeGridRect.minX - l.visibleRect.minX >= PanelLayout.arrangingMargins.width, "\(label)")
-                        #expect(l.visibleRect.maxX - l.homeGridRect.maxX >= PanelLayout.arrangingMargins.width, "\(label)")
+                        // The same room left, right and below the grid (to the body, inside the ears' curves), and
+                        // enough for the "+".
+                        let ear = Tokens.Radius.notchOpenTop
+                        let left = l.homeGridRect.minX - (l.visibleRect.minX + ear)
+                        let right = (l.visibleRect.maxX - ear) - l.homeGridRect.maxX
+                        let below = l.homeGridRect.minY - l.visibleRect.minY
+                        #expect(abs(left - right) <= 0.5, "\(label): \(left) \(right)")
+                        #expect(abs(left - below) <= HomeGrid.inset, "\(label): \(left) \(below)")
+                        #expect(left >= PanelLayout.arrangingMargins.width + PanelLayout.contentInsets.leading, "\(label)")
                     }
                 }
             }
@@ -293,10 +300,10 @@ struct GeometryTests {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
         // Wide and tall enough for Home at its largest grid arranged, off-centre by a column either way; the open panel
         // stays 708 pt.
-        #expect(l.windowFrame == CGRect(x: 258, y: 762, width: 1284, height: 407))
+        #expect(l.windowFrame == CGRect(x: 262, y: 766, width: 1276, height: 403))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 288, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 284, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 

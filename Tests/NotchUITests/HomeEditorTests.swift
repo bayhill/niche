@@ -168,6 +168,5 @@ struct HomeEditorTests {
                 size: size, to: Self.dir.appending(path: "home-edit-plus-\(name).png")
             )
         }
-        #expect(PanelLayout.arrangingMargins == CGSize(width: 32, height: 32))
     }
 }
