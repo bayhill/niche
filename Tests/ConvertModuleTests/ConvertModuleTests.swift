@@ -284,9 +284,9 @@ extension ImageSource {
         await eventually { m.batch?.isRunning == false }
         #expect(m.visibleRows.map(\.name) == ["f4.png", "f5.png", "f6.png"])
 
-        // A new batch goes on top; older history is trimmed to what fits.
+        // A new batch goes on top; older history is trimmed to what fits the page.
         m.convert([.file(URL(fileURLWithPath: "/tmp/new.png"))])
-        #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png"])
+        #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
         #expect(m.visibleRows.map(\.name) == ["new.png", "f1.png", "f2.png"])
     }
 

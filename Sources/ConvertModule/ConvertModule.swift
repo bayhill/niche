@@ -85,6 +85,25 @@ public struct BatchProgress: Equatable, Sendable {
     public var savedFraction: Double? { inputBytes > 0 && succeeded > 0 ? 1 - Double(outputBytes) / Double(inputBytes) : nil }
 }
 
+/// Which rows a list of `limit` rows shows. While working, the window follows the work: the last finished file,
+/// then the files converting, then those waiting. At rest it shows the end of the newest batch.
+public enum ConvertRowWindow {
+    public static func rows(_ rows: [ConvertRow], limit: Int) -> [ConvertRow] {
+        guard limit > 0 else { return [] }
+        guard rows.count > limit else { return rows }
+        var start: Int
+        if let firstActive = rows.firstIndex(where: \.isActive) {
+            start = max(0, firstActive - 1)
+        } else {
+            let newest = rows[0].batch
+            let end = rows.firstIndex { $0.batch != newest } ?? rows.count
+            start = max(0, end - limit)
+        }
+        start = min(start, rows.count - limit)
+        return Array(rows[start..<start + limit])
+    }
+}
+
 /// Drop images on the notch, get WebPs next to them with the last-used settings.
 @MainActor
 @Observable
@@ -97,7 +116,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let homeSizes: [HomeSize] = [.tall, .large, .full]
 
     public private(set) var liveActivity: LiveActivity?
-    /// Newest batch first, files in drop order within a batch. Older batches keep at most `visibleLimit` rows.
+    /// Newest batch first, files in drop order within a batch. Older batches keep at most `pageLimit` rows.
     public private(set) var rows: [ConvertRow] = []
     public private(set) var batch: BatchProgress?
     /// The card is showing its inline options.
@@ -105,6 +124,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
 
     /// Rows that fit the card.
     public static let visibleLimit = 3
+    /// Rows that fit the page's list: two columns of `visibleLimit`. History keeps as many older rows, so the page
+    /// stays full after a small drop.
+    public static let pageLimit = 2 * visibleLimit
     /// How long the finished summary stays beside the notch.
     public static let summaryDuration: TimeInterval = 4
     static let activityID = "convert.batch"
@@ -184,22 +206,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
         return ConvertSettings.formatLabel(options)
     }
 
-    /// The rows that fit the card. While working, the window follows the work: the last finished file, then
-    /// the files converting, then those waiting. At rest it shows the end of the newest batch.
-    public var visibleRows: [ConvertRow] {
-        let limit = Self.visibleLimit
-        guard rows.count > limit else { return rows }
-        var start: Int
-        if let firstActive = rows.firstIndex(where: \.isActive) {
-            start = max(0, firstActive - 1)
-        } else {
-            let newest = rows[0].batch
-            let end = rows.firstIndex { $0.batch != newest } ?? rows.count
-            start = max(0, end - limit)
-        }
-        start = min(start, rows.count - limit)
-        return Array(rows[start..<start + limit])
-    }
+    /// The rows that fit the card (`ConvertRowWindow`).
+    public var visibleRows: [ConvertRow] { ConvertRowWindow.rows(rows, limit: Self.visibleLimit) }
 
     /// The row whose ring the wing's progress ring flies into.
     public var heroRowID: UUID? {
@@ -239,7 +247,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
     /// Conversions whose events are still being received.
     public var inFlightSubmissions: Int { tasks.count }
 
-    public func panelView() -> AnyView { AnyView(ConvertCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(ConvertPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(ConvertSettingsForm(settings: settings)) }
 
@@ -325,10 +333,10 @@ public final class ConvertModule: NotchModule, ImageConverting {
         updateActivity()
     }
 
-    /// Keeps every row of the current batch and at most `visibleLimit` older ones.
+    /// Keeps every row of the current batch and at most `pageLimit` older ones.
     private func trimHistory(keeping batchID: Int) {
         let current = rows.filter { $0.batch == batchID }
-        let older = rows.filter { $0.batch != batchID }.prefix(Self.visibleLimit)
+        let older = rows.filter { $0.batch != batchID }.prefix(Self.pageLimit)
         rows = current + older
     }
 

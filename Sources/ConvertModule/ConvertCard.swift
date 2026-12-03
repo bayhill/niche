@@ -9,23 +9,7 @@ struct ConvertCard: View {
     var body: some View {
         let running = module.batch?.isRunning == true
         GlassCard(spacing: Tokens.Spacing.s) {
-            SectionHeader("Convert", symbol: "photo") {
-                Group {
-                    if module.showingOptions {
-                        HeaderButton(title: "Done", help: "Close options") { toggleOptions() }
-                    } else if running {
-                        Text(module.headerTrailing)
-                            .font(NotchTextStyle.numeric.font)
-                            .foregroundStyle(Tokens.Colors.textSecondary)
-                            .contentTransition(.numericText())
-                            .accessibilityLabel("\(module.batch?.completed ?? 0) of \(module.batch?.total ?? 0) converted")
-                    } else {
-                        HeaderButton(title: module.headerTrailing, help: "Conversion options") { toggleOptions() }
-                            .accessibilityLabel("Conversion options, \(ConvertSettings.summary(module.options))")
-                    }
-                }
-                .transition(.opacity)
-            }
+            SectionHeader("Convert", symbol: "photo") { ConvertHeaderTrailing(module: module) }
 
             ZStack(alignment: .top) {
                 if module.showingOptions {
@@ -35,7 +19,7 @@ struct ConvertCard: View {
                     EmptyState(symbol: "photo", title: "Drop images on the notch", message: "PNG, JPEG and HEIC become WebP")
                         .transition(.opacity)
                 } else {
-                    RowList(module: module).transition(.opacity)
+                    RowList(module: module, rows: module.visibleRows).transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -43,6 +27,30 @@ struct ConvertCard: View {
         .motion(Motion.morph, value: module.showingOptions)
         .motion(Motion.morph, value: running)
         .motion(Motion.quick, value: module.options)
+    }
+}
+
+/// The header's right side, on the card and the page: Done while the options show, the count while working,
+/// otherwise the format, which opens the options.
+struct ConvertHeaderTrailing: View {
+    let module: ConvertModule
+
+    var body: some View {
+        Group {
+            if module.showingOptions {
+                HeaderButton(title: "Done", help: "Close options") { toggleOptions() }
+            } else if module.batch?.isRunning == true {
+                Text(module.headerTrailing)
+                    .font(NotchTextStyle.numeric.font)
+                    .foregroundStyle(Tokens.Colors.textSecondary)
+                    .contentTransition(.numericText())
+                    .accessibilityLabel("\(module.batch?.completed ?? 0) of \(module.batch?.total ?? 0) converted")
+            } else {
+                HeaderButton(title: module.headerTrailing, help: "Conversion options") { toggleOptions() }
+                    .accessibilityLabel("Conversion options, \(ConvertSettings.summary(module.options))")
+            }
+        }
+        .transition(.opacity)
     }
 
     private func toggleOptions() { Motion.animate(Motion.morph) { module.showingOptions.toggle() } }
@@ -65,20 +73,21 @@ private struct HeaderButton: View {
     }
 }
 
-private struct RowList: View {
+/// Rows in the order given, newest batch first; finished ones reveal their file on click.
+struct RowList: View {
     let module: ConvertModule
+    let rows: [ConvertRow]
 
     var body: some View {
-        let visible = module.visibleRows
         let hero = module.heroRowID
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(Array(visible.enumerated()), id: \.element.id) { index, row in
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 FileRow(row: row, isHero: row.id == hero) { module.open(row) }
                     .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                     .motionAppear(index)
             }
         }
-        .motion(Motion.morph, value: visible.map(\.id))
+        .motion(Motion.morph, value: rows.map(\.id))
     }
 }
 
@@ -131,7 +140,7 @@ private struct FileRow: View {
 }
 
 /// Inline options, so nothing requires leaving the card.
-private struct OptionsPanel: View {
+struct OptionsPanel: View {
     let module: ConvertModule
 
     var body: some View {
