@@ -289,14 +289,6 @@ public struct SessionPageContent: Sendable, Equatable {
     }
 }
 
-/// What the module draws in the box it is given: its page on its own tab and in a 3×2 box on Home, which is the page's
-/// size; its card in every other box. `HomeFit` cannot say this alone: it calls 2×2 and 3×2 both `.large`.
-enum ClaudePanelFit: Equatable {
-    case card, page
-
-    init(_ size: HomeSize?) { self = HomeFit(size) == .page || size == .full ? .page : .card }
-}
-
 /// The Alerts switch in Settings. Installing or removing the plugin takes a moment and can fail, so while it runs the
 /// switch shows where the user moved it, and afterwards whatever Claude Code actually has.
 struct AlertsSwitch: Equatable {

@@ -48,7 +48,13 @@ public enum HomeFit: Sendable, Equatable {
     case page
 
     public init(_ size: HomeSize?) {
-        guard let size else { self = .page; return }
+        self.init(size, fullIsPage: false)
+    }
+
+    /// - Parameter fullIsPage: a 3×2 box, the size of a tab's page (`HomeSize.full`), is `.page` too, for a feature
+    ///   whose page is what it wants to draw there; otherwise it is `.large`, like 2×2.
+    public init(_ size: HomeSize?, fullIsPage: Bool) {
+        guard let size, !(fullIsPage && size == .full) else { self = .page; return }
         switch (size.columns > 1, size.rows > 1) {
         case (false, false): self = .small
         case (true, false): self = .strip

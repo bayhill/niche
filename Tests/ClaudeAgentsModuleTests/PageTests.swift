@@ -16,12 +16,6 @@ import Testing
                       since: now.addingTimeInterval(-ago), lastEvent: now.addingTimeInterval(-ago))
     }
 
-    @Test func panelIsThePageOnItsOwnTabAndAtThePagesSize() {
-        #expect(ClaudePanelFit(nil) == .page)
-        #expect(ClaudePanelFit(.full) == .page, "3×2 is the page's size")
-        for size in HomeSize.all where size != .full { #expect(ClaudePanelFit(size) == .card, "\(size)") }
-    }
-
     @Test func theHeaderCountsOnlyTheSessionsThatWait() {
         let sessions = [
             Self.session("perm", .needsPermission(detail: "Bash"), ago: 10),

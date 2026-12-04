@@ -282,6 +282,9 @@ struct HomeGridTests {
         #expect([HomeSize.wide, .banner].map(HomeFit.init) == [.strip, .strip])
         #expect([HomeSize.tall, .tower].map(HomeFit.init) == [.column, .column])
         #expect([HomeSize.large, .full].map(HomeFit.init) == [.large, .large])
+        // Asked for, the page's own size is the page; nothing else changes.
+        #expect(HomeFit(.full, fullIsPage: true) == .page && HomeFit(nil, fullIsPage: true) == .page)
+        for size in HomeSize.all where size != .full { #expect(HomeFit(size, fullIsPage: true) == HomeFit(size), "\(size)") }
     }
 
     @Test func resizingIsRefusedOnACollision() {

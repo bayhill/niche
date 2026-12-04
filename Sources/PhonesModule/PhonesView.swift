@@ -64,12 +64,6 @@ struct PhonesCardContent: View {
 }
 
 extension HomeFit {
-    /// Which layout Test devices draws for the size it got: the page on its own tab and at 3×2, which is the page's
-    /// size; the card shaped by the kit's fit everywhere else (2×2 the full card, 1×2 the column, 2×1 the strip).
-    static func phones(_ size: HomeSize?) -> HomeFit {
-        size == .full ? .page : HomeFit(size)
-    }
-
     /// Lines for a phone's state: more when it is the box's only row, which leaves the room, so a reason such as
     /// "Unlock it and check the cable" is not cut (three in the narrow column, two beside the 2×2's buttons); one
     /// otherwise. A failed build's row has two wherever it is.
@@ -580,7 +574,8 @@ private struct PageList<Content: View>: View {
 
 // MARK: - Panel
 
-/// The compact card in a Home box smaller than the whole grid, the page on its own tab or across all of Home.
+/// The page on its own tab and at 3×2, which is the page's size; the card shaped by the kit's fit everywhere else
+/// (2×2 the full card, 1×2 the column, 2×1 the strip).
 struct PhonesPanel: View {
     let module: PhonesModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -588,7 +583,7 @@ struct PhonesPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        switch HomeFit.phones(size) {
+        switch HomeFit(size, fullIsPage: true) {
         case .page: PhonesPage(module: module, scrolls: scrolls)
         case let fit: PhonesCard(module: module, fit: fit)
         }
