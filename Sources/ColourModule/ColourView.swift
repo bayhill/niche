@@ -170,6 +170,7 @@ private struct SwatchCard: View {
             }
         }
         .buttonStyle(CardPressStyle())
+        .copyAsMenu { module.copy(pick, as: $0) }
         .help(value.text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(value))
@@ -220,6 +221,17 @@ extension Swatch {
     init(colour: Colour) {
         let p3 = colour.displayP3
         self.init(red: p3[0], green: p3[1], blue: p3[2], in: .displayP3)
+    }
+}
+
+extension View {
+    /// A swatch's menu: copy it in any format, whatever the setting says a click copies.
+    func copyAsMenu(_ copy: @escaping (ColourFormat) -> Void) -> some View {
+        contextMenu {
+            ForEach(ColourFormat.allCases) { format in
+                Button("Copy as \(format.label)") { copy(format) }
+            }
+        }
     }
 }
 

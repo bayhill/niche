@@ -61,14 +61,14 @@ struct ColourPanel: View {
         } else {
             ColourBoxContentView(
                 picks: module.picks, format: module.format, copiesOnPick: module.copiesOnPick, copiedID: module.copiedID,
-                isPicking: module.isPicking, fit: fit, pick: { Task { await module.pick() } }, copy: module.copy
+                isPicking: module.isPicking, fit: fit, pick: { Task { await module.pick() } }, copy: module.copy(_:as:)
             )
         }
     }
 }
 
 /// The compact box drawn from the module's state: a pick button in the header, the newest pick, earlier picks as
-/// swatches. A click on a pick copies it in the chosen format; comparing stays on the tab.
+/// swatches. A click on a pick copies it in the chosen format, its menu in any format; comparing stays on the tab.
 struct ColourBoxContentView: View {
     let picks: [ColourPick]
     let format: ColourFormat
@@ -77,7 +77,7 @@ struct ColourBoxContentView: View {
     var isPicking = false
     let fit: HomeFit
     let pick: () -> Void
-    let copy: (ColourPick) -> Void
+    let copy: (ColourPick, ColourFormat) -> Void
 
     var body: some View {
         let content = ColourBoxContent(picks: picks, fit: fit)
@@ -90,7 +90,7 @@ struct ColourBoxContentView: View {
                 }
             }
             if let newest = content.newest {
-                let copyNewest = { copy(newest) }
+                let copyNewest = { (format: ColourFormat) in copy(newest, format) }
                 if fit.showsWideSwatch {
                     WideSwatch(pick: newest, format: format, copied: copiedID == newest.id, copy: copyNewest)
                     EarlierSwatches(picks: content.earlier, format: format, copy: copy)
@@ -119,11 +119,12 @@ private struct NewestRow: View {
     let format: ColourFormat
     let copied: Bool
     let swatchSize: CGFloat
-    let copy: () -> Void
+    /// Copies the pick in the format given.
+    let copy: (ColourFormat) -> Void
 
     var body: some View {
         let value = pick.colour.formatted(format)
-        Button(action: copy) {
+        Button { copy(format) } label: {
             HStack(spacing: Tokens.Spacing.s) {
                 Swatch(colour: pick.colour).frame(width: swatchSize, height: swatchSize).notchHero(.colour)
                 VStack(alignment: .leading, spacing: 1) {
@@ -138,6 +139,7 @@ private struct NewestRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
+        .copyAsMenu(copy)
         .help("Copy \(value.text)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(value.text)
@@ -151,11 +153,12 @@ private struct WideSwatch: View {
     let pick: ColourPick
     let format: ColourFormat
     let copied: Bool
-    let copy: () -> Void
+    /// Copies the pick in the format given.
+    let copy: (ColourFormat) -> Void
 
     var body: some View {
         let value = pick.colour.formatted(format)
-        Button(action: copy) {
+        Button { copy(format) } label: {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 // Fills what the value and the earlier picks leave of the box.
                 Swatch(colour: pick.colour).frame(maxWidth: .infinity, minHeight: 32, maxHeight: .infinity).notchHero(.colour)
@@ -170,6 +173,7 @@ private struct WideSwatch: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
+        .copyAsMenu(copy)
         .help("Copy \(value.text)")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(value.text)
@@ -178,11 +182,11 @@ private struct WideSwatch: View {
     }
 }
 
-/// Earlier picks as small swatches, newest first; a click copies one.
+/// Earlier picks as small swatches, newest first; a click copies one, its menu in any format.
 struct EarlierSwatches: View {
     let picks: [ColourPick]
     let format: ColourFormat
-    let copy: (ColourPick) -> Void
+    let copy: (ColourPick, ColourFormat) -> Void
 
     static let size: CGFloat = 22
     /// In line with a row's content under `RowButtonStyle`.
@@ -197,10 +201,11 @@ struct EarlierSwatches: View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(Array(picks.enumerated()), id: \.element.id) { index, pick in
                 let value = pick.colour.formatted(format)
-                Button { copy(pick) } label: {
+                Button { copy(pick, format) } label: {
                     Swatch(colour: pick.colour).frame(width: Self.size, height: Self.size)
                 }
                 .buttonStyle(CardPressStyle())
+                .copyAsMenu { copy(pick, $0) }
                 .help("Copy \(value.text)")
                 .accessibilityLabel(value.text)
                 .accessibilityHint("Copies the value")
