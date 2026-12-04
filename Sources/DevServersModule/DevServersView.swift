@@ -59,11 +59,11 @@ private struct ServerGrid: View {
                     .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.8).combined(with: .opacity)))
             }
         }
-        .padding(.horizontal, 1)
+        .padding(.horizontal, CardRow<EmptyView>.margin)
         if scrolls {
             ScrollView(.vertical, showsIndicators: false) { grid }
-                // One point of room so the first and last rows' outlines are not cut by the scroll bounds.
-                .contentMargins(.vertical, 1, for: .scrollContent)
+                // Room so the first and last rows' outlines are not cut by the scroll bounds.
+                .contentMargins(.vertical, CardRow<EmptyView>.margin, for: .scrollContent)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
         } else {
             Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
@@ -227,6 +227,8 @@ private struct NetworkCode: View {
             Text("Scan with a phone on the same network.").notchStyle(.caption)
         }
         .padding(Tokens.Spacing.m)
+        // The kit's text styles are made for the dark panel; the popover is a window of its own.
+        .preferredColorScheme(.dark)
     }
 }
 

@@ -73,14 +73,14 @@ enum DevServersMessage: Equatable, Sendable {
         }
     }
 
-    /// What shows here. `StatePrompt` leaves it out in a box one row high.
+    /// What shows here, short enough for two lines in one column. `StatePrompt` leaves it out in a box one row high.
     func message(showsAll: Bool) -> String {
         switch self {
         case .couldNotRead: "Niche will try again shortly."
         case .none:
             showsAll
                 ? "Every process listening on a TCP port shows here."
-                : "Servers started from a folder in your home folder show here, by port."
+                : "Servers run from your home folder show here."
         }
     }
 
