@@ -501,7 +501,6 @@ private struct BandView: View {
             // spacing is under their gap, so they stay apart.
             GlassEffectContainer(spacing: BandLayout.spacing / 2) {
                 HStack(spacing: BandLayout.spacing) {
-                    Spacer(minLength: 0)
                     AddWidgetMenu(model: model)
                         .motionAppear(1)
                     GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
@@ -510,7 +509,7 @@ private struct BandView: View {
                 }
             }
             .padding(.trailing, PanelLayout.contentInsets.trailing)
-            .frame(width: trailing)
+            .frame(width: trailing, alignment: .trailing)
         }
     }
 
