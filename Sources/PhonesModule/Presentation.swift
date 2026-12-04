@@ -178,7 +178,7 @@ enum PhonesCopy {
             "Restarts the app on \(phone) with another Claude Code window's code."
         }
         static func restart(on phone: String) -> String {
-            "Restart the app on \(phone), for when changes have stopped showing"
+            "Quits and reopens the app on \(phone), for when a reload isn't enough. Unlock it first."
         }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
@@ -204,9 +204,6 @@ enum PhonesCopy {
         static func stale(_ code: String, phone: String, via: String) -> String {
             "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Reload, or restart the app, to see them again. Connected by \(via)."
         }
-        static func reloadAll(_ code: String) -> String {
-            "Reloads the code on every device running \(code), for when saved changes have stopped showing."
-        }
     }
 
     /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
@@ -219,6 +216,18 @@ enum PhonesCopy {
     static let reloadSent = "Reload Sent"
     /// A project's line for a moment after its dev server did not answer a reload.
     static let reloadNotSent = "The reload didn't reach the dev server"
+    /// What a reload does, apart from a restart: under it in the More menu, and its help on the tab.
+    static let reloadSubtitle = "Keeps the app open. For when saved changes stop showing."
+    /// Quits and relaunches the app on one phone, on the project it is on.
+    static let restart = "Restart App"
+    /// What a restart does, apart from a reload: under it in the More menu.
+    static let restartSubtitle = "Quits and reopens it on this phone. Unlock it first."
+    /// The menu of the other projects a live phone can restart with.
+    static let switchTo = "Switch To"
+    /// The header over the other projects, in the More menu and in Switch To.
+    static let restartWith = "Restart With Another Project"
+    /// The widget's menu for a live phone's Reload on All Devices, Restart App and the other projects.
+    static let more = "More"
 
     /// The words written for "the phone" said of the device they are about: a tablet is no phone. Said as "tablet",
     /// so the same words serve an Android tablet once one can be told apart. Phones, and devices not known, stay
@@ -349,9 +358,8 @@ struct PhonesCardModel: Sendable, Equatable {
         var isStacked = false
         /// More than the row shows: a tool's own error line, for the pointer and VoiceOver.
         var help: String?
-        /// Restarts the app on the phone, on the server it is live on: "Restart App" on the page, an icon with its
-        /// `help` as the label on a card. A dropped Fast Refresh connection never comes back by itself, and the
-        /// server cannot tell.
+        /// Restarts the app on the phone, on the server it is live on: "Restart App" on the page, in `more` on a card.
+        /// A dropped Fast Refresh connection never comes back by itself, and the server cannot tell.
         var restart: Button?
         /// How the Mac reaches the phone ("cable", "Wi‑Fi"), beside its name on the page; `nil` for one out of reach.
         var link: String?
@@ -360,7 +368,25 @@ struct PhonesCardModel: Sendable, Equatable {
         var choices: [Button] = []
         /// The menu's title while there are `choices`.
         var menuTitle: String?
+        /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
+        var menuHeader: String?
         var menuHelp: String?
+        /// The card's More menu, for a live or stale phone: what the page shows as buttons and Switch To, in one icon.
+        var more: More?
+    }
+
+    /// A live or stale phone's actions on a card: Reload on All Devices and Restart App, each with what sets it apart
+    /// from the other as its `help`, then the other projects it can restart with, a section only when there are any.
+    struct More: Sendable, Equatable {
+        var reload: Button
+        var restart: Button
+        var others: [Button]
+
+        init(phoneID: String, port: Int, others: [Button]) {
+            reload = Button(title: PhonesCopy.reloadAll, action: .reload(port: port), help: PhonesCopy.reloadSubtitle)
+            restart = Button(title: PhonesCopy.restart, action: .show(phoneID: phoneID, port: port), help: PhonesCopy.restartSubtitle)
+            self.others = others
+        }
     }
 
     struct ServerLine: Sendable, Equatable {
@@ -462,7 +488,7 @@ struct PhonesReading {
         }
         return PhonesCardModel.Button(
             title: PhonesCopy.reloadAll, action: action, prominent: onIt.contains { $0.needsReload || $0.cameBack },
-            help: PhonesCopy.Help.reloadAll(branch(of: server))
+            help: PhonesCopy.reloadSubtitle
         )
     }
 
@@ -573,7 +599,7 @@ struct PhonesReading {
             let code = branch(port: port)
             // Came back on its own: the row stays as it is, and only Reload stands out beside it.
             let hint = phone.cameBack && port != 0
-                ? [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.Help.reloadAll(code))]
+                ? [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.reloadSubtitle)]
                 : []
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
@@ -581,10 +607,11 @@ struct PhonesReading {
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : Card.Button(
-                    title: "Restart App", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
+                    title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
                 ),
-                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch To",
-                menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
+                more: port == 0 ? nil : Card.More(phoneID: phone.id, port: port, others: choices)
             )
         case .stale:
             // Attached again, but Fast Refresh is gone: Reload (every device on the project) or Restart App (this one).
@@ -592,11 +619,12 @@ struct PhonesReading {
             let code = branch(port: port)
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale(code),
-                buttons: [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.Help.reloadAll(code))],
+                buttons: [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.reloadSubtitle)],
                 help: PhonesCopy.Help.stale(code, phone: phone.name, via: via),
-                restart: Card.Button(title: "Restart App", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)),
-                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch To",
-                menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+                restart: Card.Button(title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)),
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
+                more: Card.More(phoneID: phone.id, port: port, others: choices)
             )
         case .connecting:
             return Card.Row(

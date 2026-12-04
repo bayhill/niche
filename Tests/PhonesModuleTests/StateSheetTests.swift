@@ -97,6 +97,43 @@ struct PhonesStateSheetTests {
         #expect(both?.link != nil && row(away, [one]) == nil)
     }
 
+    @Test func aLiveOrStalePhonesActionsGoInMoreOnACard() {
+        let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
+        func row(_ phone: Phone, _ servers: [AppServer]) -> PhonesCardModel.Row? {
+            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], starts: [:],
+                            dismissed: [], now: now, rules: .standard).rows.first
+        }
+        var live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
+        live.livePort = 8081
+        // Reload reaches every device on the project; Restart App, this phone; the others restart it with theirs.
+        let more = row(live, [one, two])?.more
+        #expect(more?.reload.action == .reload(port: 8081) && more?.restart.action == .show(phoneID: "P1", port: 8081))
+        #expect(more?.others.map(\.action) == [.show(phoneID: "P1", port: 8082)])
+        // With no other project, no section for one.
+        #expect(row(live, [one])?.more?.others.isEmpty == true)
+        // Switch To is in More on a card, and stays a menu of its own, under its header, on the page.
+        #expect(row(live, [one, two])?.cardMenu == false && row(live, [one, two])?.menuHeader != nil)
+        var stale = live
+        stale.needsReload = true
+        #expect(row(stale, [one, two])?.more?.restart.action == .show(phoneID: "P1", port: 8081))
+        #expect(row(stale, [one, two])?.buttons.map(\.action) == [.reload(port: 8081)])
+        // A phone on none keeps its Run menu on a card, with no header and nothing in More.
+        let off = row(Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable), [one, two])
+        #expect(off?.more == nil && off?.cardMenu == true && off?.menuHeader == nil)
+        var waiting = live
+        waiting.needsApproval = true
+        #expect(row(waiting, [one, two])?.more == nil)
+    }
+
+    @Test func onlyAReloadTakesTheReloadSymbolOnThePage() {
+        let reload = PhonesCardModel.Button(title: PhonesCopy.reload, action: .reload(port: 8081))
+        #expect(reload.pageSymbol == PhonesCardModel.reloadSymbol)
+        var sent = reload
+        sent.symbol = "checkmark"
+        #expect(sent.pageSymbol == "checkmark")
+        #expect(PhonesCardModel.Button(title: "Run develop", action: .show(phoneID: "P1", port: 8081)).pageSymbol == nil)
+    }
+
     @Test func aLoneRowGetsTheLinesItsBoxHasRoomFor() {
         #expect(HomeFit.column.phoneDetailLines(rows: 1) == 3 && HomeFit.column.phoneDetailLines(rows: 2) == 1)
         #expect(HomeFit.large.phoneDetailLines(rows: 1) == 2 && HomeFit.large.phoneDetailLines(rows: 3) == 1)
