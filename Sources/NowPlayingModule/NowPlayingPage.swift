@@ -17,20 +17,21 @@ struct NowPlayingPanel: View {
     }
 }
 
-/// The page (`PanelLayout.pageSize`, and a box at least 2×2): large artwork, then the track, its position and the
+/// The page (its tab, and a box at least 2×2): large artwork, then the track, its position and the
 /// transport beside it. A click on the artwork or the track opens the source app, as on the card. While nothing plays
 /// it keeps that layout, dimmed, with "Not playing".
 struct NowPlayingPage: View {
     let module: NowPlayingModule
     @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
 
     /// The room the track lines and the transport keep beside the artwork: what they have at 2×2.
     static let trackWidth: CGFloat = 222
 
-    /// The artwork's side in a box of `size` (the tab with `nil`): the box's height inside the card's margins, as
-    /// long as that leaves the track its room, so it grows in a box three rows tall and wide enough.
-    static func artworkSize(for size: HomeSize?) -> CGFloat {
-        let box = size.map(PanelLayout.boxSize(for:)) ?? PanelLayout.pageSize
+    /// The artwork's side in a box of `size` (with `nil`, the tab, for its grid `tabGrid`): the room's height inside
+    /// the card's margins, as long as that leaves the track its room, so it grows in a box or on a tab three rows tall.
+    static func artworkSize(for size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) -> CGFloat {
+        let box = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
         let insets = PanelLayout.cardInsets(for: size)
         let tall = box.height - insets.top - insets.bottom
         let wide = box.width - insets.leading - insets.trailing - Tokens.Spacing.l - trackWidth
@@ -40,7 +41,7 @@ struct NowPlayingPage: View {
     var body: some View {
         let shown = NowPlayingShown(module)
         let insets = PanelLayout.cardInsets(for: size)
-        let artworkSize = Self.artworkSize(for: size)
+        let artworkSize = Self.artworkSize(for: size, tabGrid: tabGrid)
         GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
             if let track = shown.track {
                 SourceAppClickArea(app: shown.app, open: module.openSourceApp) {

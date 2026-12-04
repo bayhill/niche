@@ -36,6 +36,18 @@ import Testing
         #expect(NowPlayingLayout(.full) == .page)
     }
 
+    /// The page's artwork fills the room's height inside the card's margins: today's on the standard tab, larger on a
+    /// tab three rows tall, as in a Home box that tall; a wider tab alone leaves it as it is.
+    @Test func artworkGrowsWithTheTab() {
+        let margins = 2 * Tokens.Spacing.m
+        #expect(NowPlayingPage.artworkSize(for: nil) == PanelLayout.pageSize.height - margins)
+        #expect(NowPlayingPage.artworkSize(for: nil, tabGrid: HomeSize(columns: 4, rows: 2)) == NowPlayingPage.artworkSize(for: nil))
+        let tall = PanelLayout.pageSize(for: HomeGrid.maximum).height - margins
+        #expect(NowPlayingPage.artworkSize(for: nil, tabGrid: HomeSize(columns: 3, rows: 3)) == tall)
+        #expect(NowPlayingPage.artworkSize(for: nil, tabGrid: HomeGrid.maximum) == tall)
+        #expect(NowPlayingPage.artworkSize(for: HomeGrid.maximum) == tall)
+    }
+
     /// The fixed layouts (one row, and the card with its 12 pt position bar), playing, not playing and prompting, need no more height
     /// than their box gives. The page is left out: its title picks one line or two by `ViewThatFits`, which an
     /// unbounded measurement always answers with two.
