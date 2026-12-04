@@ -47,6 +47,8 @@ public final class CalendarModule: NotchModule {
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
     /// Whether an app is installed for a meeting's app link (`MeetingLink.appURL`).
     @ObservationIgnored private let canOpenInApp: @MainActor (URL) -> Bool
+    /// Puts text on the pasteboard. Injected so tests never touch the real one.
+    @ObservationIgnored private let copy: @MainActor (String) -> Void
     @ObservationIgnored private var services: AppServices?
     @ObservationIgnored private var settings: SettingsStore?
     /// Overrides the `nudgeMinutes` setting (the sample uses it so its meeting 12 minutes away nudges).
@@ -69,10 +71,11 @@ public final class CalendarModule: NotchModule {
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         canOpenInApp: @escaping @MainActor (URL) -> Bool = { _ in false },
+        copy: @escaping @MainActor (String) -> Void = CalendarModule.writeToPasteboard,
         settings: SettingsStore? = nil, nudgeLead: TimeInterval? = nil
     ) {
         self.source = source; self.now = now; self.sleep = sleep; self.openURL = openURL; self.settings = settings
-        self.canOpenInApp = canOpenInApp
+        self.canOpenInApp = canOpenInApp; self.copy = copy
         nudgeLeadOverride = nudgeLead
         access = source.access
         refreshedAt = now()
@@ -85,7 +88,7 @@ public final class CalendarModule: NotchModule {
     /// Sample meetings relative to now, already loaded. No EventKit. Nudges 15 minutes ahead whatever the setting
     /// says and whether or not the meeting is a call, so the design review 12 minutes away shows a nudge.
     public static func sample() -> CalendarModule {
-        let module = CalendarModule(source: SampleEventSource.demo(), openURL: { _ in }, nudgeLead: 15 * 60)
+        let module = CalendarModule(source: SampleEventSource.demo(), openURL: { _ in }, copy: { _ in }, nudgeLead: 15 * 60)
         module.refresh()
         return module
     }
@@ -163,6 +166,15 @@ public final class CalendarModule: NotchModule {
     private func answer(_ id: Nudge.ID) {
         answered[id] = nudge?.expiresAt ?? now()
         refresh()
+    }
+
+    /// Copies a meeting's link, the one a browser opens, for pasting into a chat.
+    public func copyLink(_ link: MeetingLink) { copy(link.url.absoluteString) }
+
+    /// The live copy: the general pasteboard.
+    public static func writeToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
     }
 
     /// The button of a state's prompt.

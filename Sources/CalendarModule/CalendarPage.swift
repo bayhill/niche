@@ -47,7 +47,7 @@ struct CalendarPage: View {
         return HStack(alignment: .top, spacing: PanelLayout.gap) {
             ForEach(shown) { day in
                 DayColumn(day: day, heroID: heroID, allDayHero: day.id == allDayHero, nextID: module.meeting?.event.id,
-                          imminent: module.isImminent, scrolls: scrolls, join: module.join)
+                          imminent: module.isImminent, scrolls: scrolls, join: module.join, copyLink: module.copyLink)
             }
         }
     }
@@ -65,6 +65,7 @@ private struct DayColumn: View {
     let imminent: Bool
     let scrolls: Bool
     let join: (AgendaMeeting) -> Void
+    let copyLink: (MeetingLink) -> Void
 
     var body: some View {
         GlassCard {
@@ -85,7 +86,7 @@ private struct DayColumn: View {
                     ForEach(Array(day.meetings.enumerated()), id: \.element.id) { index, meeting in
                         MeetingRow(
                             meeting: meeting, isHero: meeting.id == heroID,
-                            prominent: imminent && meeting.id == nextID, join: { join(meeting) }
+                            prominent: imminent && meeting.id == nextID, join: { join(meeting) }, copyLink: copyLink
                         )
                         .motionAppear(min(index, 6))
                     }
@@ -120,12 +121,13 @@ private struct AllDayLine: View {
 }
 
 /// A meeting as a row: the service's glyph (accent while it runs), the title over the time and place, and Join when
-/// it has a link.
+/// it has a link. Copy Link is in its context menu.
 struct MeetingRow: View {
     let meeting: AgendaMeeting
     let isHero: Bool
     let prominent: Bool
     let join: () -> Void
+    let copyLink: (MeetingLink) -> Void
 
     var body: some View {
         ResultRow(title: meeting.title, detail: meeting.detail, truncation: .tail) {
@@ -138,6 +140,8 @@ struct MeetingRow: View {
                 )
             }
         }
+        .contentShape(.rect)
+        .contextMenu { MeetingMenu(link: meeting.link, copyLink: copyLink) }
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(meeting.title), \(meeting.detail)")
     }

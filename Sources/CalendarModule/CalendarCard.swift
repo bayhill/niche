@@ -22,7 +22,7 @@ struct CalendarCard: View {
                 }
                 MeetingLine(
                     meeting: meeting, time: MeetingTimeFormat.text(for: meeting, now: module.refreshedAt),
-                    imminent: module.isImminent, join: module.join
+                    imminent: module.isImminent, join: module.join, copyLink: module.copyLink
                 )
                 .id(meeting.event.id)
                 .transition(.blurReplace)
@@ -43,7 +43,7 @@ struct CalendarCard: View {
                 Text(CalendarColumn.noMoreTitle).notchStyle(.caption).lineLimit(1)
             }
             ForEach(Array(fit.shown.enumerated()), id: \.element.id) { index, row in
-                MeetingRow(meeting: row, isHero: false, prominent: false, join: { module.join(row) })
+                MeetingRow(meeting: row, isHero: false, prominent: false, join: { module.join(row) }, copyLink: module.copyLink)
                     .motionAppear(min(index, 6))
             }
             if fit.more > 0 {
@@ -59,6 +59,7 @@ private struct MeetingLine: View {
     let time: String
     let imminent: Bool
     let join: () -> Void
+    let copyLink: (MeetingLink) -> Void
 
     var body: some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
@@ -77,6 +78,8 @@ private struct MeetingLine: View {
             }
         }
         .frame(height: CalendarColumn.rowHeight)
+        .contentShape(.rect)
+        .contextMenu { MeetingMenu(link: meeting.link, copyLink: copyLink) }
     }
 }
 
@@ -91,6 +94,16 @@ struct MeetingGlyph: View {
             .font(NotchTextStyle.label.font)
             .foregroundStyle(isNow ? Tokens.Colors.accent : Tokens.Colors.textTertiary)
         if isHero { image.notchHero(.calendar) } else { image }
+    }
+}
+
+/// A meeting's context menu: Copy Link, when it has one.
+struct MeetingMenu: View {
+    let link: MeetingLink?
+    let copyLink: (MeetingLink) -> Void
+
+    var body: some View {
+        if let link { Button("Copy Link", systemImage: "link") { copyLink(link) } }
     }
 }
 
