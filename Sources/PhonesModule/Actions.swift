@@ -63,10 +63,7 @@ extension PhonesModule {
     func settleShown(_ matches: (Phone) -> Bool) {
         guard snapshot.phones.contains(where: { matches($0) && ($0.needsReload || $0.cameBack) }) else { return }
         var next = snapshot
-        for index in next.phones.indices where matches(next.phones[index]) {
-            next.phones[index].needsReload = false
-            next.phones[index].cameBack = false
-        }
+        for index in next.phones.indices where matches(next.phones[index]) { next.phones[index].settle() }
         Motion.animate(Motion.morph) { snapshot = next }
     }
 
@@ -109,10 +106,6 @@ extension PhonesModule {
     func beginConnect(_ phone: Phone, to port: Int) -> Bool {
         guard PhonesLogic.serverPortRange.contains(port), !inFlight.contains(phone.id) else { return false }
         inFlight.insert(phone.id)
-        // The app restarts: whatever its server did to it before is over.
-        restartedAt[phone.id] = now()
-        presence = PhonesLogic.settled(presence, phoneID: phone.id)
-        settleShown { $0.id == phone.id }
         let before = (targetsByPort[port] ?? []).map(\.id)
         connects[phone.id] = ConnectRecord(
             phoneID: phone.id, status: .connecting, port: port, at: now(), idsBefore: before, isLaunching: true
@@ -142,7 +135,11 @@ extension PhonesModule {
             let at = now()
             connects[phone.id] = ConnectRecord(phoneID: phone.id, status: .connecting, port: port, at: at, idsBefore: before)
             sentTo[phone.id] = SentRecord(port: port, at: at)
+            // The app restarted: whatever its server did to it before is over. Only once the launch went through: a
+            // launch that failed (a locked phone) left the app as it was.
             restartedAt[phone.id] = at
+            presence = PhonesLogic.settled(presence, phoneID: phone.id)
+            settleShown { $0.id == phone.id }
         case .failed(let error, let detail, let isRelease):
             log?.notice("connect to port \(port, privacy: .public) failed: \(detail ?? error, privacy: .public)")
             connects[phone.id] = ConnectRecord(

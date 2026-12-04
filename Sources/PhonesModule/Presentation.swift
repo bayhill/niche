@@ -782,7 +782,8 @@ struct PhonesPageModel: Sendable, Equatable {
             return Build(line: parts.line, row: parts.row)
         }
         servers = reading.servers.map { server in
-            let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port }.map(\.name)
+            // A phone the server restarted under is on it, but not live: its row asks for a reload.
+            let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
             // The same name its phones' rows use; the branch after it only when that says more.
             let title = reading.branch(of: server)
             let branch = server.branch.flatMap { $0 == title ? nil : $0 }

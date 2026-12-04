@@ -164,14 +164,20 @@ struct PresenceTests {
 @Suite("Phones module: a server restarted under an open app")
 @MainActor
 struct StaleModuleTests {
-    /// One iPhone on the cable, listed by 8081; the connection table cannot be read, so the list decides.
-    private func rig() throws -> Rig {
+    /// One iPhone on the cable, listed by 8081; the connection table cannot be read, so the list decides. The server's
+    /// folder holds harbour-app, which the phone has as harbourApp, so Restart App can launch it.
+    private func rig(runner: ((Tools) -> any CommandRunning)? = nil) throws -> Rig {
         let tools = Tools()
         tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
+        tools.answer("xcrun devicectl device info apps", Fixtures.devicectlApps)
         tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
+        tools.answer("scutil --get LocalHostName", "Test-Mac\n")
         tools.fail(establishedLsof, status: 2)
         tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        return try Rig(tools: tools, metro: FakeMetro([8081: iPhoneLive]))
+        return try Rig(
+            tools: tools, metro: FakeMetro([8081: iPhoneLive]), processes: FakeProcesses(folders: [100: "/w/a", 200: "/w/a"]),
+            runner: runner?(tools), readProject: { _ in "harbour-app" }
+        )
     }
 
     private func restartServer(_ rig: Rig) async {
@@ -250,11 +256,49 @@ struct StaleModuleTests {
         await rig.module.refreshDevices()
         await restartServer(rig)
         let stale = try #require(phone(rig))
-        #expect(rig.module.beginConnect(stale, to: 8081))
+        await rig.module.connect(stale, to: 8081)
+        #expect(rig.tools.lines("xcrun devicectl device process launch").count == 1)
         #expect(phone(rig)?.needsReload == false)
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         #expect(phone(rig)?.needsReload == false)
+    }
+
+    @Test func aRestartThatFailedLeavesThePhoneAsItWas() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.tools.fail("xcrun devicectl device process launch", stderr: Fixtures.launchErrorLocked)
+        await rig.module.refreshDevices()
+        await restartServer(rig)
+        let stale = try #require(phone(rig))
+        await rig.module.connect(stale, to: 8081)
+        #expect(rig.module.connects[udid]?.status == .failed)
+        #expect(phone(rig)?.needsReload == true)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.needsReload == true)
+    }
+
+    @Test func aReloadTakenWhileAReadingRunsIsNotUndoneByIt() async throws {
+        var gate: GatedRunner?
+        let rig = try rig { tools in
+            let gated = GatedRunner(tools, holding: listenLsof)
+            gate = gated
+            return gated
+        }
+        defer { rig.cleanUp() }
+        let gated = try #require(gate)
+        let now = rig.clock.now
+        var stale = Presence(pid: 100, at: now)
+        stale.needsReload = true
+        rig.module.presence = [udid: [8081: stale]]
+        rig.module.snapshot = Snapshot(servers: [AppServer(port: 8081, pid: 100, apps: 1)], checkedAt: now)
+        let reading = Task { await rig.module.refreshDevices() }
+        await waitFor { gated.held > 0 }
+        await rig.module.reloadServer(8081)
+        gated.open()
+        await reading.value
+        #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == false)
+        #expect(rig.module.presence[udid]?[8081]?.needsReload == false)
     }
 }
 

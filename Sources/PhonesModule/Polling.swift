@@ -128,7 +128,16 @@ extension PhonesModule {
             legacyMarkers: legacyMarkers, readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
             reloadedAt: reloadedAt, androidPackages: androidPackages()
         )
-        let round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
+        var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
+        // A reload or a restart that landed while the round ran is newer than what the round read.
+        for (port, reloaded) in reloadedAt where reloaded >= at {
+            round.presence = PhonesLogic.settled(round.presence, port: port)
+            for index in round.phones.indices where round.phones[index].livePort == port { round.phones[index].settle() }
+        }
+        for (phoneID, restarted) in restartedAt where restarted >= at {
+            round.presence = PhonesLogic.settled(round.presence, phoneID: phoneID)
+            for index in round.phones.indices where round.phones[index].id == phoneID { round.phones[index].settle() }
+        }
 
         folders = round.folders
         serverFacts = round.servers

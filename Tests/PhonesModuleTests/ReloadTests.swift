@@ -48,6 +48,18 @@ struct ReloadTests {
         #expect(two.servers?.button == nil)
     }
 
+    @Test func aPhoneThatNeedsAReloadIsNotCountedLiveOnItsProjectsLine() {
+        let stale = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081, needsReload: true)
+        let live = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+        func server(_ phones: [Phone]) -> PhonesPageModel.Server {
+            PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers(), checkedAt: now), connects: [:], starts: [:],
+                            dismissed: [], now: now, rules: .standard).servers[0]
+        }
+        #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
+        #expect(server([stale]).reload?.prominent == true)
+        #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))
+    }
+
     @Test func aSentReloadSaysSoBrieflyAndOneNotTakenSaysSoOnItsLine() {
         func server(_ record: ReloadRecord, after seconds: TimeInterval) -> PhonesPageModel.Server {
             PhonesPageModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], starts: [:], dismissed: [],

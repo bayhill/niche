@@ -29,6 +29,14 @@ struct Presence: Sendable, Equatable {
     init(pid: Int32, at date: Date) { self.pid = pid; since = date; seen = date }
 }
 
+extension Phone {
+    /// Clears what Niche has just put right on it: `needsReload` and `cameBack`.
+    mutating func settle() {
+        needsReload = false
+        cameBack = false
+    }
+}
+
 extension PhonesLogic {
     /// An app back on a restarted server within this long of its last sighting stayed open through the restart. After
     /// longer it may have been opened anew, which nothing here can tell, so the restart is not held against it.
