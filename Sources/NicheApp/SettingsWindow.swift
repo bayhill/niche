@@ -119,7 +119,9 @@ private struct FeatureHeader: View {
     @Binding var isOn: Bool
 
     var body: some View {
-        HStack(spacing: 12) {
+        // Top-aligned, so the icon and the switch sit in the same place on every page however many lines the summary
+        // under the name takes.
+        HStack(alignment: .top, spacing: 12) {
             Image(systemName: module.symbol)
                 .font(.system(size: 18, weight: .medium))
                 .foregroundStyle(.white)
@@ -139,6 +141,8 @@ private struct FeatureHeader: View {
             Toggle(module.title, isOn: $isOn)
                 .toggleStyle(.switch)
                 .labelsHidden()
+                // Level with the icon's middle.
+                .frame(height: 36)
         }
     }
 }
