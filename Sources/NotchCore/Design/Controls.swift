@@ -95,13 +95,21 @@ public struct GlassMenuButton: View {
     }
 
     private let title: String
+    private let header: String?
     private let choices: [Choice]
 
-    public init(_ title: String, choices: [Choice]) { self.title = title; self.choices = choices }
+    /// - Parameter header: a section header over the choices, saying what choosing one does.
+    public init(_ title: String, header: String? = nil, choices: [Choice]) {
+        self.title = title; self.header = header; self.choices = choices
+    }
 
     public var body: some View {
         Menu {
-            ForEach(choices) { choice in Button(choice.title, action: choice.action) }
+            if let header {
+                Section(header) { items }
+            } else {
+                items
+            }
         } label: {
             HStack(spacing: 4) {
                 Text(title)
@@ -113,6 +121,8 @@ public struct GlassMenuButton: View {
         .glassButtonStyle()
         .fixedSize()
     }
+
+    private var items: some View { ForEach(choices) { choice in Button(choice.title, action: choice.action) } }
 }
 
 /// An icon button: a circle of the system's Liquid Glass (`.glass`), or `plain`, borderless with a hover fill, for
