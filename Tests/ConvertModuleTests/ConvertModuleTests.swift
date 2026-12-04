@@ -333,17 +333,17 @@ extension ImageSource {
         await eventually { m.batch?.isRunning == false }
         #expect(m.visibleRows.map(\.name) == ["f4.png", "f5.png", "f6.png"])
 
-        // A new batch goes on top; older history is trimmed to what fits the page.
+        // A new batch goes on top; the older history stays, as it is less than the largest page holds.
         m.convert([.file(URL(fileURLWithPath: "/tmp/new.png"))])
         #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
         #expect(m.visibleRows.map(\.name) == ["new.png", "f1.png", "f2.png"])
 
-        // Another batch once that one is done: the seven older rows are trimmed to the page's six.
+        // Another batch once that one is done: the seven older rows are still within `pageLimit`.
         let second = try #require(r.runner.submissions.last)
         second.events.yield(.succeeded(second.jobs[0], result(second.jobs[0], input: 10, output: 5)))
         await eventually { m.batch?.isRunning == false }
         m.convert([.file(URL(fileURLWithPath: "/tmp/newer.png"))])
-        #expect(m.rows.map(\.name) == ["newer.png", "new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png"])
+        #expect(m.rows.map(\.name) == ["newer.png", "new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
         #expect(m.visibleRows.map(\.name) == ["newer.png", "new.png", "f1.png"])
     }
 

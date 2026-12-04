@@ -22,7 +22,7 @@ struct ConvertCard: View {
                 } else if module.rows.isEmpty {
                     ConvertPrompt().transition(.opacity)
                 } else if columns {
-                    TwoColumnRows(module: module, perColumn: rowsPerColumn).transition(.opacity)
+                    ColumnRows(module: module, columns: 2, perColumn: rowsPerColumn).transition(.opacity)
                 } else {
                     RowList(module: module, rows: ConvertRowWindow.rows(module.rows, limit: rowsPerColumn)).transition(.opacity)
                 }
@@ -107,17 +107,20 @@ struct ConvertHeaderTrailing: View {
     }
 }
 
-/// Up to `perColumn` rows in each of two columns of equal width, read down the first, then the second; the second
-/// stays empty until the first is full, so the first never reflows.
-struct TwoColumnRows: View {
+/// Up to `perColumn` rows in each of `columns` columns of equal width, read down the first, then the next; a column
+/// stays empty until the one before it is full, so the earlier ones never reflow.
+struct ColumnRows: View {
     let module: ConvertModule
+    let columns: Int
     let perColumn: Int
 
     var body: some View {
-        let rows = ConvertRowWindow.rows(module.rows, limit: 2 * perColumn)
+        let rows = ConvertRowWindow.rows(module.rows, limit: columns * perColumn)
         HStack(alignment: .top, spacing: Tokens.Spacing.l) {
-            RowList(module: module, rows: Array(rows.prefix(perColumn))).frame(maxWidth: .infinity)
-            RowList(module: module, rows: Array(rows.dropFirst(perColumn))).frame(maxWidth: .infinity)
+            ForEach(0..<columns, id: \.self) { column in
+                RowList(module: module, rows: Array(rows.dropFirst(column * perColumn).prefix(perColumn)))
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 }

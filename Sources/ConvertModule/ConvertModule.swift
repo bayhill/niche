@@ -128,9 +128,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
 
     /// Rows that fit the card.
     public static let visibleLimit = 3
-    /// Rows that fit the page's list: two columns of `visibleLimit`. History keeps as many older rows, so the page
-    /// stays full after a small drop.
-    public static let pageLimit = 2 * visibleLimit
+    /// Rows that fit the largest page's list (`ConvertLayout.pageRows`), at the largest grid a tab can have. History
+    /// keeps as many older rows, so the page stays full after a small drop.
+    public static let pageLimit = ConvertLayout.pageRows(HomeGrid.maximum)
     /// How long the finished summary stays beside the notch.
     public static let summaryDuration: TimeInterval = 4
     static let activityID = "convert.batch"

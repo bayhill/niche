@@ -33,6 +33,14 @@ enum ConvertLayout: Equatable, Sendable {
         let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - headerPitch
         return max(1, Int((room / rowPitch).rounded(.down)))
     }
+
+    /// How many columns of rows the page's Recent list has for a tab's grid: one for each Home column beside the drop
+    /// area's, two on today's page and three on a page four columns wide.
+    static func pageColumns(_ grid: HomeSize) -> Int { max(1, grid.columns - 1) }
+
+    /// How many rows the page's Recent list shows for a tab's grid: its columns of as many whole rows as its height
+    /// holds (`rowsPerColumn`), as the card has the page's height.
+    static func pageRows(_ grid: HomeSize) -> Int { pageColumns(grid) * rowsPerColumn(grid) }
 }
 
 /// The module's panel: the widget on Home, the page on its own tab.
@@ -50,15 +58,17 @@ struct ConvertPanel: View {
     }
 }
 
-/// The page (`PanelLayout.pageSize`): the drop area with the options, one Home column wide, and the recent
-/// conversions beside it. Drops land anywhere on the notch; the area says what they become.
+/// The page (`PanelLayout.pageSize(for:)` the tab's grid): the drop area with the options, one Home column wide, and
+/// the recent conversions beside it, in a column of rows for each other Home column. Drops land anywhere on the notch;
+/// the area says what they become.
 struct ConvertPage: View {
     let module: ConvertModule
+    @Environment(\.tabGrid) private var grid
 
     var body: some View {
         HStack(spacing: PanelLayout.gap) {
             DropArea(module: module).frame(width: PanelLayout.boxSize(for: .tall).width)
-            RecentList(module: module)
+            RecentList(module: module, columns: ConvertLayout.pageColumns(grid), perColumn: ConvertLayout.rowsPerColumn(grid))
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .motion(Motion.morph, value: module.showingOptions)
@@ -88,6 +98,8 @@ private struct DropArea: View {
 
 private struct RecentList: View {
     let module: ConvertModule
+    let columns: Int
+    let perColumn: Int
 
     var body: some View {
         GlassCard(spacing: Tokens.Spacing.s) {
@@ -110,7 +122,7 @@ private struct RecentList: View {
                     )
                     .transition(.opacity)
                 } else {
-                    TwoColumnRows(module: module, perColumn: ConvertModule.visibleLimit).transition(.opacity)
+                    ColumnRows(module: module, columns: columns, perColumn: perColumn).transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

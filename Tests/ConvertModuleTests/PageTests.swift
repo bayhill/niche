@@ -31,6 +31,19 @@ import Testing
         }
     }
 
+    /// The page's Recent list takes a column of rows for each Home column beside the drop area, as many rows as the
+    /// page's height holds: today's two of three on the standard page, three of six on the largest, which the history
+    /// keeps enough rows to fill.
+    @Test func pageRowsFollowTheTabGrid() {
+        #expect(ConvertLayout.pageColumns(HomeGrid.standard) == 2)
+        #expect(ConvertLayout.rowsPerColumn(HomeGrid.standard) == ConvertModule.visibleLimit)
+        #expect(ConvertLayout.pageRows(HomeGrid.standard) == 6)
+        #expect(ConvertLayout.pageColumns(HomeSize(columns: 4, rows: 2)) == 3)
+        #expect(ConvertLayout.pageRows(HomeSize(columns: 3, rows: 3)) == 12)
+        #expect(ConvertLayout.pageRows(HomeGrid.maximum) == 18)
+        #expect(ConvertModule.pageLimit == ConvertLayout.pageRows(HomeGrid.maximum))
+    }
+
     @Test func keepsTheStartingColumn() {
         #expect(ConvertModule.sample().homeSizes.allows(.tall), "the starting Home places Convert at 1×2 without Claude Code")
     }
