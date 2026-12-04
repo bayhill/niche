@@ -76,6 +76,8 @@ struct RoundInput: Sendable {
     var freshStarts: [String: Date]
     /// Port → when its server last took a reload from Niche.
     var reloadedAt: [Int: Date]
+    /// Port → the Android packages its project's app may be, for asking a phone whether that app runs.
+    var androidPackages: [Int: [String]]
 }
 
 /// One round's reading, parsed.
@@ -124,7 +126,7 @@ extension PhonesModule {
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             legacyMarkers: legacyMarkers, readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
-            reloadedAt: reloadedAt
+            reloadedAt: reloadedAt, androidPackages: androidPackages()
         )
         let round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
 
@@ -145,6 +147,23 @@ extension PhonesModule {
             saveLearned()
         }
         apply(phones: round.phones, macName: round.macName ?? snapshot.macName)
+    }
+
+    /// Port → the Android packages the app its server runs may be: the session's stored one, and any found on an
+    /// Android phone for the same project.
+    func androidPackages() -> [Int: [String]] {
+        let android = Set(snapshot.phones.filter { $0.kind == .android }.map(\.id))
+        var found: [Int: [String]] = [:]
+        for server in snapshot.servers {
+            guard let project = AppProject.of(server, sessions: snapshot.sessions) else { continue }
+            var names = [project.apps.android].compactMap(\.self)
+            if let name = project.name {
+                names += appIDs.filter { $0.key.project == name && android.contains($0.key.phoneID) }.map(\.value)
+            }
+            let valid = Set(names.filter(PhonesLogic.isAndroidPackage)).sorted()
+            if !valid.isEmpty { found[server.port] = valid }
+        }
+        return found
     }
 
     /// Phone id → the last time its app started afresh by Niche's doing: a Connect or Restart App, or a build that
@@ -246,9 +265,12 @@ extension PhonesModule {
             known: known, freshStarts: input.freshStarts, reloads: input.reloadedAt, now: input.at
         )
         for index in phones.indices {
-            let ports = rules.livePorts(
+            var ports = rules.livePorts(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
+            if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
+                ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
+            }
             let live = PhonesLogic.freshestPort(ports, presence: presence[phones[index].id] ?? [:])
             phones[index].livePort = live
             phones[index].needsReload = live.flatMap { presence[phones[index].id]?[$0]?.needsReload } ?? false
@@ -271,6 +293,23 @@ extension PhonesModule {
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
             presence: presence, phones: phones
         )
+    }
+
+    /// An Android phone's listed ports, less those adb contradicts: the app known not to run (`pidof`, when its
+    /// package is known), or no reverse from the phone to the port's server. Comes in on loopback through adb, so the
+    /// connection table cannot tell.
+    nonisolated static func androidLivePorts(
+        _ ports: [Int], phone: Phone, adb: URL, packages: [Int: [String]], runner: any CommandRunning
+    ) async -> [Int] {
+        let reverse = await runner.run(adb, arguments: ["-s", phone.id, "reverse", "--list"], timeout: commandTimeout)
+        let reversed = reverse.succeeded ? PhonesLogic.reversedPorts(adbReverseList: reverse.text) : nil
+        let names = Set(ports.flatMap { packages[$0] ?? [] }).sorted()
+        var running: Bool?
+        if !names.isEmpty {
+            let pidof = await runner.run(adb, arguments: ["-s", phone.id, "shell", "pidof"] + names, timeout: commandTimeout)
+            running = PhonesLogic.isRunning(pidof: pidof)
+        }
+        return PhonesLogic.androidLivePorts(ports, reversed: reversed, running: running)
     }
 
     /// The connection facts from their three readings. A connection counts only by the Mac address it came in on, so

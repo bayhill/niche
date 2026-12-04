@@ -204,3 +204,55 @@ struct StaleModuleTests {
         #expect(phone(rig)?.needsReload == false)
     }
 }
+
+@Suite("Phones module: an Android app checked with adb")
+@MainActor
+struct AndroidLiveTests {
+    private let samsung = #"[{"deviceName":"SM-S911B - 14 - API 34","id":"s-1","reactNative":{"logicalDeviceId":"s"}}]"#
+
+    /// The Samsung on USB, listed by 8081, whose server runs in the session's folder with the app's package stored.
+    private func rig() throws -> Rig {
+        let tools = Tools()
+        tools.answer("adb devices -l", Fixtures.adbDevices)
+        tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        tools.answer("adb -s RF8T1 reverse --list", "UsbFfs tcp:8081 tcp:8081\n")
+        tools.answer("adb -s RF8T1 shell pidof", "4321\n")
+        let processes = FakeProcesses(folders: [100: "/w/app-a"], alive: [7367])
+        let rig = try Rig(tools: tools, metro: FakeMetro([8081: samsung]), processes: processes)
+        try rig.write(SessionFile(sessionID: "s1", cwd: "/w/app-a", projectName: "harbour-app", isAppFolder: true, pid: 7367,
+                                  updatedAt: ms(rig.clock.now), apps: SessionFile.Apps(android: "com.example.harbourapp")))
+        return rig
+    }
+
+    private func livePort(_ rig: Rig) async -> Int? {
+        await rig.module.readSessions()
+        await rig.module.refreshDevices()
+        await rig.module.refreshDevices()
+        return rig.module.snapshot.phones.first { $0.id == "RF8T1" }?.livePort
+    }
+
+    @Test func liveWhileTheAppRunsAndItsReverseReachesTheServer() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        #expect(await livePort(rig) == 8081)
+        #expect(rig.tools.lines("adb -s RF8T1 shell pidof com.example.harbourapp").count == 1)
+    }
+
+    @Test func notLiveWithoutTheReverse() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.tools.answer("adb -s RF8T1 reverse --list", "UsbFfs tcp:8081 tcp:8082\n")
+        #expect(await livePort(rig) == nil)
+    }
+
+    @Test func notLiveOnceTheAppHasStopped() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.tools.answer("adb -s RF8T1 shell pidof", CommandResult(status: 1))
+        #expect(await livePort(rig) == nil)
+    }
+
+    @Test func checksThatCannotBeReadLeaveTheListToDecide() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.tools.answer("adb -s RF8T1 reverse --list", CommandResult(status: -1, timedOut: true))
+        rig.tools.answer("adb -s RF8T1 shell pidof", CommandResult(status: 127, stderr: Data("pidof: not found".utf8)))
+        #expect(await livePort(rig) == 8081)
+    }
+}

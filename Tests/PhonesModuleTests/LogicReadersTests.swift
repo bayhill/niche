@@ -1,4 +1,5 @@
 import Foundation
+import NotchCore
 import Testing
 @testable import PhonesModule
 
@@ -94,5 +95,36 @@ struct LogicReadersTests {
         #expect(!PhonesLogic.xcodeIsMissing(status: 0, stderr: "", timedOut: false))
         #expect(!PhonesLogic.xcodeIsMissing(status: 72, stderr: noTool, timedOut: true))
         #expect(!PhonesLogic.xcodeIsMissing(status: 1, stderr: "ERROR: The operation couldn't be completed.", timedOut: false))
+    }
+}
+
+@Suite("Phones logic: what adb says of an Android app")
+struct AndroidCheckTests {
+    @Test func readsTheMacsSideOfEachReverse() {
+        let list = "UsbFfs tcp:8081 tcp:8082\nhost-19 tcp:8083 tcp:8083\n"
+        #expect(PhonesLogic.reversedPorts(adbReverseList: list) == [8082, 8083])
+        #expect(PhonesLogic.reversedPorts(adbReverseList: "").isEmpty)
+    }
+
+    @Test func anAppRunsWhenItHasAPidAndDoesNotOnlyWhenPidofSaysSoPlainly() {
+        func result(_ status: Int32, _ out: String = "", err: String = "", timedOut: Bool = false) -> CommandResult {
+            CommandResult(status: status, stdout: Data(out.utf8), stderr: Data(err.utf8), timedOut: timedOut)
+        }
+        #expect(PhonesLogic.isRunning(pidof: result(0, "12345\n")) == true)
+        #expect(PhonesLogic.isRunning(pidof: result(0, "12345 12399\n")) == true)
+        #expect(PhonesLogic.isRunning(pidof: result(1)) == false)
+        // Not known: a phone without pidof, an adb that drops the status, a slow phone, a device gone.
+        #expect(PhonesLogic.isRunning(pidof: result(127, err: "/system/bin/sh: pidof: not found")) == nil)
+        #expect(PhonesLogic.isRunning(pidof: result(0)) == nil)
+        #expect(PhonesLogic.isRunning(pidof: result(-1, timedOut: true)) == nil)
+        #expect(PhonesLogic.isRunning(pidof: result(1, err: "error: device 'RF8T1' not found")) == nil)
+    }
+
+    @Test func onlyAnAnsweredCheckMakesAnAppNotLive() {
+        #expect(PhonesLogic.androidLivePorts([8081, 8082], reversed: [8082], running: true) == [8082])
+        #expect(PhonesLogic.androidLivePorts([8081], reversed: [], running: nil) == [])
+        #expect(PhonesLogic.androidLivePorts([8081], reversed: nil, running: nil) == [8081])
+        #expect(PhonesLogic.androidLivePorts([8081], reversed: [8081], running: false) == [])
+        #expect(PhonesLogic.androidLivePorts([8081], reversed: nil, running: false) == [])
     }
 }

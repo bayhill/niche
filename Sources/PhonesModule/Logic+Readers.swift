@@ -1,4 +1,5 @@
 import Foundation
+import NotchCore
 
 // Reading what the tools print. Ports of register.tsx's `iosDevices`, `androidDevices`, `usbKinds`, `serverPorts`,
 // `liveTargets`, `androidPackage`, `appBundleId` and `isReleaseCopy`.
@@ -134,6 +135,32 @@ extension PhonesLogic {
               name.count <= 214, !TextPattern.squashName(name).isEmpty
         else { return nil }
         return name
+    }
+
+    /// `adb reverse --list` → the Mac's ports an Android device's own ports are forwarded to (the second `tcp:` of
+    /// each line, "<device> tcp:8081 tcp:8082"): the app servers it can reach.
+    nonisolated static func reversedPorts(adbReverseList list: String) -> Set<Int> {
+        Set(TextPattern.all(#"tcp:[0-9]+\s+tcp:([0-9]+)"#, in: list).compactMap { $0[1].flatMap { Int($0) } })
+    }
+
+    /// `adb shell pidof <package>…` → whether the app runs: a pid printed is yes; exit status 1 with nothing printed
+    /// is no; anything else (a slow device, a phone without pidof, an adb that does not pass the status on) is not
+    /// known.
+    nonisolated static func isRunning(pidof result: CommandResult) -> Bool? {
+        guard !result.timedOut else { return nil }
+        let out = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.status == 0, TextPattern.isWhole(#"[0-9]+( [0-9]+)*"#, out) { return true }
+        if result.status == 1, out.isEmpty, result.stderr.isEmpty { return false }
+        return nil
+    }
+
+    /// Of the ports an Android phone is listed on, those adb does not contradict: none while its app is known not to
+    /// run, and only those the Mac's side of a reverse reaches when the reverses could be read. A check that could not
+    /// be read leaves the list as it is.
+    nonisolated static func androidLivePorts(_ ports: [Int], reversed: Set<Int>?, running: Bool?) -> [Int] {
+        if running == false { return [] }
+        guard let reversed else { return ports }
+        return ports.filter(reversed.contains)
     }
 
     /// `isReleaseCopy`: the first `pkgFlags=[…]` line has no DEBUGGABLE. No such line (not installed) is no release copy.
