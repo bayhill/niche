@@ -177,8 +177,8 @@ enum PhonesCopy {
         static func switchMenu(on phone: String) -> String {
             "Restarts the app on \(phone) with another Claude Code window's code."
         }
-        static func restart(on phone: String) -> String {
-            "Quits and reopens the app on \(phone), for when a reload isn't enough. Unlock it first."
+        static func restart(on phone: String, code: String) -> String {
+            "Quits and reopens the app on \(phone), connected to \(code), so the latest changes show. Unlock it first."
         }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
@@ -202,32 +202,25 @@ enum PhonesCopy {
         }
         /// Stale: the server restarted under the app.
         static func stale(_ code: String, phone: String, via: String) -> String {
-            "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Reload, or restart the app, to see them again. Connected by \(via)."
+            "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Restart the app to see them again. Connected by \(via)."
         }
+        static func reloadAll(_ code: String) -> String { "Reloads the app on every device running \(code)." }
     }
 
     /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
-    static func stale(_ code: String) -> String { "Running \(code) · reload to see changes" }
-    /// A phone row's button that reloads its project on every device.
-    static let reload = "Reload"
+    static func stale(_ code: String) -> String { "Running \(code) · restart to see changes" }
     /// The project's button that reloads every device on its dev server.
     static let reloadAll = "Reload on All Devices"
     /// The same button for a moment after the dev server took it.
     static let reloadSent = "Reload Sent"
     /// A project's line for a moment after its dev server did not answer a reload.
     static let reloadNotSent = "The reload didn't reach the dev server"
-    /// What a reload does, apart from a restart: under it in the More menu, and its help on the tab.
-    static let reloadSubtitle = "Keeps the app open. For when saved changes stop showing."
-    /// Quits and relaunches the app on one phone, on the project it is on.
+    /// A phone row's one button: quits and relaunches the app on that phone, on the project it is on.
     static let restart = "Restart App"
-    /// What a restart does, apart from a reload: under it in the More menu.
-    static let restartSubtitle = "Quits and reopens it on this phone. Unlock it first."
     /// The menu of the other projects a live phone can restart with.
     static let switchTo = "Switch To"
-    /// The header over the other projects, in the More menu and in Switch To.
+    /// The header over the other projects in Switch To.
     static let restartWith = "Restart With Another Project"
-    /// The widget's menu for a live phone's Reload on All Devices, Restart App and the other projects.
-    static let more = "More"
 
     /// The words written for "the phone" said of the device they are about: a tablet is no phone. Said as "tablet",
     /// so the same words serve an Android tablet once one can be told apart. Phones, and devices not known, stay
@@ -358,8 +351,9 @@ struct PhonesCardModel: Sendable, Equatable {
         var isStacked = false
         /// More than the row shows: a tool's own error line, for the pointer and VoiceOver.
         var help: String?
-        /// Restarts the app on the phone, on the server it is live on: "Restart App" on the page, in `more` on a card.
-        /// A dropped Fast Refresh connection never comes back by itself, and the server cannot tell.
+        /// Restarts the app on the phone, on the server it is live on: a live or stale phone's one button, prominent
+        /// while the phone is flagged. A dropped Fast Refresh connection never comes back by itself, and the server
+        /// cannot tell.
         var restart: Button?
         /// How the Mac reaches the phone ("cable", "Wi‑Fi"), beside its name on the page; `nil` for one out of reach.
         var link: String?
@@ -371,22 +365,6 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
-        /// The card's More menu, for a live or stale phone: what the page shows as buttons and Switch To, in one icon.
-        var more: More?
-    }
-
-    /// A live or stale phone's actions on a card: Reload on All Devices and Restart App, each with what sets it apart
-    /// from the other as its `help`, then the other projects it can restart with, a section only when there are any.
-    struct More: Sendable, Equatable {
-        var reload: Button
-        var restart: Button
-        var others: [Button]
-
-        init(phoneID: String, port: Int, others: [Button]) {
-            reload = Button(title: PhonesCopy.reloadAll, action: .reload(port: port), help: PhonesCopy.reloadSubtitle)
-            restart = Button(title: PhonesCopy.restart, action: .show(phoneID: phoneID, port: port), help: PhonesCopy.restartSubtitle)
-            self.others = others
-        }
     }
 
     struct ServerLine: Sendable, Equatable {
@@ -476,9 +454,8 @@ struct PhonesReading {
         servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
     }
 
-    /// The project's Reload on All Devices, while any app is on its server: prominent while a phone on it needs a
-    /// reload, or came back to it on its own (a hint the row never shows); "Reload Sent" for a moment once the server
-    /// took it.
+    /// The project's Reload on All Devices, on the tab, while any app is on its server; "Reload Sent" for a moment once
+    /// the server took it. Never prominent: a flagged phone's own Restart App is.
     func reloadButton(for server: AppServer) -> PhonesCardModel.Button? {
         let onIt = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port }
         guard server.apps > 0 || !onIt.isEmpty else { return nil }
@@ -486,10 +463,7 @@ struct PhonesReading {
         if let record = reloads[server.port], record.outcome == .sent, now.timeIntervalSince(record.at) < PhonesTimers.reloadNote {
             return PhonesCardModel.Button(title: PhonesCopy.reloadSent, action: action, symbol: "checkmark")
         }
-        return PhonesCardModel.Button(
-            title: PhonesCopy.reloadAll, action: action, prominent: onIt.contains { $0.needsReload || $0.cameBack },
-            help: PhonesCopy.reloadSubtitle
-        )
+        return PhonesCardModel.Button(title: PhonesCopy.reloadAll, action: action, help: PhonesCopy.Help.reloadAll(branch(of: server)))
     }
 
     /// Whether the server on `port` just did not answer a reload.
@@ -597,34 +571,27 @@ struct PhonesReading {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
-            // Came back on its own: the row stays as it is, and only Reload stands out beside it.
-            let hint = phone.cameBack && port != 0
-                ? [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.reloadSubtitle)]
-                : []
+            // Came back on its own: the row stays as it is, and only Restart App stands out.
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: "Live from \(code)", buttons: hint,
+                detail: "Live from \(code)", buttons: [],
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
-                restart: port == 0 ? nil : Card.Button(
-                    title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
-                ),
+                restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
-                more: port == 0 ? nil : Card.More(phoneID: phone.id, port: port, others: choices)
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
         case .stale:
-            // Attached again, but Fast Refresh is gone: Reload (every device on the project) or Restart App (this one).
+            // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
             let port = phone.livePort ?? 0
             let code = branch(port: port)
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale(code),
-                buttons: [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.reloadSubtitle)],
+                buttons: [],
                 help: PhonesCopy.Help.stale(code, phone: phone.name, via: via),
-                restart: Card.Button(title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)),
+                restart: restartButton(phone, port: port, code: code, flagged: true),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
-                more: Card.More(phoneID: phone.id, port: port, others: choices)
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
         case .connecting:
             return Card.Row(
@@ -665,6 +632,15 @@ struct PhonesReading {
                 menuTitle: menu ? "Run" : nil, menuHelp: PhonesCopy.Help.runMenu(on: phone.name)
             )
         }
+    }
+
+    /// A live or stale phone's one button: Restart App on the project it is on, prominent while the phone is flagged
+    /// (its server restarted under it, or it came back on its own).
+    func restartButton(_ phone: Phone, port: Int, code: String, flagged: Bool) -> PhonesCardModel.Button {
+        PhonesCardModel.Button(
+            title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), prominent: flagged,
+            help: PhonesCopy.Help.restart(on: phone.name, code: code)
+        )
     }
 
     /// The app-folder sessions that no server serves: a folder a server already runs in, or one under it, shares
@@ -737,13 +713,12 @@ extension PhonesCardModel {
         } else if !reading.servers.isEmpty {
             // By name alone: a port says nothing on a card, and the pointer gives it.
             let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
-            // With one project the line is that project's, and carries its Reload on All Devices; with more, each
-            // has its own line on the tab.
+            // Reload on All Devices is the tab's: on a card each phone has its own Restart App. A reload sent from the
+            // tab that did not reach the one project's server says so here too.
             let lone = reading.servers.count == 1 ? reading.servers.first : nil
             let failed = lone.map { reading.reloadFailed(port: $0.port) } ?? false
             self.servers = ServerLine(
                 text: failed ? PhonesCopy.reloadNotSent : "Ready to run: \(list)", tone: failed ? .problem : .live,
-                button: lone.flatMap(reading.reloadButton(for:)),
                 help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
             )
         } else {

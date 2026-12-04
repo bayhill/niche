@@ -188,15 +188,15 @@ struct StaleModuleTests {
 
     private var phone: (Rig) -> Phone? { { $0.module.snapshot.phones.first { $0.id == udid } } }
 
-    @Test func theRowSaysReloadOnceTheServerRestartsAndAReloadSettlesIt() async throws {
+    @Test func theRowSaysRestartOnceTheServerRestartsAndAReloadSettlesIt() async throws {
         let rig = try rig(); defer { rig.cleanUp() }
         await rig.module.refreshDevices()
         #expect(phone(rig)?.needsReload == false)
         await restartServer(rig)
         #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == true)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.mark == .dot(.problem, pulsing: false) && row.buttons.map(\.action) == [.reload(port: 8081)])
-        #expect(row.restart?.action == .show(phoneID: udid, port: 8081))
+        #expect(row.mark == .dot(.problem, pulsing: false) && row.buttons.isEmpty)
+        #expect(row.restart?.action == .show(phoneID: udid, port: 8081) && row.restart?.prominent == true)
 
         await rig.module.reloadServer(8081)
         #expect(phone(rig)?.needsReload == false)
@@ -220,7 +220,7 @@ struct StaleModuleTests {
         #expect(phone(rig)?.livePort == 8082)
     }
 
-    @Test func anAppThatCameBackOnItsOwnKeepsItsRowAndOnlyReloadStandsOut() async throws {
+    @Test func anAppThatCameBackOnItsOwnKeepsItsRowAndOnlyRestartStandsOut() async throws {
         let rig = try rig(); defer { rig.cleanUp() }
         await rig.module.refreshDevices()
         let before = try #require(rig.module.card.rows.first)
@@ -232,14 +232,14 @@ struct StaleModuleTests {
         await rig.module.refreshDevices()
         #expect(phone(rig)?.cameBack == true && phone(rig)?.needsReload == false)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.mark == before.mark && row.detail == before.detail && row.restart == before.restart)
-        #expect(row.buttons.map(\.action) == [.reload(port: 8081)] && row.buttons.allSatisfy(\.prominent))
-        #expect(rig.module.page.servers.first?.reload?.prominent == true)
+        #expect(row.mark == before.mark && row.detail == before.detail && row.buttons.isEmpty)
+        #expect(row.restart?.action == before.restart?.action && row.restart?.prominent == true && before.restart?.prominent == false)
+        // The tab's Reload on All Devices never stands out beside it.
+        #expect(rig.module.page.servers.first?.reload?.prominent == false)
         // A reload the server took puts it right.
         await rig.module.reloadServer(8081)
         #expect(phone(rig)?.cameBack == false)
-        rig.clock.advance(PhonesTimers.reloadNote)
-        #expect(rig.module.page.servers.first?.reload?.prominent == false)
+        #expect(rig.module.card.rows.first?.restart?.prominent == false)
     }
 
     @Test func aReloadTheServerDidNotTakeSettlesNothing() async throws {

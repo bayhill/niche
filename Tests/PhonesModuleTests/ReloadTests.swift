@@ -39,13 +39,10 @@ struct ReloadTests {
         // A phone the readings put on it counts even before the server's count does.
         let live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
         #expect(page(apps: 0, phones: [live]).servers[0].reload?.action == .reload(port: 8081))
-        // The card's one line carries it only while that line is one project's.
+        // The tab's alone: on a card each phone has its own Restart App.
         let one = PhonesCardModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], starts: [:], dismissed: [],
                                   now: now, rules: .standard)
-        #expect(one.servers?.button?.action == .reload(port: 8081))
-        let two = PhonesCardModel(snapshot: Snapshot(servers: servers() + [AppServer(port: 8082, pid: 2, apps: 1)], checkedAt: now),
-                                  connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(two.servers?.button == nil)
+        #expect(one.servers != nil && one.servers?.button == nil)
     }
 
     @Test func aPhoneThatNeedsAReloadIsNotCountedLiveOnItsProjectsLine() {
@@ -56,7 +53,7 @@ struct ReloadTests {
                             dismissed: [], now: now, rules: .standard).servers[0]
         }
         #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
-        #expect(server([stale]).reload?.prominent == true)
+        #expect(server([stale]).reload?.prominent == false)
         #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))
     }
 

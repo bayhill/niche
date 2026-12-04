@@ -75,7 +75,7 @@ extension HomeFit {
 }
 
 /// The one-column card: the build in the header, then a phone for each cell of height (two at 1×2, three at 1×3),
-/// each its name with the refresh at the right, its state line, and what it can run under them.
+/// each its name with Switch To as an icon at the right, its state line, and its buttons under them.
 struct PhonesColumnContent: View {
     let card: PhonesCardModel
     var maxRows = 2
@@ -154,8 +154,9 @@ struct PhonesStripContent: View {
     }
 }
 
-/// One phone in a narrow column: the mark, its name and More (or dismiss) at the right; the state line under it; then
-/// the buttons, and the menu of what it can run while it runs nothing.
+/// One phone in a narrow column: the mark, its name, and Switch To as an icon (or dismiss) at the right, as Restart
+/// App and Switch To side by side are wider than the column; the state line under it; then the buttons, Restart App,
+/// or the menu of what it can run while it runs nothing.
 private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
@@ -171,7 +172,7 @@ private struct StackedPhoneRow: View {
                 PhoneMark(mark: row.mark).frame(width: 14).notchHero(.phones, if: isHero)
                 Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Tokens.Spacing.xs)
-                if let more = row.more { MoreMenu(more: more, perform: perform) }
+                if row.restart != nil { SwitchIcon(row: row, perform: perform) }
                 if let dismiss = row.dismiss {
                     GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
                 }
@@ -179,14 +180,18 @@ private struct StackedPhoneRow: View {
             Group {
                 Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: keepsLines)
-                if !row.buttons.isEmpty || row.cardMenu {
+                if !row.buttons.isEmpty || !row.choices.isEmpty || row.restart != nil {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
-                        if row.cardMenu { RunMenu(row: row, perform: perform) }
+                        if let restart = row.restart {
+                            RestartButton(restart: restart, perform: perform)
+                        } else {
+                            RunMenu(row: row, perform: perform)
+                        }
                     }
                     .padding(.top, 2)
                 }
@@ -314,8 +319,9 @@ private struct PhoneRowView: View {
                 .layoutPriority(1)
                 .help(button.help ?? "")
         }
-        if row.cardMenu { RunMenu(row: row, perform: perform).layoutPriority(1) }
-        if let more = row.more { MoreMenu(more: more, perform: perform).layoutPriority(1) }
+        RunMenu(row: row, perform: perform).layoutPriority(1)
+        // At the end, after what switches the phone elsewhere.
+        if let restart = row.restart { RestartButton(restart: restart, perform: perform).layoutPriority(1) }
         if let dismiss = row.dismiss {
             GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
                 .layoutPriority(1)
@@ -475,7 +481,7 @@ struct PhonesPageContent: View {
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
                 if let reload = server.reload {
-                    GlassButton(reload.title, symbol: reload.symbol ?? PhonesCardModel.reloadSymbol, prominence: reload.prominent ? .accent : .standard) {
+                    GlassButton(reload.title, symbol: reload.symbol, prominence: reload.prominent ? .accent : .standard) {
                         perform(reload.action)
                     }
                     .lineLimit(1).fixedSize().layoutPriority(1)
@@ -534,11 +540,8 @@ private struct PagePhoneRow: View {
                             }
                         }
                         RunMenu(row: row, perform: perform)
-                        // At the end, after what switches the phone elsewhere; in words, as the page has the room.
-                        if let restart = row.restart {
-                            GlassButton(restart.title, symbol: PhonesCardModel.restartSymbol) { perform(restart.action) }
-                                .lineLimit(1).fixedSize().help(restart.help ?? "")
-                        }
+                        // At the end, after what switches the phone elsewhere.
+                        if let restart = row.restart { RestartButton(restart: restart, perform: perform) }
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -554,7 +557,7 @@ private struct PagePhoneRow: View {
     private func buttons(_ list: [PhonesCardModel.Button]) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
-                GlassButton(button.title, symbol: button.pageSymbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                     .lineLimit(1)
                     .fixedSize()
                     .help(button.help ?? "")
@@ -622,47 +625,33 @@ private struct RunMenu: View {
     }
 }
 
-extension PhonesCardModel {
-    /// Reload on the tab and in menus: macOS's own "reload".
-    static let reloadSymbol = "arrow.clockwise"
-    static let restartSymbol = "restart"
-}
-
-extension PhonesCardModel.Button {
-    /// The symbol before the title on the tab, which has the room: a Reload's, unless it says it was sent.
-    var pageSymbol: String? {
-        if case .reload = action { return symbol ?? PhonesCardModel.reloadSymbol }
-        return symbol
-    }
-}
-
-extension PhonesCardModel.Row {
-    /// Whether a card shows the row's menu of projects: Run for a phone on none, never Switch To, which `more` holds.
-    var cardMenu: Bool { more == nil && !choices.isEmpty }
-}
-
-/// A live or stale phone's More on a card: Reload on All Devices and Restart App, each with what sets it apart as a
-/// subtitle, then the other projects it can restart with.
-private struct MoreMenu: View {
-    let more: PhonesCardModel.More
+/// A live or stale phone's one button, Restart App, in the accent while the phone is flagged.
+private struct RestartButton: View {
+    let restart: PhonesCardModel.Button
     let perform: (CardAction) -> Void
 
     var body: some View {
-        GlassIconMenuButton("ellipsis.circle", label: PhonesCopy.more, kind: .plain, size: 22, tint: .secondary) {
-            item(more.reload, symbol: PhonesCardModel.reloadSymbol)
-            item(more.restart, symbol: PhonesCardModel.restartSymbol)
-            if !more.others.isEmpty {
-                Section(PhonesCopy.restartWith) {
-                    ForEach(more.others) { other in Button(other.title) { perform(other.action) } }
+        GlassButton(restart.title, symbol: "arrow.clockwise", prominence: restart.prominent ? .accent : .standard) {
+            perform(restart.action)
+        }
+        .lineLimit(1).fixedSize()
+        .help(restart.help ?? "")
+    }
+}
+
+/// Switch To as an icon, for the narrow column: the other projects under their header. Nothing when there are none.
+/// 18 pt, no taller than the name beside it, so two phones with their Restart App still fit a column two cells tall.
+private struct SwitchIcon: View {
+    let row: PhonesCardModel.Row
+    let perform: (CardAction) -> Void
+
+    var body: some View {
+        if let title = row.menuTitle, !row.choices.isEmpty {
+            GlassIconMenuButton("ellipsis.circle", label: title, kind: .plain, size: 18, tint: .secondary) {
+                Section(row.menuHeader ?? title) {
+                    ForEach(row.choices) { choice in Button(choice.title) { perform(choice.action) } }
                 }
             }
-        }
-    }
-
-    private func item(_ button: PhonesCardModel.Button, symbol: String) -> some View {
-        Button { perform(button.action) } label: {
-            Label(button.title, systemImage: symbol)
-            if let subtitle = button.help { Text(subtitle) }
         }
     }
 }

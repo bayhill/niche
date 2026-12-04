@@ -97,41 +97,32 @@ struct PhonesStateSheetTests {
         #expect(both?.link != nil && row(away, [one]) == nil)
     }
 
-    @Test func aLiveOrStalePhonesActionsGoInMoreOnACard() {
+    @Test func aLiveOrStalePhoneHasOneRestartAppThatStandsOutWhileFlagged() {
         let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
-        func row(_ phone: Phone, _ servers: [AppServer]) -> PhonesCardModel.Row? {
+        func row(_ phone: Phone, _ servers: [AppServer] = [one, two]) -> PhonesCardModel.Row? {
             PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], starts: [:],
                             dismissed: [], now: now, rules: .standard).rows.first
         }
         var live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         live.livePort = 8081
-        // Reload reaches every device on the project; Restart App, this phone; the others restart it with theirs.
-        let more = row(live, [one, two])?.more
-        #expect(more?.reload.action == .reload(port: 8081) && more?.restart.action == .show(phoneID: "P1", port: 8081))
-        #expect(more?.others.map(\.action) == [.show(phoneID: "P1", port: 8082)])
-        // With no other project, no section for one.
-        #expect(row(live, [one])?.more?.others.isEmpty == true)
-        // Switch To is in More on a card, and stays a menu of its own, under its header, on the page.
-        #expect(row(live, [one, two])?.cardMenu == false && row(live, [one, two])?.menuHeader != nil)
+        // Restart App on the project it is on, and no other button: Reload on All Devices is the tab's project line's.
+        #expect(row(live)?.restart?.action == .show(phoneID: "P1", port: 8081) && row(live)?.restart?.prominent == false)
+        #expect(row(live)?.buttons.isEmpty == true)
+        // Switch To keeps the other projects, under the header that says choosing one restarts the app.
+        #expect(row(live)?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && row(live)?.menuHeader != nil)
+        #expect(row(live, [one])?.choices.isEmpty == true)
+        // Flagged: the server restarted under it, or it came back on its own. Restart App stands out, alone.
         var stale = live
         stale.needsReload = true
-        #expect(row(stale, [one, two])?.more?.restart.action == .show(phoneID: "P1", port: 8081))
-        #expect(row(stale, [one, two])?.buttons.map(\.action) == [.reload(port: 8081)])
-        // A phone on none keeps its Run menu on a card, with no header and nothing in More.
-        let off = row(Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable), [one, two])
-        #expect(off?.more == nil && off?.cardMenu == true && off?.menuHeader == nil)
-        var waiting = live
-        waiting.needsApproval = true
-        #expect(row(waiting, [one, two])?.more == nil)
-    }
-
-    @Test func onlyAReloadTakesTheReloadSymbolOnThePage() {
-        let reload = PhonesCardModel.Button(title: PhonesCopy.reload, action: .reload(port: 8081))
-        #expect(reload.pageSymbol == PhonesCardModel.reloadSymbol)
-        var sent = reload
-        sent.symbol = "checkmark"
-        #expect(sent.pageSymbol == "checkmark")
-        #expect(PhonesCardModel.Button(title: "Run develop", action: .show(phoneID: "P1", port: 8081)).pageSymbol == nil)
+        var back = live
+        back.cameBack = true
+        for flagged in [stale, back] {
+            #expect(row(flagged)?.restart?.prominent == true && row(flagged)?.buttons.isEmpty == true)
+            #expect(row(flagged)?.restart?.action == .show(phoneID: "P1", port: 8081))
+        }
+        // A phone on none runs a project rather than restarting: no Restart App, and no header over its Run menu.
+        let off = row(Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable))
+        #expect(off?.restart == nil && off?.menuHeader == nil && off?.choices.count == 2)
     }
 
     @Test func aLoneRowGetsTheLinesItsBoxHasRoomFor() {
