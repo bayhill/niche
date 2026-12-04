@@ -71,6 +71,8 @@ nonisolated struct ClipboardPrompt: Equatable, Sendable {
         case resume
         /// Clipboard access was refused: the answer is in System Settings.
         case openSystemSettings
+        /// Clear the page's filter.
+        case showAll
     }
 
     let symbol: String
@@ -95,18 +97,22 @@ nonisolated struct ClipboardPrompt: Equatable, Sendable {
                 .openSystemSettings
             )
         case .monitoring where isEmpty:
-            (symbol, title, message, action) = (
-                "doc.on.clipboard", "Copy text or an image", "What you copy appears here and stays in memory only.", nil
-            )
+            (symbol, title, message, action) = (ClipFilter.all.symbol, ClipFilter.all.emptyTitle, ClipFilter.all.emptyMessage, nil)
         case .monitoring:
             return nil
         }
+    }
+
+    /// The page filtered to a kind the history holds none of, though it holds others.
+    init(emptyFilter filter: ClipFilter) {
+        (symbol, title, message, action) = (filter.symbol, filter.emptyTitle, filter.emptyMessage, .showAll)
     }
 
     var actionTitle: String? {
         switch action {
         case .resume: "Resume"
         case .openSystemSettings: "Open System Settings"
+        case .showAll: "Show All Clips"
         case nil: nil
         }
     }
@@ -121,6 +127,7 @@ extension ClipboardPrompt {
                     switch action {
                     case .resume: module.resume()
                     case .openSystemSettings: module.openSettings()
+                    case .showAll: module.filter = .all
                     }
                 }
             }

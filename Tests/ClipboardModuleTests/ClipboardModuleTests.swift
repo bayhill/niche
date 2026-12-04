@@ -537,6 +537,41 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
     }
 }
 
+/// The page's filter by kind: in memory, one kind or all, and gone when Clipboard is turned off.
+@MainActor @Suite struct ClipFilterTests {
+    @Test func eachFilterKeepsItsKindInOrder() {
+        let now = Date()
+        let entries = ["plain words", "https://apple.com", "#409EFF", "more words"].map {
+            ClipboardEntry(content: .text($0), copiedAt: now)
+        } + [ClipboardEntry(content: .image(png, type: "public.png"), copiedAt: now)]
+        let previews = { (filter: ClipFilter) in filter.apply(entries).map { $0.isImage ? "image" : $0.preview } }
+        #expect(previews(.all) == ["plain words", "https://apple.com", "#409EFF", "more words", "image"])
+        #expect(previews(.text) == ["plain words", "more words"])
+        #expect(previews(.links) == ["https://apple.com"])
+        #expect(previews(.colours) == ["#409EFF"])
+        #expect(previews(.images) == ["image"])
+        // Every clip is in exactly one kind.
+        for entry in entries {
+            #expect(ClipFilter.allCases.filter { $0 != .all && $0.matches(entry.kind) }.count == 1)
+        }
+    }
+
+    /// A filter that matches nothing offers the way back.
+    @Test func anEmptyFilterOffersAllClips() {
+        for filter in ClipFilter.allCases where filter != .all {
+            #expect(ClipboardPrompt(emptyFilter: filter).action == .showAll)
+        }
+    }
+
+    @Test func turningOffForgetsTheFilter() async throws {
+        let h = try Harness(); defer { h.finish() }
+        await h.startMonitoring()
+        h.module.filter = .links
+        h.module.stop()
+        #expect(h.module.filter == .all)
+    }
+}
+
 @Suite struct ClipKindTests {
     @Test(arguments: [
         ("#409EFF", "#409EFF"), ("#409eff", "#409EFF"), ("  #fff\n", "#FFFFFF"), ("#0a3", "#00AA33"),

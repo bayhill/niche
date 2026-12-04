@@ -72,6 +72,8 @@ public final class ClipboardModule: NotchModule {
     /// The entry that was just copied back, for a brief confirmation.
     public private(set) var confirmedID: ClipboardEntry.ID?
     public var entries: [ClipboardEntry] { history.entries }
+    /// The kind the page shows, `.all` by default. In memory only; turning Clipboard off resets it.
+    public var filter: ClipFilter = .all
     /// The most entries kept (the "history size").
     public var capacity: Int { history.limits.maxEntries }
     /// True when a converter is available (the Convert module is enabled).
@@ -171,6 +173,7 @@ public final class ClipboardModule: NotchModule {
         stopPolling()
         confirmTask?.cancel(); confirmTask = nil
         confirmedID = nil
+        filter = .all
         guard !isFixture else { return }
         history.clear()
         thumbnails.removeAll()

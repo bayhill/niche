@@ -24,7 +24,8 @@ nonisolated struct ClipboardCardFit: Equatable, Sendable {
 }
 
 /// The Clipboard page: a header and one row of clip cards, newest first. As many whole cards as the width holds
-/// (four on the page, three in a 2×2 box); older clips scroll in from the right.
+/// (four on the page, three in a 2×2 box); older clips scroll in from the right. The header's menu filters the row to
+/// one kind and clears the history; the count then reads "2 of 9".
 struct ClipboardPage: View {
     let module: ClipboardModule
     /// `false` lays the row out without a scroll view; only for off-screen snapshots, which cannot draw one.
@@ -32,19 +33,22 @@ struct ClipboardPage: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        let entries = module.entries
+        let all = module.entries
+        let entries = module.filter.apply(all)
         let fit = ClipboardCardFit(size)
-        let showsList = module.status == .monitoring && !entries.isEmpty
+        // Keyed to the whole history, so a filter that matches nothing keeps the menu that set it.
+        let showsList = module.status == .monitoring && !all.isEmpty
+        let count = module.filter == .all ? "\(all.count)" : "\(entries.count) of \(all.count)"
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            SectionHeader("Clipboard", symbol: "doc.on.clipboard", count: showsList ? "\(entries.count)" : nil) {
-                if showsList {
-                    GlassIconButton("trash", label: "Clear History", kind: .plain, size: 20) { module.clear() }
-                        .transition(.opacity)
-                }
+            SectionHeader("Clipboard", symbol: "doc.on.clipboard", count: showsList ? count : nil) {
+                if showsList { ClipboardMenu(module: module).transition(.opacity) }
             }
 
             ZStack {
-                if let prompt = ClipboardPrompt(status: module.status, isEmpty: entries.isEmpty) {
+                if let prompt = ClipboardPrompt(status: module.status, isEmpty: all.isEmpty) {
+                    prompt.view(module).id(prompt.title).transition(.opacity)
+                } else if entries.isEmpty {
+                    let prompt = ClipboardPrompt(emptyFilter: module.filter)
                     prompt.view(module).id(prompt.title).transition(.opacity)
                 } else {
                     CardRow(scrolls: scrolls) {
@@ -55,13 +59,45 @@ struct ClipboardPage: View {
                                 .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
                         }
                     }
+                    .id(module.filter)
                     .transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .motion(Motion.morph, value: module.filter)
         .onAppear { module.recheckAccess() }
+    }
+}
+
+/// The header's one button: a native menu that shows one kind of clip or all of them, and clears the history. Filled
+/// while a filter is on. The kit has no icon menu button, so this follows `MenuRow`: a plain button-style `Menu`.
+private struct ClipboardMenu: View {
+    let module: ClipboardModule
+
+    var body: some View {
+        let filtered = module.filter != .all
+        Menu {
+            Picker("Show", selection: Binding(get: { module.filter }, set: { module.filter = $0 })) {
+                ForEach(ClipFilter.allCases, id: \.self) { filter in Text(filter.title).tag(filter) }
+            }
+            .pickerStyle(.inline)
+            Divider()
+            Button("Clear History", role: .destructive) { module.clear() }
+        } label: {
+            Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
+                .font(NotchTextStyle.body.font)
+                .foregroundStyle(filtered ? Tokens.Colors.textPrimary : Tokens.Colors.textSecondary)
+                .frame(width: 20, height: 20)
+                .contentShape(.circle)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.plain)
+        .fixedSize()
+        .help("Filter or clear the history")
+        .accessibilityLabel(filtered ? "Filter: \(module.filter.title)" : "Filter")
     }
 }
 
