@@ -240,7 +240,6 @@ struct RunTime: View {
                     .contentTransition(.numericText())
                     .lineLimit(1)
                     .fixedSize()
-                    .accessibilityLabel("Running for \(Format.countdown(seconds: context.date.timeIntervalSince(since)))")
             }
         } else {
             AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt)

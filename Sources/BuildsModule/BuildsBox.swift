@@ -92,12 +92,12 @@ struct BuildsPrompt: Equatable, Sendable {
         case .noRepositories:
             symbol = "folder.badge.plus"
             title = "Add a repository"
-            message = "CI runs for the branch checked out in each repository show here."
+            message = "CI runs for each repository's checked-out branch show here."
             action = .openNicheSettings
         case .ghMissing:
             symbol = "terminal"
             title = "Install the GitHub CLI"
-            message = "Builds reads runs through it. Copy the Homebrew command and paste it in Terminal."
+            message = "Paste the Homebrew command in Terminal to install it."
             action = .copy(command: GitHubCLI.installCommand)
         case .signedOut:
             symbol = "person.crop.circle.badge.questionmark"
