@@ -75,8 +75,10 @@ private struct RowList: View {
         }
         .motion(Motion.morph, value: rows.map(\.id))
         if scrolls {
+            // To the panel's edges, which cut the rows.
             ScrollView(.vertical, showsIndicators: false) { list }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
         } else {
             Color.clear.overlay(alignment: .top) { list.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
