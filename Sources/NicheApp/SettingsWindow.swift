@@ -95,6 +95,9 @@ private struct ModulePane: View {
                 if let view = module.settingsView() {
                     view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .disabled(!on)
+                } else if !on {
+                    // A feature that is off may not have started, and so has nothing to show yet.
+                    Spacer()
                 } else {
                     ContentUnavailableView(
                         "No settings", systemImage: module.symbol,

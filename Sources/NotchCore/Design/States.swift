@@ -133,11 +133,16 @@ public struct Swatch: View {
 public extension View {
     /// A small label that names an icon button under it while the pointer rests on it, as a toolbar's labels do. For
     /// the band, whose icons carry no text; elsewhere `.help` is enough.
-    func hoverLabel(_ text: String) -> some View { modifier(HoverLabel(text: text)) }
+    /// - Parameter anchor: which edge of the label lines up with the button's: `.trailing` for a button at the
+    ///   panel's trailing edge, so its label stays inside the panel.
+    func hoverLabel(_ text: String, anchor: HorizontalAlignment = .center) -> some View {
+        modifier(HoverLabel(text: text, anchor: anchor))
+    }
 }
 
 private struct HoverLabel: ViewModifier {
     let text: String
+    let anchor: HorizontalAlignment
     @State private var hovering = false
     @State private var shown = false
 
@@ -147,7 +152,7 @@ private struct HoverLabel: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onHover { hovering = $0 }
-            .overlay(alignment: .bottom) {
+            .overlay(alignment: Alignment(horizontal: anchor, vertical: .bottom)) {
                 if shown {
                     Text(text)
                         .font(NotchTextStyle.caption.font)

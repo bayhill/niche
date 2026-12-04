@@ -305,7 +305,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .expand(let target):
             switch state {
             case .drop: resume = (target, resume?.transient ?? true)
-            case .expanded: if !editing { page = target }
+            case .expanded: if !editing && !welcoming { page = target }
             case .closed, .activity, .hover, .nudge: expand(page: target, opening: .request, now: now, &fx)
             }
 

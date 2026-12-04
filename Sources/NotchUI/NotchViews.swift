@@ -542,7 +542,9 @@ private struct BandView: View {
                     }
                     .motionAppear(pages.count + 1)
                 }
-                BandButton(symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection) {
+                BandButton(
+                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection, labelAnchor: .trailing
+                ) {
                     model.onOpenSettings()
                 }
                 .motionAppear(pages.count + 1)
@@ -567,6 +569,8 @@ private struct BandButton: View {
     let label: String
     let selected: Bool
     let selection: Namespace.ID
+    /// Where the hover label lines up: the last button on the trailing side keeps its label inside the panel.
+    var labelAnchor: HorizontalAlignment = .center
     let action: () -> Void
 
     var body: some View {
@@ -579,7 +583,7 @@ private struct BandButton: View {
                         .matchedGeometryEffect(id: "band.selection", in: selection)
                 }
             }
-            .hoverLabel(label)
+            .hoverLabel(label, anchor: labelAnchor)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }

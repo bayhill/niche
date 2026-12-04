@@ -148,6 +148,7 @@ struct EditingStateTests {
         m.send(.hotkey, now: at(10))
         m.send(.dragNear, now: at(10))
         m.send(.selectPage("shelf"), now: at(10))
+        m.send(.expand(page: "shelf"), now: at(10))
         m.send(.beginEditing, now: at(10))
         #expect(m.state == .expanded && m.page == nil && m.welcoming && !m.editing)
 
