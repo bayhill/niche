@@ -568,7 +568,7 @@ private struct AddWidgetMenu: View {
     let model: NotchViewModel
 
     var body: some View {
-        Menu {
+        GlassIconMenuButton("plus", label: Self.title, size: BandLayout.iconSize, tooltip: false) {
             let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
             let choices = PanelContent.addChoices(model.modules, to: current)
             if choices.isEmpty {
@@ -589,21 +589,7 @@ private struct AddWidgetMenu: View {
                     if PanelContent.homeIsFull(choices) { Text("Home is full. Remove a widget to add another.") }
                 }
             }
-        } label: {
-            // The kit's glass icon button, as a menu: the same circle and symbol weight as `GlassIconButton`.
-            Label(Self.title, systemImage: "plus")
-                .labelStyle(.iconOnly)
-                .font(.system(size: BandLayout.iconSize * 0.44, weight: .semibold))
-                .foregroundStyle(Tokens.Colors.textPrimary)
-                .frame(width: BandLayout.iconSize - 6, height: BandLayout.iconSize - 6)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.glass)
-        .buttonBorderShape(.circle)
-        .controlSize(.small)
-        .fixedSize()
-        .accessibilityLabel(Self.title)
         // The band names its icons with a label under them, not a tooltip (`hoverLabel`).
         .hoverLabel(Self.title)
     }

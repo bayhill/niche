@@ -19,26 +19,47 @@ public struct PlainIconButtonStyle: ButtonStyle {
     private let tint: TintRole
     public init(size: CGFloat = 24, tint: TintRole = .secondary) { self.size = size; self.tint = tint }
 
-    public func makeBody(configuration: Configuration) -> some View { PlainIconLabel(configuration: configuration, size: size, tint: tint) }
+    public func makeBody(configuration: Configuration) -> some View {
+        PlainIconFace(label: configuration.label, size: size, tint: tint, pressed: configuration.isPressed)
+    }
+}
 
-    private struct PlainIconLabel: View {
-        let configuration: Configuration
-        let size: CGFloat
-        let tint: TintRole
-        @State private var hovering = false
-        var body: some View {
-            configuration.label
-                .labelStyle(.iconOnly)
-                .font(.system(size: size * 0.5, weight: .medium))
-                .foregroundStyle(hovering ? Tokens.Colors.textPrimary : tint.color)
-                .frame(width: size, height: size)
-                .background(hovering ? Tokens.Colors.cardFillHover : .clear, in: .circle)
-                .scaleEffect(configuration.isPressed ? 0.88 : 1)
-                .motion(Motion.press, value: configuration.isPressed)
-                .motion(Motion.quick, value: hovering)
-                .onHover { hovering = $0 }
-                .contentShape(.circle)
-        }
+/// The plain icon's look: the symbol in its tint, brightening over a hover fill under the pointer.
+private struct PlainIconFace<Content: View>: View {
+    let label: Content
+    let size: CGFloat
+    let tint: TintRole
+    var pressed = false
+    @State private var hovering = false
+
+    var body: some View {
+        label
+            .labelStyle(.iconOnly)
+            .font(.system(size: size * 0.5, weight: .medium))
+            .foregroundStyle(hovering ? Tokens.Colors.textPrimary : tint.color)
+            .frame(width: size, height: size)
+            .background(hovering ? Tokens.Colors.cardFillHover : .clear, in: .circle)
+            .scaleEffect(pressed ? 0.88 : 1)
+            .motion(Motion.press, value: pressed)
+            .motion(Motion.quick, value: hovering)
+            .onHover { hovering = $0 }
+            .contentShape(.circle)
+    }
+}
+
+/// The glass icon's label: the symbol in its tint, inside the system's small glass circle.
+private struct GlassIconFace: View {
+    let symbol: String
+    let label: String
+    let size: CGFloat
+    let tint: TintRole
+
+    var body: some View {
+        Label(label, systemImage: symbol)
+            .labelStyle(.iconOnly)
+            .font(.system(size: size * 0.44, weight: .semibold))
+            .foregroundStyle(tint.color)
+            .frame(width: size - 2 * GlassIconButton.glassInset, height: size - 2 * GlassIconButton.glassInset)
     }
 }
 
@@ -122,13 +143,7 @@ public struct GlassIconButton: View {
         Group {
             switch kind {
             case .glass:
-                Button(action: action) {
-                    Label(label, systemImage: symbol)
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: size * 0.44, weight: .semibold))
-                        .foregroundStyle(tint.color)
-                        .frame(width: size - 2 * Self.glassInset, height: size - 2 * Self.glassInset)
-                }
+                Button(action: action) { GlassIconFace(symbol: symbol, label: label, size: size, tint: tint) }
                 .buttonStyle(.glass)
                 .buttonBorderShape(.circle)
                 .controlSize(.small)
@@ -138,6 +153,53 @@ public struct GlassIconButton: View {
             }
         }
         .help(label)
+    }
+}
+
+/// A `GlassIconButton` that opens a native menu: one symbol for several actions, such as a filter and Clear History,
+/// or the features to add to Home. The same circle of glass, or the same plain icon, as the button.
+public struct GlassIconMenuButton<Items: View>: View {
+    private let symbol: String
+    private let label: String
+    private let kind: GlassIconButton.Kind
+    private let size: CGFloat
+    private let tint: TintRole
+    private let tooltip: Bool
+    private let items: Items
+
+    /// - Parameters:
+    ///   - label: accessibility label and tooltip: what the menu does, in title case ("Filter or Clear History").
+    ///   - tooltip: `false` where the button is named another way, as the band's icons are by `hoverLabel`.
+    ///   - items: the menu's buttons, sections and pickers.
+    public init(
+        _ symbol: String, label: String, kind: GlassIconButton.Kind = .glass, size: CGFloat = 28, tint: TintRole = .primary,
+        tooltip: Bool = true, @ViewBuilder items: () -> Items
+    ) {
+        self.symbol = symbol; self.label = label; self.kind = kind; self.size = size; self.tint = tint
+        self.tooltip = tooltip; self.items = items()
+    }
+
+    public var body: some View {
+        let menu = Group {
+            switch kind {
+            case .glass:
+                Menu { items } label: { GlassIconFace(symbol: symbol, label: label, size: size, tint: tint) }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .buttonStyle(.glass)
+                    .buttonBorderShape(.circle)
+                    .controlSize(.small)
+            case .plain:
+                // A menu takes the system's button styles only, so the plain look is drawn in its label.
+                Menu { items } label: { PlainIconFace(label: Label(label, systemImage: symbol), size: size, tint: tint) }
+                    .menuStyle(.button)
+                    .menuIndicator(.hidden)
+                    .buttonStyle(.plain)
+            }
+        }
+        .fixedSize()
+        .accessibilityLabel(label)
+        if tooltip { menu.help(label) } else { menu }
     }
 }
 

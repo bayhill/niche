@@ -71,32 +71,24 @@ struct ClipboardPage: View {
 }
 
 /// The header's one button: a native menu that shows one kind of clip or all of them, and clears the history. Filled
-/// while a filter is on. The kit has no icon menu button, so this follows `MenuRow`: a plain button-style `Menu`.
+/// while a filter is on.
 private struct ClipboardMenu: View {
     let module: ClipboardModule
 
     var body: some View {
         let filtered = module.filter != .all
-        Menu {
+        GlassIconMenuButton(
+            filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
+            label: "Filter or Clear History", kind: .plain, size: 20, tint: filtered ? .primary : .secondary
+        ) {
             Picker("Show", selection: Binding(get: { module.filter }, set: { module.filter = $0 })) {
                 ForEach(ClipFilter.allCases, id: \.self) { filter in Text(filter.title).tag(filter) }
             }
             .pickerStyle(.inline)
             Divider()
             Button("Clear History", role: .destructive) { module.clear() }
-        } label: {
-            Image(systemName: filtered ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle")
-                .font(NotchTextStyle.body.font)
-                .foregroundStyle(filtered ? Tokens.Colors.textPrimary : Tokens.Colors.textSecondary)
-                .frame(width: 20, height: 20)
-                .contentShape(.circle)
         }
-        .menuStyle(.button)
-        .menuIndicator(.hidden)
-        .buttonStyle(.plain)
-        .fixedSize()
-        .help("Filter or clear the history")
-        .accessibilityLabel(filtered ? "Filter: \(module.filter.title)" : "Filter")
+        .accessibilityValue(filtered ? module.filter.title : "")
     }
 }
 
