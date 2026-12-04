@@ -147,7 +147,7 @@ struct MeetingRow: View {
     }
 }
 
-/// A column's rows, scrolling when they run over the card.
+/// A column's rows, scrolling when they run over the card, to the card's edges, which cut them.
 private struct MeetingList<Content: View>: View {
     let scrolls: Bool
     @ViewBuilder let content: Content
@@ -158,6 +158,7 @@ private struct MeetingList<Content: View>: View {
         if scrolls {
             ScrollView(.vertical, showsIndicators: false) { stack }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges()
         } else {
             Color.clear.overlay(alignment: .topLeading) { stack.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
