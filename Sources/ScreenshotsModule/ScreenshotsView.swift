@@ -16,15 +16,14 @@ nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
     /// Whether the tiles show the file size: all of them or none, so a strip never mixes footers.
     var showsFileSize: Bool { width >= Self.fileSizeWidth }
 
-    /// On the main actor, as `CardRow`'s margin is.
-    @MainActor init(width available: CGFloat) {
+    init(width available: CGFloat) {
         let room = available - 2 * CardRow<EmptyView>.margin, gap = Tokens.Spacing.s
         count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
         width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
     }
 
     /// The fit for a Home box of `size`, or the page with `nil`.
-    @MainActor init(_ size: HomeSize?) {
+    init(_ size: HomeSize?) {
         self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
     }
 }

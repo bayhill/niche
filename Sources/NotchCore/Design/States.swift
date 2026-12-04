@@ -94,8 +94,9 @@ public struct AgeText: View {
 /// One row of cards that scrolls sideways, settling on a card, when it overflows. `scrolls: false` lays the row out
 /// clipped instead, for off-screen snapshots, which draw no scroll view.
 public struct CardRow<Content: View>: View {
-    /// Room at either end of a scrolling row, so the first and last cards' outlines are not cut by its bounds.
-    public static var margin: CGFloat { 1 }
+    /// Room at either end of a scrolling row, so the first and last cards' outlines are not cut by its bounds. A
+    /// constant, so pure fit types can read it off the main actor.
+    public nonisolated static var margin: CGFloat { 1 }
 
     private let scrolls: Bool
     private let content: Content
