@@ -311,6 +311,18 @@ enum ButtonRelease {
     }
 }
 
+extension View {
+    /// Takes exactly the room it is offered and draws the view from its top-left corner, however large the view is.
+    ///
+    /// While a box's corner is dragged its content is laid out at the size a release lands on, which is larger than
+    /// the box until the pointer gets there. A plain `.frame(maxWidth: .infinity, maxHeight: .infinity)` grows to a
+    /// larger child, and the box's own frame then centred the box: past half a cell, as the snap went to the next size,
+    /// the box jumped up and left, then slid back as the pointer caught up, so a resize felt like a move.
+    func inBoxFromTopLeading() -> some View {
+        frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
 private struct EditGesture: Equatable {
     enum Kind { case move, resize }
     let id: ModuleID
@@ -472,7 +484,7 @@ private struct EditableBox: View {
             // While its corner is dragged the outline follows the pointer, and the content is laid out at the size a
             // release lands on, from the box's top-left corner, springing to each new size as the snap changes.
             .motion(Motion.morph, value: size)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            .inBoxFromTopLeading()
             .overlay { shape.strokeBorder(lifted ? look.liftRim : Tokens.Colors.cardStroke, lineWidth: 1) }
             .shadow(
                 color: lift == .move ? look.liftShadow : .clear, radius: look.liftShadowRadius, y: look.liftShadowDrop

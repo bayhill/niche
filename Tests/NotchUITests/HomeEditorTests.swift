@@ -90,6 +90,27 @@ struct HomeEditorTests {
         }
     }
 
+    /// A resize keeps the box's top-left corner on its cell: content laid out at the size a release lands on, larger
+    /// than the box until the pointer gets there, neither grows the box nor moves it. It grew the box, which its own
+    /// frame then centred, so the box jumped up and left at each larger snap.
+    @Test func contentLargerThanTheBoxNeitherGrowsNorMovesIt() {
+        var box: CGRect = .null
+        var content: CGRect = .null
+        let host = NSHostingView(rootView: Color.clear
+            .frame(width: 650, height: 184)
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { content = $0 }
+            .inBoxFromTopLeading()
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("page")) } action: { box = $0 }
+            .frame(width: 534, height: 147)
+            .offset(x: 221, y: 0)
+            .frame(width: 1000, height: 400, alignment: .topLeading)
+            .coordinateSpace(.named("page")))
+        host.frame = CGRect(x: 0, y: 0, width: 1000, height: 400)
+        host.layoutSubtreeIfNeeded()
+        #expect(box == CGRect(x: 221, y: 0, width: 534, height: 147))
+        #expect(content.origin == box.origin)
+    }
+
     /// A box is held only while the button is. When the release never reaches the resize (it went to another window,
     /// or SwiftUI dropped the gesture), the box used to stay lifted under a pointer that had let go, and no click in
     /// the panel landed, Done included: arranging looked frozen. Now the box lands where it was shown, and the next
