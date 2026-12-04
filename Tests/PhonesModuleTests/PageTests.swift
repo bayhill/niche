@@ -155,23 +155,3 @@ struct PhonesPageTests {
         #expect(tools.lines("adb -s RF8T1 shell monkey").count == 1)
     }
 }
-
-/// How many phones the page's list shows whole.
-@Suite("Phones page list")
-@MainActor
-struct PhonesPageListTests {
-    @Test func everySlotIsTheTallestRowAndItsGap() {
-        #expect(PhonesPageContent.phonePitch(rowHeights: [44, 70, 44]) == 70 + Tokens.Spacing.s)
-        #expect(PhonesPageContent.phonePitch(rowHeights: []) == nil, "before a row is measured")
-        #expect(PhonesPageContent.phonePitch(rowHeights: [0]) == nil)
-    }
-
-    @Test func theListHoldsWholeSlotsOnly() {
-        let gap = Tokens.Spacing.s
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 2 * 70 + gap, pitch: 70 + gap) == 2, "no gap under the last")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 2 * 70 + gap - 1, pitch: 70 + gap) == 1, "a slot that would be cut is left for scrolling")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 400, pitch: 70 + gap) == 5, "more on a taller tab")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 40, pitch: 70 + gap) == 1, "at least one")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 156, pitch: 0) == 1)
-    }
-}

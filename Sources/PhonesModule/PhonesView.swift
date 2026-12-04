@@ -406,7 +406,7 @@ struct PhonesPageContent: View {
                         Text(count).notchStyle(.caption).lineLimit(1).contentTransition(.numericText())
                     }
                 }
-                phones
+                PageList(scrolls: scrolls) { phones }
             }
             GlassCard {
                 if page.isFirstRun || showsGuide {
@@ -449,38 +449,19 @@ struct PhonesPageContent: View {
     /// state sits in its middle. 120 pt on today's page.
     static func emptyHeight(forPageHeight height: CGFloat) -> CGFloat { max(0, height - 64) }
 
-    /// The height of one phone's slot in the list, and the gap under it, from the rows' own heights: the tallest of
-    /// them, so every row gets the same slot and a list of whole slots never shows a row cut. `nil` until a row has
-    /// been measured.
-    static func phonePitch(rowHeights: [CGFloat]) -> CGFloat? {
-        guard let tallest = rowHeights.max(), tallest > 0 else { return nil }
-        return tallest + Tokens.Spacing.s
-    }
-
-    /// Whole phone slots of `pitch` that fit a list `height` tall, at least one: the list is that many slots tall, less
-    /// the gap under the last, so no phone is cut at its foot. On today's page, about 120 pt, two phones without
-    /// buttons fit, or one where any phone has a button line; more on a taller tab.
-    static func wholePhoneRows(forHeight height: CGFloat, pitch: CGFloat) -> Int {
-        guard pitch > 0 else { return 1 }
-        return max(1, Int(((height + Tokens.Spacing.s) / pitch).rounded(.down)))
-    }
-
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
     @ViewBuilder private var phones: some View {
-        if page.phones.isEmpty {
-            // The empty state keeps the whole column, so it sits in its middle.
-            PageList(scrolls: scrolls) {
-                if let empty = page.emptyTitle {
-                    StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
-                        .frame(maxWidth: .infinity, minHeight: emptyHeight)
-                        .notchHero(.phones, if: !heroIsBuild)
-                        .transition(.opacity)
-                }
-            }
-        } else {
-            PhoneList(rows: page.phones, heroIsFirst: !heroIsBuild && page.emptyTitle == nil, scrolls: scrolls, perform: perform)
+        if let empty = page.emptyTitle {
+            StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
+                .frame(maxWidth: .infinity, minHeight: emptyHeight)
+                .notchHero(.phones, if: !heroIsBuild)
+                .transition(.opacity)
+        }
+        ForEach(Array(page.phones.enumerated()), id: \.element.id) { index, row in
+            PagePhoneRow(row: row, isHero: !heroIsBuild && page.emptyTitle == nil && index == 0, perform: perform)
+                .motionAppear(min(index, 6))
         }
     }
 
@@ -525,59 +506,6 @@ struct PhonesPageContent: View {
         if let note = page.pluginNote {
             Text(note).notchStyle(.caption).fixedSize(horizontal: false, vertical: true)
         }
-    }
-}
-
-/// The phones on the page: every phone in a slot of the same height, the tallest row's, and the list as tall as the
-/// whole slots that fit, scrolling past them. Scrolling settles on a slot, so at rest no phone is cut at the top or the
-/// foot of the list, whatever the tab's or the widget's height.
-private struct PhoneList: View {
-    let rows: [PhonesCardModel.Row]
-    let heroIsFirst: Bool
-    let scrolls: Bool
-    let perform: (CardAction) -> Void
-    /// Each row's own height, by its id, measured before it is put in its slot.
-    @State private var heights: [String: CGFloat] = [:]
-
-    var body: some View {
-        let pitch = PhonesPageContent.phonePitch(rowHeights: rows.compactMap { heights[$0.id] })
-        let stack = VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                PagePhoneRow(row: row, isHero: heroIsFirst && index == 0, perform: perform)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[row.id] = $0 }
-                    .frame(height: pitch.map { $0 - Tokens.Spacing.s }, alignment: .top)
-                    .motionAppear(min(index, 6))
-            }
-        }
-        if scrolls {
-            GeometryReader { proxy in
-                // A row taller than the whole list is cut rather than pushing out of the card.
-                let height = pitch.map { pitch in
-                    let fit = PhonesPageContent.wholePhoneRows(forHeight: proxy.size.height, pitch: pitch)
-                    return min(CGFloat(fit) * pitch - Tokens.Spacing.s, proxy.size.height)
-                }
-                ScrollView(.vertical) {
-                    // On the stack itself, so each row is a place to settle, not the list as a whole.
-                    list(stack.scrollTargetLayout())
-                }
-                .scrollIndicators(.never)
-                .scrollTargetBehavior(.viewAligned)
-                .scrollEdgeEffectStyle(.soft, for: .vertical)
-                .rowBleed()
-                .frame(height: height, alignment: .top)
-            }
-        } else {
-            Color.clear.overlay(alignment: .topLeading) { list(stack).fixedSize(horizontal: false, vertical: true).rowBleed() }.clipped()
-        }
-    }
-}
-
-extension PhoneList {
-    /// Room at the sides for the buttons' glass, given back by the bleed around the list, so the rows still line up
-    /// with the header. A scroll view clips to its bounds: it is the list that bleeds, not each row.
-    fileprivate func list(_ stack: some View) -> some View {
-        stack.padding(.horizontal, RowButtonStyle.inset).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -651,7 +579,8 @@ private struct PagePhoneRow: View {
     }
 }
 
-/// A column's rows, scrolling when they run over the card.
+/// A column's rows, scrolling when they run over the card. The scroll view runs to the card's edges, so the rows are
+/// cut by the card, as a list is by its window, rather than short of it.
 private struct PageList<Content: View>: View {
     let scrolls: Bool
     @ViewBuilder let content: Content
@@ -662,6 +591,7 @@ private struct PageList<Content: View>: View {
         if scrolls {
             ScrollView(.vertical, showsIndicators: false) { stack }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToCardEdges()
         } else {
             Color.clear.overlay(alignment: .topLeading) { stack.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
