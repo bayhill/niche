@@ -5,22 +5,28 @@ the originals, using the last-used settings. Around that it keeps a few glanceab
 Glass.
 
 - **Convert** — PNG, JPEG, HEIC and more to WebP (libwebp), with quality, lossless, max-edge and metadata options.
-  Originals are never modified and existing files are never overwritten.
-- **Shelf** — hold file references in the notch and drag them out later.
-- **Clipboard** — recent text, links, images and colours. Off until turned on in Settings; kept in memory only.
+  Originals are never modified and existing files are never overwritten. Convert Again, in a finished file's menu,
+  converts it once more with the current options.
+- **Shelf** — hold file references in the notch and drag them out later. Space shows the item under the pointer in
+  Quick Look; its menu reveals, copies or removes it.
+- **Clipboard** — recent text, links, images and colours. Filter by kind from the header's menu, and pin a clip to
+  keep it first while Niche runs. Off until turned on in Settings; kept in memory only.
 - **Now Playing** — title, artist, artwork and transport, also beside the closed notch.
 - **Calendar** — the next meeting, from the calendars macOS knows about, with a Join button for Teams, Meet, Zoom and Webex links.
   Five minutes before a meeting the notch grows and says so, until it is answered (the lead time is a setting, as is off).
   For a call the reminder comes two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
-- **Claude Code sessions** — which sessions are running and which one is waiting. Read from Claude Code's own
-  session files; alerts beside the notch are a separate opt-in.
+  Copy Link, in a meeting's menu, copies its call link.
+- **Claude Code sessions** — which sessions are running and which one is waiting; the header counts those waiting
+  for you. Read from Claude Code's own session files; alerts beside the notch are a separate opt-in.
 - **Screenshots** — the last day's screenshots as they are taken: drag one out, convert it to WebP or put it on the
-  Shelf. Off until turned on in Settings; read from the folder macOS saves them in, never moved or deleted.
+  Shelf. Copy Text copies the words in a screenshot, read on this Mac. Off until turned on in Settings; read from
+  the folder macOS saves them in, never moved or deleted.
 - **Colour** — pick any pixel on screen and copy it as hex, rgb, oklch or Display P3, with a contrast check between two picks.
+  A swatch's menu copies it in any of them, whichever one a click copies.
 - **Dev servers** — the local servers listening on this Mac: open one in the browser, copy its address or stop it.
-  Off until turned on in Settings.
+  Show QR Code, in a server's menu, opens it on a phone on the same network. Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
-  GitHub CLI that is already signed in. Off until turned on in Settings.
+  GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
@@ -74,7 +80,18 @@ with the name above. The app is signed with the hardened runtime either way.
   feature can go on Home as a widget, at a small size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
   Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
-- **Test devices** has a tab of its own, and can also go on Home, as a narrow column (1×2), a strip (2×1), a compact card (2×2) or its whole page (3×2). Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
+- **Widget sizes** are columns × rows. A bigger widget shows more of the same, and at 3×2, the size of a tab,
+  several show their whole page. 1×3 needs a third row on Home.
+
+  | Feature | Sizes |
+  |---|---|
+  | Calendar | 1×1, 2×1, 3×1, 1×2, 2×2, 3×2 |
+  | Now Playing, Colour, Screenshots | 1×1, 2×1, 1×2, 2×2, 3×2 |
+  | Shelf, Clipboard, Claude, Dev servers, Builds | 1×1, 2×1, 1×2, 1×3, 2×2, 3×2 |
+  | Convert | 1×1, 1×2, 2×2, 3×2 |
+  | Test devices | 2×1, 1×2, 2×2, 3×2 |
+
+- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and Start one appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
