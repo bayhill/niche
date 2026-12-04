@@ -149,6 +149,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var nextBatchID = 0
+    /// What each row was converted from, by row id, for Convert Again; pruned with the rows.
+    @ObservationIgnored private var sources: [UUID: ConversionSource] = [:]
     @ObservationIgnored private lazy var detachedSettings = SettingsStore.ephemeral()
 
     /// - Parameters:
@@ -242,6 +244,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
         expiryTask?.cancel()
         expiryTask = nil
         rows.removeAll(where: \.isActive)
+        pruneSources()
         batch = nil
         liveActivity = nil
         context = nil
@@ -296,6 +299,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
             case .imageData(let data, let name): ConversionJob(source: .data(data, name: name), fallbackDirectory: fallback)
             }
         }
+        for (job, source) in zip(jobs, sources) { self.sources[job.id] = source }
         enqueue(jobs)
         let stream = runner.submit(jobs, options: options)
         let token = UUID()
@@ -341,6 +345,12 @@ public final class ConvertModule: NotchModule, ImageConverting {
         let current = rows.filter { $0.batch == batchID }
         let older = rows.filter { $0.batch != batchID }.prefix(Self.pageLimit)
         rows = current + older
+        pruneSources()
+    }
+
+    private func pruneSources() {
+        let kept = Set(rows.map(\.id))
+        sources = sources.filter { kept.contains($0.key) }
     }
 
     func handle(_ event: ConversionEvent) {
@@ -457,6 +467,20 @@ public final class ConvertModule: NotchModule, ImageConverting {
     func open(_ row: ConvertRow) {
         guard let url = row.output else { return }
         reveal(url)
+    }
+
+    /// Whether a finished row can be converted again: its source is known and, for a file, still on disk.
+    public func canConvertAgain(_ row: ConvertRow) -> Bool {
+        guard row.output != nil, let source = sources[row.id] else { return false }
+        if case .file(let url) = source { return fileExists(url) }
+        return true
+    }
+
+    /// Converts a finished row's source again with the current options, as a new drop would. The first output
+    /// stays; the new one is named beside it (`name-1.webp`).
+    public func convertAgain(_ row: ConvertRow) {
+        guard canConvertAgain(row), let source = sources[row.id] else { return }
+        convert([source])
     }
 
     @concurrent

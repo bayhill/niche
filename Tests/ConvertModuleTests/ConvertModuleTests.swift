@@ -171,6 +171,55 @@ extension ImageSource {
         #expect(m.headerTrailing == "WebP")
     }
 
+    @Test func convertAgainResubmitsAFinishedRowsSourceWithTheCurrentOptions() async throws {
+        let r = try await rig(); defer { r.env.cleanUp() }
+        let m = r.module
+        let photo = URL(fileURLWithPath: "/tmp/photo.png")
+        let clip = ConversionSource.imageData(Data([1, 2, 3]), name: "pasted.png")
+        m.convert([.file(photo), clip])
+        let sub = try #require(r.runner.submissions.first)
+        #expect(m.rows.allSatisfy { !m.canConvertAgain($0) }, "not before it has finished")
+        sub.events.yield(.succeeded(sub.jobs[0], result(sub.jobs[0], input: 10, output: 5)))
+        sub.events.yield(.failed(sub.jobs[1], .decodeFailed))
+        await eventually { m.batch?.isRunning == false }
+        let done = try #require(m.rows.first { $0.name == "photo.png" })
+        #expect(m.canConvertAgain(done))
+        #expect(!m.canConvertAgain(try #require(m.rows.first { $0.name == "pasted.png" })), "a failure has no result")
+
+        m.setQuality(40)
+        m.convertAgain(done)
+        let again = try #require(r.runner.submissions.last)
+        #expect(r.runner.submissions.count == 2)
+        #expect(again.jobs.map(\.source.fileURLForTests) == [photo])
+        #expect(again.options.quality == 40)
+
+        r.disk.missing = ["photo.png"]
+        #expect(!m.canConvertAgain(done), "not once the original is gone")
+        m.convertAgain(done)
+        #expect(r.runner.submissions.count == 2)
+    }
+
+    @Test func convertAgainKeepsDroppedImageDataAndForgetsTrimmedRows() async throws {
+        let r = try await rig(); defer { r.env.cleanUp() }
+        let m = r.module
+        m.convert([.imageData(Data([1]), name: "first.png")])
+        let first = try #require(r.runner.submissions.first)
+        first.events.yield(.succeeded(first.jobs[0], result(first.jobs[0], input: 10, output: 5)))
+        await eventually { m.batch?.isRunning == false }
+        let row = try #require(m.rows.first)
+        #expect(m.canConvertAgain(row))
+
+        // Enough newer drops push the first out of the history; its source goes with it.
+        for i in 0...ConvertModule.pageLimit {
+            m.convert([.file(URL(fileURLWithPath: "/tmp/\(i).png"))])
+            let sub = try #require(r.runner.submissions.last)
+            sub.events.yield(.succeeded(sub.jobs[0], result(sub.jobs[0], input: 10, output: 5)))
+            await eventually { m.batch?.isRunning == false }
+        }
+        #expect(!m.rows.contains { $0.id == row.id })
+        #expect(!m.canConvertAgain(row))
+    }
+
     @Test func settingsPersistUnderConvertKeys() async throws {
         let r = try await rig(); defer { r.env.cleanUp() }
         let m = r.module, s = r.env.settings

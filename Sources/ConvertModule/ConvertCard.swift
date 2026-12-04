@@ -128,7 +128,10 @@ struct RowList: View {
         let hero = module.heroRowID
         VStack(alignment: .leading, spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                FileRow(row: row, isHero: row.id == hero) { module.open(row) }
+                FileRow(
+                    row: row, isHero: row.id == hero, options: ConvertSettings.summary(module.options),
+                    convertAgain: module.canConvertAgain(row) ? { module.convertAgain(row) } : nil
+                ) { module.open(row) }
                     .transition(.asymmetric(insertion: .move(edge: .top).combined(with: .opacity), removal: .opacity))
                     .motionAppear(index)
             }
@@ -138,10 +141,14 @@ struct RowList: View {
 }
 
 /// One file in any state: waiting, converting (a ring in the leading slot), done, failed.
-/// Finished rows reveal the file on click and drag out as files.
+/// Finished rows reveal the file on click and drag out as files; their context menu converts them again with the
+/// current options.
 private struct FileRow: View {
     let row: ConvertRow
     let isHero: Bool
+    /// The current options, as the context menu names them.
+    let options: String
+    let convertAgain: (() -> Void)?
     let action: () -> Void
 
     var body: some View {
@@ -163,6 +170,11 @@ private struct FileRow: View {
         .allowsHitTesting(row.output != nil)
         .fileDragSource(row.output.map { [$0] } ?? [])
         .rowBleed()
+        .contextMenu {
+            if let convertAgain {
+                Section(options) { Button("Convert Again", action: convertAgain) }
+            }
+        }
         .motion(Motion.morph, value: row.state)
         .help(help)
         .accessibilityElement(children: .combine)
