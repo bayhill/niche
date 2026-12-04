@@ -24,8 +24,8 @@ public enum RepositoryProblem: Error, Sendable, Equatable {
         case .timedOut: "GitHub did not answer in time. Tries again at the next refresh."
         case .unreadable: "The gh output was not understood. Updating gh may help."
         case .failed: "Could not load runs. Tries again at the next refresh."
-        case .hostNotConfirmed: "Not checked: \(host) is not confirmed. Confirm it in Settings to load runs."
-        case .invalidEntry: "This entry is not valid. Remove it in Settings and add the folder again."
+        case .hostNotConfirmed: "Not checked: \(host) is not confirmed. Confirm it in Niche Settings to load runs."
+        case .invalidEntry: "This entry is not valid. Remove it in Niche Settings and add the folder again."
         }
     }
 }
@@ -50,10 +50,11 @@ enum GitHubCLI {
     static let installCommand = "brew install gh"
 
     /// What "Copy Command" copies while gh is signed out: `gh auth login`, with `--hostname` for each host other than
-    /// github.com, joined so one paste signs in to every host the repositories use.
+    /// github.com, joined so one paste signs in to every host the repositories use. A host that is not a plain name
+    /// is left out, since the user pastes this into a shell and the host comes from a folder's Git config.
     static func signInCommand(hosts: [String]) -> String {
         var seen = Set<String>()
-        let unique = hosts.filter { seen.insert($0).inserted }
+        let unique = hosts.filter { RemoteURL.isName($0, allowDots: true) && seen.insert($0).inserted }
         let commands = unique.map { $0 == "github.com" ? "gh auth login" : "gh auth login --hostname \($0)" }
         return commands.isEmpty ? "gh auth login" : commands.joined(separator: " && ")
     }

@@ -308,6 +308,8 @@ import Testing
         #expect(GitHubCLI.signInCommand(hosts: ["github.com", "github.com"]) == "gh auth login")
         #expect(GitHubCLI.signInCommand(hosts: ["git.example.com", "github.com", "git.example.com"])
             == "gh auth login --hostname git.example.com && gh auth login")
+        // Nothing but a host name reaches the shell.
+        #expect(GitHubCLI.signInCommand(hosts: ["evil.example; rm -rf ~", "git example.com", "github.com"]) == "gh auth login")
     }
 
     @Test func arguments() {
