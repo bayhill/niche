@@ -154,6 +154,11 @@ public enum HomeGrid {
         )
     }
 
+    /// The grid a tab's page is sized for while Home's grid is `home` (`nil`: never arranged): Home's own wherever it
+    /// is larger than `standard`, column by column and row by row, so a tab is never smaller than today's and opening
+    /// one never resizes a panel Home grew. The same as the expanded panel's grid on Home (`clamped`).
+    public static func tabGrid(forHome home: HomeSize?) -> HomeSize { clamped(home ?? standard) }
+
     /// Where the grid's first column starts: the three columns of today's Home are centred, 650 pt in 652, and a
     /// grown page grows by whole cells, so the inset never changes.
     public static var inset: CGFloat {
@@ -229,8 +234,21 @@ public extension PanelPlacement {
 }
 
 public extension EnvironmentValues {
-    /// The size of the Home box a module's `panelView()` is drawn in; `nil` on its own tab, at `PanelLayout.pageSize`.
+    /// The size of the Home box a module's `panelView()` is drawn in; `nil` on its own tab, which is
+    /// `PanelLayout.pageSize(for:)` the tab's grid (`tabGrid`).
     @Entry var homeBoxSize: HomeSize? = nil
+    /// The grid a module's own tab is drawn for (`HomeGrid.tabGrid(forHome:)`): its page is `PanelLayout.pageSize(for:)`
+    /// it. `HomeGrid.standard` unless Home grew past it. Read only where `homeBoxSize` is `nil`; a Home box has its own
+    /// size whatever the grid around it.
+    @Entry var tabGrid: HomeSize = HomeGrid.standard
+}
+
+public extension PanelLayout {
+    /// The room a module's `panelView()` has: its Home box (`box`, from `\.homeBoxSize`) or, on its own tab (`nil`),
+    /// the page for the tab's grid (`\.tabGrid`).
+    static func roomSize(box: HomeSize?, tabGrid: HomeSize) -> CGSize {
+        box.map(boxSize(for:)) ?? pageSize(for: tabGrid)
+    }
 }
 
 /// A resize drag in progress (`HomeArrangement.resizePreview`).

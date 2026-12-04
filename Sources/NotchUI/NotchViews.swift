@@ -643,14 +643,18 @@ private struct PageContainer: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let page = PanelLayout.pageSize(for: grid)
         ZStack(alignment: .topLeading) {
             if model.welcoming {
+                // Fixed content: today's page, centred in a page Home grew, never stretched to it.
                 WelcomeView(onDone: model.onWelcomeDone)
                     .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+                    .frame(width: page.width, height: page.height)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else if let module = PanelContent.pageModule(model.page, in: model.modules) {
                 module.panelView()
-                    .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+                    .environment(\.tabGrid, grid)
+                    .frame(width: page.width, height: page.height)
                     .motionAppear(1)
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
