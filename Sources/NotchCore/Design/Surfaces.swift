@@ -121,32 +121,54 @@ public extension EnvironmentValues {
 
 public extension PanelLayout {
     /// The room between a card's last child and the card's edges: its margins at the sides and below, and the gap
-    /// under the child before it above. A list that scrolls reaches through it (`scrollsToCardEdges()`).
+    /// under the child before it above. A list that scrolls reaches through it (`scrollsToEdges()`).
     static func cardEdgeBleed(insets: EdgeInsets, spacing: CGFloat) -> EdgeInsets {
         EdgeInsets(top: spacing, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
     }
+
+    /// The room between a page's last child, laid out without a card, and the panel's edges: the panel's margins at
+    /// the sides and below on the page's own tab, and `spacing`, the gap under the child before it, above. In a box on
+    /// Home (`box` not `nil`) only the gap, as the box's sides are not the panel's.
+    static func panelEdgeBleed(box: HomeSize?, spacing: CGFloat) -> EdgeInsets {
+        guard box == nil else { return EdgeInsets(top: spacing, leading: 0, bottom: 0, trailing: 0) }
+        return EdgeInsets(top: spacing, leading: contentInsets.leading, bottom: contentInsets.bottom, trailing: contentInsets.trailing)
+    }
+}
+
+/// What a scroll view reaches to (`scrollsToEdges(_:)`).
+public enum ScrollReach: Sendable, Equatable {
+    /// The edges of the `GlassCard` it is the last child of, clipped by the card's rounded corners.
+    case card
+    /// The panel's edges, for a page drawn without a card, clipped by the panel; `spacing` is the gap above it.
+    case panel(spacing: CGFloat)
 }
 
 public extension View {
-    /// For a scroll view that is a `GlassCard`'s last child: it runs to the card's edges, out through the card's side
-    /// and bottom margins and up to the child above it, and is clipped by the card's rounded corners, so its content is
-    /// cut by the card as a list is by a window, not short of it. The margins go back to its content as content
-    /// margins, so the first and last rows rest where they would without it, lined up with the header.
-    func scrollsToCardEdges() -> some View { modifier(CardEdgeScroll()) }
+    /// For a scroll view that is the last child of a `GlassCard` (or of a page with no card, `.panel`): it runs to the
+    /// edges, out through the margins at the sides and below and up to the child above it, so its content is cut by
+    /// the card or the panel, as a list is by its window, not short of it. The margins go back to its content as
+    /// content margins, so the first and last rows rest where they would without it, lined up with the header.
+    func scrollsToEdges(_ reach: ScrollReach = .card) -> some View { modifier(EdgeScroll(reach: reach)) }
 }
 
-private struct CardEdgeScroll: ViewModifier {
-    @Environment(\.cardEdges) private var edges
+private struct EdgeScroll: ViewModifier {
+    let reach: ScrollReach
+    @Environment(\.cardEdges) private var cardEdges
+    @Environment(\.homeBoxSize) private var box
 
     func body(content: Content) -> some View {
+        let edges = switch reach {
+        case .card: cardEdges
+        case .panel(let spacing): PanelLayout.panelEdgeBleed(box: box, spacing: spacing)
+        }
+        // The panel clips by its own shape; a card does not clip its content, so the list takes the card's corners.
+        let corner = reach == .card ? Tokens.Radius.card : 0
         content
             .contentMargins(.top, edges.top, for: .scrollContent)
             .contentMargins(.leading, edges.leading, for: .scrollContent)
             .contentMargins(.bottom, edges.bottom, for: .scrollContent)
             .contentMargins(.trailing, edges.trailing, for: .scrollContent)
-            .clipShape(
-                UnevenRoundedRectangle(bottomLeadingRadius: Tokens.Radius.card, bottomTrailingRadius: Tokens.Radius.card, style: .continuous)
-            )
+            .clipShape(UnevenRoundedRectangle(bottomLeadingRadius: corner, bottomTrailingRadius: corner, style: .continuous))
             .padding(EdgeInsets(top: -edges.top, leading: -edges.leading, bottom: -edges.bottom, trailing: -edges.trailing))
     }
 }

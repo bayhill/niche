@@ -784,4 +784,14 @@ struct CardEdgeTests {
         #expect(widget.trailing == Tokens.Spacing.widget)
         #expect(widget.top == 0, "no gap above in a card without spacing")
     }
+
+    @Test func aPageWithoutACardReachesThePanelsEdgesOnItsTabOnly() {
+        let tab = PanelLayout.panelEdgeBleed(box: nil, spacing: Tokens.Spacing.s)
+        #expect(tab == EdgeInsets(
+            top: Tokens.Spacing.s, leading: PanelLayout.contentInsets.leading, bottom: PanelLayout.contentInsets.bottom,
+            trailing: PanelLayout.contentInsets.trailing
+        ))
+        let box = PanelLayout.panelEdgeBleed(box: HomeSize(columns: 3, rows: 2), spacing: Tokens.Spacing.s)
+        #expect(box == EdgeInsets(top: Tokens.Spacing.s, leading: 0, bottom: 0, trailing: 0), "a box's sides are not the panel's")
+    }
 }

@@ -591,7 +591,7 @@ private struct PageList<Content: View>: View {
         if scrolls {
             ScrollView(.vertical, showsIndicators: false) { stack }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
-                .scrollsToCardEdges()
+                .scrollsToEdges()
         } else {
             Color.clear.overlay(alignment: .topLeading) { stack.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
