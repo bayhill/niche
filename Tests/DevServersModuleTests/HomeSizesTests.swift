@@ -39,6 +39,16 @@ import Testing
 
     /// Every offered box holds its lines under the header: 16 pt of header, a 4 pt gap, 22 pt per line and 37 per
     /// detailed server, inside the card's 12 pt padding. The 1×1's second line takes 1 pt of that padding.
+    /// The page's rows side by side: two on today's page and in a 3×2 box, three on a page or in a box four columns
+    /// wide.
+    @Test func thePageHasAColumnOfRowsForEachTheWidthHolds() {
+        #expect(DevServersPage.columns(forWidth: PanelLayout.pageSize.width) == 2)
+        #expect(DevServersPage.columns(forWidth: PanelLayout.boxSize(for: .full).width) == 2)
+        #expect(DevServersPage.columns(forWidth: PanelLayout.pageSize(for: HomeGrid.maximum).width) == 3)
+        #expect(DevServersPage.columns(forWidth: PanelLayout.boxSize(for: HomeGrid.maximum).width) == 3)
+        #expect(DevServersPage.columns(forWidth: 0) == 1, "always at least one")
+    }
+
     @Test func layoutsFitTheirBoxes() {
         let module = DevServersModule.sample()
         for size in module.homeSizes.spans(upTo: HomeGrid.maximum) where HomeFit(size, fullIsPage: true) != .page {

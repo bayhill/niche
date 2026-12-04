@@ -1,14 +1,28 @@
 import NotchCore
 import SwiftUI
 
-/// The Dev servers page: a header, then the servers by port, two to a row. Six fit the page; more scroll.
+/// The Dev servers page: a header, then the servers by port, two to a row on today's page, where six fit, and three
+/// on one four columns wide; a taller page shows more rows, and the rest scroll.
 struct DevServersPage: View {
     let module: DevServersModule
     /// `false` lays the rows out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
+    @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
+
+    /// The narrowest a row gets before one fewer fits across: the port, a project's name and the actions.
+    static let rowMinimumWidth: CGFloat = 260
+
+    /// Rows side by side across a page `width` wide, at least one: two on today's page and in a 3×2 box, three on a
+    /// page or in a box four columns wide.
+    static func columns(forWidth width: CGFloat) -> Int {
+        let room = width - 2 * CardRow<EmptyView>.margin
+        return max(1, Int((room + Tokens.Spacing.s) / (rowMinimumWidth + Tokens.Spacing.s)))
+    }
 
     var body: some View {
         let servers = module.servers
+        let columns = Self.columns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Dev servers", symbol: "server.rack") {
                 if module.phase == .listed, !servers.isEmpty {
@@ -31,7 +45,7 @@ struct DevServersPage: View {
                 } else if let message = DevServersMessage(phase: module.phase, isEmpty: servers.isEmpty) {
                     message.prompt(showsAll: module.showsAll).transition(.opacity)
                 } else {
-                    ServerGrid(module: module, servers: servers, scrolls: scrolls)
+                    ServerGrid(module: module, servers: servers, columns: columns, scrolls: scrolls)
                         .transition(.opacity)
                 }
             }
@@ -43,14 +57,15 @@ struct DevServersPage: View {
     }
 }
 
-/// Two columns of rows that scroll when they overflow.
+/// `columns` columns of rows that scroll when they overflow.
 private struct ServerGrid: View {
     let module: DevServersModule
     let servers: [DevServer]
+    let columns: Int
     let scrolls: Bool
 
     var body: some View {
-        let columns = [GridItem(.flexible(), spacing: Tokens.Spacing.s), GridItem(.flexible(), spacing: Tokens.Spacing.s)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Tokens.Spacing.s), count: columns)
         let grid = LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Spacing.s) {
             ForEach(Array(servers.enumerated()), id: \.element.id) { index, server in
                 ServerRow(server: server, module: module)
