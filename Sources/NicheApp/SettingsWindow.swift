@@ -107,6 +107,9 @@ private struct ModulePane: View {
                         "No settings", systemImage: module.symbol,
                         description: Text("\(module.title) works without any setup.")
                     )
+                    // In the middle of the page below the header: in a leading-aligned stack it would size to its text
+                    // and sit against the leading edge.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
