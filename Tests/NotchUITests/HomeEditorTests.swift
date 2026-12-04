@@ -89,4 +89,69 @@ struct HomeEditorTests {
             }
         }
     }
+
+    /// A box is held only while the button is. When the release never reaches the resize (it went to another window,
+    /// or SwiftUI dropped the gesture), the box used to stay lifted under a pointer that had let go, and no click in
+    /// the panel landed, Done included: arranging looked frozen. Now the box lands where it was shown, and the next
+    /// click lands.
+    @Test func aResizeWhoseReleaseIsLostStillLandsAndFreesThePanel() async throws {
+        let model = NotchViewModel(layout: NotchGeometry.layout(metrics: .mbp14Default, state: .expanded))
+        let phones = FakeModule("phones", title: "Phones", placement: .page(order: 55))
+        phones.homeSizes = HomeSizes(minimums: [.tall, .wide])
+        model.modules = [phones]
+        model.editing = true
+        let grid = HomeSize(columns: 4, rows: 3)
+        model.arrangement = HomeArrangement(boxes: [("phones", box(1, 0, .wide))], grid: grid)
+        var saved: [HomeBox?] = []
+        model.onArrange = { saved.append($0.box("phones")); model.arrangement = $0 }
+        var buttonDown = true
+        var done = 0
+        let band: CGFloat = 40
+        let host = NSHostingView(rootView: VStack(spacing: 0) {
+            Button("Done") { done += 1 }.frame(height: band)
+            HomeEditView(model: model, grid: grid, buttonIsDown: { buttonDown })
+        })
+        let size = host.fittingSize
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        var timestamp = ProcessInfo.processInfo.systemUptime
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+            timestamp += 0.01
+            window.sendEvent(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: point.x, y: size.height - point.y), modifierFlags: [], timestamp: timestamp,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!)
+            spin(0.01)
+        }
+        spin(0.2)
+        // The grip, just inside the resting box's bottom trailing corner; pulled down a row, toward 2×2.
+        let frame = HomeGrid.frame(for: box(1, 0, .wide))
+        let scale = Tokens.Arranging.restScale
+        let grip = CGPoint(
+            x: PanelLayout.arrangingMargins.width + frame.midX + frame.width / 2 * scale - 4,
+            y: band + frame.midY + frame.height / 2 * scale - 4
+        )
+        send(.leftMouseDown, grip)
+        for step in 1...10 { send(.leftMouseDragged, CGPoint(x: grip.x, y: grip.y + CGFloat(step) * HomeGrid.pitch.height / 10)) }
+        // Let go, and the mouse-up never arrives.
+        buttonDown = false
+        // The other suites keep the main actor busy: wait for the box to land rather than for a fixed time.
+        let deadline = ContinuousClock.now + .seconds(10)
+        while saved.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: ButtonRelease.interval)
+            spin(0.01)
+        }
+        #expect(saved == [box(1, 0, .large)])
+        spin(0.1)
+        send(.leftMouseDown, CGPoint(x: size.width / 2, y: band / 2))
+        send(.leftMouseUp, CGPoint(x: size.width / 2, y: band / 2))
+        spin(0.1)
+        #expect(done == 1)
+    }
 }

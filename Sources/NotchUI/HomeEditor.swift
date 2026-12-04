@@ -27,19 +27,26 @@ struct HomeEditView: View {
     @State private var stopFeedback = ResizeStopFeedback()
     /// The tap as a moved box snaps to a new place.
     @State private var snapFeedback: MoveSnapFeedback?
+    /// Bumped when a gesture is ended for SwiftUI (`endStrandedGesture`): the boxes are made anew, so SwiftUI lets go of
+    /// the gesture it still holds, which would otherwise keep every other click in the panel from landing.
+    @State private var boxGeneration = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     /// Both "+" past the edges, shown in full without the pointer there (for snapshots).
     private let showsAddButtons: Bool
+    /// Whether the primary mouse button is down now; tests hand in their own.
+    private let buttonIsDown: @MainActor () -> Bool
 
     init(
         model: NotchViewModel, grid: HomeSize = HomeGrid.standard, margins: CGSize = PanelLayout.arrangingMargins,
-        showsAddButtons: Bool = false
+        showsAddButtons: Bool = false,
+        buttonIsDown: @escaping @MainActor () -> Bool = { NSEvent.pressedMouseButtons & 1 != 0 }
     ) {
         self.model = model
         self.grid = grid
         self.margins = margins
         self.showsAddButtons = showsAddButtons
+        self.buttonIsDown = buttonIsDown
     }
 
     var body: some View {
@@ -68,7 +75,13 @@ struct HomeEditView: View {
             }
             ForEach(cards) { card in
                 box(card, at: shown.box(card.id) ?? card.box, in: current)
+                    .id(boxGeneration)
             }
+        }
+        // A box is held only while the button is: should the release never reach the gesture, the box still lands.
+        .task(id: gesture?.id) {
+            guard gesture != nil, await ButtonRelease.wait(isDown: buttonIsDown) else { return }
+            endStrandedGesture()
         }
         .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
         .coordinateSpace(.named(Self.space))
@@ -188,17 +201,24 @@ struct HomeEditView: View {
                     snapFeedback?.update(landing: dropped?.box(card.id), perform: Haptics.tick)
                 }
                 .onEnded { value in
-                    // From under the pointer into its cell (or back, when refused), with the kit's spring.
-                    defer {
-                        snapFeedback = nil
-                        Motion.animate(Motion.morph) { gesture = nil }
-                    }
-                    if let moved = current.moving(card.id, draggedBy: value.translation), moved != current {
-                        Haptics.tick()
-                        model.onArrange(moved)
-                    }
+                    // Already ended for SwiftUI (`endStrandedGesture`), or another box's.
+                    guard gesture?.id == card.id else { return }
+                    endMove(card.id, by: value.translation, in: current)
                 }
         )
+    }
+
+    /// A move let go with the pointer `translation` from where it was pressed: from under the pointer into its cell
+    /// (or back, when refused), with the kit's spring.
+    private func endMove(_ id: ModuleID, by translation: CGSize, in current: HomeArrangement) {
+        defer {
+            snapFeedback = nil
+            Motion.animate(Motion.morph) { gesture = nil }
+        }
+        if let moved = current.moving(id, draggedBy: translation), moved != current {
+            Haptics.tick()
+            model.onArrange(moved)
+        }
     }
 
     private func resizeGesture(_ card: HomeCard, in current: HomeArrangement) -> AnyGesture<DragGesture.Value> {
@@ -211,17 +231,44 @@ struct HomeEditView: View {
                     stopFeedback.update(atStop: preview?.atStop ?? false, perform: Haptics.tick)
                 }
                 .onEnded { value in
-                    // From the pointer's free size to the snapped one (or back, when refused), with the kit's spring.
-                    defer {
-                        stopFeedback = ResizeStopFeedback()
-                        Motion.animate(Motion.morph) { gesture = nil }
-                    }
-                    if let resized = resized(card, by: value.translation, in: current), resized != current {
-                        Haptics.tick()
-                        model.onArrange(resized)
-                    }
+                    // Already ended for SwiftUI (`endStrandedGesture`), or another box's.
+                    guard gesture?.id == card.id else { return }
+                    endResize(card, by: value.translation, in: current)
                 }
         )
+    }
+
+    /// A resize let go with the corner `translation` from where it was grabbed: from the pointer's free size to the
+    /// snapped one (or back, when refused), with the kit's spring.
+    private func endResize(_ card: HomeCard, by translation: CGSize, in current: HomeArrangement) {
+        defer {
+            stopFeedback = ResizeStopFeedback()
+            Motion.animate(Motion.morph) { gesture = nil }
+        }
+        if let resized = resized(card, by: translation, in: current), resized != current {
+            Haptics.tick()
+            model.onArrange(resized)
+        }
+    }
+
+    /// The button is up but the gesture never heard: the release went to another window, or SwiftUI dropped the
+    /// gesture. The box lands where it was last shown, as on a release there, and the boxes are made anew so SwiftUI
+    /// lets go too. Until then the box stayed lifted under a pointer that had let go, and no click in the panel landed,
+    /// Done included.
+    private func endStrandedGesture() {
+        guard let gesture else { return }
+        let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
+        switch gesture.kind {
+        case .move:
+            endMove(gesture.id, by: gesture.translation, in: current)
+        case .resize:
+            if let card = PanelContent.homeCards(model.modules, arrangement: current, all: true).first(where: { $0.id == gesture.id }) {
+                endResize(card, by: gesture.translation, in: current)
+            } else {
+                self.gesture = nil
+            }
+        }
+        boxGeneration += 1
     }
 
     /// The cells no box covers.
@@ -233,6 +280,30 @@ struct HomeEditView: View {
                 return taken.contains { $0.overlaps(cell) } ? nil : cell
             }
         }
+    }
+}
+
+/// The wait for the primary button to be let go while a box is held, for a release that never reaches its gesture.
+enum ButtonRelease {
+    /// How long the button must have been up before a gesture SwiftUI has not ended is ended for it. A release that
+    /// does reach the gesture ends it well within this.
+    static let grace: Duration = .milliseconds(250)
+    static let interval: Duration = .milliseconds(30)
+
+    /// `true` once `isDown` has said no for `grace`; `false` when cancelled first, as when the gesture ends.
+    @MainActor static func wait(isDown: () -> Bool, clock: ContinuousClock = ContinuousClock()) async -> Bool {
+        var upSince: ContinuousClock.Instant?
+        while !Task.isCancelled {
+            if isDown() {
+                upSince = nil
+            } else if let upSince {
+                if clock.now - upSince >= grace { return true }
+            } else {
+                upSince = clock.now
+            }
+            do { try await Task.sleep(for: interval) } catch { return false }
+        }
+        return false
     }
 }
 
