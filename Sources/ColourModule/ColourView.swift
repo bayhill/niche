@@ -123,9 +123,11 @@ private struct Swatches: View {
             }
             let grid = SwatchGrid(module: module, picks: picks, columns: columns)
             if scrolls {
+                // Down to the panel's edge, which cuts the picks; not sideways, where the controls and the contrast
+                // card sit beside them.
                 ScrollView(.vertical, showsIndicators: false) { grid }
-                    .contentMargins(.vertical, 1, for: .scrollContent)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .scrollsToEdges(.panel(spacing: Tokens.Spacing.s, edges: .vertical))
             } else {
                 Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
             }
@@ -154,7 +156,8 @@ private struct SwatchGrid: View {
                 }
             }
         }
-        .padding(.horizontal, 1)
+        // Room for the picks' outlines.
+        .padding(1)
     }
 }
 
