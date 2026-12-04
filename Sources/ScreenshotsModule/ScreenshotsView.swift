@@ -101,7 +101,8 @@ struct ScreenshotTile: View {
     var body: some View {
         let result = module.thumbnail(for: shot)
         Button { module.reveal(shot) } label: {
-            GlassCard(hoverable: true) {
+            // A tile among others, not the widget's own card: the same margin wherever it is drawn.
+            GlassCard(padding: Tokens.Spacing.m, hoverable: true) {
                 HStack(spacing: Tokens.Spacing.xs) {
                     if let outcome = module.textOutcome(for: shot) {
                         Text(ScreenshotsTextNote.text(outcome)).notchStyle(.caption).lineLimit(1)

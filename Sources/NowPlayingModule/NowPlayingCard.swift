@@ -1,13 +1,15 @@
 import NotchCore
 import SwiftUI
 
-/// The 1×2 card (210 × 184): header, artwork with track lines, live position, transport. While nothing plays it keeps
-/// that layout, dimmed, with "Not playing".
+/// The one-column card (210 × 184 at 1×2): header, artwork with track lines, live position, transport at the foot.
+/// While nothing plays it keeps that layout, dimmed, with "Not playing".
 struct NowPlayingCard: View {
     let module: NowPlayingModule
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         let shown = NowPlayingShown(module)
+        let insets = PanelLayout.cardInsets(for: size)
         // Zero card padding: the click area and the transport row carry the padding themselves, so together they
         // cover the whole card, margins included.
         GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
@@ -19,12 +21,12 @@ struct NowPlayingCard: View {
                             TrackInfo(state: track, dimmed: !shown.isLive)
                             Spacer(minLength: 0)
                         }
-                        .padding([.top, .horizontal], Tokens.Spacing.m)
+                        .padding(EdgeInsets(top: insets.top, leading: insets.leading, bottom: 0, trailing: insets.trailing))
                     }
                     TransportRow(state: track, send: module.send)
                         .disabled(!shown.isLive)
                         .frame(maxWidth: .infinity)
-                        .padding([.horizontal, .bottom], Tokens.Spacing.m)
+                        .padding(EdgeInsets(top: 0, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing))
                         .padding(.top, Tokens.Spacing.s)
                         .background {
                             // Behind the buttons: a click between or beside them opens the app; one on a button never does.
@@ -39,7 +41,7 @@ struct NowPlayingCard: View {
                     NowPlayingHeader(playing: false)
                     NowPlayingPrompt(module: module, content: shown.content).transition(.opacity)
                 }
-                .padding(Tokens.Spacing.m)
+                .padding(insets)
             }
         }
         .motion(Motion.morph, value: shown.content)

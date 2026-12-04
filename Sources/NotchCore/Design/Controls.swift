@@ -201,17 +201,26 @@ public struct GlassIconMenuButton<Items: View>: View {
 
 /// Makes a whole row/card behave like a button: hover fill and press scale. For "click to reveal in Finder" rows.
 /// It pads the row by `inset` sideways; `.rowBleed()` takes that back so the row's content lines up with the card's.
+/// The fill's corners are concentric with its card's (`fillRadius(cardMargin:)`).
 public struct RowButtonStyle: ButtonStyle {
     /// The hover fill's room on each side of the row's content.
-    public static let inset: CGFloat = 6
+    public nonisolated static let inset: CGFloat = 6
     public init() {}
     public func makeBody(configuration: Configuration) -> some View { RowLabel(configuration: configuration) }
+
+    /// The hover fill's corner radius in a card whose content margin is `cardMargin`: the card's radius less the gap
+    /// between the fill and the card's edge, so the two curves are concentric. 10 on a tab (a 6 pt gap), 6 in a Home
+    /// widget (10 pt); never more than a control's, for a row outside a card.
+    public static func fillRadius(cardMargin: CGFloat) -> CGFloat {
+        min(Tokens.Radius.control, max(0, Tokens.Radius.card - (cardMargin - inset)))
+    }
 
     private struct RowLabel: View {
         let configuration: Configuration
         @State private var hovering = false
+        @Environment(\.cardMargin) private var cardMargin
         var body: some View {
-            let shape = RoundedRectangle(cornerRadius: Tokens.Radius.control, style: .continuous)
+            let shape = RoundedRectangle(cornerRadius: RowButtonStyle.fillRadius(cardMargin: cardMargin), style: .continuous)
             configuration.label
                 .padding(.horizontal, RowButtonStyle.inset)
                 .padding(.vertical, 4)
@@ -234,6 +243,11 @@ public struct CardPressStyle: ButtonStyle {
             .scaleEffect(configuration.isPressed ? 0.98 : 1)
             .motion(Motion.press, value: configuration.isPressed)
     }
+}
+
+extension EnvironmentValues {
+    /// The side margin of the card a view is in (`GlassCard`), for the concentric corners of a row's hover fill.
+    @Entry var cardMargin: CGFloat = Tokens.Spacing.m
 }
 
 public extension View {

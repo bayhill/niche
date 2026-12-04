@@ -11,9 +11,11 @@ struct NowPlayingCompact: View {
 
     /// Fills the row a cell leaves under the header (63 − 16 − 8 pt) and lines up with the 32 pt play/pause.
     static let artworkSize: CGFloat = 36
+    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         let shown = NowPlayingShown(module)
+        let insets = PanelLayout.cardInsets(for: size)
         // Zero card padding: the content carries it, so the click area behind it covers the margins too.
         GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
             if let track = shown.track {
@@ -31,7 +33,7 @@ struct NowPlayingCompact: View {
                     // Over the click area: a click on a button never opens the app; one beside them does.
                     .overlay(alignment: .trailing) { transport(track, send: module.send).disabled(!shown.isLive) }
                 }
-                .padding(Tokens.Spacing.m)
+                .padding(insets)
                 .background {
                     // Behind the header and the margins: a click there opens the app too, as on the card.
                     if shown.app != nil {
@@ -44,7 +46,7 @@ struct NowPlayingCompact: View {
                     NowPlayingHeader(playing: false)
                     NowPlayingPrompt(module: module, content: shown.content).transition(.opacity)
                 }
-                .padding(Tokens.Spacing.m)
+                .padding(insets)
             }
         }
         .motion(Motion.morph, value: shown.content)

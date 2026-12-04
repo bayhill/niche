@@ -90,6 +90,8 @@ public enum Tokens {
         public static let s: CGFloat = 8
         public static let m: CGFloat = 12
         public static let l: CGFloat = 16
+        /// A Home widget's content margin at its sides: WidgetKit's standard margin.
+        public static let widget: CGFloat = 16
     }
 }
 
@@ -219,6 +221,14 @@ public enum PanelLayout {
             width: page.width + contentInsets.leading + contentInsets.trailing,
             height: page.height + contentInsets.top + contentInsets.bottom
         )
+    }
+
+    /// A card's content margins: `Tokens.Spacing.m` all round on a tab; in a Home widget (`size` not `nil`) the
+    /// sides take WidgetKit's standard margin (`Tokens.Spacing.widget`), while the top and bottom keep
+    /// `Tokens.Spacing.m`, since a cell is only 87 pt tall.
+    public static func cardInsets(for size: HomeSize?) -> EdgeInsets {
+        let side = size == nil ? Tokens.Spacing.m : Tokens.Spacing.widget
+        return EdgeInsets(top: Tokens.Spacing.m, leading: side, bottom: Tokens.Spacing.m, trailing: side)
     }
 
     /// The "+" past an edge of Home's grid while it is arranged.

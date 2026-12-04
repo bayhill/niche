@@ -46,23 +46,27 @@ public struct NotchSurface<S: Shape>: View {
 /// The standard container for a module's content: a faint lifted layer on the panel's glass.
 /// Lays its children out as a leading-aligned `VStack`.
 public struct GlassCard<Content: View>: View {
-    private let padding: CGFloat
+    /// `nil`: the margins for where the card is drawn (`PanelLayout.cardInsets(for:)`).
+    private let padding: CGFloat?
     private let spacing: CGFloat
     private let highlighted: Bool
     private let ambient: SendableImage?
     private let hoverable: Bool
     private let content: Content
     @State private var hovering = false
+    @Environment(\.homeBoxSize) private var homeBoxSize
 
     /// Children are stacked vertically, leading-aligned, and the card fills the frame it is given.
     /// - Parameters:
+    ///   - padding: the same margin all round. Leave it out for a widget's or a page's own card, which takes the
+    ///     margins for where it is drawn: wider at the sides in a Home widget. Give it for a tile among others.
     ///   - spacing: vertical gap between children.
     ///   - highlighted: draws the accent outline (active drop target, selected item).
     ///   - hoverable: the card lifts to `cardFillHover` under the pointer, for cards that act on click.
     ///   - ambient: artwork whose colour blooms through the card, blurred and veiled so text stays readable.
     ///     The only place content colour may tint a surface; reserved for Now Playing.
     public init(
-        padding: CGFloat = Tokens.Spacing.m, spacing: CGFloat = Tokens.Spacing.s, highlighted: Bool = false,
+        padding: CGFloat? = nil, spacing: CGFloat = Tokens.Spacing.s, highlighted: Bool = false,
         ambient: SendableImage? = nil, hoverable: Bool = false, @ViewBuilder content: () -> Content
     ) {
         self.padding = padding; self.spacing = spacing; self.highlighted = highlighted
@@ -71,8 +75,11 @@ public struct GlassCard<Content: View>: View {
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        let insets = padding.map { EdgeInsets(top: $0, leading: $0, bottom: $0, trailing: $0) }
+            ?? PanelLayout.cardInsets(for: homeBoxSize)
         VStack(alignment: .leading, spacing: spacing) { content }
-            .padding(padding)
+            .environment(\.cardMargin, insets.leading)
+            .padding(insets)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background {
                 ZStack {

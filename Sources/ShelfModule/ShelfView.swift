@@ -89,7 +89,8 @@ struct ShelfCard: View {
     var body: some View {
         let kind = ShelfItemKind.of(item)
         Button { module.reveal(item) } label: {
-            GlassCard(hoverable: true) {
+            // A tile among others, not the widget's own card: the same margin wherever it is drawn.
+            GlassCard(padding: Tokens.Spacing.m, hoverable: true) {
                 if isHero { picture(kind).notchHero(.shelf) } else { picture(kind) }
                 Text(item.name).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                 HStack(spacing: Tokens.Spacing.xs) {

@@ -103,7 +103,8 @@ struct ClipCard: View {
         let confirmed = module.confirmedID == entry.id
         let pinned = module.isPinned(entry.id)
         Button { module.copy(entry) } label: {
-            GlassCard(highlighted: confirmed, hoverable: true) {
+            // A card among others, not the widget's own: the same margin wherever it is drawn.
+            GlassCard(padding: Tokens.Spacing.m, highlighted: confirmed, hoverable: true) {
                 SectionHeader(entry.kind.label, symbol: confirmed ? "checkmark" : pinned ? "pin.fill" : entry.kind.symbol) {
                     // Space for the header's button, which sits outside the card's.
                     Color.clear.frame(width: 1)
