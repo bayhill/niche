@@ -288,7 +288,8 @@ import Testing
         let a = try #require(ClaudeActivity.make(for: sessions, now: now))
         #expect(a.leadingText == "oldest" && a.trailingText == "3 sessions")
         #expect(a.trailing == nil, "the count is not repeated as a glyph")
-        #expect(SessionCardContent.make(sessions: sessions, alerts: .on).rows.first?.title == "oldest", "the card lists the same session first")
+        // The card lists the working session first, then the latest to change; the wing names the longest waiting.
+        #expect(SessionCardContent.make(sessions: sessions, alerts: .on, limit: .max).rows.map(\.title) == ["busy", "newest", "middle", "oldest"])
         #expect(a.accessibilityLabel == "3 Claude sessions are waiting; oldest has waited longest: Allow Bash")
         #expect(a.id == "claudeAgents.attention")
     }
@@ -382,11 +383,13 @@ import Testing
             session("perm", .needsPermission(detail: "Bash"), since: -20),
         ]
         let c = SessionCardContent.make(sessions: all, alerts: .on)
-        #expect(c.rows.map(\.id) == ["ask", "perm"], "needs the user first, longest waiting first")
+        #expect(c.rows.map(\.id) == ["work", "done"], "the default limit is two")
         #expect(c.hiddenCount == 3)
-        let calm = SessionCardContent.make(sessions: Array(all.prefix(3)), alerts: .on)
-        #expect(calm.rows.map(\.id) == ["work", "done"], "then working, then done/idle")
-        #expect(calm.hiddenCount == 1)
+        // Working counts as active now; the rest by when they last changed, waiting or done alike. A session idle
+        // for hours never sits above one that is working.
+        let every = SessionCardContent.make(sessions: all, alerts: .on, limit: .max)
+        #expect(every.rows.map(\.id) == ["work", "done", "idle", "perm", "ask"])
+        #expect(every.hiddenCount == 0)
         let two = SessionCardContent.make(sessions: Array(all.prefix(2)), alerts: .on)
         #expect(two.hiddenCount == 0 && two.rows.count == 2)
     }

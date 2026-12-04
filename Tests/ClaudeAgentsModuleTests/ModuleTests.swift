@@ -9,7 +9,11 @@ import Testing
 @MainActor
 final class RecordingActivator: SessionActivating {
     var pids: [Int32] = []
-    func activateHost(ofProcess pid: Int32) -> Bool { pids.append(pid); return true }
+    var cwds: [String] = []
+    var extensionSessions: [String?] = []
+    func activateHost(ofProcess pid: Int32, cwd: String, extensionSession: String?) -> Bool {
+        pids.append(pid); cwds.append(cwd); extensionSessions.append(extensionSession); return true
+    }
 }
 
 @MainActor
@@ -75,7 +79,7 @@ final class RecordingActivator: SessionActivating {
         #expect(module.hookStatus == .cliNotFound || module.hookStatus == .notInstalled)
 
         module.activate(session)
-        #expect(activator.pids == [me])
+        #expect(activator.pids == [me] && activator.cwds == ["/Users/dev/projects/demo"] && activator.extensionSessions == [nil], "a cli session has no extension tab")
         module.openAlertSettings()
         #expect(opened == [.claudeAgents])
 
@@ -194,10 +198,12 @@ final class RecordingActivator: SessionActivating {
         // inside the 12 pt card padding.
         let inner = PanelLayout.cardSize(for: .leadingBottom).height - 2 * Tokens.Spacing.m
         #expect(2 * 28 + Tokens.Spacing.xs <= inner)
+        #expect(ClaudeAgentsModuleLayout.visibleRows(forHeight: PanelLayout.boxSize(for: .small).height) == ClaudeAgentsModuleLayout.visibleRows)
+        #expect(ClaudeAgentsModuleLayout.visibleRows(forHeight: PanelLayout.boxSize(for: .tall).height) == 5)
     }
 
     @Test func snapshots() throws {
-        let out = FileManager.default.temporaryDirectory.appending(path: "niche-claude-snapshots", directoryHint: .isDirectory)
+        let out = snapshotTemp.appending(path: "niche-claude-snapshots", directoryHint: .isDirectory)
         let sample = ClaudeAgentsModule.sample()
         let card = try ViewSnapshot.write(module: sample, to: out.appending(path: "card-many-off.png"))
         let now = Date()

@@ -1,50 +1,42 @@
 import NotchCore
 import SwiftUI
 
-/// The half-height dashboard card (210 × 87): the two most important sessions as two-line rows, with a "+N" count
-/// and, while alerts are off, one quiet bell beside the second row. No header: the rows are the content.
+/// The Claude sessions card: every session as a two-line row, the most important first, scrolling past what the box
+/// holds. Headed "Claude windows", as the other cards are headed.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
 
     var body: some View {
-        let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState)
-        GlassCard(spacing: 0) {
+        // All of them: the list scrolls past what the box holds.
+        let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState, limit: .max)
+        GlassCard(spacing: Tokens.Spacing.xs) {
+            ClaudeHeader(
+                count: nil, waiting: content.waiting, showsTurnOnAlerts: content.showsEnableAlerts,
+                openAlertSettings: module.openAlertSettings
+            )
             if content.rows.isEmpty {
-                EmptyState(symbol: "sparkles", title: "No sessions running", compact: true)
+                ClaudeEmptyPrompt()
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                        ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
-                            SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
-                                .transition(.opacity)
+                    // Every session, the most recently active on top, scrolling to the card's edges, which cut it.
+                    ScrollView(.vertical) {
+                        // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
+                                SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
+                                    .transition(.opacity)
+                            }
                         }
+                        // The rows' hover fill reaches into the card's padding, so their text lines up with the header.
+                        .rowBleed()
+                        .motion(Motion.morph, value: content.rows)
                     }
-                    .motion(Motion.morph, value: content.rows)
+                    .scrollIndicators(.never)
+                    .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .scrollsToEdges()
                 }
-                .overlay(alignment: .bottomTrailing) { CornerCluster(content: content, module: module) }
-                Spacer(minLength: 0)
             }
         }
-    }
-}
-
-/// "+N" and the alert bell, sitting on the second row's state line where that line leaves room.
-private struct CornerCluster: View {
-    let content: SessionCardContent
-    let module: ClaudeAgentsModule
-
-    var body: some View {
-        HStack(spacing: Tokens.Spacing.xs) {
-            if content.hiddenCount > 0 {
-                Text("+\(content.hiddenCount)").notchStyle(.caption).monospacedDigit()
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("\(content.hiddenCount) more sessions")
-            }
-            if content.showsEnableAlerts {
-                GlassIconButton("bell.slash", label: "Enable alerts", kind: .plain, size: 18, tint: .secondary, action: module.openAlertSettings)
-            }
-        }
-        .motion(Motion.morph, value: content.hiddenCount)
     }
 }
 
@@ -73,21 +65,59 @@ private struct SessionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // RowButtonStyle pads its hover fill; the list around the rows bleeds sideways into the card's padding, so the
+        // text lines up with the header. Upwards and downwards the padding stays: it is the room between rows.
         .buttonStyle(RowButtonStyle())
-        // RowButtonStyle pads its hover fill; let the fill bleed into the card padding so two rows fit in 63 pt.
-        .padding(.horizontal, -6)
-        .padding(.vertical, -4)
         .disabled(session.pid == nil)
         .motion(Motion.morph, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(session.title), \(SessionPresentation.detailLine(for: state))")
-        .accessibilityHint(session.pid == nil ? "" : "Brings the app running this session to the front")
+        .accessibilityHint(session.pid == nil ? "" : "Brings the window running this session to the front")
     }
 
-    @ViewBuilder private var dot: some View {
-        let status = StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
+    private var dot: some View {
+        StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
-        if isHero && session.state.needsUser { status.notchHero(.claudeAgents) } else { status }
+            .notchHero(.claudeAgents, if: isHero && session.state.needsUser)
+    }
+}
+
+/// The card's and the page's header: "Claude windows", how many sessions there are where the list does not show it, how
+/// many wait for you, and while alerts are off one button that opens their settings.
+struct ClaudeHeader: View {
+    /// A figure, "5"; the page's only.
+    let count: String?
+    let waiting: String?
+    let showsTurnOnAlerts: Bool
+    let openAlertSettings: () -> Void
+
+    var body: some View {
+        SectionHeader("Claude windows", symbol: "sparkles", count: count) {
+            HStack(spacing: Tokens.Spacing.xs) {
+                if let waiting {
+                    Text(waiting).notchStyle(.caption).lineLimit(1).fixedSize()
+                        .contentTransition(.numericText())
+                        .transition(.opacity)
+                }
+                if showsTurnOnAlerts {
+                    GlassIconButton("bell.slash", label: "Turn On Alerts\u{2026}", kind: .plain, size: 20, tint: .secondary,
+                                    action: openAlertSettings)
+                        .transition(.opacity)
+                }
+            }
+            .motion(Motion.quick, value: waiting)
+        }
+    }
+}
+
+/// No session yet: the same words in every box and on the page.
+struct ClaudeEmptyPrompt: View {
+    var body: some View {
+        StatePrompt(
+            symbol: "sparkles", title: "No sessions running",
+            message: "Start Claude Code in a terminal or an editor, and each session shows here."
+        )
+        .transition(.opacity)
     }
 }
 
@@ -102,18 +132,47 @@ private struct JSONPreview: View {
     }
 }
 
-/// Settings pane: what enabling alerts does, the exact plan, and Install / Uninstall.
+/// Settings pane: the Alerts switch and one sentence, what the switch changes under a disclosure, then the wing's names
+/// and how a click finds a session's window.
 struct ClaudeSettingsView: View {
     let module: ClaudeAgentsModule
 
     var body: some View {
+        let alerts = AlertsSwitch(
+            state: module.alertsState, target: module.alertsSwitchTarget, changing: module.isChangingHooks,
+            canChange: module.canChangeAlerts
+        )
         Form {
-            Section("Claude Code alerts") {
-                Text("Niche shows which Claude Code sessions are running. Alerts add the moment a session needs permission or input, or finishes, beside the closed notch.")
-                Text("Install adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche is not running, and nothing goes over the network.")
+            Section {
+                Toggle(isOn: Binding(get: { alerts.isOn }, set: { module.setAlerts($0) })) {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text("Alerts")
+                        if module.isChangingHooks { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(!alerts.isEnabled)
+                Text("Shows beside the notch the moment a Claude Code session needs permission or input, or finishes.")
                     .foregroundStyle(.secondary)
-                LabeledContent("Status") {
-                    Label(statusText, systemImage: statusSymbol).symbolRenderingMode(.multicolor)
+                if !module.canChangeAlerts {
+                    Text("Turn on Claude above to set up alerts.").foregroundStyle(.secondary)
+                } else if module.alertsState == .unavailable {
+                    Label("Install Claude Code to turn on alerts.", systemImage: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                }
+                // Not while a change runs: turning alerts off passes through this state until Claude Code confirms.
+                if module.alertsState == .offStillRegistered, !module.isChangingHooks {
+                    Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin.")
+                    Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
+                        .disabled(module.isChangingHooks || !module.canChangeAlerts)
+                }
+                if let result = module.lastResult {
+                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                    if !result.log.isEmpty {
+                        SettingsDisclosure("Details") {
+                            Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
                 }
             }
             Section("Beside the notch") {
@@ -124,82 +183,73 @@ struct ClaudeSettingsView: View {
                 Text("Names the waiting session and what it wants, such as \u{201C}Allow Bash\u{201D}. Project names are then visible on screen, including while screen sharing.")
                     .foregroundStyle(.secondary)
             }
-            if let plan = module.plan {
-                Section(module.alertsState == .on ? "Installed with" : "What install does") {
-                    ForEach(Array(plan.installSteps.enumerated()), id: \.offset) { i, step in
-                        Text("\(i + 1). \(step)").textSelection(.enabled)
-                    }
-                    ForEach(plan.installCommands, id: \.display) { command in
-                        Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
-                    }
-                    if plan.cli == nil {
-                        Label("The claude command was not found. Install Claude Code first.", systemImage: "exclamationmark.triangle.fill")
-                            .symbolRenderingMode(.multicolor)
+            Section("Opening a session") {
+                Text("Clicking a session brings its own window forward. For VS Code and Cursor the folder is enough. For Terminal and iTerm, allowing Niche to control them selects the exact window and tab. Accessibility finds other windows by their title. Without these, the app comes forward.")
+                    .foregroundStyle(.secondary)
+                ForEach(module.installedTerminals) { app in
+                    LabeledContent(app.name) {
+                        switch module.terminalPermissions[app] {
+                        case .granted?:
+                            Label("Allowed", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
+                        case .denied?:
+                            Text("Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation").foregroundStyle(.secondary)
+                        case .notAsked?:
+                            Button("Allow Controlling \(app.name)") { module.requestTerminalControl(app) }
+                                .disabled(!module.canRequestWindowAccess)
+                        case .unknown?, nil:
+                            Text("Open \(app.name) to set this up").foregroundStyle(.secondary)
+                        }
                     }
                 }
-                Section("~/.claude/settings.json") {
-                    JSONPreview(title: "Before", json: plan.settingsBefore)
-                    JSONPreview(title: "After", json: plan.settingsAfter)
-                    Text("Only these two keys change, after a timestamped backup. Run /reload-plugins or restart open sessions to pick up the plugin.")
-                        .foregroundStyle(.secondary)
-                }
-                Section("Uninstall runs") {
-                    ForEach(plan.uninstallCommands, id: \.display) { command in
-                        Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
+                LabeledContent("Accessibility") {
+                    if module.windowAccessGranted {
+                        Label("Allowed", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
+                    } else {
+                        Button("Allow\u{2026}") { module.requestWindowAccess() }
+                            .disabled(!module.canRequestWindowAccess)
                     }
                 }
             }
             Section {
-                if module.alertsState == .offStillRegistered {
-                    Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin. Remove it, or turn alerts back on.")
-                }
-                if !module.canChangeAlerts {
-                    Text("Turn the Claude module on to set up alerts.").foregroundStyle(.secondary)
-                }
-                HStack {
-                    switch module.alertsState {
-                    case .on:
-                        Button("Turn off") { Task { await module.uninstallHooks() } }
-                    case .offStillRegistered:
-                        Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
-                        Button("Turn on") { Task { await module.installHooks() } }
-                    case .off, .unavailable:
-                        Button("Install") { Task { await module.installHooks() } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(module.alertsState == .unavailable || !module.canChangeAlerts)
-                    }
-                    if module.isChangingHooks { ProgressView().controlSize(.small) }
-                }
-                .disabled(module.isChangingHooks)
-                if let result = module.lastResult {
-                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .symbolRenderingMode(.multicolor)
-                    if !result.log.isEmpty {
-                        DisclosureGroup("Details") {
-                            Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
-                        }
+                SettingsDisclosure("What this changes") {
+                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
+                        .foregroundStyle(.secondary)
+                    if let plan = module.plan {
+                        AlertsPlanDetails(plan: plan)
                     }
                 }
             }
         }
         .formStyle(.grouped)
-        .onAppear { module.reloadPlan() }
-    }
-
-    private var statusText: String {
-        switch module.alertsState {
-        case .on: "On"
-        case .off: "Off"
-        case .offStillRegistered: "Off, plugin still registered in Claude Code"
-        case .unavailable: "Off. Install Claude Code to turn alerts on"
+        .onAppear {
+            module.reloadPlan()
+            module.refreshWindowAccess()
+            module.refreshTerminalPermissions()
         }
     }
+}
 
-    private var statusSymbol: String {
-        switch module.alertsState {
-        case .on: "checkmark.circle.fill"
-        case .off: "bell.slash"
-        case .offStillRegistered, .unavailable: "exclamationmark.triangle.fill"
+/// The exact plan behind the Alerts switch: the steps, the commands, the settings file before and after, and what
+/// turning alerts off runs.
+private struct AlertsPlanDetails: View {
+    let plan: InstallPlan
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            ForEach(Array(plan.installSteps.enumerated()), id: \.offset) { i, step in
+                Text("\(i + 1). \(step)").textSelection(.enabled)
+            }
+            ForEach(plan.installCommands, id: \.display) { command in
+                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
+            }
+            JSONPreview(title: "~/.claude/settings.json before", json: plan.settingsBefore)
+            JSONPreview(title: "After", json: plan.settingsAfter)
+            Text("Only these two keys change, after a timestamped backup. Run /reload-plugins or restart open sessions to pick up the plugin.")
+                .foregroundStyle(.secondary)
+            Text("Turning alerts off runs:").foregroundStyle(.secondary)
+            ForEach(plan.uninstallCommands, id: \.display) { command in
+                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
+            }
         }
     }
 }

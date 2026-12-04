@@ -23,6 +23,7 @@ let modules: [(name: String, deps: [Target.Dependency])] = [
     ("ColourModule", []),
     ("DevServersModule", []),
     ("BuildsModule", []),
+    ("PhonesModule", []),
 ]
 
 // Built up in statements: one long chain of `+` is more than older compilers will type-check in a manifest.

@@ -12,6 +12,9 @@ public enum Motion {
     public static let morph = Animation.spring(response: 0.38, dampingFraction: 0.82)
     /// Press feedback on controls.
     public static let press = Animation.spring(response: 0.22, dampingFraction: 0.70)
+    /// Something picked up or put down under the pointer, and the controls that arrive with a mode: quick, and settled
+    /// without a visible bounce.
+    public static let lift = Animation.spring(response: 0.28, dampingFraction: 0.80)
     /// Content arriving.
     public static let appear = Animation.spring(response: 0.50, dampingFraction: 0.86)
     /// Small state changes (hover fills, tint changes).

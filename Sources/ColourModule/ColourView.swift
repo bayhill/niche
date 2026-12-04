@@ -7,21 +7,37 @@ struct ColourPage: View {
     let module: ColourModule
     /// `false` lays the picks out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
+    @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
 
     static let controlsWidth: CGFloat = 124
     static let contrastWidth: CGFloat = 168
+    /// The narrowest a pick gets before one fewer fits in a row: room for the longest value beside its swatch.
+    static let swatchMinimumWidth: CGFloat = 160
+
+    /// Picks to a row in a page `width` wide, at least one: what is left beside the controls and the contrast card,
+    /// two on today's page and in a 3×2 box, three on a page or in a box four columns wide.
+    static func swatchColumns(forWidth width: CGFloat) -> Int {
+        let room = width - controlsWidth - contrastWidth - 2 * PanelLayout.gap
+        return max(1, Int((room + Tokens.Spacing.xs) / (swatchMinimumWidth + Tokens.Spacing.xs)))
+    }
 
     var body: some View {
         let picks = module.picks
+        let columns = Self.swatchColumns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
         HStack(alignment: .top, spacing: PanelLayout.gap) {
             Controls(module: module).frame(width: Self.controlsWidth)
             ZStack {
                 if picks.isEmpty {
-                    EmptyState(symbol: "eyedropper", title: "Pick a colour anywhere on screen", message: emptyMessage)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    // No button: the one to pick sits beside it.
+                    StatePrompt(
+                        symbol: "eyedropper", title: ColourCopy.emptyTitle,
+                        message: ColourCopy.emptyMessage(format: module.format, copiesOnPick: module.copiesOnPick)
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     HStack(alignment: .top, spacing: PanelLayout.gap) {
-                        Swatches(module: module, scrolls: scrolls)
+                        Swatches(module: module, columns: columns, scrolls: scrolls)
                         ContrastCard(module: module).frame(width: Self.contrastWidth)
                     }
                     .transition(.opacity)
@@ -31,19 +47,17 @@ struct ColourPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-
-    private var emptyMessage: String {
-        module.copiesOnPick ? "Each pick is copied as \(module.format.label) and kept here." : "Picks are kept here, newest first."
-    }
 }
 
-/// "Pick a colour" and the format a click copies.
+/// "Pick a Colour" and the format a click copies.
 private struct Controls: View {
     let module: ColourModule
+    /// `nil` on the tab; the page across all of Home keeps to standard glass, as every widget there does.
+    @Environment(\.homeBoxSize) private var boxSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            GlassButton("Pick a colour", symbol: "eyedropper", prominence: .accent) {
+            GlassButton(ColourCopy.pickButton, symbol: "eyedropper", prominence: boxSize == nil ? .accent : .standard) {
                 Task { await module.pick() }
             }
             .fixedSize()
@@ -89,19 +103,17 @@ private struct FormatRow: View {
     }
 }
 
-/// The picks, newest first, two to a row.
+/// The picks, newest first, `columns` to a row.
 private struct Swatches: View {
     let module: ColourModule
+    let columns: Int
     let scrolls: Bool
 
     var body: some View {
         let picks = module.picks
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            SectionHeader(module.isComparing ? "Choose two to compare" : "Picks") {
+            SectionHeader(module.isComparing ? "Choose two to compare" : "Picks", count: module.isComparing ? nil : "\(picks.count)") {
                 HStack(spacing: Tokens.Spacing.xs) {
-                    Text("\(picks.count) of \(module.capacity)")
-                        .notchStyle(.caption)
-                        .contentTransition(.numericText(value: Double(picks.count)))
                     GlassIconButton(
                         "circle.lefthalf.filled", label: module.isComparing ? "Done choosing" : "Choose two to compare",
                         kind: .plain, size: 20, tint: module.isComparing ? .accent : .secondary
@@ -109,11 +121,13 @@ private struct Swatches: View {
                     GlassIconButton("trash", label: "Clear picks", kind: .plain, size: 20) { module.clear() }
                 }
             }
-            let grid = SwatchGrid(module: module, picks: picks)
+            let grid = SwatchGrid(module: module, picks: picks, columns: columns)
             if scrolls {
+                // Down to the panel's edge, which cuts the picks; not sideways, where the controls and the contrast
+                // card sit beside them.
                 ScrollView(.vertical, showsIndicators: false) { grid }
-                    .contentMargins(.vertical, 1, for: .scrollContent)
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .scrollsToEdges(.panel(spacing: Tokens.Spacing.s, edges: .vertical))
             } else {
                 Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
             }
@@ -125,20 +139,25 @@ private struct Swatches: View {
 private struct SwatchGrid: View {
     let module: ColourModule
     let picks: [ColourPick]
+    let columns: Int
 
     var body: some View {
         Grid(horizontalSpacing: Tokens.Spacing.xs, verticalSpacing: Tokens.Spacing.xs) {
-            ForEach(Array(stride(from: 0, to: picks.count, by: 2)), id: \.self) { start in
+            ForEach(Array(stride(from: 0, to: picks.count, by: columns)), id: \.self) { start in
                 GridRow {
-                    ForEach(start..<min(start + 2, picks.count), id: \.self) { index in
+                    ForEach(start..<min(start + columns, picks.count), id: \.self) { index in
                         SwatchCard(pick: picks[index], module: module, isNewest: index == 0)
                             .motionAppear(min(index, 6))
                     }
-                    if start + 1 >= picks.count { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                    // A short last row keeps its cells the width of the others.
+                    ForEach(0..<(columns - min(columns, picks.count - start)), id: \.self) { _ in
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
                 }
             }
         }
-        .padding(.horizontal, 1)
+        // Room for the picks' outlines.
+        .padding(1)
     }
 }
 
@@ -156,21 +175,22 @@ private struct SwatchCard: View {
         Button { module.activate(pick) } label: {
             GlassCard(padding: Tokens.Spacing.xs, spacing: 0, highlighted: copied || chosen, hoverable: true) {
                 HStack(spacing: Tokens.Spacing.s) {
-                    Swatch(colour: pick.colour)
-                        .frame(width: 22, height: 22)
-                        .modifier(HeroIf(active: isNewest))
+                    let swatch = Swatch(colour: pick.colour).frame(width: 22, height: 22)
+                    // The newest only, so there is exactly one hero.
+                    if isNewest { swatch.notchHero(.colour) } else { swatch }
                     VStack(alignment: .leading, spacing: 1) {
                         ViewThatFits(in: .horizontal) {
                             Text(value.text).notchStyle(.numeric).lineLimit(1).fixedSize()
                             Text(value.compact).notchStyle(.numeric).lineLimit(1)
                         }
-                        detail(value: value, copied: copied, chosen: chosen)
+                        PickDetail(pick: pick, value: value, copied: copied, chosen: chosen)
                     }
                     Spacer(minLength: 0)
                 }
             }
         }
         .buttonStyle(CardPressStyle())
+        .copyAsMenu { module.copy(pick, as: $0) }
         .help(value.text)
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(accessibilityText(value))
@@ -178,7 +198,21 @@ private struct SwatchCard: View {
         .accessibilityAddTraits(chosen ? [.isButton, .isSelected] : .isButton)
     }
 
-    @ViewBuilder private func detail(value: FormattedColour, copied: Bool, chosen: Bool) -> some View {
+    private func accessibilityText(_ value: FormattedColour) -> String {
+        if value.clamped { return "\(value.text), clamped to sRGB" }
+        if !pick.colour.isInSRGBGamut { return "\(value.text), outside sRGB" }
+        return value.text
+    }
+}
+
+/// A pick's second line: "Copied" for a moment after a click, "Chosen" for contrast, a gamut note, else its age.
+struct PickDetail: View {
+    let pick: ColourPick
+    let value: FormattedColour
+    let copied: Bool
+    var chosen = false
+
+    var body: some View {
         Group {
             if copied {
                 Label("Copied", systemImage: "checkmark").labelStyle(.titleAndIcon)
@@ -200,30 +234,24 @@ private struct SwatchCard: View {
         .lineLimit(1)
         .contentTransition(.opacity)
     }
+}
 
-    private func accessibilityText(_ value: FormattedColour) -> String {
-        if value.clamped { return "\(value.text), clamped to sRGB" }
-        if !pick.colour.isInSRGBGamut { return "\(value.text), outside sRGB" }
-        return value.text
+extension Swatch {
+    /// The picked colour itself, in Display P3 so a wide-gamut pick shows as it was measured.
+    init(colour: Colour) {
+        let p3 = colour.displayP3
+        self.init(red: p3[0], green: p3[1], blue: p3[2], in: .displayP3)
     }
 }
 
-/// The picked colour itself, edged with a hairline so dark and light picks both keep an outline.
-private struct Swatch: View {
-    let colour: Colour
-
-    var body: some View {
-        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
-        shape.fill(colour.swatchColor)
-            .overlay { shape.strokeBorder(Tokens.Colors.hairline, lineWidth: 1) }
-    }
-}
-
-/// `.notchHero(.colour)` on the newest swatch only, so there is exactly one hero.
-private struct HeroIf: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        if active { content.notchHero(.colour) } else { content }
+extension View {
+    /// A swatch's menu: copy it in any format, whatever the setting says a click copies.
+    func copyAsMenu(_ copy: @escaping (ColourFormat) -> Void) -> some View {
+        contextMenu {
+            ForEach(ColourFormat.allCases) { format in
+                Button("Copy as \(format.label)") { copy(format) }
+            }
+        }
     }
 }
 
@@ -252,7 +280,7 @@ private struct ContrastCard: View {
                     .notchStyle(.caption)
                     .lineLimit(1)
             } else {
-                EmptyState(symbol: "circle.lefthalf.filled", title: emptyTitle)
+                StatePrompt(symbol: "circle.lefthalf.filled", title: emptyTitle)
             }
         }
         .motion(Motion.morph, value: module.contrastPair.map { [$0.0.id, $0.1.id] })
@@ -307,23 +335,10 @@ private struct VerdictGrid: View {
 
     private func cell(_ level: Contrast.Level, _ size: Contrast.TextSize) -> some View {
         let passes = contrast.passes(level, size)
-        return HStack(spacing: Tokens.Spacing.xs) {
-            Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(passes ? TintRole.success.color : TintRole.secondary.color)
-            Text(passes ? "Pass" : "Fail").notchStyle(.caption)
-        }
-        .font(NotchTextStyle.caption.font)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
-    }
-}
-
-/// Press feedback for a whole card (the row scale from the design kit).
-private struct CardPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
+        return Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle")
+            .font(NotchTextStyle.caption.font)
+            .foregroundStyle(passes ? TintRole.success.color : TintRole.secondary.color)
+            .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
     }
 }
 

@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 
 public extension DropHint {
     /// Shown when no module offers a hint.
-    static let fallback = DropHint(title: "Drop", symbol: "tray.and.arrow.down")
+    static let fallback = DropHint(title: "Drop here", symbol: "tray.and.arrow.down")
 }
 
 /// Turning drag pasteboard contents into `DropItem`s. The pure parts are separated from pasteboard access for tests.

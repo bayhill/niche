@@ -26,6 +26,13 @@ public struct NotchLayout: Sendable, Equatable {
     public var bottomRadius: CGFloat
     /// 0 = solid black, 1 = full Liquid Glass below the band.
     public var glassAmount: Double
+    /// The Home grid the expanded panel is sized for: Home's own on Home, `HomeGrid.tabGrid(forHome:)` on a tab.
+    public var grid: HomeSize = HomeGrid.standard
+    /// Home is being arranged: the expanded panel has room for the "+" buttons (`PanelLayout.arrangingMargins`).
+    public var arranging = false
+    /// Where Home's grid is drawn (global), while expanded: inside `visibleRect`, which is inside `windowFrame`.
+    /// `.null` in the other states.
+    public var homeGridRect: CGRect = .null
 
     /// Height of the menu-bar band (the notch height).
     public var bandHeight: CGFloat { notchRect.height }
@@ -40,9 +47,6 @@ public struct NotchLayout: Sendable, Equatable {
 
     /// Hit test with inclusive edges, so the pointer pinned against the top of the screen still counts.
     public func hits(_ point: CGPoint) -> Bool { !hitRect.isNull && NotchGeometry.contains(hitRect, point) }
-
-    /// Whether `point` (global) is in the open panel's content: below the band with the page icons.
-    public func hitsPage(_ point: CGPoint) -> Bool { state == .expanded && hits(point) && point.y < hitRect.maxY - bandHeight }
 }
 
 public enum NotchGeometry {
@@ -56,10 +60,15 @@ public enum NotchGeometry {
     /// How far the body (between the ears) reaches left and right of the notch's edges.
     /// - Parameters:
     ///   - wings: resolved wing widths for the activity and hover states.
-    ///   - hoverHint: the hover state shows the "Click to expand" hint and swells by `hoverGrowth`;
+    ///   - hoverHint: the hover state shows the "Click to open" hint and swells by `hoverGrowth`;
     ///     otherwise (open-on-hover) it only swells by `hoverGrowthCompact`.
+    ///   - grid: the Home grid the expanded panel is sized for.
+    ///   - arranging: Home is being arranged: the expanded panel has room for its "+" buttons.
+    ///   - offset: how far right of centre the expanded panel sits (left when negative): while Home is arranged, a
+    ///     column added on one side grows the panel to that side only, so the boxes already there stay put.
     public static func extents(
-        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true
+        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true,
+        grid: HomeSize = HomeGrid.standard, arranging: Bool = false, offset: CGFloat = 0
     ) -> (left: CGFloat, right: CGFloat) {
         let ear = Tokens.Radius.notchClosedTop
         switch state {
@@ -70,27 +79,31 @@ public enum NotchGeometry {
             let grow = hoverGrowth(hint: hoverHint).width / 2
             return (base.0 + grow, base.1 + grow)
         case .nudge, .drop, .expanded:
-            let content = openContentSize(state).width
+            let content = openContentSize(state, grid: grid, arranging: arranging).width
             let side = (max(content, notch.width + 2 * PanelLayout.wingWidth) - notch.width) / 2
-            return (side, side)
+            return state == .expanded ? (side - offset, side + offset) : (side, side)
         }
     }
 
-    /// Content below the band for the open states (`.zero` for the others).
-    public static func openContentSize(_ state: NotchState) -> CGSize {
+    /// Content below the band for the open states (`.zero` for the others); the expanded panel's fits `grid`, with
+    /// room for the "+" buttons while `arranging`.
+    public static func openContentSize(_ state: NotchState, grid: HomeSize = HomeGrid.standard, arranging: Bool = false) -> CGSize {
         switch state {
         case .nudge: PanelLayout.nudgeSize
         case .drop: PanelLayout.dropSize
-        case .expanded: PanelLayout.expandedSize
+        case .expanded: PanelLayout.expandedSize(for: grid, arranging: arranging)
         case .closed, .activity, .hover: .zero
         }
     }
 
     /// Width between the ears.
     public static func bodyWidth(
-        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true
+        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true,
+        grid: HomeSize = HomeGrid.standard, arranging: Bool = false
     ) -> CGFloat {
-        let e = extents(state, notch: notch, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint)
+        let e = extents(
+            state, notch: notch, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint, grid: grid, arranging: arranging
+        )
         return notch.width + e.left + e.right
     }
 
@@ -104,25 +117,46 @@ public enum NotchGeometry {
     public static func hoverGrowth(hint: Bool) -> CGSize { hint ? PanelLayout.hoverGrowth : PanelLayout.hoverGrowthCompact }
 
     public static func shapeSize(
-        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true
+        _ state: NotchState, notch: CGSize, hasActivity: Bool, wings: WingWidths = .glyphOnly, hoverHint: Bool = true,
+        grid: HomeSize = HomeGrid.standard, arranging: Bool = false
     ) -> CGSize {
-        let width = bodyWidth(state, notch: notch, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint)
+        let width = bodyWidth(
+            state, notch: notch, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint, grid: grid, arranging: arranging
+        )
             + 2 * radii(state).top
         let height: CGFloat = switch state {
         case .closed, .activity: notch.height
         case .hover: notch.height + hoverGrowth(hint: hoverHint).height
-        case .nudge, .drop, .expanded: notch.height + openContentSize(state).height
+        case .nudge, .drop, .expanded: notch.height + openContentSize(state, grid: grid, arranging: arranging).height
         }
         return CGSize(width: width, height: height)
     }
 
-    /// The fixed panel frame: wide and tall enough for the largest state (both wings at `wingMaxWidth` included)
-    /// plus `windowMargin`, centred on the notch, flush with the top of the screen and kept inside it. Its size does
-    /// not matter for click-through: only `hitRect` ever takes events.
+    /// How far the arranged panel moves from centre when `columns` are added (or, negative, removed) at one side: half
+    /// of each, toward that side, so the grid's other edge stays put.
+    public static func arrangingOffset(addingColumns columns: Int, leading: Bool) -> CGFloat {
+        (leading ? -1 : 1) * CGFloat(columns) * HomeGrid.pitch.width / 2
+    }
+
+    /// The furthest the arranged panel sits from centre: half of every column it can grow by, all on one side.
+    public static var maxArrangingOffset: CGFloat {
+        CGFloat(HomeGrid.maximum.columns - HomeGrid.standard.columns) * HomeGrid.pitch.width / 2
+    }
+
+    /// The fixed panel frame: wide and tall enough for the largest state (both wings at `wingMaxWidth`, and Home at
+    /// every grid it can have, with the room for its "+" buttons while arranged) plus `windowMargin`, centred on the
+    /// notch, flush with the top of the screen and kept inside it. Its size does not matter for click-through: only
+    /// `hitRect` ever takes events.
     public static func windowFrame(metrics: ScreenMetrics, notch: CGRect) -> CGRect {
         let widest = WingWidths(leading: PanelLayout.wingMaxWidth, trailing: PanelLayout.wingMaxWidth)
-        let largest = NotchState.allCases.map { shapeSize($0, notch: notch.size, hasActivity: true, wings: widest) }
-        let width = min(metrics.frame.width, largest.map(\.width).max()! + 2 * windowMargin)
+        let grids = (HomeGrid.standard.columns...HomeGrid.maximum.columns).flatMap { columns in
+            (HomeGrid.standard.rows...HomeGrid.maximum.rows).map { HomeSize(columns: columns, rows: $0) }
+        }
+        let largest = NotchState.allCases.flatMap { state in
+            grids.map { shapeSize(state, notch: notch.size, hasActivity: true, wings: widest, grid: $0, arranging: true) }
+        }
+        // Room for the arranged panel to sit off-centre by as much as the columns it can grow by.
+        let width = min(metrics.frame.width, largest.map(\.width).max()! + 2 * maxArrangingOffset + 2 * windowMargin)
         let height = min(metrics.frame.height, largest.map(\.height).max()! + windowMargin)
         let x = min(max(notch.midX - width / 2, metrics.frame.minX), metrics.frame.maxX - width)
         return CGRect(x: x, y: metrics.frame.maxY - height, width: width, height: height)
@@ -141,19 +175,34 @@ public enum NotchGeometry {
     ///   - wings: what the current activity's text asks for (`WingText.request(for:)`).
     ///   - statusRoom: room before the nearest status item right of the notch (`StatusItemClearance.trailingRoom`).
     ///   - hoverHint: false when `NotchSettings.openOnHover` is on (nothing to click, compact swell).
+    ///   - grid: the Home grid the expanded panel is sized for (`HomeGrid.tabGrid(forHome:)` on a tab).
+    ///   - arranging: Home is being arranged: the expanded panel has room for its "+" buttons.
+    ///   - offset: how far right of centre the expanded panel sits (`extents`); kept on screen.
     public static func layout(
         metrics: ScreenMetrics, state: NotchState, hasActivity: Bool = false, wings request: WingRequest = .none,
-        statusRoom: CGFloat? = nil, hoverHint: Bool = true, simulatedNotch: CGSize? = nil
+        statusRoom: CGFloat? = nil, hoverHint: Bool = true, simulatedNotch: CGSize? = nil, grid: HomeSize = HomeGrid.standard,
+        arranging: Bool = false, offset: CGFloat = 0
     ) -> NotchLayout {
         let notch = metrics.effectiveNotchRect(simulated: simulatedNotch)
         let window = windowFrame(metrics: metrics, notch: notch)
         let rooms = wingRooms(metrics: metrics, notch: notch, window: window)
         let wings = WingText.resolve(request, leadingRoom: rooms.left, trailingRoom: rooms.right, statusRoom: statusRoom)
-        let size = shapeSize(state, notch: notch.size, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint)
+        let size = shapeSize(
+            state, notch: notch.size, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint, grid: grid, arranging: arranging
+        )
         let r = radii(state)
         let top = metrics.frame.maxY
         // Anchored on the notch's left edge, so the notch stays pixel-aligned with the hardware whatever the wings.
-        let left = extents(state, notch: notch.size, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint).left
+        var left = extents(
+            state, notch: notch.size, hasActivity: hasActivity, wings: wings, hoverHint: hoverHint, grid: grid,
+            arranging: arranging, offset: offset
+        ).left
+        // An off-centre panel stays on screen: near an edge it moves back toward the middle.
+        if state == .expanded, offset != 0 {
+            let minX = notch.minX - left - r.top
+            if minX < metrics.frame.minX { left -= metrics.frame.minX - minX }
+            if minX + size.width > metrics.frame.maxX { left += minX + size.width - metrics.frame.maxX }
+        }
         let visible = CGRect(x: notch.minX - left - r.top, y: top - size.height, width: size.width, height: size.height)
         let shape = CGRect(x: visible.minX - window.minX, y: window.maxY - visible.maxY, width: size.width, height: size.height)
         // Without a hardware notch the closed pill would sit over real menu-bar items, so it is not drawn and claims
@@ -165,8 +214,25 @@ public enum NotchGeometry {
         let hit: CGRect = passive ? .null : visible
         return NotchLayout(
             state: state, windowFrame: window, notchRect: notch, shapeRect: shape, visibleRect: visible, hitRect: hit,
-            surfaceOpacity: passive ? 0 : 1, wings: wings, hoverHint: hoverHint, topRadius: r.top, bottomRadius: r.bottom, glassAmount: state.isOpen ? 1 : 0
+            surfaceOpacity: passive ? 0 : 1, wings: wings, hoverHint: hoverHint, topRadius: r.top, bottomRadius: r.bottom,
+            glassAmount: state.isOpen ? 1 : 0, grid: state == .expanded ? HomeGrid.clamped(grid) : HomeGrid.standard,
+            arranging: state == .expanded && arranging,
+            homeGridRect: state == .expanded
+                ? homeGridRect(in: visible, topRadius: r.top, band: notch.height, grid: grid, arranging: arranging) : .null
         )
+    }
+
+    /// Where the expanded panel draws Home's grid (global): the content is centred between the ears, below the band,
+    /// inside `contentInsets` and, while arranging, `arrangingMargins`; the grid starts `HomeGrid.inset` in.
+    static func homeGridRect(in visible: CGRect, topRadius: CGFloat, band: CGFloat, grid: HomeSize, arranging: Bool) -> CGRect {
+        let grid = HomeGrid.clamped(grid)
+        let content = PanelLayout.expandedSize(for: grid, arranging: arranging)
+        let body = visible.width - 2 * topRadius
+        let margin = arranging ? PanelLayout.arrangingMargins.width : 0
+        let cells = PanelLayout.boxSize(for: grid)
+        let x = visible.minX + topRadius + (body - content.width) / 2 + PanelLayout.contentInsets.leading + margin + HomeGrid.inset
+        let top = visible.maxY - band - PanelLayout.contentInsets.top
+        return CGRect(x: x, y: top - cells.height, width: cells.width, height: cells.height)
     }
 
     /// The enter/exit event, if any, for a pointer at `point` given whether it was inside before. Evaluated against

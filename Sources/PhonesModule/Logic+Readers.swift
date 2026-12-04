@@ -1,0 +1,174 @@
+import Foundation
+import NotchCore
+
+// Reading what the tools print. Ports of register.tsx's `iosDevices`, `androidDevices`, `usbKinds`, `serverPorts`,
+// `liveTargets`, `androidPackage`, `appBundleId` and `isReleaseCopy`.
+
+extension PhonesLogic {
+    /// The ports an app server may listen on: each session can run its own, from 8081 up.
+    public static let serverPortRange = 8081...8099
+
+    /// adb's states for a device it lists; anything else on a line (the header, daemon notes) is not a device.
+    static let adbStates = ["device", "unauthorized", "offline"]
+
+    /// `iosDevices`. Keeps devicectl's state as printed; `isReachable(_:)` reads it.
+    nonisolated static func readAppleDevices(_ table: String) -> [AppleDevice] {
+        let row = #"^(.+?)\s{2,}(?:\S+\s+)?([0-9A-Fa-f-]{20,}) \(UDID\)\s+(.+?)\s{2,}(.+?)\s{2,}physical\s*$"#
+        return TextPattern.lines(table).compactMap { line in
+            guard let m = TextPattern.first(row, in: line) else { return nil }
+            let model = m[4] ?? ""
+            return AppleDevice(
+                name: (m[1] ?? "").trimmingCharacters(in: .whitespaces),
+                udid: m[2] ?? "",
+                kind: model.hasPrefix("iPad") ? .iPad : .iPhone,
+                state: m[3] ?? ""
+            )
+        }
+    }
+
+    /// Whether devicectl reaches a device now: its state starts with "connected" or "available" ("available
+    /// (paired)"), never "unavailable".
+    public nonisolated static func isReachable(_ device: AppleDevice) -> Bool {
+        device.state.hasPrefix("connected") || device.state.hasPrefix("available")
+    }
+
+    /// Whether a failed `xcrun devicectl` says Xcode is not there, rather than that it was slow or had nothing to
+    /// list: xcrun could not be started, or it found no such tool (the command line tools alone have no devicectl),
+    /// or no developer folder at all.
+    public nonisolated static func xcodeIsMissing(status: Int32, stderr: String, timedOut: Bool) -> Bool {
+        guard !timedOut, status != 0 else { return false }
+        return status == -1
+            || TextPattern.matches("unable to find utility|xcode-select|developer tools", stderr, options: .caseInsensitive)
+    }
+
+    /// `androidDevices`, widened to unauthorized and offline devices, which the plugin dropped, and without emulators,
+    /// which it kept.
+    nonisolated static func readAndroidDevices(_ list: String) -> [AndroidDevice] {
+        let row = #"^(\S+)\s+("# + adbStates.joined(separator: "|") + #")\b(.*)$"#
+        return TextPattern.lines(list).compactMap { line in
+            guard let m = TextPattern.first(row, in: line), let serial = m[1], let state = m[2],
+                  !serial.hasPrefix("emulator-")  // Emulators are never listed (`Phone`).
+            else { return nil }
+            let model = TextPattern.first(#"model:(\S+)"#, in: m[3] ?? "")?[1]?.replacingOccurrences(of: "_", with: " ")
+            // The plugin's rule: adb names a device on Wi‑Fi by its address and port.
+            return AndroidDevice(serial: serial, model: model ?? serial, state: state, isUSB: !serial.contains(":"))
+        }
+    }
+
+    /// `usbKinds`.
+    nonisolated static func readUSBKinds(_ ioreg: String) -> Set<PhoneKind> {
+        Set(TextPattern.all(#""USB Product Name" = "(iPhone|iPad)""#, in: ioreg).map { $0[1] == "iPad" ? .iPad : .iPhone })
+    }
+
+    /// `serverPorts`: node processes only, the first listener per port, sorted by port.
+    nonisolated static func readListeners(_ lsof: String) -> [Listener] {
+        var found: [Int: Int32] = [:]
+        for line in TextPattern.lines(lsof) {
+            guard let m = TextPattern.first(#"^node\s+([0-9]+)\s.*TCP \S*:([0-9]+) \(LISTEN\)"#, in: line),
+                  let port = m[2].flatMap({ Int($0) }), let pid = m[1].flatMap({ Int32($0) }),
+                  serverPortRange.contains(port), found[port] == nil
+            else { continue }
+            found[port] = pid
+        }
+        return found.keys.sorted().map { Listener(port: $0, pid: found[$0]!) }
+    }
+
+    /// Every port from 8081 to 8099 something listens on, whatever the process: the ports a new server cannot take.
+    public nonisolated static func listeningPorts(lsof: String) -> Set<Int> {
+        Set(TextPattern.all(#"TCP \S*:([0-9]+) \(LISTEN\)"#, in: lsof).compactMap { $0[1].flatMap { Int($0) } }
+            .filter { serverPortRange.contains($0) })
+    }
+
+    /// Whether an lsof run read the table: it exits 1, printing nothing, when nothing matches.
+    public nonisolated static func lsofAnswered(status: Int32, output: String, timedOut: Bool) -> Bool {
+        !timedOut && (status == 0 || (status == 1 && output.isEmpty))
+    }
+
+    /// `liveTargets`: one target per name and id, in the order first seen; `[]` for anything but a JSON array.
+    nonisolated static func readTargets(_ json: Data) -> [MetroTarget] {
+        guard let list = (try? JSONSerialization.jsonObject(with: json)) as? [Any] else { return [] }
+        var found: [MetroTarget] = []
+        for case let entry as [String: Any] in list {
+            guard let name = entry["deviceName"] as? String else { continue }
+            let logical = (entry["reactNative"] as? [String: Any])?["logicalDeviceId"] as? String
+            // A page's id is the app's with "-<n>" after it.
+            let page = (entry["id"] as? String).map { $0.replacingOccurrences(of: #"-[0-9]+$"#, with: "", options: .regularExpression) }
+            let target = MetroTarget(name: name, id: logical ?? page ?? name)
+            if !found.contains(target) { found.append(target) }
+        }
+        return found
+    }
+
+    /// `androidPackage`: the first package whose letters and digits carry the project's name.
+    nonisolated static func readAndroidPackage(_ list: String, projectName: String) -> String? {
+        let squashed = TextPattern.squashName(projectName)
+        guard !squashed.isEmpty else { return nil }
+        for line in TextPattern.lines(list) {
+            guard let package = TextPattern.first(#"^package:([A-Za-z0-9_.]+)\s*$"#, in: line)?[1] else { continue }
+            if TextPattern.asciiAlphanumerics(package.lowercased()).contains(squashed) { return package }
+        }
+        return nil
+    }
+
+    /// `appBundleId`: the first app whose bundle id or name carries the project's name. Reads the text as the plugin
+    /// does (each flat `{…}` with a `bundleIdentifier`), so it does not depend on where devicectl nests the list.
+    nonisolated static func readAppleBundleID(_ json: Data, projectName: String) -> String? {
+        let squashed = TextPattern.squashName(projectName)
+        guard !squashed.isEmpty else { return nil }
+        let text = String(decoding: json, as: UTF8.self)
+        for app in TextPattern.all(#"\{[^{}]*"bundleIdentifier"\s*:\s*"([^"]+)"[^{}]*\}"#, in: text) {
+            let id = app[1] ?? ""
+            let name = TextPattern.first(#""name"\s*:\s*"([^"]+)""#, in: app[0] ?? "")?[1] ?? ""
+            if TextPattern.asciiAlphanumerics("\(id) \(name)".lowercased()).contains(squashed) { return id }
+        }
+        return nil
+    }
+
+    /// A React Native app's name from its folder's package.json, for finding the app on a phone when no session file
+    /// names it: `name`, when `dependencies` has `react-native` and an `ios` or `android` folder is beside the file
+    /// (`hasNativeFolder`). `nil` for a library, a web project, or a name with nothing to match an app id by.
+    public nonisolated static func appProjectName(packageJSON: Data, hasNativeFolder: Bool) -> String? {
+        guard hasNativeFolder,
+              let json = (try? JSONSerialization.jsonObject(with: packageJSON)) as? [String: Any],
+              let dependencies = json["dependencies"] as? [String: Any], dependencies["react-native"] != nil,
+              let name = (json["name"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines),
+              name.count <= 214, !TextPattern.squashName(name).isEmpty
+        else { return nil }
+        return name
+    }
+
+    /// `adb reverse --list` → the Mac's ports an Android device's own ports are forwarded to (the second `tcp:` of
+    /// each line, "<device> tcp:8081 tcp:8082"): the app servers it can reach.
+    nonisolated static func reversedPorts(adbReverseList list: String) -> Set<Int> {
+        Set(TextPattern.all(#"tcp:[0-9]+\s+tcp:([0-9]+)"#, in: list).compactMap { $0[1].flatMap { Int($0) } })
+    }
+
+    /// `adb shell pidof <package>…` → whether the app runs: a pid printed is yes; exit status 1 with nothing printed
+    /// is no; anything else (a slow device, a phone without pidof, an adb that does not pass the status on) is not
+    /// known.
+    nonisolated static func isRunning(pidof result: CommandResult) -> Bool? {
+        guard !result.timedOut else { return nil }
+        let out = result.text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if result.status == 0, TextPattern.isWhole(#"[0-9]+( [0-9]+)*"#, out) { return true }
+        if result.status == 1, out.isEmpty, result.stderr.isEmpty { return false }
+        return nil
+    }
+
+    /// Of the ports an Android phone is listed on, those adb does not contradict: none while its app is known not to
+    /// run, and only those the Mac's side of a reverse reaches when the reverses could be read. A check that could not
+    /// be read leaves the list as it is.
+    nonisolated static func androidLivePorts(_ ports: [Int], reversed: Set<Int>?, running: Bool?) -> [Int] {
+        if running == false { return [] }
+        guard let reversed else { return ports }
+        return ports.filter(reversed.contains)
+    }
+
+    /// `isReleaseCopy`: the first `pkgFlags=[…]` line has no DEBUGGABLE. No such line (not installed) is no release copy.
+    nonisolated static func readIsReleaseCopy(_ dumpsys: String) -> Bool {
+        for line in TextPattern.lines(dumpsys) {
+            guard let flags = TextPattern.first(#"^\s*pkgFlags=\[([^\]]*)\]"#, in: line) else { continue }
+            return !TextPattern.matches(#"\bDEBUGGABLE\b"#, flags[1] ?? "")
+        }
+        return false
+    }
+}

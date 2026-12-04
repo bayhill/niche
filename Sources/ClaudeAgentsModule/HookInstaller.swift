@@ -320,7 +320,7 @@ public struct HookInstaller: HookInstalling {
             let why = cli == nil ? "Claude Code's command-line tool was not found, so" : "Claude Code did not confirm the removal, so"
             return InstallResult(
                 succeeded: false,
-                message: "Alerts are off and nothing is collected, but \(why) Claude Code still lists the plugin. Retry, or run the uninstall commands above in Terminal.\(note)",
+                message: "Alerts are off and nothing is collected, but \(why) Claude Code still lists the plugin. Use Remove from Claude Code to retry, or run the commands under \u{201C}What this changes\u{201D} in Terminal.\(note)",
                 log: log
             )
         }

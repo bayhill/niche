@@ -15,6 +15,20 @@ public final class FakeModule: NotchModule {
     public var title: String
     public var symbol: String
     public var placement: PanelPlacement
+    /// `nil`: what the placement allows by default.
+    public var allowedSizes: HomeSizes?
+    public var homeSizes: HomeSizes {
+        get { allowedSizes ?? placement.defaultHomeSizes }
+        set { allowedSizes = newValue }
+    }
+    /// `nil`: what the placement gives, as for a real module.
+    public var tabOrderOverride: Int?
+    public var tabOrder: Int {
+        if let tabOrderOverride { return tabOrderOverride }
+        if case .page(let order) = placement { return order }
+        return Int.max
+    }
+    public var hasHomeContent = true
     public var liveActivity: LiveActivity?
     public var nudge: Nudge?
     public var requirements: [PermissionRequirement] = []
