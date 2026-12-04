@@ -128,8 +128,12 @@ private struct FeatureHeader: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text(module.title).font(.headline)
+                // No vertical fixedSize here. The split view asks its detail for a minimum size by proposing no width,
+                // and a line fixed to its wrapped height answers with its height at a few letters a line: several
+                // hundred points. The split view took that as its own minimum and, taller than the window, was centred
+                // on it, so both columns slid up under the title bar. Left alone, the line still wraps: the form
+                // below gives way.
                 Text(FeatureSummary.line(for: module.id)).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
             }
             Spacer(minLength: 12)
             Toggle(module.title, isOn: $isOn)
@@ -179,11 +183,9 @@ final class SettingsWindowController {
             )
             w.title = "Niche Settings"
             w.isReleasedWhenClosed = false
-            w.contentViewController = NSHostingController(rootView: SettingsRoot(model: model))
-            // A split view under a full-size content view needs a toolbar to lay its columns out below the title bar;
-            // without one, the sidebar and the page slide up under the window's buttons and title.
-            w.toolbar = NSToolbar(identifier: "settings")
-            w.toolbarStyle = .unified
+            // A hosting view, not a hosting controller: the window keeps the size it was given, and the split view
+            // brings its own toolbar, which gives the columns the title bar's height as their safe area.
+            w.contentView = NSHostingView(rootView: SettingsRoot(model: model))
             w.center()
             window = w
         }
