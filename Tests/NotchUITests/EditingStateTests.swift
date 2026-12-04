@@ -165,3 +165,19 @@ struct EditingStateTests {
         #expect(!m.welcoming && m.state == .expanded)
     }
 }
+
+/// A widget picked from the band's "+" menu is added only once the menu's tracking is over, so the panel's outline
+/// grows with the grid (`AfterMenu`).
+@MainActor
+@Suite("After a menu")
+struct AfterMenuTests {
+    @Test func waitsForTheDefaultRunLoopMode() {
+        var ran = false
+        AfterMenu.perform { ran = true }
+        // A menu tracking the pointer runs the run loop in its tracking mode: the action waits.
+        RunLoop.main.run(mode: .eventTracking, before: Date(timeIntervalSinceNow: 0.05))
+        #expect(!ran)
+        RunLoop.main.run(mode: .default, before: Date(timeIntervalSinceNow: 0.05))
+        #expect(ran)
+    }
+}

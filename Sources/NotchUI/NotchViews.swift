@@ -579,7 +579,7 @@ private struct AddWidgetMenu: View {
                         Button {
                             guard let added = choice.added else { return }
                             Haptics.tick()
-                            model.onArrange(added)
+                            AfterMenu.perform { model.onArrange(added) }
                         } label: {
                             Label(choice.entry.title, systemImage: choice.entry.symbol)
                         }
@@ -593,6 +593,20 @@ private struct AddWidgetMenu: View {
     }
 
     static let title = "Add Widget"
+}
+
+/// Runs a native menu item's action once the menu is gone and the run loop is back in its default mode.
+///
+/// AppKit calls a picked item's action from inside the menu's tracking, which SwiftUI entered while it was still
+/// handling the press that opened the menu. A column added to Home there grew the content, which takes its new size
+/// at once, but not the outline, whose spring stayed at the old size until the next render, so the grid and the band
+/// were cut off at both sides. Deferred, the change takes the same path as a click in the panel.
+enum AfterMenu {
+    static func perform(_ action: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated { action() }
+        }
+    }
 }
 
 private struct BandButton: View {
