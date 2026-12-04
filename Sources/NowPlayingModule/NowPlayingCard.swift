@@ -183,24 +183,34 @@ struct NowPlayingSettings: View {
 
     var body: some View {
         Form {
-            LabeledContent("Source", value: sourceLabel)
-            LabeledContent("System Now Playing") {
-                HStack {
-                    Text(checkLabel).foregroundStyle(.secondary)
-                    Button("Check Again") { module.checkAgain() }.disabled(module.isChecking)
-                }
-            }
             if module.phase == .needsConnect {
-                LabeledContent("Spotify and Music") {
-                    Button("Connect") { module.connect() }
+                Section {
+                    LabeledContent("Spotify and Music") {
+                        Button("Connect") { module.connect() }
+                    }
+                } footer: {
+                    Text("macOS asks once whether Niche may control Spotify and Music.")
                 }
-                Text("macOS asks once whether Niche may control Spotify and Music.").font(.caption)
             }
             if let settings = module.settingsStore {
-                Toggle("Show title and artist beside the notch", isOn: settings.binding(NowPlayingModule.showTitleInNotch))
-                Toggle(isOn: settings.binding(NowPlayingModule.ambientArtwork)) {
-                    Text("Ambient artwork")
-                    Text("Artwork colour blooms through the card")
+                Section {
+                    Toggle("Show title and artist beside the notch", isOn: settings.binding(NowPlayingModule.showTitleInNotch))
+                    Toggle(isOn: settings.binding(NowPlayingModule.ambientArtwork)) {
+                        Text("Ambient artwork")
+                        Text("Artwork colour blooms behind the track")
+                    }
+                }
+            }
+            // Diagnostics: where the track comes from, and the check behind it. Closed until asked for.
+            Section {
+                DisclosureGroup("Details") {
+                    LabeledContent("Source", value: sourceLabel)
+                    LabeledContent("System Now Playing") {
+                        HStack {
+                            Text(checkLabel).foregroundStyle(.secondary)
+                            Button("Check Again") { module.checkAgain() }.disabled(module.isChecking)
+                        }
+                    }
                 }
             }
         }
