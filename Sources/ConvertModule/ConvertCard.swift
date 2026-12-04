@@ -187,68 +187,42 @@ private struct FileRow: View {
     }
 }
 
-/// Inline options, so nothing requires leaving the card.
+/// Inline options, so nothing requires leaving the card: a stepper for the quality, then native menus.
 struct OptionsPanel: View {
     let module: ConvertModule
 
     var body: some View {
         let o = module.options
-        VStack(spacing: 0) {
+        let settings = module.settings
+        VStack(spacing: Tokens.Spacing.xs) {
             HStack(spacing: Tokens.Spacing.xs) {
                 Text("Quality").notchStyle(.body)
                 Spacer(minLength: Tokens.Spacing.xs)
-                GlassIconButton("minus", label: "Lower quality", kind: .plain, size: 20) { change { module.stepQuality(by: -1) } }
+                GlassIconButton("minus", label: "Lower Quality", kind: .plain, size: 20) { change { module.stepQuality(by: -1) } }
                     .disabled(o.lossless || o.quality <= 0)
                 Text("\(o.quality)")
                     .notchStyle(.numeric)
                     .contentTransition(.numericText(value: Double(o.quality)))
                     .frame(minWidth: 22)
-                GlassIconButton("plus", label: "Higher quality", kind: .plain, size: 20) { change { module.stepQuality(by: 1) } }
+                GlassIconButton("plus", label: "Higher Quality", kind: .plain, size: 20) { change { module.stepQuality(by: 1) } }
                     .disabled(o.lossless || o.quality >= 100)
             }
-            .padding(.horizontal, 6)
-            .frame(height: 28)
+            .frame(height: 22)
             .opacity(o.lossless ? 0.4 : 1)
 
-            OptionButton(label: "Lossless", value: o.lossless ? "On" : "Off", active: o.lossless) { change { module.toggleLossless() } }
-            OptionButton(label: "Max size", value: ConvertSettings.edgeLabel(o.maxPixelEdge), active: o.maxPixelEdge != nil) {
-                change { module.cycleMaxEdge() }
-            }
-            OptionButton(label: "Metadata", value: o.stripMetadata ? "Strip" : "Keep", active: !o.stripMetadata) {
-                change { module.toggleStripMetadata() }
-            }
+            MenuRow(label: "Lossless", value: settings.binding(ConvertSettings.lossless), choices: [.init(false, "Off"), .init(true, "On")])
+            MenuRow(
+                label: "Max size", value: settings.binding(ConvertSettings.maxPixelEdge),
+                choices: ConvertSettings.maxEdgeChoices.map { .init($0, ConvertSettings.edgeLabel($0)) }
+            )
+            MenuRow(
+                label: "Metadata", value: settings.binding(ConvertSettings.stripMetadata),
+                choices: [.init(true, "Strip"), .init(false, "Keep")]
+            )
         }
-        .rowBleed()
     }
 
     private func change(_ body: () -> Void) { Motion.animate(Motion.quick, body) }
-}
-
-private struct OptionButton: View {
-    let label: String
-    let value: String
-    let active: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: Tokens.Spacing.xs) {
-                Text(label).notchStyle(.body)
-                Spacer(minLength: Tokens.Spacing.xs)
-                Text(value)
-                    .font(NotchTextStyle.numeric.font)
-                    .foregroundStyle(active ? Tokens.Colors.accent : Tokens.Colors.textSecondary)
-                    .contentTransition(.numericText())
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(NotchTextStyle.label.font)
-                    .foregroundStyle(Tokens.Colors.textTertiary)
-            }
-            .frame(height: 20)
-        }
-        .buttonStyle(RowButtonStyle())
-        .accessibilityLabel(label)
-        .accessibilityValue(value)
-    }
 }
 
 /// Settings window pane.

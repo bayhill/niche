@@ -194,13 +194,6 @@ public final class ConvertModule: NotchModule, ImageConverting {
         let snapped = steps > 0 ? (current / step + steps) * step : ((current + step - 1) / step + steps) * step
         setQuality(snapped)
     }
-    public func toggleLossless() { settings.set(ConvertSettings.lossless, !options.lossless) }
-    public func toggleStripMetadata() { settings.set(ConvertSettings.stripMetadata, !options.stripMetadata) }
-    public func cycleMaxEdge() {
-        let choices = ConvertSettings.maxEdgeChoices
-        let i = choices.firstIndex(of: options.maxPixelEdge) ?? 0
-        settings.set(ConvertSettings.maxPixelEdge, choices[(i + 1) % choices.count])
-    }
 
     // MARK: - Card state
 

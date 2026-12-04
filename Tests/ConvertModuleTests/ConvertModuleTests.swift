@@ -137,7 +137,7 @@ extension ImageSource {
         let m = r.module
         #expect(m.dropHint(for: [png]) == DropHint(title: "Convert to WebP", subtitle: "1 image \u{00B7} \u{2325} to shelve", symbol: "photo"))
         #expect(m.dropHint(for: [png, png, png])?.subtitle == "3 images \u{00B7} \u{2325} to shelve")
-        m.toggleLossless()
+        m.settings.set(ConvertSettings.lossless, true)
         #expect(m.dropHint(for: [png])?.title == "Convert to WebP")  // settings are not repeated
         // Through the router, the count is what Convert would receive.
         let routed = DropRouter.hint(for: DropPayload(items: [png, .text("x"), png]), among: [m])
@@ -150,13 +150,13 @@ extension ImageSource {
         #expect(m.headerTrailing == "WebP")
         m.setQuality(60)
         #expect(m.headerTrailing == "WebP 60")
-        m.cycleMaxEdge(); m.cycleMaxEdge()
+        m.settings.set(ConvertSettings.maxPixelEdge, 2560)
         #expect(m.headerTrailing == "WebP 60 \u{00B7} 2560")
-        m.toggleLossless()
+        m.settings.set(ConvertSettings.lossless, true)
         #expect(m.headerTrailing == "Lossless \u{00B7} 2560")
-        m.cycleMaxEdge(); m.cycleMaxEdge()
+        m.settings.set(ConvertSettings.maxPixelEdge, nil)
         #expect(m.headerTrailing == "Lossless")
-        m.toggleLossless(); m.setQuality(80); m.toggleStripMetadata()
+        m.settings.set(ConvertSettings.lossless, false); m.setQuality(80); m.settings.set(ConvertSettings.stripMetadata, false)
         #expect(m.headerTrailing == "WebP")  // metadata is not shown on the card
 
         m.convert((1...5).map { .file(URL(fileURLWithPath: "/tmp/\($0).png")) })
@@ -178,13 +178,10 @@ extension ImageSource {
             #expect(key.hasPrefix("convert."))
         }
         #expect(m.options == EncodeOptions())
-        m.setQuality(55); m.toggleLossless(); m.cycleMaxEdge(); m.toggleStripMetadata()
+        m.setQuality(55)
         #expect(s.get(ConvertSettings.quality) == 55)
-        #expect(s.get(ConvertSettings.lossless))
-        #expect(s.get(ConvertSettings.maxPixelEdge) == 1920)
-        #expect(!s.get(ConvertSettings.stripMetadata))
-        m.cycleMaxEdge(); m.cycleMaxEdge(); m.cycleMaxEdge()
-        #expect(s.get(ConvertSettings.maxPixelEdge) == nil)
+        s.set(ConvertSettings.lossless, true); s.set(ConvertSettings.maxPixelEdge, 1920); s.set(ConvertSettings.stripMetadata, false)
+        #expect(m.options == EncodeOptions(quality: 55, lossless: true, maxPixelEdge: 1920, stripMetadata: false))
         m.setQuality(140)
         #expect(m.options.quality == 100)
         m.stepQuality(by: 1)
