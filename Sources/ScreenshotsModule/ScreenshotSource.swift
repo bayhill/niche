@@ -30,8 +30,8 @@ public protocol ScreenshotSource: AnyObject {
     func start(_ deliver: @escaping @MainActor (ScreenshotBatch) -> Void)
     /// Ends the watch. No delivery happens after it returns. Idempotent.
     func stop()
-    /// Reads the folder new screenshots are saved in, so that macOS asks for access there and then, while the user
-    /// is looking at the button they just clicked. Called only on that click (or with `mayPrompt`).
+    /// Reads the folder new screenshots are saved in, so that macOS asks for access there and then, as the switch in
+    /// Settings is turned on (`mayPrompt`); and again as the panel opens while access is refused or not yet known.
     func requestFolderAccess() async -> FolderAccess
 }
 

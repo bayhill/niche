@@ -11,8 +11,13 @@ nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
 
     init?(_ size: HomeSize?) {
         guard let size, size.area <= 2 else { return nil }
-        columns = size.columns
-        rows = size.rows == 1 ? 1 : 3
+        switch HomeFit(size) {
+        case .small, .strip, .column:
+            columns = size.columns
+            rows = size.rows == 1 ? 1 : 3
+        case .large, .page:
+            return nil
+        }
     }
 
     /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
@@ -37,44 +42,74 @@ nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
     }
 }
 
-/// The lines the page and the boxes share.
-nonisolated enum ScreenshotsCopy {
-    /// What the tab says before it has started.
-    static let offTitle = "Recent screenshots, ready to drag out, convert or shelve"
-    static let offMessage = "macOS may ask for access to the folder they are saved in."
-    static let deniedMessage = "Privacy & Security › Files and Folders lists Niche."
-    static let emptyMessage = "Screenshots from the last 24 hours collect here."
-    /// Beside the header's gear while some previews cannot be read; short enough for a 2×2 box.
-    static let previewsCaption = "Allow folder access to show previews"
-}
-
-/// What a compact box says instead of screenshots: the page's message in one line, with its first action.
-nonisolated struct ScreenshotsCompactNotice: Equatable, Sendable {
-    enum Action: Equatable, Sendable { case openSettings }
+/// A `StatePrompt`'s words, the same on the tab and in every widget.
+nonisolated struct ScreenshotsPrompt: Equatable, Sendable {
+    enum Action: Equatable, Sendable { case openSystemSettings }
 
     let symbol: String
     let title: String
-    /// The page's line of detail, which a box two cells tall has room for under the title.
-    let message: String
+    let message: String?
     let action: Action?
-
-    /// `nil` while there are screenshots to show.
-    init?(status: ScreenshotsModule.Status, isEmpty: Bool, folderAccess: FolderAccess?) {
-        switch status {
-        case .off: (symbol, title, message, action) = ("camera.viewfinder", ScreenshotsCopy.offTitle, ScreenshotsCopy.offMessage, nil)
-        case .watching where isEmpty && folderAccess == .denied:
-            (symbol, title, message, action) = ("lock", "Allow folder access", ScreenshotsCopy.deniedMessage, .openSettings)
-        case .watching where isEmpty:
-            (symbol, title, message, action) = ("camera.viewfinder", "Take a screenshot with ⇧⌘4", ScreenshotsCopy.emptyMessage, nil)
-        case .watching: return nil
-        }
-    }
 
     var actionTitle: String? {
         switch action {
-        case .openSettings: "Open Settings"
+        case .openSystemSettings: "Open System Settings"
         case nil: nil
         }
+    }
+
+    /// macOS refused the screenshot folder. Short, so it sits beside its button in a one-cell widget.
+    static let denied = ScreenshotsPrompt(
+        symbol: "lock", title: "Allow access", message: "Screenshots appear here once Niche can read their folder.",
+        action: .openSystemSettings
+    )
+    static let empty = ScreenshotsPrompt(
+        symbol: "camera.viewfinder", title: "Take a screenshot with ⇧⌘4",
+        message: "Screenshots from the last 24 hours collect here.", action: nil
+    )
+    /// Some screenshots are listed but their pictures cannot be read: one line under the tiles.
+    static let previews = ScreenshotsPrompt(
+        symbol: "lock", title: "Allow folder access to show previews", message: nil, action: .openSystemSettings
+    )
+}
+
+/// What the tab and the widgets show.
+nonisolated enum ScreenshotsState: Equatable, Sendable {
+    /// Turned on in Settings and not started yet: a moment, so nothing is drawn. The tab exists only while on.
+    case starting
+    case prompt(ScreenshotsPrompt)
+    /// The screenshots, with `previews` while some pictures cannot be read.
+    case shots(previews: ScreenshotsPrompt?)
+
+    init(status: ScreenshotsModule.Status, isEmpty: Bool, folderAccess: FolderAccess?, needsAccess: Bool) {
+        switch status {
+        case .off: self = .starting
+        case .watching where isEmpty: self = .prompt(folderAccess == .denied ? .denied : .empty)
+        case .watching: self = .shots(previews: needsAccess ? .previews : nil)
+        }
+    }
+
+    @MainActor init(_ module: ScreenshotsModule) {
+        self.init(
+            status: module.status, isEmpty: module.screenshots.isEmpty, folderAccess: module.folderAccess,
+            needsAccess: module.needsAccess
+        )
+    }
+}
+
+extension StatePrompt {
+    init(_ prompt: ScreenshotsPrompt, module: ScreenshotsModule) {
+        self.init(
+            symbol: prompt.symbol, title: prompt.title, message: prompt.message,
+            action: prompt.actionTitle.map { title in
+                StateAction(title) {
+                    switch prompt.action {
+                    case .openSystemSettings: module.openPrivacySettings()
+                    case nil: break
+                    }
+                }
+            }
+        )
     }
 }
 
@@ -95,30 +130,23 @@ struct ScreenshotsPanel: View {
 }
 
 /// The newest few screenshots as rows: click reveals in Finder, drag takes the file out. Converting and shelving are
-/// on the tab.
+/// on the tab. A row whose picture cannot be read shows a lock; the tab says how to allow it.
 struct ScreenshotsCompactCard: View {
     let module: ScreenshotsModule
     let fit: ScreenshotsCompactFit
 
     var body: some View {
         let shots = module.screenshots
+        let state = ScreenshotsState(module)
         GlassCard(spacing: Tokens.Spacing.xs) {
-            SectionHeader("Screenshots", symbol: "camera.viewfinder") {
-                if module.status == .watching, !shots.isEmpty, module.needsAccess {
-                    GlassIconButton("gear", label: "Open Privacy & Security to show previews", kind: .plain, size: 20) {
-                        module.openPrivacySettings()
-                    }
+            SectionHeader("Screenshots", symbol: "camera.viewfinder")
+            switch state {
+            case .starting:
+                Color.clear
+            case .prompt(let prompt):
+                StatePrompt(prompt, module: module)
                     .transition(.opacity)
-                }
-            }
-            if let notice = ScreenshotsCompactNotice(status: module.status, isEmpty: shots.isEmpty, folderAccess: module.folderAccess) {
-                ScreenshotsNoticeLine(notice: notice, detailed: fit.rows > 1) { action in
-                    switch action {
-                    case .openSettings: module.openPrivacySettings()
-                    }
-                }
-                .transition(.opacity)
-            } else {
+            case .shots:
                 // Ages are kept fresh, as on the tiles.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
                     HStack(alignment: .top, spacing: Tokens.Spacing.xs) {
@@ -141,34 +169,10 @@ struct ScreenshotsCompactCard: View {
             }
         }
         .motion(Motion.morph, value: shots.map(\.id))
-        .motion(Motion.morph, value: module.status)
-        .task { await module.retryUnreadable() }
-    }
-}
-
-/// The notice: its title over the action's button, which together just fill a one-cell box under the header; or,
-/// with no action, the symbol and title in one line. `detailed` (a box two cells tall) adds the page's line of detail.
-struct ScreenshotsNoticeLine: View {
-    let notice: ScreenshotsCompactNotice
-    var detailed = false
-    let perform: (ScreenshotsCompactNotice.Action) -> Void
-
-    var body: some View {
-        if let action = notice.action, let title = notice.actionTitle {
-            VStack(alignment: .leading, spacing: detailed ? Tokens.Spacing.s : 2) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                    if detailed {
-                        Text(notice.message).font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                GlassButton(title) { perform(action) }
-                    .lineLimit(1).fixedSize()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        } else {
-            EmptyState(symbol: notice.symbol, title: notice.title, message: detailed ? notice.message : nil, compact: !detailed)
+        .motion(Motion.morph, value: state)
+        .task {
+            await module.recheckAccess()
+            await module.retryUnreadable()
         }
     }
 }
@@ -200,7 +204,7 @@ private struct ScreenshotsCompactRow: View {
         .buttonStyle(RowButtonStyle())
         .fileDragSource([shot.url])  // exactly this row's file
         .task(id: LoadID(path: shot.dedupeKey, modified: shot.modifiedAt)) { await module.loadThumbnail(for: shot) }
-        .help(result == .unreadable ? "No access to this folder" : shot.name)
+        .help(result == .unreadable ? "No access to this folder" : "Reveal in Finder")
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             ["Screenshot", shot.name, result == .unreadable ? "no access to its folder" : nil].compactMap { $0 }.joined(separator: ", ")

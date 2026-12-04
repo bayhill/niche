@@ -30,7 +30,7 @@ import Testing
             let fit = ScreenshotsTileFit(size)
             let width = size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width
             #expect(fit.width >= ScreenshotsTileFit.minimumWidth)
-            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * ScreenshotsTileFit.margin <= width)
+            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * CardRow<EmptyView>.margin <= width)
         }
         #expect(ScreenshotsTileFit(nil).count == 4 && ScreenshotsTileFit(.full).count == 4 && ScreenshotsTileFit(.large).count == 3)
         #expect(ScreenshotsTileFit(nil).showsFileSize && ScreenshotsTileFit(.full).showsFileSize && !ScreenshotsTileFit(.large).showsFileSize)
@@ -50,10 +50,19 @@ import Testing
         #expect(ScreenshotsCompactFit.title(bare) == "Screenshot" && ScreenshotsCompactFit.detail(bare, age: 0) == "now")
     }
 
-    @Test func compactNotices() {
-        #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: false, folderAccess: .denied) == nil)
-        #expect(ScreenshotsCompactNotice(status: .off, isEmpty: true, folderAccess: nil)?.action == nil)
-        #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .denied)?.action == .openSettings)
-        #expect(ScreenshotsCompactNotice(status: .watching, isEmpty: true, folderAccess: .granted)?.action == nil)
+    /// One state for the tab and every widget: nothing while starting, a prompt while empty (the denied one with
+    /// the only button), the screenshots otherwise, with a line while some previews cannot be read.
+    @Test func states() {
+        typealias State = ScreenshotsState
+        #expect(State(status: .off, isEmpty: true, folderAccess: nil, needsAccess: false) == .starting)
+        #expect(State(status: .off, isEmpty: true, folderAccess: .denied, needsAccess: false) == .starting)
+        #expect(State(status: .watching, isEmpty: true, folderAccess: .denied, needsAccess: false) == .prompt(.denied))
+        for access in [FolderAccess?.none, .granted, .unknown] {
+            #expect(State(status: .watching, isEmpty: true, folderAccess: access, needsAccess: false) == .prompt(.empty))
+        }
+        #expect(State(status: .watching, isEmpty: false, folderAccess: .denied, needsAccess: false) == .shots(previews: nil))
+        #expect(State(status: .watching, isEmpty: false, folderAccess: nil, needsAccess: true) == .shots(previews: .previews))
+        #expect(ScreenshotsPrompt.denied.action == .openSystemSettings && ScreenshotsPrompt.empty.action == nil)
+        #expect(ScreenshotsPrompt.previews.action == .openSystemSettings)
     }
 }

@@ -62,7 +62,7 @@ public final class ScreenshotsModule: NotchModule {
     public var canConvert: Bool { context?.services.converter != nil }
     /// True when the Shelf is available.
     public var canShelve: Bool { context?.services.shelf != nil }
-    /// A listed screenshot could not be read: the page explains how to allow access.
+    /// A listed screenshot could not be read: the page says how to allow access.
     public var needsAccess: Bool {
         list.items.contains { thumbnails[ThumbnailKey($0)] == .unreadable }
     }
@@ -100,6 +100,7 @@ public final class ScreenshotsModule: NotchModule {
     @ObservationIgnored private let textRecognizer: any ScreenshotTextRecognizing
     @ObservationIgnored private let writeString: @MainActor (String) -> Void
     @ObservationIgnored private var textTask: Task<Void, Never>?
+    @ObservationIgnored private var rechecking = false
     @ObservationIgnored private let copiedDuration: Duration
     @ObservationIgnored private var copiedTask: Task<Void, Never>?
     @ObservationIgnored private let activityDuration: Duration
@@ -231,11 +232,24 @@ public final class ScreenshotsModule: NotchModule {
 
     // MARK: User actions
 
-    /// "Try again" after macOS refused access: asks again and reads the folder again.
-    public func retry() {
-        guard !isFixture, running else { return }
-        stopWatching()
-        beginWatching(requestingAccess: true)
+    /// Reads the folder once more while the page is empty and its access was refused or not yet known, as the panel
+    /// opens: access may have been allowed in System Settings since. Never asks macOS anything it has not been
+    /// asked: macOS does not ask again once refused, and at launch the first scan has already read the folder. When
+    /// access has come, the folder is read again in place; the page keeps its state meanwhile.
+    public func recheckAccess() async {
+        guard !isFixture, running, status == .watching, list.isEmpty, folderAccess != .granted,
+              accessTask == nil, !rechecking
+        else { return }
+        rechecking = true
+        defer { rechecking = false }
+        let access = await source.requestFolderAccess()
+        guard running, status == .watching, list.isEmpty, access != folderAccess else { return }
+        Motion.animate(Motion.quick) { folderAccess = access }
+        guard access == .granted else { return }
+        log?.notice("folder access allowed")
+        source.stop()
+        gathered = false
+        startSource()
     }
 
     public func reveal(_ shot: Screenshot) { revealInFinder([shot.url]) }
@@ -352,11 +366,12 @@ public final class ScreenshotsModule: NotchModule {
         accessTask?.cancel()
         accessTask = Task { [weak self] in
             guard let self else { return }
-            // Touch the folder first, so the page can say so when macOS refuses it.
+            // Touch the folder first, so the page can say so when macOS refuses it; `recheckAccess` touches it again.
             let access = await self.source.requestFolderAccess()
             guard !Task.isCancelled, self.status == .watching else { return }
             self.folderAccess = access
             self.startSource()
+            self.accessTask = nil
         }
     }
 

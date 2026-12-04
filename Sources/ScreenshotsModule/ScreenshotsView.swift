@@ -6,8 +6,6 @@ import SwiftUI
 nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
     /// The narrowest a tile gets before one fewer fits: room for the age and all four actions above the picture.
     static let minimumWidth: CGFloat = 130
-    /// The scroll view's content margin on each side, which the row has to leave room for.
-    static let margin: CGFloat = 1
 
     /// The narrowest tile whose footer holds the file size beside the largest pixel sizes ("3600 × 2338  2.7 MB").
     static let fileSizeWidth: CGFloat = 150
@@ -18,14 +16,15 @@ nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
     /// Whether the tiles show the file size: all of them or none, so a strip never mixes footers.
     var showsFileSize: Bool { width >= Self.fileSizeWidth }
 
-    init(width available: CGFloat) {
-        let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
+    /// On the main actor, as `CardRow`'s margin is.
+    @MainActor init(width available: CGFloat) {
+        let room = available - 2 * CardRow<EmptyView>.margin, gap = Tokens.Spacing.s
         count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
         width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
     }
 
     /// The fit for a Home box of `size`, or the page with `nil`.
-    init(_ size: HomeSize?) {
+    @MainActor init(_ size: HomeSize?) {
         self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
     }
 }
@@ -42,54 +41,39 @@ struct ScreenshotsPage: View {
     var body: some View {
         let shots = module.screenshots
         let fit = ScreenshotsTileFit(size)
+        let state = ScreenshotsState(module)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Screenshots", symbol: "camera.viewfinder") {
-                if module.status == .watching, !shots.isEmpty {
-                    Group {
-                        if module.needsAccess {
-                            HStack(spacing: Tokens.Spacing.xs) {
-                                Text(ScreenshotsCopy.previewsCaption).notchStyle(.caption).lineLimit(1)
-                                GlassIconButton("gear", label: "Open Privacy & Security", kind: .plain, size: 20) {
-                                    module.openPrivacySettings()
-                                }
-                            }
-                        } else {
-                            Text("Last 24 hours").notchStyle(.caption).lineLimit(1)
-                        }
-                    }
-                    .transition(.opacity)
+                if case .shots = state {
+                    Text("Last 24 hours").notchStyle(.caption).lineLimit(1)
+                        .transition(.opacity)
                 }
             }
 
             ZStack {
-                switch module.status {
-                case .off:
-                    EmptyState(symbol: "camera.viewfinder", title: ScreenshotsCopy.offTitle)
+                switch state {
+                case .starting:
+                    Color.clear
+                case .prompt(let prompt):
+                    StatePrompt(prompt, module: module)
                         .transition(.opacity)
-                case .watching where shots.isEmpty && module.folderAccess == .denied:
-                    StatusMessage(
-                        symbol: "lock", title: "Allow access to the screenshot folder",
-                        message: ScreenshotsCopy.deniedMessage
-                    ) {
-                        HStack(spacing: Tokens.Spacing.s) {
-                            GlassButton("Open Settings", symbol: "gear") { module.openPrivacySettings() }
-                            GlassButton("Try again") { module.retry() }
+                case .shots(let previews):
+                    VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                        CardRow(scrolls: scrolls) {
+                            ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
+                                ScreenshotTile(shot: shot, module: module, isHero: index == 0, showsFileSize: fit.showsFileSize)
+                                    .frame(width: fit.width)
+                                    .motionAppear(min(index, 6))
+                                    .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
+                            }
                         }
-                    }
-                    .transition(.opacity)
-                case .watching where shots.isEmpty:
-                    EmptyState(
-                        symbol: "camera.viewfinder", title: "Take a screenshot with ⇧⌘4",
-                        message: ScreenshotsCopy.emptyMessage
-                    )
-                    .transition(.opacity)
-                case .watching:
-                    CardRow(scrolls: scrolls) {
-                        ForEach(Array(shots.enumerated()), id: \.element.id) { index, shot in
-                            ScreenshotTile(shot: shot, module: module, isHero: index == 0, showsFileSize: fit.showsFileSize)
-                                .frame(width: fit.width)
-                                .motionAppear(min(index, 6))
-                                .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.6).combined(with: .opacity)))
+                        if let previews {
+                            // The kit's prompt lays itself out as one line only in a box one row high, so it is told
+                            // it is in one; it takes its own height, leaving the rest to the tiles.
+                            StatePrompt(previews, module: module)
+                                .environment(\.homeBoxSize, .banner)
+                                .fixedSize(horizontal: false, vertical: true)
+                                .transition(.opacity)
                         }
                     }
                     .transition(.opacity)
@@ -98,23 +82,11 @@ struct ScreenshotsPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-        .task { await module.retryUnreadable() }
-    }
-}
-
-/// Explanation plus one or two actions, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
+        .motion(Motion.morph, value: state)
+        .task {
+            await module.recheckAccess()
+            await module.retryUnreadable()
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 

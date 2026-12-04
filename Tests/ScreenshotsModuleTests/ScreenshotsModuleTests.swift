@@ -343,15 +343,57 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(await rig.thumbnails.requests.count == 2)
     }
 
-    @Test func deniedFolderAccessIsKnown() async throws {
+    /// Refused, then allowed in System Settings: the next panel open reads the folder again, in place, with no
+    /// button to press and without the page passing through its off state.
+    @Test func deniedFolderAccessIsRecheckedAsThePanelOpens() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         rig.source.access = .denied
         await rig.start(mayPrompt: true)
         try await eventually { rig.source.isRunning }
+        rig.source.send([], initial: true)
         #expect(rig.module.folderAccess == .denied)
-        rig.module.retry()
-        try await eventually { rig.source.accessRequests == 2 && rig.source.isRunning }
-        #expect(rig.source.calls == ["access", "start", "stop", "access", "start"])
+
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .denied)
+        #expect(rig.source.calls == ["access", "start", "access"])
+
+        rig.source.access = .granted
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .granted)
+        #expect(rig.module.status == .watching)
+        #expect(rig.source.calls == ["access", "start", "access", "access", "stop", "start"])
+        rig.source.send([rig.shot("a", minutesAgo: 2)], initial: true)
+        #expect(rig.module.screenshots.count == 1)
+        // What was there all along is listed, not announced.
+        #expect(rig.module.liveActivity == nil)
+
+        // Granted: opening the panel reads nothing more.
+        await rig.module.recheckAccess()
+        #expect(rig.source.accessRequests == 3)
+    }
+
+    /// At launch nothing asks first, so a refusal is only known once the panel opens on an empty page.
+    @Test func aRefusalAtLaunchIsFoundAsThePanelOpens() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.module.recheckAccess()
+        #expect(rig.source.calls.isEmpty)  // not started: nothing is touched
+
+        rig.source.access = .denied
+        await rig.start()
+        rig.source.send([], initial: true)
+        #expect(rig.module.folderAccess == nil)
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .denied)
+        #expect(rig.source.calls == ["start", "access"])
+    }
+
+    /// With screenshots listed, the folder was read: nothing is rechecked.
+    @Test func aListedPageIsNotRechecked() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        rig.source.send([rig.shot("a", minutesAgo: 1)], initial: true)
+        await rig.module.recheckAccess()
+        #expect(rig.source.calls == ["start"])
     }
 
     @Test func copyTextPutsTheTextOnThePasteboard() async throws {
@@ -538,7 +580,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         await sample.start(env.context(for: .screenshots))
 
         let cases: [(String, ScreenshotsModule)] = [
-            ("screenshots", sample), ("screenshots-empty", empty.module), ("screenshots-prompt", dormant.module),
+            ("screenshots", sample), ("screenshots-empty", empty.module), ("screenshots-starting", dormant.module),
             ("screenshots-denied", denied.module), ("screenshots-locked", locked.module),
         ]
         for (name, module) in cases {
