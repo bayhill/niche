@@ -59,46 +59,81 @@ public struct ClipboardEntry: Identifiable, Sendable, Equatable {
     }
 }
 
-/// The history, newest first. A pure value type so the rules are testable without a pasteboard.
+/// The history: newest first, with pinned clips kept until they are unpinned or removed. A pure value type so the
+/// rules are testable without a pasteboard. Pins live here, in memory, like everything else: never stored.
 public struct ClipboardHistory: Sendable, Equatable {
-    public private(set) var entries: [ClipboardEntry] = []
+    /// Every clip, newest first, pinned ones included: the order of copying, which the duplicate check goes by.
+    public private(set) var newestFirst: [ClipboardEntry] = []
+    /// Pinned clips: shown first on the page, and kept past the caps and Clear History.
+    public private(set) var pinned: Set<ClipboardEntry.ID> = []
+    /// The caps apply to the clips that are not pinned; pinned ones come on top.
     public var limits: ClipboardLimits {
         didSet { trim() }
     }
 
     public init(limits: ClipboardLimits = ClipboardLimits(), entries: [ClipboardEntry] = []) {
         self.limits = limits
-        self.entries = entries
+        self.newestFirst = entries
         trim()
     }
 
-    /// Adds `entry` at the front. A copy identical to the newest entry is ignored. Returns whether it was added.
+    /// What the page shows: pinned clips first, then the rest, each newest first.
+    public var entries: [ClipboardEntry] {
+        newestFirst.filter { pinned.contains($0.id) } + newestFirst.filter { !pinned.contains($0.id) }
+    }
+
+    public func isPinned(_ id: ClipboardEntry.ID) -> Bool { pinned.contains(id) }
+
+    /// Adds `entry` at the front. A copy identical to the newest clip, or to a pinned one, is ignored: the clip is
+    /// already there. Returns whether it was added.
     @discardableResult
     public mutating func record(_ entry: ClipboardEntry) -> Bool {
-        if let newest = entries.first, newest.content == entry.content { return false }
-        entries.insert(entry, at: 0)
+        if let newest = newestFirst.first, newest.content == entry.content { return false }
+        if newestFirst.contains(where: { pinned.contains($0.id) && $0.content == entry.content }) { return false }
+        newestFirst.insert(entry, at: 0)
         trim()
         return true
     }
 
     /// Moves an entry to the front (it was just copied again).
     public mutating func promote(_ id: ClipboardEntry.ID) {
-        guard let index = entries.firstIndex(where: { $0.id == id }), index > 0 else { return }
-        entries.insert(entries.remove(at: index), at: 0)
+        guard let index = newestFirst.firstIndex(where: { $0.id == id }), index > 0 else { return }
+        newestFirst.insert(newestFirst.remove(at: index), at: 0)
     }
 
-    public mutating func remove(_ id: ClipboardEntry.ID) { entries.removeAll { $0.id == id } }
-    public mutating func clear() { entries.removeAll() }
+    /// Pins or unpins a clip. Unpinning puts it back under the caps, which may drop the oldest clips.
+    public mutating func setPinned(_ id: ClipboardEntry.ID, _ isPinned: Bool) {
+        guard newestFirst.contains(where: { $0.id == id }) else { return }
+        if isPinned { pinned.insert(id) } else { pinned.remove(id); trim() }
+    }
 
-    /// Drops the oldest images past the image cap, then the oldest entries past the total cap.
+    public mutating func remove(_ id: ClipboardEntry.ID) {
+        newestFirst.removeAll { $0.id == id }
+        pinned.remove(id)
+    }
+
+    /// Clear History: forgets every clip that is not pinned.
+    public mutating func clear() { newestFirst.removeAll { !pinned.contains($0.id) } }
+
+    /// Forgets everything, pins included (Clipboard was turned off).
+    public mutating func removeAll() {
+        newestFirst.removeAll()
+        pinned.removeAll()
+    }
+
+    /// Among the clips that are not pinned: drops the oldest images past the image cap, then the oldest clips past
+    /// the total cap.
     private mutating func trim() {
-        var images = 0
-        entries = entries.filter { entry in
-            guard entry.isImage else { return true }
-            images += 1
-            return images <= limits.maxImageEntries
+        var images = 0, kept = 0
+        newestFirst = newestFirst.filter { entry in
+            guard !pinned.contains(entry.id) else { return true }
+            if entry.isImage {
+                images += 1
+                guard images <= limits.maxImageEntries else { return false }
+            }
+            kept += 1
+            return kept <= limits.maxEntries
         }
-        if entries.count > limits.maxEntries { entries.removeLast(entries.count - limits.maxEntries) }
     }
 }
 

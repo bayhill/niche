@@ -158,7 +158,8 @@ struct ClipboardCompactCard: View {
     let fit: ClipboardCompactFit
 
     var body: some View {
-        let entries = module.entries
+        // The order of copying: a pinned clip does not hold the newest one out of a small widget.
+        let entries = module.newestFirst
         GlassCard(spacing: Tokens.Spacing.xs) {
             SectionHeader(
                 "Clipboard", symbol: "doc.on.clipboard",
@@ -192,7 +193,7 @@ struct ClipboardCompactCard: View {
 }
 
 /// One clip as the kit's row, cut at the end since a clip is read from its start: its picture, swatch or kind, what
-/// it says, then where it came from and when.
+/// it says, then where it came from and when, and a pin when it is pinned. The rest is in its context menu.
 private struct ClipboardCompactRow: View {
     let entry: ClipboardEntry
     let module: ClipboardModule
@@ -200,38 +201,43 @@ private struct ClipboardCompactRow: View {
 
     var body: some View {
         let confirmed = module.confirmedID == entry.id
-        Button { module.copy(entry) } label: { row(confirmed: confirmed) }
+        let pinned = module.isPinned(entry.id)
+        Button { module.copy(entry) } label: { row(confirmed: confirmed, pinned: pinned) }
             .buttonStyle(RowButtonStyle())
+            .contextMenu { ClipMenuItems(entry: entry, module: module) }
             .motion(Motion.quick, value: confirmed)
             .help("Copy again")
             .accessibilityElement(children: .combine)
-            .accessibilityLabel("\(entry.kind.label): \(ClipboardCompactFit.title(entry))")
+            .accessibilityLabel("\(pinned ? "Pinned " : "")\(entry.kind.label): \(ClipboardCompactFit.title(entry))")
             .accessibilityHint("Copies it again")
     }
 
-    @ViewBuilder private func row(confirmed: Bool) -> some View {
+    @ViewBuilder private func row(confirmed: Bool, pinned: Bool) -> some View {
         let title = ClipboardCompactFit.title(entry)
         let detail = ClipboardCompactFit.detail(entry, age: now.timeIntervalSince(entry.copiedAt))
         if case .colour(let colour) = entry.kind {
             ResultRow(title: title, detail: detail, truncation: .tail) {
                 Swatch(red: Double(colour.red) / 255, green: Double(colour.green) / 255, blue: Double(colour.blue) / 255)
             } accessory: {
-                mark(confirmed: confirmed)
+                mark(confirmed: confirmed, pinned: pinned)
             }
         } else {
             ResultRow(
                 thumbnail: module.thumbnail(for: entry.id), symbol: entry.kind.symbol, title: title, detail: detail,
                 truncation: .tail
             ) {
-                mark(confirmed: confirmed)
+                mark(confirmed: confirmed, pinned: pinned)
             }
         }
     }
 
-    /// "Copied": a check for the moment after a click.
-    @ViewBuilder private func mark(confirmed: Bool) -> some View {
+    /// "Copied": a check for the moment after a click; otherwise a pin on a pinned clip.
+    @ViewBuilder private func mark(confirmed: Bool, pinned: Bool) -> some View {
         if confirmed {
             Image(systemName: "checkmark").font(NotchTextStyle.caption.font).foregroundStyle(TintRole.success.color)
+                .transition(.opacity)
+        } else if pinned {
+            Image(systemName: "pin.fill").font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary)
                 .transition(.opacity)
         }
     }

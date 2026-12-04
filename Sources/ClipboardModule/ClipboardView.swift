@@ -4,7 +4,7 @@ import SwiftUI
 /// How many whole cards fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
 /// three in a 2×2 box. The cards share the width, so none is cut at the edge; the rest scroll in from the right.
 nonisolated struct ClipboardCardFit: Equatable, Sendable {
-    /// The narrowest a card gets before one fewer fits: room for a kind label and the convert and remove buttons.
+    /// The narrowest a card gets before one fewer fits: room for a kind label and the remove button.
     static let minimumWidth: CGFloat = 130
 
     let count: Int
@@ -101,7 +101,8 @@ private struct ClipboardMenu: View {
     }
 }
 
-/// One clip: kind, preview, source app and age. Click copies it again; hover offers removal.
+/// One clip: kind, preview, source app and age. Click copies it again; hover offers removal, and its context menu
+/// pinning and converting. A pinned clip carries a pin in place of its kind's symbol.
 struct ClipCard: View {
     let entry: ClipboardEntry
     let module: ClipboardModule
@@ -109,10 +110,11 @@ struct ClipCard: View {
 
     var body: some View {
         let confirmed = module.confirmedID == entry.id
+        let pinned = module.isPinned(entry.id)
         Button { module.copy(entry) } label: {
             GlassCard(highlighted: confirmed, hoverable: true) {
-                SectionHeader(entry.kind.label, symbol: confirmed ? "checkmark" : entry.kind.symbol) {
-                    // Space for the header actions, which sit outside the button.
+                SectionHeader(entry.kind.label, symbol: confirmed ? "checkmark" : pinned ? "pin.fill" : entry.kind.symbol) {
+                    // Space for the header's button, which sits outside the card's.
                     Color.clear.frame(width: 1)
                 }
                 preview
@@ -125,23 +127,19 @@ struct ClipCard: View {
         }
         .buttonStyle(CardPressStyle())
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 0) {
-                if entry.isImage, module.canConvert {
-                    GlassIconButton("wand.and.sparkles", label: "Convert to WebP", kind: .plain, size: 20) { module.convert(entry) }
-                }
-                if hovering {
-                    GlassIconButton("xmark", label: "Remove from history", kind: .plain, size: 20) { module.remove(entry.id) }
-                        .transition(.scale(scale: 0.5).combined(with: .opacity))
-                }
+            if hovering {
+                GlassIconButton("xmark", label: "Remove from History", kind: .plain, size: 20) { module.remove(entry.id) }
+                    .transition(.scale(scale: 0.5).combined(with: .opacity))
+                    .padding(.top, Tokens.Spacing.m - 2)
+                    .padding(.trailing, Tokens.Spacing.s)
             }
-            .padding(.top, Tokens.Spacing.m - 2)
-            .padding(.trailing, Tokens.Spacing.s)
         }
+        .contextMenu { ClipMenuItems(entry: entry, module: module) }
         .onHover { hovering = $0 }
         .motion(Motion.quick, value: hovering)
         .help("Copy again")
         .accessibilityElement(children: .contain)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityLabel((pinned ? "Pinned " : "") + accessibilityText)
     }
 
     @ViewBuilder private var preview: some View {
@@ -192,6 +190,26 @@ struct ClipCard: View {
     }
 }
 
+/// A clip's context menu, on its card and its row: copy, pin, convert an image, remove.
+struct ClipMenuItems: View {
+    let entry: ClipboardEntry
+    let module: ClipboardModule
+
+    var body: some View {
+        Button("Copy", systemImage: "doc.on.doc") { module.copy(entry) }
+        if module.isPinned(entry.id) {
+            Button("Unpin", systemImage: "pin.slash") { module.setPinned(entry.id, false) }
+        } else {
+            Button("Pin", systemImage: "pin") { module.setPinned(entry.id, true) }
+        }
+        if entry.isImage, module.canConvert {
+            Button("Convert to WebP", systemImage: "wand.and.sparkles") { module.convert(entry) }
+        }
+        Divider()
+        Button("Remove from History", systemImage: "xmark", role: .destructive) { module.remove(entry.id) }
+    }
+}
+
 /// How a card sets a clip's text.
 nonisolated enum ClipCardText {
     /// A link that may wrap after each "/" and ".", so a narrow card breaks "developer.apple.com" between its parts
@@ -219,7 +237,7 @@ struct ClipboardSettings: View {
                 }
             } footer: {
                 Text(
-                    "History stays in memory and is never written to disk. Not recorded: copies marked private or "
+                    "History, pinned clips included, stays in memory and is never written to disk. Not recorded: copies marked private or "
                         + "transient (passwords), anything copied while 1Password, Bitwarden, Passwords or Keychain Access "
                         + "is in front, text over 100 KB and images over 20 MB."
                 )

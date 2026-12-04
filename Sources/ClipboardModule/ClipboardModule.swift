@@ -41,7 +41,8 @@ public struct FrontmostApp: Sendable, Equatable {
     }
 }
 
-/// Recent copied text and images, in memory only. Click to copy again; convert a copied image to WebP.
+/// Recent copied text and images, in memory only. Click to copy again; pin a clip to keep it while Niche runs; convert
+/// a copied image to WebP.
 @MainActor
 @Observable
 public final class ClipboardModule: NotchModule {
@@ -71,7 +72,10 @@ public final class ClipboardModule: NotchModule {
     public private(set) var history: ClipboardHistory
     /// The entry that was just copied back, for a brief confirmation.
     public private(set) var confirmedID: ClipboardEntry.ID?
+    /// The page's order: pinned clips first, then the rest, newest first.
     public var entries: [ClipboardEntry] { history.entries }
+    /// The order of copying, which the compact widgets show: a 1×1 shows the clip copied last.
+    public var newestFirst: [ClipboardEntry] { history.newestFirst }
     /// The kind the page shows, `.all` by default. In memory only; turning Clipboard off resets it.
     public var filter: ClipFilter = .all
     /// The most entries kept (the "history size").
@@ -175,7 +179,7 @@ public final class ClipboardModule: NotchModule {
         confirmedID = nil
         filter = .all
         guard !isFixture else { return }
-        history.clear()
+        history.removeAll()
         thumbnails.removeAll()
         status = .off
         lastChangeCount = nil
@@ -204,9 +208,19 @@ public final class ClipboardModule: NotchModule {
         dropUnusedThumbnails()
     }
 
+    /// Clear History: forgets every clip but the pinned ones.
     public func clear() {
         Motion.animate(Motion.morph) { history.clear() }
-        thumbnails.removeAll()
+        dropUnusedThumbnails()
+    }
+
+    public func isPinned(_ id: ClipboardEntry.ID) -> Bool { history.isPinned(id) }
+
+    /// Pins a clip so it stays first on the page, past the history size and Clear History, until it is unpinned or
+    /// removed, or Clipboard is turned off or Niche quits. In memory only, like the rest.
+    public func setPinned(_ id: ClipboardEntry.ID, _ isPinned: Bool) {
+        Motion.animate(Motion.morph) { history.setPinned(id, isPinned) }
+        dropUnusedThumbnails()
     }
 
     public func remove(_ id: ClipboardEntry.ID) {
@@ -315,13 +329,13 @@ public final class ClipboardModule: NotchModule {
     private func loadThumbnail(for id: ClipboardEntry.ID, data: Data) {
         Task { [weak self] in
             let image = await Task.detached(priority: .utility) { ClipboardImages.thumbnail(of: data, maxPixels: 360) }.value
-            guard let self, let image, self.history.entries.contains(where: { $0.id == id }) else { return }
+            guard let self, let image, self.history.newestFirst.contains(where: { $0.id == id }) else { return }
             Motion.animate(Motion.quick) { self.thumbnails[id] = image }
         }
     }
 
     private func dropUnusedThumbnails() {
-        let live = Set(history.entries.map(\.id))
+        let live = Set(history.newestFirst.map(\.id))
         for key in thumbnails.keys where !live.contains(key) { thumbnails[key] = nil }
     }
 

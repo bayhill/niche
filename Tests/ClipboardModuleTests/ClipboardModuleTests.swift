@@ -507,6 +507,26 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         module.stop()
     }
 
+    /// Pins are in memory only: Clear History keeps them, turning Clipboard off forgets them with everything else, and
+    /// the small widgets go by the order of copying.
+    @Test func pinsLastUntilClipboardIsTurnedOff() async throws {
+        let h = try Harness(); defer { h.finish() }
+        await h.startMonitoring()
+        for text in ["a", "b"] {
+            h.pasteboard.copy(text: text)
+            h.module.poll()
+        }
+        let a = try #require(h.module.entries.last).id
+        h.module.setPinned(a, true)
+        #expect(h.texts() == ["a", "b"])
+        #expect(h.module.newestFirst.first?.content == .text("b"))
+        h.module.clear()
+        #expect(h.texts() == ["a"] && h.module.isPinned(a))
+        h.module.stop()
+        await h.startMonitoring()
+        #expect(h.module.entries.isEmpty && !h.module.isPinned(a))
+    }
+
     @Test func removeForgetsOneEntry() async throws {
         let h = try Harness(); defer { h.finish() }
         await h.startMonitoring()
@@ -633,6 +653,93 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(history.entries.map(\.id) == [a.id, b.id])
         history.remove(a.id)
         #expect(history.entries.map(\.id) == [b.id])
+    }
+
+    private static func texts(_ entries: [ClipboardEntry]) -> [String] {
+        entries.compactMap { if case .text(let t) = $0.content { t } else { nil } }
+    }
+
+    private static func history(_ texts: [String], limits: ClipboardLimits = ClipboardLimits()) -> ClipboardHistory {
+        var history = ClipboardHistory(limits: limits)
+        for text in texts { history.record(ClipboardEntry(content: .text(text), copiedAt: .now)) }
+        return history
+    }
+
+    private static func id(_ text: String, in history: ClipboardHistory) -> ClipboardEntry.ID {
+        history.newestFirst.first { $0.content == .text(text) }!.id
+    }
+
+    /// Pinned clips come first on the page, newest first among themselves; the order of copying is unchanged.
+    @Test func pinnedClipsComeFirst() {
+        var history = Self.history(["a", "b", "c", "d"])
+        history.setPinned(Self.id("b", in: history), true)
+        history.setPinned(Self.id("a", in: history), true)
+        #expect(Self.texts(history.entries) == ["b", "a", "d", "c"])
+        #expect(Self.texts(history.newestFirst) == ["d", "c", "b", "a"])
+        history.setPinned(Self.id("b", in: history), false)
+        #expect(Self.texts(history.entries) == ["a", "d", "c", "b"])
+    }
+
+    /// The caps count only clips that are not pinned, so pinned ones outlast any number of copies and a smaller
+    /// history size.
+    @Test func pinsOutlastTheCaps() {
+        var limits = ClipboardLimits(historySize: 3)
+        var history = Self.history(["old"], limits: limits)
+        history.setPinned(Self.id("old", in: history), true)
+        for i in 0..<10 { history.record(ClipboardEntry(content: .text("t\(i)"), copiedAt: .now)) }
+        #expect(Self.texts(history.entries) == ["old", "t9", "t8", "t7"])
+
+        let image = ClipboardEntry(content: .image(png, type: "public.png"), copiedAt: .now)
+        history.record(image)
+        history.setPinned(image.id, true)
+        for i in 0..<3 {
+            history.record(ClipboardEntry(content: .image(TestImage.data(TestImage.solid(width: i + 5, height: 2)), type: "public.png"), copiedAt: .now))
+        }
+        // One image allowed at size 3, besides the pinned one.
+        #expect(history.entries.filter(\.isImage).count == 2)
+        #expect(history.isPinned(image.id))
+
+        limits = ClipboardLimits(historySize: 1)
+        history.limits = limits
+        #expect(history.entries.count == 3)
+        #expect(history.isPinned(image.id) && history.entries.contains { $0.content == .text("old") })
+    }
+
+    /// Unpinning puts a clip back under the caps: past them, the oldest clip goes.
+    @Test func unpinningTrims() {
+        var history = Self.history(["a", "b", "c"], limits: ClipboardLimits(historySize: 2))
+        #expect(Self.texts(history.newestFirst) == ["c", "b"])
+        history.setPinned(Self.id("b", in: history), true)
+        history.record(ClipboardEntry(content: .text("d"), copiedAt: .now))
+        #expect(Self.texts(history.newestFirst) == ["d", "c", "b"])
+        history.setPinned(Self.id("b", in: history), false)
+        #expect(Self.texts(history.newestFirst) == ["d", "c"])
+    }
+
+    /// Clear History keeps pinned clips; removing a clip drops its pin; turning off forgets both.
+    @Test func clearRemoveAndRemoveAll() {
+        var history = Self.history(["a", "b", "c"])
+        let b = Self.id("b", in: history)
+        history.setPinned(b, true)
+        history.clear()
+        #expect(Self.texts(history.entries) == ["b"] && history.isPinned(b))
+        history.remove(b)
+        #expect(history.entries.isEmpty && history.pinned.isEmpty)
+
+        history = Self.history(["a", "b"])
+        history.setPinned(Self.id("a", in: history), true)
+        history.removeAll()
+        #expect(history.entries.isEmpty && history.pinned.isEmpty)
+    }
+
+    /// Copying a pinned clip's content again adds nothing: the pinned clip already stands for it.
+    @Test func aCopyOfAPinnedClipIsNotAddedTwice() {
+        var history = Self.history(["a", "b"])
+        history.setPinned(Self.id("a", in: history), true)
+        let again = history.record(ClipboardEntry(content: .text("a"), copiedAt: .now))
+        let new = history.record(ClipboardEntry(content: .text("c"), copiedAt: .now))
+        #expect(!again && new)
+        #expect(Self.texts(history.newestFirst) == ["c", "b", "a"])
     }
 }
 
