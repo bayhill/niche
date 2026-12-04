@@ -563,14 +563,22 @@ struct HomeGridTests {
     }
 
     /// A box that cannot be one cell, pulled toward one cell, keeps its shape at its smallest rather than turning on
-    /// its side.
-    @Test func aBoxPulledBelowItsSmallestKeepsItsShape() throws {
+    /// its side, and stops there with a tap.
+    @Test func aBoxPulledBelowItsSmallestKeepsItsShapeAndStops() throws {
+        let devices = from(.tall, .wide)
         let column = HomeArrangement(boxes: [("devices", box(0, 0, .tall))])
-        let up = try #require(column.resizePreview("devices", dragging: CGSize(width: 0, height: -120), supported: from(.tall, .wide)))
-        #expect(up.target == box(0, 0, .tall))
+        let tall = HomeGrid.frame(for: box(0, 0, .tall)).size
+        let up = try #require(column.resizePreview("devices", dragging: CGSize(width: 0, height: -120), supported: devices))
+        #expect(up.target == box(0, 0, .tall) && up.atStop)
+        #expect(up.free.width == tall.width && up.free.height < tall.height && up.free.height > tall.height - HomeGrid.stopGive)
         let row = HomeArrangement(boxes: [("devices", box(0, 0, .wide))])
-        let left = try #require(row.resizePreview("devices", dragging: CGSize(width: -250, height: 0), supported: from(.tall, .wide)))
-        #expect(left.target == box(0, 0, .wide))
+        let wide = HomeGrid.frame(for: box(0, 0, .wide)).size
+        let left = try #require(row.resizePreview("devices", dragging: CGSize(width: -250, height: 0), supported: devices))
+        #expect(left.target == box(0, 0, .wide) && left.atStop && left.free.width > wide.width - HomeGrid.stopGive)
+        // Within its sizes there is no stop: a column pulled one row down is 1×3.
+        let grown = HomeArrangement(boxes: [("devices", box(0, 0, .tall))], grid: HomeSize(columns: 3, rows: 3))
+        let down = try #require(grown.resizePreview("devices", dragging: CGSize(width: 0, height: 97), supported: devices))
+        #expect(down.target == box(0, 0, .tower) && !down.atStop)
     }
 
     /// Past the largest size that fits (here the grid's edge cuts off the banner), the box gives a few points and no

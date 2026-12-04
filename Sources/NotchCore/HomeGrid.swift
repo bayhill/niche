@@ -576,8 +576,9 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// or allows no size that fits from its top-left cell.
     ///
     /// The free size stops, axis by axis, at the smallest and largest sizes the module allows that fit there (its
-    /// minimums, and the grid's edges); past a stop it gives only `HomeGrid.stopGive` points, less the further it is
-    /// pulled. Between the stops it snaps to every allowed span.
+    /// minimums, and the grid's edges), and on an axis where the pointer is short of the size it snaps to; past a stop
+    /// it gives only `HomeGrid.stopGive` points, less the further it is pulled. Between the stops it snaps to every
+    /// allowed span.
     public func resizePreview(_ id: ModuleID, dragging translation: CGSize, supported: HomeSizes) -> HomeResizePreview? {
         guard let from = box(id) else { return nil }
         let fitting = supported.spans(upTo: room(from))
@@ -588,10 +589,16 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         let lower = points(fitting.map(\.columns).min()!, fitting.map(\.rows).min()!)
         let upper = points(fitting.map(\.columns).max()!, fitting.map(\.rows).max()!)
         let start = HomeGrid.frame(for: from).size
-        let width = Self.stopped(start.width + translation.width, lower.width, upper.width)
-        let height = Self.stopped(start.height + translation.height, lower.height, upper.height)
-        let held = CGSize(width: width.held, height: height.held)
-        guard let target = snappedResize(from, toward: HomeGrid.snappedSize(held), supported: supported) else { return nil }
+        let raw = CGSize(width: start.width + translation.width, height: start.height + translation.height)
+        var width = Self.stopped(raw.width, lower.width, upper.width)
+        var height = Self.stopped(raw.height, lower.height, upper.height)
+        let snapped = HomeGrid.snappedSize(CGSize(width: width.held, height: height.held))
+        guard let target = snappedResize(from, toward: snapped, supported: supported) else { return nil }
+        // A module with more than one smallest size (Test devices: 2×1 or 1×2) can be short of all of them on one axis
+        // only: there the target is larger than the pointer, and that axis stops at the target.
+        let reached = points(target.size.columns, target.size.rows)
+        if target.size.columns > snapped.columns { width = Self.stopped(raw.width, reached.width, upper.width) }
+        if target.size.rows > snapped.rows { height = Self.stopped(raw.height, reached.height, upper.height) }
         let allowed = target == from || !collides(id, target)
         return HomeResizePreview(
             free: CGSize(width: width.shown, height: height.shown), target: target,
