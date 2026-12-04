@@ -69,8 +69,12 @@ private struct GeneralPane: View {
             }
             Section {
                 LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                // Niche has no Dock icon, and its menu bar icon can be hidden or sit behind the notch, so Quit stays here.
             } footer: {
                 Text("Each feature is turned on or off at the top of its own page.")
+            }
+            Section {
+                Button("Quit Niche") { NSApp.terminate(nil) }
             }
         }
         .formStyle(.grouped)
@@ -175,7 +179,11 @@ final class SettingsWindowController {
             )
             w.title = "Niche Settings"
             w.isReleasedWhenClosed = false
-            w.contentView = NSHostingView(rootView: SettingsRoot(model: model))
+            w.contentViewController = NSHostingController(rootView: SettingsRoot(model: model))
+            // A split view under a full-size content view needs a toolbar to lay its columns out below the title bar;
+            // without one, the sidebar and the page slide up under the window's buttons and title.
+            w.toolbar = NSToolbar(identifier: "settings")
+            w.toolbarStyle = .unified
             w.center()
             window = w
         }
