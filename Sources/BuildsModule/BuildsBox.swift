@@ -264,7 +264,8 @@ private struct BuildBoxRow: View {
         case .problem(let problem):
             Text(problem.message(host: row.repository.host))
                 .notchStyle(.caption)
-                .lineLimit(details.isBelow ? 3 : 1)
+                // As many lines as the row's details would have taken, so the row keeps its height.
+                .lineLimit(details == .below ? 3 : details == .belowJoined ? 2 : 1)
                 .truncationMode(.tail)
                 .fixedSize(horizontal: false, vertical: details.isBelow)
         }
