@@ -7,7 +7,8 @@ import Foundation
 // and then: a connection counts only while the Mac still has the address it came in on.
 
 /// The Mac's addresses but loopback, each with its interface; IPv6 link-local ones also by scope id, which is how
-/// lsof names them (`fe80:<scope>::…`).
+/// lsof names them (`fe80:<scope>::…`). Other IPv6 addresses (global, unique local, temporary) are kept in their
+/// canonical form (`PhonesLogic.canonicalIPv6`).
 public struct MacAddresses: Sendable, Equatable {
     public var byAddress: [String: String]
     public var byScope: [Int: String]
@@ -37,9 +38,22 @@ extension PhonesLogic {
                let address = v6[1], let scope = v6[2].flatMap({ Int($0, radix: 16) }), iface != "lo0" {
                 found.byAddress[address] = iface
                 found.byScope[scope] = iface
+            } else if let v6 = TextPattern.first(#"^\s+inet6 ([0-9A-Fa-f:]+)\s"#, in: line)?[1], iface != "lo0",
+                      !v6.lowercased().hasPrefix("fe80:"), let address = canonicalIPv6(v6) {
+                found.byAddress[address] = iface
             }
         }
         return found
+    }
+
+    /// An IPv6 address as `inet_ntop` writes it (lowercase, zeros compressed), or `nil` for anything else, so
+    /// ifconfig's and lsof's spellings of one address meet.
+    nonisolated static func canonicalIPv6(_ text: String) -> String? {
+        var address = in6_addr()
+        guard inet_pton(AF_INET6, text, &address) == 1 else { return nil }
+        var buffer = [CChar](repeating: 0, count: Int(INET6_ADDRSTRLEN))
+        guard inet_ntop(AF_INET6, &address, &buffer, socklen_t(buffer.count)) != nil else { return nil }
+        return buffer.withUnsafeBufferPointer { $0.baseAddress.map { String(cString: $0) } }
     }
 
     /// `cableInterfaces`: `ioreg -w0 -t -r -c IONetworkInterface` → for each kind plugged in by USB, the Mac's network
@@ -83,6 +97,12 @@ extension PhonesLogic {
             guard let iface = m[1].flatMap({ Int($0, radix: 16) }).flatMap({ addresses.byScope[$0] }) else { continue }
             // Still the Mac's own address on that interface: else the connection is a dead one.
             if addresses.byAddress["fe80::\(m[2] ?? "")"] == iface { count(iface) }
+        }
+        // Any other IPv6 address of the Mac's (a phone on a network with global or unique local addresses).
+        let global = #"TCP \[([0-9a-f:]+)\]:([0-9]+)->\[[^\]]+\]:[0-9]+ \(ESTABLISHED\)"#
+        for m in TextPattern.all(global, in: lsof) where m[2].flatMap({ Int($0) }).map(ports.contains) == true {
+            guard let address = m[1], !address.hasPrefix("fe80:"), let canonical = canonicalIPv6(address) else { continue }
+            count(addresses.byAddress[canonical])
         }
         return links
     }

@@ -52,6 +52,27 @@ struct LogicLinksTests {
             == ServerLinks(cable: false, wifi: true))
     }
 
+    @Test func theMacsOtherIPv6AddressesCountTooAndLoopbackStillDoesNot() {
+        let global = PhonesLogic.macAddresses(ifconfig: Fixtures.ifconfigGlobalIPv6)
+        #expect(global.byAddress["2001:db8:4a2:1::1c5"] == "en0")
+        #expect(global.byAddress["2001:db8:4a2:1:9d04:2e6a:c17f:b385"] == "en0")
+        #expect(global.byAddress["fd12:3456:789a::5"] == "en0")
+        #expect(global.byAddress["::1"] == nil)
+        // The link-local address keeps its own entry, once.
+        #expect(global.byAddress["fe80::4a2:61f0:b3e7:12c5"] == "en0" && global.byScope == [14: "en0"])
+        func links(_ port: Int) -> ServerLinks {
+            PhonesLogic.serverLinks(established: Fixtures.lsofEstablishedGlobalIPv6, addresses: global, cableInterfaces: cable, ports: [port])
+        }
+        #expect(links(8081) == ServerLinks(cable: false, wifi: true))
+        #expect(links(8082) == ServerLinks(cable: false, wifi: true))
+        // An address the Mac no longer has, and loopback, are no connection.
+        #expect(links(8083) == ServerLinks(cable: false, wifi: false))
+        #expect(links(8084) == ServerLinks(cable: false, wifi: false))
+        // One address, spelled two ways, meets.
+        #expect(PhonesLogic.canonicalIPv6("2001:DB8:4A2:1:0:0:0:1C5") == "2001:db8:4a2:1::1c5")
+        #expect(PhonesLogic.canonicalIPv6("10.0.0.1") == nil)
+    }
+
     @Test func anIPv6ConnectionWhoseAddressTheMacNoLongerHasIsDead() {
         let changed = PhonesLogic.macAddresses(ifconfig: Fixtures.ifconfig.replacingOccurrences(of: "fe80::4a2:61f0:b3e7:12c5", with: "fe80::aaaa:bbbb:cccc:dddd"))
         #expect(PhonesLogic.serverLinks(established: Fixtures.lsofEstablishedByName, addresses: changed, cableInterfaces: cable)

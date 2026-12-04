@@ -70,6 +70,30 @@ en14: flags=8863<UP> mtu 1500
 
 """#
 
+    /// `ifconfig` on a network with global IPv6: Wi-Fi en0 has a link-local, a global and a temporary address
+    /// (2001:db8:4a2:1::1c5, 2001:db8:4a2:1:9d04:2e6a:c17f:b385) and a unique local one (fd12:3456:789a::5).
+    static let ifconfigGlobalIPv6 = #"""
+lo0: flags=8049<UP,LOOPBACK> mtu 16384
+	inet6 ::1 prefixlen 128
+	inet 127.0.0.1 netmask 0xff000000
+en0: flags=8863<UP> mtu 1500
+	inet6 fe80::4a2:61f0:b3e7:12c5%en0 prefixlen 64 secured scopeid 0xe
+	inet6 2001:db8:4a2:1::1c5 prefixlen 64 autoconf secured
+	inet6 2001:db8:4a2:1:9d04:2e6a:c17f:b385 prefixlen 64 autoconf temporary
+	inet6 fd12:3456:789a::5 prefixlen 64 autoconf secured
+	inet 10.10.100.98 netmask 0xffffff00 broadcast 10.10.100.255
+
+"""#
+
+    /// Connections on 8081 to the Mac's global address, its unique local one, one it no longer has, and loopback.
+    static let lsofEstablishedGlobalIPv6 = #"""
+node 9465 alex 51u IPv6 0x6 0t0 TCP [2001:db8:4a2:1::1c5]:8081->[2001:db8:4a2:1::77]:53470 (ESTABLISHED)
+node 9465 alex 52u IPv6 0x7 0t0 TCP [fd12:3456:789a::5]:8082->[fd12:3456:789a::9]:53471 (ESTABLISHED)
+node 9465 alex 53u IPv6 0x8 0t0 TCP [2001:db8:ffff::1]:8083->[2001:db8:ffff::2]:53472 (ESTABLISHED)
+node 9465 alex 54u IPv6 0x9 0t0 TCP [::1]:8084->[::1]:53473 (ESTABLISHED)
+
+"""#
+
     /// `lsof -nP -iTCP -sTCP:ESTABLISHED`: loopback, and two dead connections on old cable addresses.
     static let lsofEstablishedOldCable = #"""
 node 9465 alex 14u IPv6 0x1 0t0 TCP [::1]:8081->[::1]:61534 (ESTABLISHED)
@@ -218,6 +242,8 @@ let fixtureLengths: [(String, Int)] = [
     ("adbDevices", 114),
     ("metroList", 237),
     ("ifconfig", 444),
+    ("ifconfigGlobalIPv6", 445),
+    ("lsofEstablishedGlobalIPv6", 381),
     ("lsofEstablishedOldCable", 255),
     ("lsofEstablishedCable", 345),
     ("lsofEstablishedByName", 121),
@@ -246,6 +272,8 @@ let fixtureValues: [String: String] = [
     "adbDevices": Fixtures.adbDevices,
     "metroList": Fixtures.metroList,
     "ifconfig": Fixtures.ifconfig,
+    "ifconfigGlobalIPv6": Fixtures.ifconfigGlobalIPv6,
+    "lsofEstablishedGlobalIPv6": Fixtures.lsofEstablishedGlobalIPv6,
     "lsofEstablishedOldCable": Fixtures.lsofEstablishedOldCable,
     "lsofEstablishedCable": Fixtures.lsofEstablishedCable,
     "lsofEstablishedByName": Fixtures.lsofEstablishedByName,
