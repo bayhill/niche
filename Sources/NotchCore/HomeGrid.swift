@@ -244,6 +244,9 @@ public struct HomeResizePreview: Equatable, Sendable {
     public var allowed: Bool
     /// Pulled past the smallest or largest size it can have: the box gives a little and goes no further.
     public var atStop: Bool
+    /// The box as it is on release: `target` when allowed, else where it is now. The widget's content is drawn at
+    /// this size while the corner is dragged, so it shows what letting go will show.
+    public var landing: HomeBox
 }
 
 /// The tap felt when a resize reaches a stop: once on arriving, not again until the box has left it.
@@ -589,9 +592,10 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         let height = Self.stopped(start.height + translation.height, lower.height, upper.height)
         let held = CGSize(width: width.held, height: height.held)
         guard let target = snappedResize(from, toward: HomeGrid.snappedSize(held), supported: supported) else { return nil }
+        let allowed = target == from || !collides(id, target)
         return HomeResizePreview(
             free: CGSize(width: width.shown, height: height.shown), target: target,
-            allowed: target == from || !collides(id, target), atStop: width.past || height.past
+            allowed: allowed, atStop: width.past || height.past, landing: allowed ? target : from
         )
     }
 

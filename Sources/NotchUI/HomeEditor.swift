@@ -133,14 +133,16 @@ struct HomeEditView: View {
         let lift = gesture?.id == card.id ? gesture?.kind : nil
         // The box under the pointer stays at its own place plus the pointer's travel: only a drop puts it elsewhere.
         var frame = HomeGrid.frame(for: lift == nil ? place : card.box)
-        // Resizing: the box's corner follows the pointer; the snapped size shows behind it.
+        // Resizing: the box's corner follows the pointer, and its content is drawn at the size it lands on.
+        var landing = card.box.size
         if lift == .resize, let gesture,
            let preview = current.resizePreview(card.id, dragging: gesture.translation, supported: card.module.homeSizes) {
             frame.size = preview.free
+            landing = preview.landing.size
         }
         let travel = lift == .move ? gesture?.translation ?? .zero : .zero
         return EditableBox(
-            card: card, size: card.box.size, lift: lift,
+            card: card, size: landing, lift: lift,
             resizable: card.module.homeSizes.spans(upTo: current.room(card.box)).count > 1,
             onRemove: {
                 Haptics.tick()
@@ -364,6 +366,7 @@ private struct AddEdge: View {
 /// grip on the bottom trailing one. Pressed, it lifts: full strength, a brighter rim, and larger while it is moved.
 private struct EditableBox: View {
     let card: HomeCard
+    /// The size its content is drawn at: its own, or while its corner is dragged the size a release lands on.
     let size: HomeSize
     /// How the pointer holds it, if it does.
     let lift: EditGesture.Kind?
@@ -381,13 +384,18 @@ private struct EditableBox: View {
         let lifted = lift != nil
         // Not while it is moved: the box alone is under the pointer, and its controls come back as it lands.
         let controls = settled && lift != .move
+        let content = PanelLayout.boxSize(for: size)
         card.module.panelView()
             .environment(\.homeBoxSize, size)
             .allowsHitTesting(false)
             .opacity(lifted || !settled ? 1 : look.hush)
+            .frame(width: content.width, height: content.height)
             .background(lifted ? look.liftBacking : .clear, in: shape)
-            // While its corner is dragged the box is drawn at the pointer's free size, its content still at its own.
             .clipShape(shape)
+            // While its corner is dragged the outline follows the pointer, and the content is laid out at the size a
+            // release lands on, from the box's top-left corner, springing to each new size as the snap changes.
+            .motion(Motion.morph, value: size)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .overlay { shape.strokeBorder(lifted ? look.liftRim : Tokens.Colors.cardStroke, lineWidth: 1) }
             .shadow(
                 color: lift == .move ? look.liftShadow : .clear, radius: look.liftShadowRadius, y: look.liftShadowDrop

@@ -539,7 +539,8 @@ struct HomeGridTests {
         #expect(home.resizing("claude", toward: wide.target.size, supported: sizes)?.box("claude") == box(0, 0, .wide))
     }
 
-    /// From one cell in the largest grid, the corner reaches every span, each where the pointer is nearest it.
+    /// From one cell in the largest grid, the corner reaches every span, each where the pointer is nearest it; the
+    /// content is drawn at the span it lands on.
     @Test func aResizeSnapsToEverySpan() throws {
         let home = HomeArrangement(boxes: [("devices", box(0, 0, .small))], grid: HomeGrid.maximum)
         let start = HomeGrid.frame(for: box(0, 0, .small)).size
@@ -547,7 +548,7 @@ struct HomeGridTests {
             let end = HomeGrid.frame(for: box(0, 0, size)).size
             let pointer = CGSize(width: end.width - start.width, height: end.height - start.height)
             let preview = try #require(home.resizePreview("devices", dragging: pointer, supported: from(.small)))
-            #expect(preview.target == box(0, 0, size), "\(size)")
+            #expect(preview.target == box(0, 0, size) && preview.landing == preview.target, "\(size)")
             #expect(!preview.atStop || size == .small || size == HomeGrid.maximum, "\(size)")
         }
         // 3×3, as asked for Test devices.
@@ -606,13 +607,14 @@ struct HomeGridTests {
         #expect(!free.atStop && free.free.width == large.width - 100)
     }
 
-    /// A target that would overlap another box is refused: shown so, and releasing changes nothing.
+    /// A target that would overlap another box is refused: shown so, its content stays at its own size, and releasing
+    /// changes nothing.
     @Test func aResizeOntoAnotherBoxIsRefused() throws {
         let home = HomeArrangement(boxes: [("claude", box(0, 0, .small)), ("music", box(1, 0, .tall))])
         let sizes = from(.small)
         let preview = try #require(home.resizePreview("claude", dragging: CGSize(width: 150, height: 0), supported: sizes))
         #expect(preview.target == box(0, 0, .wide))
-        #expect(!preview.allowed)
+        #expect(!preview.allowed && preview.landing == box(0, 0, .small))
         #expect(home.resizing("claude", toward: preview.target.size, supported: sizes) == nil)
         // Back within its own cell, allowed again.
         #expect(try #require(home.resizePreview("claude", dragging: CGSize(width: 20, height: 0), supported: sizes)).allowed)
