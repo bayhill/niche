@@ -597,10 +597,9 @@ private struct AddWidgetMenu: View {
 
 /// Runs a native menu item's action once the menu is gone and the run loop is back in its default mode.
 ///
-/// AppKit calls a picked item's action from inside the menu's tracking, which SwiftUI entered while it was still
-/// handling the press that opened the menu. A column added to Home there grew the content, which takes its new size
-/// at once, but not the outline, whose spring stayed at the old size until the next render, so the grid and the band
-/// were cut off at both sides. Deferred, the change takes the same path as a click in the panel.
+/// AppKit calls a picked item's action from inside the menu's tracking, while SwiftUI is still handling the press that
+/// opened the menu. Deferred, a change that lays the panel out again starts an update of its own rather than one with
+/// the menu's changes still pending in it, which SwiftUI would apply partway through (`NotchController.render`).
 enum AfterMenu {
     static func perform(_ action: @escaping @MainActor () -> Void) {
         RunLoop.main.perform(inModes: [.default]) {

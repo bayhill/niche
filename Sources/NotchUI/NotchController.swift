@@ -34,6 +34,9 @@ public final class NotchController: NotchControlling {
     private var machine = NotchStateMachine()
     /// How far right of centre the panel sits while Home is arranged (`NotchGeometry.extents`); 0 when not arranging.
     private var arrangingOffset: CGFloat = 0
+    /// An arrangement with a new grid (`nil` inside: none stored), not yet in the model: the next render sizes the panel
+    /// for it and gives it to the model in the same transaction.
+    private var pendingArrangement: HomeArrangement??
     private var metrics: ScreenMetrics = NotchController.placeholderMetrics
     private var running = false
     /// `--force-state` / `--demo`: user input does not change the state.
@@ -223,7 +226,8 @@ public final class NotchController: NotchControlling {
     /// box would now overlap one.
     ///
     /// The model takes it at once, and a grid that changed size resizes the panel in the same pass: waiting for the
-    /// settings observer let the editor draw the new grid for a moment in a panel still sized for the old one.
+    /// settings observer let the editor draw the new grid for a moment in a panel still sized for the old one. That
+    /// grid reaches the model inside the render (`pendingArrangement`), never just before it.
     ///
     /// While arranging, columns it added (by a "+" past an edge, or by "+" in the band making room) grow the panel to
     /// their side, `leading` or the trailing one, so the boxes already there stay where they are on screen.
@@ -237,8 +241,14 @@ public final class NotchController: NotchControlling {
             )
         }
         let regridded = stored?.grid != model.arrangement?.grid
-        model.arrangement = stored
-        if regridded, shouldRender { render(from: machine) }
+        if regridded {
+            // Given to the model by the render that sizes the panel for it: this one, or the caller's next (arranging
+            // ending).
+            pendingArrangement = stored
+            if shouldRender { render(from: machine) }
+        } else {
+            model.arrangement = stored
+        }
     }
 
     /// A column added while arranging: on the side it was added, so the panel grows that way and the boxes stay put.
@@ -258,7 +268,8 @@ public final class NotchController: NotchControlling {
 
     /// The grid the expanded panel is sized for: Home's on Home, the standard one on a tab.
     private var panelGrid: HomeSize {
-        machine.page == nil ? model.arrangement?.grid ?? HomeGrid.standard : HomeGrid.standard
+        let arrangement = pendingArrangement ?? model.arrangement
+        return machine.page == nil ? arrangement?.grid ?? HomeGrid.standard : HomeGrid.standard
     }
 
     // MARK: - State
@@ -328,11 +339,23 @@ public final class NotchController: NotchControlling {
         }
     }
 
-    private func render(from before: NotchStateMachine) {
+    /// Lays the panel out for the machine's state, in one transaction with `alongside`: whatever else of the model the
+    /// new layout is for.
+    ///
+    /// Nothing the new layout is sized for may change in the model just before it, outside the transaction. SwiftUI
+    /// then applies that earlier change on its own as the layout is being set, while the layout still holds its old
+    /// value, and the views it updates keep the old layout until the next render: the panel's outline or its content,
+    /// whichever it reached, stayed at the old size or place while the rest moved on. A column added to Home showed it,
+    /// with the grid cut off at both sides or shifted right until arranging ended.
+    private func render(from before: NotchStateMachine, alongside changes: () -> Void = {}) {
         let layout = currentLayout()
         let animation = Self.animation(from: before.state, to: machine.state)
         let machine = machine
+        let arrangement = pendingArrangement
+        pendingArrangement = nil
         Motion.animate(animation) {
+            changes()
+            if let arrangement { model.arrangement = arrangement }
             model.state = machine.state
             model.page = machine.page
             model.dropTargeted = machine.dropTargeted
@@ -611,11 +634,15 @@ public final class NotchController: NotchControlling {
         let signature = modules.map { ModuleSignature(id: $0.id, placement: $0.placement) }
         if signature != moduleSignature || arrangement != model.arrangement {
             moduleSignature = signature
-            model.modules = modules
             let regridded = arrangement?.grid != model.arrangement?.grid
-            model.arrangement = arrangement
-            // A column or row added or removed: the panel grows or shrinks to the grid.
-            if regridded { render(from: machine) }
+            if regridded {
+                // A column or row added or removed: the panel grows or shrinks to the grid, in one transaction.
+                pendingArrangement = arrangement
+                render(from: machine, alongside: { model.modules = modules })
+            } else {
+                model.modules = modules
+                model.arrangement = arrangement
+            }
             // The open page's module was disabled or stopped being a page: fall back to Home.
             if machine.page != nil, PanelContent.pageModule(machine.page, in: modules) == nil {
                 send(.selectPage(nil))
