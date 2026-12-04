@@ -36,9 +36,10 @@ struct PhonesCardContent: View {
             }
             if let empty = card.emptyTitle {
                 Group {
-                    // Alone, the whole box under the header has room for the message; above a build's row, one line.
+                    // Alone, the state before any content: the whole box under the header, with the message. Above a
+                    // build's row it is one line among the rows, as a prompt's stack would push the row out of the box.
                     if card.rows.isEmpty {
-                        EmptyState(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
+                        StatePrompt(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
                     } else {
                         EmptyState(symbol: "iphone.gen3", title: empty, compact: true).frame(height: 30)
                     }
@@ -100,11 +101,20 @@ struct PhonesColumnContent: View {
             } else {
                 SectionHeader(PhonesCopy.title, symbol: "iphone.gen3")
             }
-            if let empty = card.emptyTitle {
-                // The symbol over the title, which wraps: one line of the column's width cuts it.
-                EmptyState(symbol: "iphone.gen3", title: empty).hero(card.build == nil).transition(.opacity)
-            }
             let rows = Self.rows(card)
+            if let empty = card.emptyTitle {
+                Group {
+                    // Alone, the state before any content, with the message. Above a build's row, the symbol over the
+                    // title alone, which shrinks to leave the row its room: a prompt's stack does not.
+                    if rows.isEmpty {
+                        StatePrompt(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
+                    } else {
+                        EmptyState(symbol: "iphone.gen3", title: empty)
+                    }
+                }
+                .hero(card.build == nil)
+                .transition(.opacity)
+            }
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 StackedPhoneRow(
                     row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
@@ -131,14 +141,16 @@ struct PhonesStripContent: View {
                 BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
             }
             if let empty = card.emptyTitle {
-                EmptyState(symbol: "iphone.gen3", title: empty, compact: true).hero(card.build == nil).transition(.opacity)
+                // One row of Home: the prompt draws its title alone, beside its button if it had one.
+                StatePrompt(symbol: "iphone.gen3", title: empty).hero(card.build == nil).transition(.opacity)
             }
             let rows = card.rows.filter { !$0.isStacked }.prefix(card.build == nil ? 2 : 1)
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 PhoneRowView(row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0, perform: perform)
                     .motionAppear(index)
             }
-            Spacer(minLength: 0)
+            // The prompt takes the room under the build itself.
+            if card.emptyTitle == nil { Spacer(minLength: 0) }
         }
         .motion(Motion.morph, value: card)
     }
@@ -438,7 +450,7 @@ struct PhonesPageContent: View {
 
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
-            EmptyState(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
+            StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
                 .frame(maxWidth: .infinity, minHeight: PhonesPageContent.emptyHeight)
                 .hero(!heroIsBuild)
                 .transition(.opacity)
