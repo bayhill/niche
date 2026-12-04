@@ -15,8 +15,8 @@ import Testing
 
     @Test func sizes() throws {
         let module = BuildsModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 })
-        let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-builds.png")) {
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
+        let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-builds.png")) {
             AnyView(BuildsPanel(module: module, scrolls: false))
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -51,7 +51,7 @@ import Testing
     /// Whatever the list's length, the rows a widget shows, with their details, fit under its header.
     @Test func everyOfferedSizeHoldsItsRows() {
         let module = BuildsModule.sample()
-        for size in module.homeSizes where size != .full {
+        for size in module.homeSizes.spans(upTo: HomeGrid.maximum) where HomeFit(size, fullIsPage: true) != .page {
             let layout = BuildsBoxLayout(size)
             for total in 0...10 {
                 let shown = CGFloat(min(total, layout.rowCount))

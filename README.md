@@ -77,19 +77,13 @@ with the name above. The app is signed with the hardened runtime either way.
   the panel grows to that side, so the widgets stay put. Every change is kept at once; Done or Escape ends arranging, a
   column or row left empty is removed, and the panel goes back under the notch.
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
-  feature can go on Home as a widget, at a small size or larger, and double-clicking a widget selects its tab. Only
+  feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
   Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
-- **Widget sizes** are columns × rows. A bigger widget shows more of the same, and at 3×2, the size of a tab,
-  several show their whole page. 1×3 needs a third row on Home.
-
-  | Feature | Sizes |
-  |---|---|
-  | Calendar | 1×1, 2×1, 3×1, 1×2, 2×2, 3×2 |
-  | Now Playing, Colour, Screenshots | 1×1, 2×1, 1×2, 2×2, 3×2 |
-  | Shelf, Clipboard, Claude, Dev servers, Builds | 1×1, 2×1, 1×2, 1×3, 2×2, 3×2 |
-  | Convert | 1×1, 1×2, 2×2, 3×2 |
-  | Test devices | 2×1, 1×2, 2×2, 3×2 |
+- **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
+  to three rows. Every widget can be 1×1 except Test devices, which starts at 2×1 or 1×2. A bigger widget shows
+  more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
+  several show their whole page. Three rows need a third row on Home, four columns a fourth column.
 
 - **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it

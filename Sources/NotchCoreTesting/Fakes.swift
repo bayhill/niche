@@ -15,11 +15,11 @@ public final class FakeModule: NotchModule {
     public var title: String
     public var symbol: String
     public var placement: PanelPlacement
-    /// `nil`: what the placement offers by default.
-    public var offeredSizes: [HomeSize]?
-    public var homeSizes: [HomeSize] {
-        get { offeredSizes ?? placement.defaultHomeSizes }
-        set { offeredSizes = newValue }
+    /// `nil`: what the placement allows by default.
+    public var allowedSizes: HomeSizes?
+    public var homeSizes: HomeSizes {
+        get { allowedSizes ?? placement.defaultHomeSizes }
+        set { allowedSizes = newValue }
     }
     /// `nil`: what the placement gives, as for a real module.
     public var tabOrderOverride: Int?

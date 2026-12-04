@@ -16,8 +16,8 @@ import Testing
 
     @Test func sizes() throws {
         let module = ClipboardModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 })
-        let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-clipboard.png")) {
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
+        let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-clipboard.png")) {
             AnyView(ClipboardPanel(module: module, scrolls: false))
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -59,7 +59,7 @@ import Testing
     /// Every size the widget offers either gets the page or rows that fit under the header with room for no more,
     /// one row high where the box is one cell high; 1×2 keeps the brief's three rows.
     @Test func compactRowsFitTheirBox() {
-        for size in ClipboardModule.sample().homeSizes {
+        for size in ClipboardModule.sample().homeSizes.spans(upTo: HomeGrid.maximum) {
             guard let fit = ClipboardCompactFit(size) else {
                 #expect(size.columns > 1 && size.rows > 1)
                 continue

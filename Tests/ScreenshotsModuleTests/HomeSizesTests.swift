@@ -16,8 +16,8 @@ import Testing
 
     @Test func sizes() throws {
         let module = ScreenshotsModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 })
-        let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-screenshots.png")) {
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
+        let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-screenshots.png")) {
             AnyView(ScreenshotsPanel(module: module, scrolls: false))
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -43,6 +43,10 @@ import Testing
         let items = Array(1...7)
         #expect(small.split(items) == [[1]] && tall.split(items) == [[1, 2, 3]] && wide.split(items) == [[1], [2]])
         #expect(tall.split([1, 2]) == [[1, 2]] && wide.split([1]) == [[1]] && small.split([Int]()) == [])
+        // Taller and wider: more whole rows down, a column of them per cell across.
+        let tower = try #require(ScreenshotsCompactFit(.tower)), strip = try #require(ScreenshotsCompactFit(HomeSize(columns: 4, rows: 1)))
+        #expect(tower.rows == 5 && tower.columns == 1 && strip.rows == 1 && strip.columns == 4)
+        #expect(ScreenshotsCompactFit(HomeSize(columns: 2, rows: 3)) == nil)
 
         let shot = Screenshot(url: URL(fileURLWithPath: "/tmp/a.png"), createdAt: Date(), pixelSize: PixelSize(width: 1640, height: 1080), bytes: 412_000)
         #expect(ScreenshotsCompactFit.title(shot) == "1640 × 1080" && ScreenshotsCompactFit.detail(shot, age: 420) == "412 KB · 7m")

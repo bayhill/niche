@@ -13,10 +13,26 @@ import Testing
         #expect(ConvertLayout(.tall) == .column)
         #expect(ConvertLayout(.large) == .columns)
         #expect(ConvertLayout(.full) == .columns)
+        // Any span: one row high is the latest file however wide; one column is the column however tall.
+        #expect(ConvertLayout(HomeSize(columns: 4, rows: 1)) == .latest && ConvertLayout(.banner) == .latest)
+        #expect(ConvertLayout(.tower) == .column && ConvertLayout(HomeSize(columns: 4, rows: 3)) == .columns)
+    }
+
+    /// A column holds as many whole rows as its height leaves under the header: three in two rows of Home, six in
+    /// three, and those rows fit.
+    @Test func rowsFollowTheHeight() {
+        #expect(ConvertLayout.rowsPerColumn(.tall) == ConvertModule.visibleLimit)
+        #expect(ConvertLayout.rowsPerColumn(.large) == ConvertModule.visibleLimit)
+        #expect(ConvertLayout.rowsPerColumn(.tower) == 6)
+        for size in [HomeSize.tall, .tower, .large, HomeSize(columns: 4, rows: 3)] {
+            let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - ConvertLayout.headerPitch
+            let rows = CGFloat(ConvertLayout.rowsPerColumn(size))
+            #expect(rows * ConvertLayout.rowPitch <= room && (rows + 1) * ConvertLayout.rowPitch > room, "\(size)")
+        }
     }
 
     @Test func keepsTheStartingColumn() {
-        #expect(ConvertModule.sample().homeSizes.contains(.tall), "the starting Home places Convert at 1×2 without Claude Code")
+        #expect(ConvertModule.sample().homeSizes.allows(.tall), "the starting Home places Convert at 1×2 without Claude Code")
     }
 
     @Test func latestRowIsTheFileConvertingElseTheLastResult() {

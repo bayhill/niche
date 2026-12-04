@@ -40,9 +40,9 @@ public final class ScreenshotsModule: NotchModule {
     public let title = "Screenshots"
     public let symbol = "camera.viewfinder"
     public let placement: PanelPlacement = .page(order: 30)
-    /// The page, with four tiles across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few
-    /// screenshots as rows in one or two cells.
-    public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
+    /// Any span: the newest few screenshots as rows in a box one cell wide or high, as many as it holds; from 2×2 up
+    /// the page, with as many whole tiles across as the width holds (the strip scrolls sideways).
+    public let homeSizes = HomeSizes(minimum: .small)
 
     public enum Status: Sendable, Equatable {
         /// Not started (switched off in Settings): no folder and no file access.

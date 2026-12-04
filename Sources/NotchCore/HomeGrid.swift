@@ -1,8 +1,8 @@
 import CoreGraphics
 import SwiftUI
 
-/// The size of a box on Home, in whole cells: 1×1, 1×2 (one wide, two tall), 1×3, 2×1, 2×2, 3×1 or 3×2. Also the
-/// size of the grid itself (`HomeArrangement.grid`).
+/// The size of a box on Home, in whole cells: any span from 1×1 up to the grid (`HomeGrid.maximum` at most). Also the
+/// size of the grid itself (`HomeArrangement.grid`). Stored as its columns and rows.
 public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public var columns: Int
     public var rows: Int
@@ -11,7 +11,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
 
     /// One cell: the leading column's top or bottom card today.
     public static let small = HomeSize(columns: 1, rows: 1)
-    /// One column, both rows: the center and trailing cards today.
+    /// One column, both rows of the standard grid.
     public static let tall = HomeSize(columns: 1, rows: 2)
     /// Two columns, one row.
     public static let wide = HomeSize(columns: 2, rows: 1)
@@ -19,22 +19,59 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static let large = HomeSize(columns: 2, rows: 2)
     /// One column, three rows: only in a grid grown to three rows.
     public static let tower = HomeSize(columns: 1, rows: 3)
-    /// The whole width, one row.
+    /// The standard grid's width, one row.
     public static let banner = HomeSize(columns: 3, rows: 1)
     /// The standard grid: the size a tab's page gets.
     public static let full = HomeSize(columns: 3, rows: 2)
 
-    /// Every size the grid can hold, smallest first.
-    public static let all: [HomeSize] = [.small, .tall, .wide, .tower, .large, .banner, .full]
-
     public var area: Int { columns * rows }
     public var description: String { "\(columns)×\(rows)" }
+
+    /// At least as many columns and as many rows as `other`.
+    public func covers(_ other: HomeSize) -> Bool { columns >= other.columns && rows >= other.rows }
+
+    /// Every span from 1×1 up to `limit`, smallest first (`ascending`).
+    public static func spans(upTo limit: HomeSize) -> [HomeSize] {
+        guard limit.columns >= 1, limit.rows >= 1 else { return [] }
+        return (1...limit.rows).flatMap { rows in (1...limit.columns).map { HomeSize(columns: $0, rows: rows) } }
+            .sorted(by: ascending)
+    }
 
     /// Smallest first: by area, then the shorter one.
     public static func ascending(_ a: HomeSize, _ b: HomeSize) -> Bool { (a.area, a.rows, a.columns) < (b.area, b.rows, b.columns) }
 }
 
-/// Which layout a widget draws for the size it got (`\.homeBoxSize`): the five shapes a size can have.
+/// The sizes a widget can have on Home: every span that is at least as large, in both directions, as one of its
+/// smallest sizes (`minimums`), up to the grid. A widget is never offered a size by name; it draws whatever span it
+/// gets, from its layout for the shape (`HomeFit`) given the room.
+public struct HomeSizes: Sendable, Equatable {
+    /// The smallest sizes, none covering another, smallest first. Empty: never on Home.
+    public let minimums: [HomeSize]
+
+    /// - Parameter minimums: the sizes below which the widget's view does not work. Any that covers another is
+    ///   dropped, since the smaller one already allows it.
+    public init(minimums: [HomeSize]) {
+        let valid = Set(minimums.filter { $0.columns >= 1 && $0.rows >= 1 })
+        self.minimums = valid.filter { size in !valid.contains { $0 != size && size.covers($0) } }.sorted(by: HomeSize.ascending)
+    }
+
+    public init(minimum: HomeSize) { self.init(minimums: [minimum]) }
+
+    /// None: the module is never on Home.
+    public static let none = HomeSizes(minimums: [])
+
+    public var isEmpty: Bool { minimums.isEmpty }
+
+    /// Whether a box of `size` is allowed: it covers one of the minimums.
+    public func allows(_ size: HomeSize) -> Bool { minimums.contains { size.covers($0) } }
+
+    /// Every allowed span that fits in `limit` (a grid, or the room from a box's top-left cell), smallest first.
+    public func spans(upTo limit: HomeSize) -> [HomeSize] { HomeSize.spans(upTo: limit).filter(allows) }
+}
+
+/// Which layout a widget draws for the size it got (`\.homeBoxSize`): the five shapes a size can have. Total over every
+/// span: each shape is a lower bound, and a span gets the largest shape it covers, its layout given the extra room
+/// (a list shows more whole rows, never added data).
 public enum HomeFit: Sendable, Equatable {
     /// 1×1: the newest or next thing, at most one action.
     case small
@@ -44,17 +81,17 @@ public enum HomeFit: Sendable, Equatable {
     case column
     /// Two or more columns and rows, on Home.
     case large
-    /// The feature's own tab (`nil`).
+    /// The feature's own tab (`nil`); with `fullIsPage`, also a box at least as large as a tab's page (3×2).
     case page
 
     public init(_ size: HomeSize?) {
         self.init(size, fullIsPage: false)
     }
 
-    /// - Parameter fullIsPage: a 3×2 box, the size of a tab's page (`HomeSize.full`), is `.page` too, for a feature
-    ///   whose page is what it wants to draw there; otherwise it is `.large`, like 2×2.
+    /// - Parameter fullIsPage: a box covering 3×2, the size of a tab's page (`HomeSize.full`), is `.page` too, for a
+    ///   feature whose page is what it wants to draw there; otherwise it is `.large`, like 2×2.
     public init(_ size: HomeSize?, fullIsPage: Bool) {
-        guard let size, !(fullIsPage && size == .full) else { self = .page; return }
+        guard let size, !(fullIsPage && size.covers(.full)) else { self = .page; return }
         switch (size.columns > 1, size.rows > 1) {
         case (false, false): self = .small
         case (true, false): self = .strip
@@ -180,12 +217,13 @@ public extension PanelPlacement {
         return nil
     }
 
-    /// Sizes a module offers on Home when it does not say: its own card's size, or the whole grid for a page.
-    var defaultHomeSizes: [HomeSize] {
+    /// Sizes a module allows on Home when it does not say: from its own card's size up, or from the whole standard
+    /// grid up for a page.
+    var defaultHomeSizes: HomeSizes {
         switch self {
-        case .dashboard(let slot): [slot.homeBox.size]
-        case .page: [.full]
-        case .hidden: []
+        case .dashboard(let slot): HomeSizes(minimum: slot.homeBox.size)
+        case .page: HomeSizes(minimum: .full)
+        case .hidden: .none
         }
     }
 }
@@ -197,10 +235,10 @@ public extension EnvironmentValues {
 
 /// A resize drag in progress (`HomeArrangement.resizePreview`).
 public struct HomeResizePreview: Equatable, Sendable {
-    /// The box's size following the pointer, in points, between the smallest and largest sizes the module offers
+    /// The box's size following the pointer, in points, between the smallest and largest sizes the module allows
     /// there, axis by axis (the grid's edges included), with a little give past them.
     public var free: CGSize
-    /// Where the box goes on release: from the same top-left cell, the offered size nearest to `free`.
+    /// Where the box would go on release: from the same top-left cell, the allowed size nearest to `free`.
     public var target: HomeBox
     /// `false` when `target` would overlap another box: release changes nothing.
     public var allowed: Bool
@@ -251,9 +289,9 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         public var id: ModuleID
         /// Its box when the arrangement says nothing about it (a dashboard card's slot), else `nil`.
         public var defaultBox: HomeBox?
-        /// The sizes it offers on Home, its default first. Empty: never on Home.
-        public var sizes: [HomeSize]
-        public init(id: ModuleID, defaultBox: HomeBox? = nil, sizes: [HomeSize]) {
+        /// The sizes it allows on Home. Empty: never on Home.
+        public var sizes: HomeSizes
+        public init(id: ModuleID, defaultBox: HomeBox? = nil, sizes: HomeSizes) {
             self.id = id; self.defaultBox = defaultBox; self.sizes = sizes
         }
     }
@@ -307,13 +345,13 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     /// The arrangement as it is drawn, for the modules that are switched on (in module order), every one explicit:
     /// a box or not on Home, in the same grid. Entries for modules not given (removed from the app, or off) are left out. A box that is out of
-    /// bounds, of a size the module does not offer, or overlapping one kept for a module earlier in module order is
+    /// bounds, of a size the module does not allow, or overlapping one kept for a module earlier in module order is
     /// dropped. A module the arrangement does not name, or whose box was dropped, gets its default box if those cells
     /// are free, else none.
     public func resolved(for modules: [Module]) -> HomeArrangement {
         var kept: [ModuleID: HomeBox] = [:]
         func fits(_ box: HomeBox, _ module: Module) -> Bool {
-            box.isInBounds(grid) && module.sizes.contains(box.size) && !kept.values.contains { $0.overlaps(box) }
+            box.isInBounds(grid) && module.sizes.allows(box.size) && !kept.values.contains { $0.overlaps(box) }
         }
         // Settled: off Home by choice, or a box that was kept. A box that was dropped falls back like no entry at all.
         var settled: Set<ModuleID> = []
@@ -331,11 +369,11 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return HomeArrangement(entries: modules.map { Entry(id: $0.id, box: kept[$0.id]) }, grid: grid)
     }
 
-    /// Whether every box is in bounds, of a size its module offers, and clear of every other box.
-    public func isValid(sizes: [ModuleID: [HomeSize]]) -> Bool {
+    /// Whether every box is in bounds, of a size its module allows, and clear of every other box.
+    public func isValid(sizes: [ModuleID: HomeSizes]) -> Bool {
         let placed = boxes
         for (index, item) in placed.enumerated() {
-            guard item.box.isInBounds(grid), sizes[item.id]?.contains(item.box.size) == true else { return false }
+            guard item.box.isInBounds(grid), sizes[item.id]?.allows(item.box.size) == true else { return false }
             if placed[(index + 1)...].contains(where: { $0.box.overlaps(item.box) }) { return false }
         }
         return Set(entries.map(\.id)).count == entries.count
@@ -520,9 +558,10 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return best?.boxes
     }
 
-    /// Resizes a box from its top-left cell toward `target`: clamped to the grid, then to the supported size nearest
-    /// to it (fewest cells away, then the smaller). Refused when that size would overlap another box.
-    public func resizing(_ id: ModuleID, toward target: HomeSize, supported: [HomeSize]) -> HomeArrangement? {
+    /// Resizes a box from its top-left cell toward `target`: clamped to the grid, then to the allowed size nearest
+    /// to it (fewest cells away, then nearest the box's own size, then the smaller). Refused when that size would
+    /// overlap another box.
+    public func resizing(_ id: ModuleID, toward target: HomeSize, supported: HomeSizes) -> HomeArrangement? {
         guard let from = box(id), let to = snappedResize(from, toward: target, supported: supported) else { return nil }
         if to == from { return self }
         if collides(id, to) { return nil }
@@ -531,13 +570,14 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     /// What a resize drag shows while the corner of `id`'s box is `translation` points from where it was grabbed:
     /// the box's free size, following the pointer, and the box it would snap to on release. `nil` when `id` has no box
-    /// or offers no size that fits from its top-left cell.
+    /// or allows no size that fits from its top-left cell.
     ///
-    /// The free size stops, axis by axis, at the smallest and largest sizes the module offers that fit there (the
-    /// grid's edges included); past a stop it gives only `HomeGrid.stopGive` points, less the further it is pulled.
-    public func resizePreview(_ id: ModuleID, dragging translation: CGSize, supported: [HomeSize]) -> HomeResizePreview? {
+    /// The free size stops, axis by axis, at the smallest and largest sizes the module allows that fit there (its
+    /// minimums, and the grid's edges); past a stop it gives only `HomeGrid.stopGive` points, less the further it is
+    /// pulled. Between the stops it snaps to every allowed span.
+    public func resizePreview(_ id: ModuleID, dragging translation: CGSize, supported: HomeSizes) -> HomeResizePreview? {
         guard let from = box(id) else { return nil }
-        let fitting = supported.filter { HomeBox(column: from.column, row: from.row, size: $0).isInBounds(grid) }
+        let fitting = supported.spans(upTo: room(from))
         guard !fitting.isEmpty else { return nil }
         func points(_ columns: Int, _ rows: Int) -> CGSize {
             HomeGrid.frame(for: HomeBox(column: from.column, row: from.row, size: HomeSize(columns: columns, rows: rows))).size
@@ -564,18 +604,26 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return (raw, raw, false)
     }
 
-    /// `from` resized from its top-left cell toward `target`, clamped to the grid, to the offered size nearest to it
-    /// (fewest cells away, then the smaller), wherever the other boxes are.
-    private func snappedResize(_ from: HomeBox, toward target: HomeSize, supported: [HomeSize]) -> HomeBox? {
+    /// The largest span a box can have from `box`'s top-left cell: to the grid's right and bottom edges.
+    public func room(_ box: HomeBox) -> HomeSize {
+        HomeSize(columns: grid.columns - box.column, rows: grid.rows - box.row)
+    }
+
+    /// `from` resized from its top-left cell toward `target`, clamped to the grid, to the allowed size nearest to it
+    /// (fewest cells away; then nearest the box's own size, so a box that cannot be one cell, pulled toward one, keeps
+    /// its shape rather than turning on its side; then the smaller), wherever the other boxes are.
+    private func snappedResize(_ from: HomeBox, toward target: HomeSize, supported: HomeSizes) -> HomeBox? {
+        let room = room(from)
         let clamped = HomeSize(
-            columns: min(max(target.columns, 1), grid.columns - from.column),
-            rows: min(max(target.rows, 1), grid.rows - from.row)
+            columns: min(max(target.columns, 1), room.columns),
+            rows: min(max(target.rows, 1), room.rows)
         )
-        let fitting = supported.filter { HomeBox(column: from.column, row: from.row, size: $0).isInBounds(grid) }
-        guard let size = fitting.min(by: { a, b in
-            let da = abs(a.columns - clamped.columns) + abs(a.rows - clamped.rows)
-            let db = abs(b.columns - clamped.columns) + abs(b.rows - clamped.rows)
-            return da != db ? da < db : HomeSize.ascending(a, b)
+        func cells(_ a: HomeSize, _ b: HomeSize) -> Int { abs(a.columns - b.columns) + abs(a.rows - b.rows) }
+        guard let size = supported.spans(upTo: room).min(by: { a, b in
+            let (ta, tb) = (cells(a, clamped), cells(b, clamped))
+            if ta != tb { return ta < tb }
+            let (oa, ob) = (cells(a, from.size), cells(b, from.size))
+            return oa != ob ? oa < ob : HomeSize.ascending(a, b)
         }) else { return nil }
         return HomeBox(column: from.column, row: from.row, size: size)
     }
@@ -595,9 +643,9 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return result
     }
 
-    /// Puts a module on Home at the smallest size it offers that fits, in the first free spot (row by row, from the
+    /// Puts a module on Home at the smallest size it allows that fits, in the first free spot (row by row, from the
     /// top left). `nil` when it fits nowhere, or is already on Home.
-    public func adding(_ id: ModuleID, sizes: [HomeSize]) -> HomeArrangement? {
+    public func adding(_ id: ModuleID, sizes: HomeSizes) -> HomeArrangement? {
         guard box(id) == nil, let spot = firstFreeSpot(for: sizes) else { return nil }
         var result = self
         if let index = result.entries.firstIndex(where: { $0.id == id }) {
@@ -608,12 +656,12 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return result
     }
 
-    /// Puts a module on Home, making room for it when there is none: at the smallest size it offers in the first free
+    /// Puts a module on Home, making room for it when there is none: at the smallest size it allows in the first free
     /// spot; failing that, in a column added at the right while the grid is under `HomeGrid.maximum`'s columns, then
-    /// a row added at the bottom; failing that, with the other boxes shrunk toward the smallest sizes they offer
+    /// a row added at the bottom; failing that, with the other boxes shrunk toward the smallest sizes they allow
     /// (`others`), the largest first, and moved as little as they can be to clear a spot. `nil` only when even
     /// that leaves no room, or the module is already on Home.
-    public func adding(_ id: ModuleID, sizes: [HomeSize], makingRoomWith others: [ModuleID: [HomeSize]]) -> HomeArrangement? {
+    public func adding(_ id: ModuleID, sizes: HomeSizes, makingRoomWith others: [ModuleID: HomeSizes]) -> HomeArrangement? {
         guard box(id) == nil, !sizes.isEmpty else { return nil }
         var grown = self
         while true {
@@ -621,11 +669,10 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             guard let next = grown.addingColumn() ?? grown.addingRow() else { break }
             grown = next
         }
-        let smallest = sizes.min(by: HomeSize.ascending)!
         var shrunk = grown
         while true {
             if let added = shrunk.adding(id, sizes: sizes) { return added }
-            if let added = shrunk.clearing(for: id, size: smallest) { return added }
+            if let added = sizes.minimums.lazy.compactMap({ shrunk.clearing(for: id, size: $0) }).first { return added }
             guard let next = shrunk.shrinkingLargest(others) else { return nil }
             shrunk = next
         }
@@ -655,11 +702,11 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// The largest box that can still shrink (the first in order among equals) one step down to the next smaller size
-    /// its module offers inside its own cells; `nil` when every box is as small as it goes.
-    private func shrinkingLargest(_ sizes: [ModuleID: [HomeSize]]) -> HomeArrangement? {
+    /// its module allows inside its own cells; `nil` when every box is as small as it goes.
+    private func shrinkingLargest(_ sizes: [ModuleID: HomeSizes]) -> HomeArrangement? {
         let candidates = boxes.compactMap { item -> (id: ModuleID, box: HomeBox)? in
-            let smaller = (sizes[item.id] ?? [])
-                .filter { $0.columns <= item.box.size.columns && $0.rows <= item.box.size.rows && $0 != item.box.size }
+            let smaller = (sizes[item.id] ?? .none).spans(upTo: item.box.size)
+                .filter { $0 != item.box.size }
                 .max(by: HomeSize.ascending)
             return smaller.map { (item.id, HomeBox(column: item.box.column, row: item.box.row, size: $0)) }
         }
@@ -670,10 +717,11 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         return replacing([pick.id: pick.box])
     }
 
-    /// Where `adding` would put a module offering `sizes`, if anywhere.
-    public func firstFreeSpot(for sizes: [HomeSize]) -> HomeBox? {
+    /// Where `adding` would put a module allowing `sizes`, if anywhere: at one of its smallest sizes, since any larger
+    /// one that fits somewhere has a smallest one inside it.
+    public func firstFreeSpot(for sizes: HomeSizes) -> HomeBox? {
         let taken = boxes.map(\.box)
-        for size in sizes.sorted(by: HomeSize.ascending) {
+        for size in sizes.minimums {
             for row in 0..<grid.rows {
                 for column in 0..<grid.columns {
                     let box = HomeBox(column: column, row: row, size: size)

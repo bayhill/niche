@@ -43,9 +43,10 @@ public protocol NotchModule: AnyObject, Observable {
     var placement: PanelPlacement { get }
     /// Where its tab sits in the band, lowest first; ties keep module order. Default: a page's `order`, else last.
     var tabOrder: Int { get }
-    /// The box sizes the module's view works at on Home, its default first. `panelView()` reads the size it got from
-    /// `\.homeBoxSize`. Default: its own card's size, or the whole grid for a page; none when hidden.
-    var homeSizes: [HomeSize] { get }
+    /// The sizes the module's box can have on Home: every span from its smallest sizes up to the grid.
+    /// `panelView()` reads the size it got from `\.homeBoxSize` and lays out by its shape (`HomeFit`), given the room.
+    /// Default: from its own card's size up, or from the whole standard grid up for a page; none when hidden.
+    var homeSizes: HomeSizes { get }
     /// Observed. Whether the module has anything to show in a Home box now. `false` leaves its cells empty (they stay
     /// its own); its tab shows whatever there is. Default `true`.
     var hasHomeContent: Bool { get }
@@ -84,7 +85,7 @@ public extension NotchModule {
         if case .page(let order) = placement { return order }
         return Int.max
     }
-    var homeSizes: [HomeSize] { placement.defaultHomeSizes }
+    var homeSizes: HomeSizes { placement.defaultHomeSizes }
     var hasHomeContent: Bool { true }
     var liveActivity: LiveActivity? { nil }
     var nudge: Nudge? { nil }

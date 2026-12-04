@@ -115,9 +115,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let placement: PanelPlacement = .dashboard(.trailing)
     /// After Screenshots (30): both are about files of images.
     public let tabOrder = 35
-    /// One cell for the latest file; otherwise both rows of Home, as the card needs its full height. `.tall` is the
-    /// starting Home's right-hand column when Claude Code is not set up.
-    public let homeSizes: [HomeSize] = [.small, .tall, .large, .full]
+    /// Any span: one row high, the latest file; taller, the card with as many rows as the height holds, in two columns
+    /// from two cells wide. `.tall` is the starting Home's right-hand column when Claude Code is not set up.
+    public let homeSizes = HomeSizes(minimum: .small)
 
     public private(set) var liveActivity: LiveActivity?
     /// Newest batch first, files in drop order within a batch. Older batches keep at most `pageLimit` rows.

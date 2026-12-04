@@ -131,12 +131,12 @@ public enum CalendarAgenda: Sendable {
 
 /// What Calendar draws in the box it is given (`\.homeBoxSize`). Pure.
 enum CalendarLayout: Equatable {
-    /// One row high (1×1, 2×1, 3×1): the next meeting.
+    /// One row high, however wide: the next meeting.
     case next
-    /// One column, two or more rows (1×2): the next meeting, then the rest of today.
+    /// One column, two or more rows: the next meeting, then as much of the rest of today as the height holds.
     case nextThenToday
-    /// Two or more columns and rows: this many days a column, from today, as the page draws them. Two at 2×2, and
-    /// the whole page at 3×2 and on the tab.
+    /// Two or more columns and rows: a day a column, from today, as the page draws them, up to the page's days. Two
+    /// two columns wide, and the whole page from three columns up and on the tab.
     case days(Int)
 
     init(_ size: HomeSize?) {
@@ -149,7 +149,7 @@ enum CalendarLayout: Equatable {
     }
 }
 
-/// The 1×2 widget's rows: the rest of today after the next meeting. Pure.
+/// The one-column widget's rows: the rest of today after the next meeting. Pure.
 enum CalendarColumn {
     /// Under the next meeting when nothing follows it today.
     static let noMoreTitle = "No more meetings today"

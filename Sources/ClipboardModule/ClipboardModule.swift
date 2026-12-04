@@ -58,9 +58,10 @@ public final class ClipboardModule: NotchModule {
     public let title = "Clipboard"
     public let symbol = "doc.on.clipboard"
     public let placement: PanelPlacement = .page(order: 20)
-    /// The page, with four cards across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few clips as
-    /// rows in a box one cell wide or high: one at 1×1, two side by side at 2×1, three at 1×2 and five at 1×3.
-    public let homeSizes: [HomeSize] = [.full, .large, .tall, .tower, .wide, .small]
+    /// Any span: the newest few clips as rows in a box one cell wide or high, a column of them per cell of width and as
+    /// many down as the height holds (one at 1×1, three at 1×2, five at 1×3); from 2×2 up the page, with as many whole
+    /// cards across as the width holds (the strip scrolls sideways).
+    public let homeSizes = HomeSizes(minimum: .small)
     public let requirements = [
         PermissionRequirement(
             .pasteboard, optional: true,

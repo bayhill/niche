@@ -17,8 +17,8 @@ public final class ColourModule: NotchModule {
     public let title = "Colour"
     public let symbol = "eyedropper"
     public let placement: PanelPlacement = .page(order: 40)
-    /// The page across all of Home first, as before Home could be arranged; then the compact boxes.
-    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall, .large]
+    /// Any span: the compact box, by its shape; the page in a box at least 3×2.
+    public let homeSizes = HomeSizes(minimum: .small)
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.

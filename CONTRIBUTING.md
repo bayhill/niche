@@ -52,11 +52,14 @@ wrong or missing something, change it there, deliberately, rather than working a
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
 3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets `PanelLayout.pageSize`.
    Never assume more room; truncate text instead of growing. Home is a grid the user arranges, 3 × 2 unless columns
-   or rows were added (`HomeArrangement.grid`): a module lists the box sizes its view works at in `homeSizes`
-   (default: its own card's, or 3×2 for a page), reads the size it got from `\.homeBoxSize` (`nil` on its own tab),
-   never its placement, and returns `hasHomeContent` false to leave its cells empty while it has nothing to show.
-   Offer a size only after its snapshot (`ViewSnapshot.writeSizes`) looks right. Every module offers at least one
-   small size (two cells or fewer) and draws a page of its own at `nil`: every module that is switched on and has a
+   or rows were added (`HomeArrangement.grid`): a module declares its smallest sizes in `homeSizes`
+   (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that large, up to the
+   grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
+   out by its shape (`HomeFit`) given the room, showing more whole rows rather than more kinds of thing, and returns
+   `hasHomeContent` false to leave its cells empty while it has nothing to show. Lower a minimum only after its
+   snapshot (`ViewSnapshot.writeSizes`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
+   (`PanelLayout.cardInsets(for:)`); a tile among others passes its padding. Every module's smallest size is small
+   (two cells or fewer), and it draws a page of its own at `nil`: every module that is switched on and has a
    panel has its tab, on Home or not, placed by `tabOrder` (a page's `order` unless it says), and double-clicking its
    Home box selects that tab. Only the switch in Settings takes a tab away.
 4. **Module shape.** Each module is a `@MainActor @Observable public final class` conforming to `NotchModule`, with:

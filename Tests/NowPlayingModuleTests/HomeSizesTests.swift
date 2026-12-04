@@ -14,14 +14,14 @@ import Testing
 
     @Test func sizes() throws {
         let module = NowPlayingModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 }, "every module fits beside others on Home")
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         let url = try ViewSnapshot.writeSizes(module: module, to: Self.dir.appending(path: "home-sizes-nowPlaying.png"))
         #expect(FileManager.default.fileExists(atPath: url.path))
         print("snapshots in \(Self.dir.path)")
     }
 
     @Test func startingHomeKeepsTheCard() {
-        #expect(NowPlayingModule.sample().homeSizes.contains(.tall))
+        #expect(NowPlayingModule.sample().homeSizes.allows(.tall))
     }
 
     @Test func layoutForEachSize() {
@@ -50,7 +50,7 @@ import Testing
         deniedFallback.onFailure?(.notAuthorized(bundleID: "com.spotify.client"))
         let modules = [NowPlayingModule.sample(), .sample(noPosition), .sample(SampleProvider.longTrack), .sample(nil), connect, denied]
         for module in modules {
-            for size in module.homeSizes where NowPlayingLayout(size) != .page {
+            for size in module.homeSizes.spans(upTo: HomeGrid.maximum) where NowPlayingLayout(size) != .page {
                 let box = PanelLayout.boxSize(for: size)
                 let view = module.panelView().environment(\.homeBoxSize, size).frame(width: box.width)
                 let needed = NSHostingView(rootView: view).fittingSize.height

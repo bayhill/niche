@@ -140,8 +140,8 @@ struct BuildsStatePrompt: View {
     }
 }
 
-/// The module's view: the compact box in a Home box smaller than the whole grid, the page on its own tab or across
-/// all of Home.
+/// The module's view: the compact box in a Home box smaller than the page, the page on its own tab or in a box at
+/// least 3×2.
 struct BuildsPanel: View {
     let module: BuildsModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -149,7 +149,7 @@ struct BuildsPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        if let size, size != .full {
+        if let size, HomeFit(size, fullIsPage: true) != .page {
             BuildsBoxContent(module: module, layout: BuildsBoxLayout(size))
                 .onAppear { module.pageAppeared() }
         } else {
@@ -174,7 +174,8 @@ struct BuildsBoxContent: View {
                 let shown = layout.rows(rows)
                 let heroID = BuildsBoxLayout.heroID(shown: shown, announced: module.announcedRepositoryID)
                 let details = layout.details(total: rows.count)
-                // No gap: each row's own 4 pt above and below keeps rows apart.
+                // No gap: each row's own 4 pt above and below keeps rows apart. Sideways the rows' hover fill bleeds
+                // into the card's margin, so their marks line up with the header's.
                 VStack(spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
                         BuildBoxRow(row: row, isHero: row.id == heroID, details: details) { module.open(row) }
@@ -182,6 +183,7 @@ struct BuildsBoxContent: View {
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }
                 }
+                .rowBleed()
                 .transition(.opacity)
             }
         }

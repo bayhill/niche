@@ -16,8 +16,8 @@ import Testing
 
     @Test func sizes() throws {
         let module = ShelfModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 })
-        let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-shelf.png")) {
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
+        let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-shelf.png")) {
             AnyView(ShelfPanel(module: module, scrolls: false))
         }
         #expect(FileManager.default.fileExists(atPath: url.path))

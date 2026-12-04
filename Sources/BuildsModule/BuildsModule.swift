@@ -22,9 +22,8 @@ public final class BuildsModule: NotchModule {
     public let title = "Builds"
     public let symbol = "hammer"
     public let placement: PanelPlacement = .page(order: 60)
-    /// The page across all of Home first, as before Home could be arranged; then the widgets, each the same list
-    /// with as many rows as its height holds.
-    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall, .large, .tower]
+    /// Any span: the widget, the page's list with as many rows as its height holds; the page in a box at least 3×2.
+    public let homeSizes = HomeSizes(minimum: .small)
 
     public enum Status: Sendable, Equatable {
         /// Nothing picked yet: the page points to Settings.

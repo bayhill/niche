@@ -128,7 +128,7 @@ enum PanelContent {
         arrangement.map { resolved($0, modules) } ?? seed(modules)
     }
 
-    /// Modules "+" can put on Home: every one that is not on it yet and offers some size. Room is made on a pick.
+    /// Modules "+" can put on Home: every one that is not on it yet and allows some size. Room is made on a pick.
     static func addable(_ modules: [any NotchModule], to arrangement: HomeArrangement) -> [PageEntry] {
         modules.compactMap { module in
             guard module.placement != .hidden, arrangement.box(module.id) == nil, !module.homeSizes.isEmpty else { return nil }

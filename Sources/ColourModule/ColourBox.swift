@@ -5,29 +5,47 @@ import SwiftUI
 /// along the row in a `.strip`), or a wide swatch of it over its value with the earlier picks under it (`.column`, and
 /// `.large` with all of them).
 extension HomeFit {
-    /// How many earlier picks show as swatches beside or under the newest. A 2×2 has room for every one the history
-    /// keeps (`EarlierSwatches.width`); a column for five.
-    var earlierCount: Int {
-        switch self {
-        case .small, .page: 0
-        case .strip, .column: 5
-        case .large: ColourHistory.defaultCapacity - 1
-        }
-    }
-
     /// Whether the newest pick shows as a wide swatch over its value rather than a small one beside it.
     var showsWideSwatch: Bool { self == .column || self == .large }
 }
 
-/// What a compact box shows: the newest pick, and as many earlier ones as its fit has room for. Pure.
+/// How a compact box of a given size lays out Colour: its fit, and how many earlier picks show as swatches. Pure.
+struct ColourBoxLayout: Equatable, Sendable {
+    let fit: HomeFit
+    /// Earlier picks beside or under the newest: five under it in a column; in a row, as many as the width leaves
+    /// beside the newest's value (five at 2×1); from 2×2 up, every one the history keeps.
+    let earlierCount: Int
+
+    /// The room the newest pick's swatch and value keep beside the earlier picks in a row: what they have at 2×1.
+    static let newestRowWidth: CGFloat = 254
+    /// Between the newest pick's row and the earlier picks: the gap, past the row's hover fill.
+    static let rowGap = Tokens.Spacing.s + RowButtonStyle.inset
+
+    init(_ size: HomeSize) {
+        fit = HomeFit(size)
+        let all = ColourHistory.defaultCapacity - 1
+        switch fit {
+        case .small, .page: earlierCount = 0
+        case .column: earlierCount = 5
+        case .large: earlierCount = all
+        case .strip:
+            let insets = PanelLayout.cardInsets(for: size)
+            let room = PanelLayout.boxSize(for: size).width - insets.leading - insets.trailing - Self.newestRowWidth
+                - Self.rowGap
+            earlierCount = min(all, EarlierSwatches.count(fitting: room))
+        }
+    }
+}
+
+/// What a compact box shows: the newest pick, and as many earlier ones as its layout has room for. Pure.
 struct ColourBoxContent: Equatable, Sendable {
     var newest: ColourPick?
     var earlier: [ColourPick]
 
     /// `picks` newest first, as `ColourHistory` keeps them.
-    init(picks: [ColourPick], fit: HomeFit) {
+    init(picks: [ColourPick], earlierCount: Int) {
         newest = picks.first
-        earlier = Array(picks.dropFirst().prefix(fit.earlierCount))
+        earlier = Array(picks.dropFirst().prefix(earlierCount))
     }
 }
 
@@ -41,28 +59,28 @@ enum ColourCopy {
     }
 }
 
-/// The module's view: the compact box in a Home box smaller than the whole grid, the page on its own tab or across
-/// all of Home.
+/// The module's view: the compact box in a Home box smaller than the page, the page on its own tab or in a box at
+/// least 3×2.
 struct ColourPanel: View {
     let module: ColourModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
 
-    /// The page on the tab and across the whole 3×2 grid, else the box's own fit.
+    /// The page on the tab and in a box at least 3×2, else the box's own fit.
     static func fit(for size: HomeSize?) -> HomeFit {
-        size == .full ? .page : HomeFit(size)
+        HomeFit(size, fullIsPage: true)
     }
 
     var body: some View {
-        let fit = Self.fit(for: size)
-        if fit == .page {
-            ColourPage(module: module, scrolls: scrolls)
-        } else {
+        if let size, Self.fit(for: size) != .page {
             ColourBoxContentView(
                 picks: module.picks, format: module.format, copiesOnPick: module.copiesOnPick, copiedID: module.copiedID,
-                isPicking: module.isPicking, fit: fit, pick: { Task { await module.pick() } }, copy: module.copy(_:as:)
+                isPicking: module.isPicking, layout: ColourBoxLayout(size), pick: { Task { await module.pick() } },
+                copy: module.copy(_:as:)
             )
+        } else {
+            ColourPage(module: module, scrolls: scrolls)
         }
     }
 }
@@ -75,12 +93,13 @@ struct ColourBoxContentView: View {
     var copiesOnPick = true
     let copiedID: ColourPick.ID?
     var isPicking = false
-    let fit: HomeFit
+    let layout: ColourBoxLayout
     let pick: () -> Void
     let copy: (ColourPick, ColourFormat) -> Void
 
     var body: some View {
-        let content = ColourBoxContent(picks: picks, fit: fit)
+        let fit = layout.fit
+        let content = ColourBoxContent(picks: picks, earlierCount: layout.earlierCount)
         GlassCard(spacing: Tokens.Spacing.xs) {
             SectionHeader("Colour", symbol: "eyedropper") {
                 // Before the first pick the prompt's button is the one way to pick.
@@ -95,7 +114,7 @@ struct ColourBoxContentView: View {
                     WideSwatch(pick: newest, format: format, copied: copiedID == newest.id, copy: copyNewest)
                     EarlierSwatches(picks: content.earlier, format: format, copy: copy)
                 } else {
-                    HStack(spacing: Tokens.Spacing.s) {
+                    HStack(spacing: ColourBoxLayout.rowGap) {
                         NewestRow(pick: newest, format: format, copied: copiedID == newest.id, swatchSize: 32, copy: copyNewest)
                         if fit == .strip { EarlierSwatches(picks: content.earlier, format: format, copy: copy) }
                     }
@@ -139,6 +158,8 @@ private struct NewestRow: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
+        // The hover fill runs into the card's margin, so the swatch lines up with the header.
+        .rowBleed()
         .copyAsMenu(copy)
         .help("Copy \(value.text)")
         .accessibilityElement(children: .ignore)
@@ -173,6 +194,7 @@ private struct WideSwatch: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
+        .rowBleed()
         .copyAsMenu(copy)
         .help("Copy \(value.text)")
         .accessibilityElement(children: .ignore)
@@ -188,13 +210,16 @@ struct EarlierSwatches: View {
     let format: ColourFormat
     let copy: (ColourPick, ColourFormat) -> Void
 
-    static let size: CGFloat = 22
-    /// In line with a row's content under `RowButtonStyle`.
-    static let inset: CGFloat = 6
+    nonisolated static let size: CGFloat = 22
 
-    /// The row's width with `count` swatches, its insets included.
-    static func width(count: Int) -> CGFloat {
-        CGFloat(count) * size + CGFloat(max(0, count - 1)) * Tokens.Spacing.xs + 2 * inset
+    /// The row's width with `count` swatches.
+    nonisolated static func width(count: Int) -> CGFloat {
+        CGFloat(count) * size + CGFloat(max(0, count - 1)) * Tokens.Spacing.xs
+    }
+
+    /// How many whole swatches fit in `width`.
+    nonisolated static func count(fitting width: CGFloat) -> Int {
+        max(0, Int(((width + Tokens.Spacing.xs) / (size + Tokens.Spacing.xs)).rounded(.down)))
     }
 
     var body: some View {
@@ -212,6 +237,5 @@ struct EarlierSwatches: View {
                 .motionAppear(index)
             }
         }
-        .padding(.horizontal, Self.inset)
     }
 }

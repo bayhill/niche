@@ -4,6 +4,9 @@ import NotchCore
 import Testing
 
 private func box(_ column: Int, _ row: Int, _ size: HomeSize) -> HomeBox { HomeBox(column: column, row: row, size: size) }
+/// The sizes of a module whose smallest are `minimums`.
+private func from(_ minimums: HomeSize...) -> HomeSizes { HomeSizes(minimums: minimums) }
+private func span(_ columns: Int, _ rows: Int) -> HomeSize { HomeSize(columns: columns, rows: rows) }
 
 /// Today's Home as an arrangement: Next meeting and Claude in the leading column, Now Playing and Convert beside them.
 private let today = HomeArrangement(boxes: [
@@ -11,9 +14,9 @@ private let today = HomeArrangement(boxes: [
     ("nowPlaying", box(1, 0, .tall)), ("convert", box(2, 0, .tall)),
 ])
 
-private let sizes: [ModuleID: [HomeSize]] = [
-    "calendar": [.small, .wide], "claudeAgents": [.small, .tall, .wide, .large], "nowPlaying": [.tall, .large],
-    "convert": [.tall, .large], "shelf": [.full, .large], "phones": [.large, .full],
+private let sizes: [ModuleID: HomeSizes] = [
+    "calendar": from(.small), "claudeAgents": from(.small), "nowPlaying": from(.tall), "convert": from(.tall),
+    "shelf": from(.large), "phones": from(.large),
 ]
 
 @Suite("Home grid")
@@ -38,9 +41,41 @@ struct HomeGridTests {
         #expect(DashboardSlot.wide.homeBox == box(1, 0, .large))
         #expect(PanelPlacement.dashboard(.center).defaultHomeBox == box(1, 0, .tall))
         #expect(PanelPlacement.page(order: 1).defaultHomeBox == nil)
-        #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeSizes == [.small])
-        #expect(PanelPlacement.page(order: 1).defaultHomeSizes == [.full])
+        #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeSizes == from(.small))
+        #expect(PanelPlacement.page(order: 1).defaultHomeSizes == from(.full))
         #expect(PanelPlacement.hidden.defaultHomeSizes.isEmpty)
+    }
+
+    // MARK: Allowed sizes
+
+    /// A module allows every span that covers one of its smallest sizes, in both directions, and nothing below.
+    @Test func everySpanFromAMinimumUpIsAllowed() {
+        let any = from(.small)
+        #expect(HomeSize.spans(upTo: HomeGrid.maximum).allSatisfy(any.allows))
+        #expect(any.spans(upTo: HomeGrid.maximum).count == 12)
+        let phones = from(.tall, .wide)
+        #expect(!phones.allows(.small))
+        #expect([HomeSize.tall, .wide, .large, .tower, .banner, span(4, 1), span(3, 3)].allSatisfy(phones.allows))
+        let page = from(.full)
+        #expect(page.allows(span(4, 3)) && page.allows(span(3, 3)) && !page.allows(span(4, 1)) && !page.allows(.large))
+        #expect(HomeSizes.none.isEmpty && !HomeSizes.none.allows(.small))
+    }
+
+    /// Only the smallest sizes are kept: one that covers another adds nothing. Old size lists read as their smallest.
+    @Test func minimumsKeepOnlyTheSmallest() {
+        #expect(from(.full, .large, .tall, .small).minimums == [.small])
+        #expect(from(.tall, .wide, .large, .full).minimums == [.wide, .tall])
+        #expect(from(.large, .full).minimums == [.large])
+        #expect(from(span(0, 2)).isEmpty)
+    }
+
+    /// The spans that fit a limit, smallest first: within the grid, or the room from a box's top-left cell.
+    @Test func spansStayWithinTheirLimit() {
+        #expect(HomeSize.spans(upTo: .full) == [.small, .wide, .tall, .banner, .large, .full])
+        #expect(from(.tall).spans(upTo: span(2, 3)) == [.tall, .tower, .large, span(2, 3)])
+        #expect(from(.large).spans(upTo: .banner).isEmpty)
+        let corner = HomeArrangement(boxes: [("m", box(2, 1, .small))], grid: HomeSize(columns: 4, rows: 3))
+        #expect(corner.room(box(2, 1, .small)) == span(2, 2))
     }
 
     /// The same frames as today's full Home: the three columns centred in the page, one point in.
@@ -92,7 +127,8 @@ struct HomeGridTests {
     @Test func validationChecksBoundsSizesAndOverlaps() {
         #expect(today.isValid(sizes: sizes))
         #expect(!HomeArrangement(boxes: [("calendar", box(2, 1, .wide))]).isValid(sizes: sizes))
-        #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .tall))]).isValid(sizes: sizes), "1×2 is not offered")
+        #expect(!HomeArrangement(boxes: [("convert", box(0, 0, .small))]).isValid(sizes: sizes), "below Convert's 1×2")
+        #expect(HomeArrangement(boxes: [("calendar", box(0, 0, .full))]).isValid(sizes: sizes), "any span above 1×1")
         #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("convert", box(0, 0, .tall))]).isValid(sizes: sizes))
         #expect(!HomeArrangement(boxes: [("unknown", box(0, 0, .small))]).isValid(sizes: sizes))
         #expect(!HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("calendar", box(1, 0, .small))]).isValid(sizes: sizes))
@@ -100,12 +136,12 @@ struct HomeGridTests {
     }
 
     let modules: [HomeArrangement.Module] = [
-        .init(id: "convert", defaultBox: box(2, 0, .tall), sizes: [.tall, .large]),
-        .init(id: "shelf", sizes: [.full, .large]),
-        .init(id: "nowPlaying", defaultBox: box(1, 0, .tall), sizes: [.tall, .large]),
-        .init(id: "calendar", defaultBox: box(0, 0, .small), sizes: [.small, .wide]),
-        .init(id: "claudeAgents", defaultBox: box(0, 1, .small), sizes: [.small, .tall, .wide, .large]),
-        .init(id: "phones", sizes: [.large, .full]),
+        .init(id: "convert", defaultBox: box(2, 0, .tall), sizes: from(.tall)),
+        .init(id: "shelf", sizes: from(.large)),
+        .init(id: "nowPlaying", defaultBox: box(1, 0, .tall), sizes: from(.tall)),
+        .init(id: "calendar", defaultBox: box(0, 0, .small), sizes: from(.small)),
+        .init(id: "claudeAgents", defaultBox: box(0, 1, .small), sizes: from(.small)),
+        .init(id: "phones", sizes: from(.large)),
     ]
 
     @Test func anEmptyArrangementResolvesToTheDefaultBoxesAndTabs() {
@@ -142,7 +178,7 @@ struct HomeGridTests {
         #expect(resolved.box("convert") == box(1, 0, .tall))
         #expect(resolved.box("calendar") == box(0, 0, .small), "dropped, then its default box was free")
         #expect(resolved.box("claudeAgents") == box(0, 1, .small), "out of bounds, so its default")
-        #expect(resolved.box("shelf") == nil, "a size Shelf does not offer")
+        #expect(resolved.box("shelf") == nil, "below Shelf's 2×2")
         #expect(resolved.isValid(sizes: sizes))
     }
 
@@ -153,6 +189,33 @@ struct HomeGridTests {
         #expect(try decoder.decode(HomeArrangement.self, from: good) == today)
         let tab = try decoder.decode(HomeArrangement.self, from: Data(#"{"entries":[{"id":"shelf"}]}"#.utf8))
         #expect(tab.entry("shelf") == HomeArrangement.Entry(id: "shelf", box: nil))
+    }
+
+    /// Home as stored before sizes were free: the same JSON, each box at a size its module offered then, which is at
+    /// least one of its smallest now. It reads and resolves to the same boxes, so nobody's Home changes.
+    @Test func anArrangementStoredWithTheOldSizesKeepsEveryBox() throws {
+        let stored = Data(#"""
+        {"entries":[
+          {"id":"calendar","box":{"column":0,"row":0,"size":{"columns":1,"rows":2}}},
+          {"id":"phones","box":{"column":1,"row":0,"size":{"columns":2,"rows":2}}},
+          {"id":"claudeAgents","box":{"column":3,"row":0,"size":{"columns":1,"rows":3}}},
+          {"id":"convert","box":{"column":0,"row":2,"size":{"columns":3,"rows":1}}},
+          {"id":"shelf"}
+        ],"grid":{"columns":4,"rows":3}}
+        """#.utf8)
+        let decoded = try JSONDecoder().decode(HomeArrangement.self, from: stored)
+        let modules: [HomeArrangement.Module] = [
+            .init(id: "calendar", sizes: from(.small)), .init(id: "phones", sizes: from(.tall, .wide)),
+            .init(id: "claudeAgents", sizes: from(.small)), .init(id: "convert", sizes: from(.small)),
+            .init(id: "shelf", sizes: from(.small)),
+        ]
+        let resolved = decoded.resolved(for: modules)
+        #expect(resolved == decoded)
+        #expect(resolved.grid == HomeGrid.maximum)
+        #expect(resolved.box("phones") == box(1, 0, .large) && resolved.box("claudeAgents") == box(3, 0, .tower))
+        #expect(resolved.box("convert") == box(0, 2, .banner) && resolved.box("shelf") == nil)
+        // Written back, it reads the same.
+        #expect(try JSONDecoder().decode(HomeArrangement.self, from: JSONEncoder().encode(resolved)) == resolved)
     }
 
     @Test func savingCarriesOverModulesThatAreOff() {
@@ -242,14 +305,17 @@ struct HomeGridTests {
 
     // MARK: Resizing
 
-    @Test func resizingSnapsToTheNearestOfferedSize() throws {
+    @Test func resizingSnapsToTheNearestAllowedSize() throws {
         let one = HomeArrangement(boxes: [("claudeAgents", box(0, 0, .small))])
         let supported = sizes["claudeAgents"]!
         #expect(try #require(one.resizing("claudeAgents", toward: .large, supported: supported)).box("claudeAgents") == box(0, 0, .large))
-        // 3×2 is clamped to what the module offers: 2×2.
-        #expect(one.resizing("claudeAgents", toward: .full, supported: supported)?.box("claudeAgents") == box(0, 0, .large))
+        // Every span from the smallest up: the whole grid too.
+        #expect(one.resizing("claudeAgents", toward: .full, supported: supported)?.box("claudeAgents") == box(0, 0, .full))
         // Past the edge is clamped to the grid first.
-        #expect(one.resizing("claudeAgents", toward: HomeSize(columns: 9, rows: 1), supported: supported)?.box("claudeAgents") == box(0, 0, .wide))
+        #expect(one.resizing("claudeAgents", toward: HomeSize(columns: 9, rows: 1), supported: supported)?.box("claudeAgents") == box(0, 0, .banner))
+        // Below a module's smallest size is its smallest.
+        let convert = HomeArrangement(boxes: [("convert", box(0, 0, .large))])
+        #expect(convert.resizing("convert", toward: .small, supported: sizes["convert"]!)?.box("convert") == box(0, 0, .tall))
         // Toward nothing: the smallest.
         #expect(one.resizing("claudeAgents", toward: HomeSize(columns: 0, rows: 0), supported: supported)?.box("claudeAgents") == box(0, 0, .small))
         // From the last column only 1-wide sizes fit.
@@ -257,10 +323,10 @@ struct HomeGridTests {
         #expect(edge.resizing("claudeAgents", toward: .large, supported: supported)?.box("claudeAgents") == box(2, 0, .tall))
     }
 
-    /// 1×3 is offered like any size, but only a grid grown to three rows holds it: a resize dragged down through the
+    /// 1×3 is allowed like any span, but only a grid grown to three rows holds it: a resize dragged down through the
     /// second row reaches it there, and stops at 1×2 in the standard grid.
     @Test func aResizeReachesATowerOnlyInAThreeRowGrid() throws {
-        let supported: [HomeSize] = [.small, .tall, .tower]
+        let supported = from(.small)
         let standard = HomeArrangement(boxes: [("shelf", box(0, 0, .small))])
         let grown = HomeArrangement(boxes: [("shelf", box(0, 0, .small))], grid: HomeSize(columns: 3, rows: 3))
         let down = CGSize(width: 0, height: 1000)
@@ -276,15 +342,34 @@ struct HomeGridTests {
         #expect(tower.resizing("shelf", toward: .small, supported: supported)?.box("shelf") == box(0, 0, .small))
     }
 
-    @Test func eachSizeHasTheLayoutOfItsShape() {
+    /// Every span has a layout: the largest shape it covers. One cell is small; one row a strip, one column a column,
+    /// however long; two or more each way large.
+    @Test func eachSpanHasTheLayoutOfItsShape() {
         #expect(HomeFit(nil) == .page)
-        #expect(HomeFit(.small) == .small)
-        #expect([HomeSize.wide, .banner].map(HomeFit.init) == [.strip, .strip])
+        for size in HomeSize.spans(upTo: HomeGrid.maximum) {
+            let expected: HomeFit = switch (size.columns, size.rows) {
+            case (1, 1): .small
+            case (_, 1): .strip
+            case (1, _): .column
+            default: .large
+            }
+            #expect(HomeFit(size) == expected, "\(size)")
+        }
+        #expect([HomeSize.wide, .banner, span(4, 1)].map(HomeFit.init) == [.strip, .strip, .strip])
         #expect([HomeSize.tall, .tower].map(HomeFit.init) == [.column, .column])
-        #expect([HomeSize.large, .full].map(HomeFit.init) == [.large, .large])
-        // Asked for, the page's own size is the page; nothing else changes.
-        #expect(HomeFit(.full, fullIsPage: true) == .page && HomeFit(nil, fullIsPage: true) == .page)
-        for size in HomeSize.all where size != .full { #expect(HomeFit(size, fullIsPage: true) == HomeFit(size), "\(size)") }
+        #expect([HomeSize.large, .full, span(2, 3), span(4, 3)].map(HomeFit.init) == [.large, .large, .large, .large])
+    }
+
+    /// Asked for, a box covering the page's own size is the page, and growing it never leaves the page; nothing smaller
+    /// changes.
+    @Test func aBoxAtLeastAPageIsThePage() {
+        #expect(HomeFit(nil, fullIsPage: true) == .page)
+        for size in HomeSize.spans(upTo: HomeGrid.maximum) {
+            let page = size.columns >= 3 && size.rows >= 2
+            #expect(HomeFit(size, fullIsPage: true) == (page ? .page : HomeFit(size)), "\(size)")
+        }
+        #expect([HomeSize.full, span(4, 2), span(3, 3), span(4, 3)].allSatisfy { HomeFit($0, fullIsPage: true) == .page })
+        #expect(HomeFit(span(2, 3), fullIsPage: true) == .large && HomeFit(span(4, 1), fullIsPage: true) == .strip)
     }
 
     /// A prompt stacks wherever there are two rows; one row high, its button sits beside the title where the width
@@ -300,8 +385,8 @@ struct HomeGridTests {
         #expect(today.resizing("calendar", toward: .wide, supported: sizes["calendar"]!) == nil)
         #expect(today.resizing("nowPlaying", toward: .large, supported: sizes["nowPlaying"]!) == nil)
         #expect(today.resizing("nowPlaying", toward: .tall, supported: sizes["nowPlaying"]!) == today)
-        #expect(today.resizing("nowhere", toward: .tall, supported: [.tall]) == nil)
-        #expect(today.resizing("calendar", toward: .tall, supported: []) == nil)
+        #expect(today.resizing("nowhere", toward: .tall, supported: from(.tall)) == nil)
+        #expect(today.resizing("calendar", toward: .tall, supported: .none) == nil)
     }
 
     // MARK: Removing and adding
@@ -315,17 +400,21 @@ struct HomeGridTests {
 
     @Test func addingTakesTheFirstFreeSpotAtTheSmallestSize() throws {
         let removed = today.removing("nowPlaying")
-        #expect(removed.adding("phones", sizes: [.large, .full]) == nil, "2×2 does not fit in one free column")
-        #expect(removed.adding("shelf", sizes: [.full, .large]) == nil)
-        let tall = try #require(removed.adding("clipboard", sizes: [.large, .tall]))
+        #expect(removed.adding("phones", sizes: from(.large)) == nil, "2×2 does not fit in one free column")
+        #expect(removed.adding("shelf", sizes: from(.large)) == nil)
+        let tall = try #require(removed.adding("clipboard", sizes: from(.tall)))
         #expect(tall.box("clipboard") == box(1, 0, .tall))
-        #expect(tall.isValid(sizes: ["clipboard": [.large, .tall]].merging(sizes) { a, _ in a }))
+        #expect(tall.isValid(sizes: ["clipboard": from(.tall)].merging(sizes) { a, _ in a }))
         // Row by row from the top left.
         let empty = HomeArrangement(boxes: [("calendar", box(0, 0, .small))])
-        #expect(empty.adding("claudeAgents", sizes: [.small, .large])?.box("claudeAgents") == box(1, 0, .small))
-        #expect(empty.firstFreeSpot(for: [.banner]) == box(0, 1, .banner))
-        #expect(empty.adding("calendar", sizes: [.small]) == nil, "already on Home")
-        #expect(today.firstFreeSpot(for: HomeSize.all) == nil)
+        #expect(empty.adding("claudeAgents", sizes: from(.small))?.box("claudeAgents") == box(1, 0, .small))
+        #expect(empty.firstFreeSpot(for: from(.banner)) == box(0, 1, .banner))
+        #expect(empty.adding("calendar", sizes: from(.small)) == nil, "already on Home")
+        #expect(today.firstFreeSpot(for: from(.small)) == nil)
+        // A module that cannot be one cell takes whichever of its smallest sizes fits first.
+        let column = HomeArrangement(boxes: [("calendar", box(0, 0, .wide)), ("convert", box(2, 0, .small))])
+        #expect(column.firstFreeSpot(for: from(.tall, .wide)) == box(0, 1, .wide))
+        #expect(today.removing("nowPlaying").firstFreeSpot(for: from(.tall, .wide)) == box(1, 0, .tall))
     }
 
     // MARK: Columns and rows
@@ -427,10 +516,10 @@ struct HomeGridTests {
 
     // MARK: Resizing by the corner
 
-    /// The free size follows the pointer; the target is the offered size nearest to it, from the same top-left cell.
-    @Test func aResizeSnapsTheFreeSizeToTheNearestOfferedSize() throws {
+    /// The free size follows the pointer; the target is the allowed size nearest to it, from the same top-left cell.
+    @Test func aResizeSnapsTheFreeSizeToTheNearestAllowedSize() throws {
         let home = HomeArrangement(boxes: [("claude", box(0, 0, .small))])
-        let sizes: [HomeSize] = [.small, .tall, .wide, .large]
+        let sizes = from(.small)
         let cell = PanelLayout.cellSize
         for (pointer, expected) in [
             (CGSize.zero, HomeSize.small),
@@ -450,46 +539,77 @@ struct HomeGridTests {
         #expect(home.resizing("claude", toward: wide.target.size, supported: sizes)?.box("claude") == box(0, 0, .wide))
     }
 
+    /// From one cell in the largest grid, the corner reaches every span, each where the pointer is nearest it.
+    @Test func aResizeSnapsToEverySpan() throws {
+        let home = HomeArrangement(boxes: [("devices", box(0, 0, .small))], grid: HomeGrid.maximum)
+        let start = HomeGrid.frame(for: box(0, 0, .small)).size
+        for size in HomeSize.spans(upTo: HomeGrid.maximum) {
+            let end = HomeGrid.frame(for: box(0, 0, size)).size
+            let pointer = CGSize(width: end.width - start.width, height: end.height - start.height)
+            let preview = try #require(home.resizePreview("devices", dragging: pointer, supported: from(.small)))
+            #expect(preview.target == box(0, 0, size), "\(size)")
+            #expect(!preview.atStop || size == .small || size == HomeGrid.maximum, "\(size)")
+        }
+        // 3×3, as asked for Test devices.
+        let devices = from(.tall, .wide)
+        let threeByThree = HomeGrid.frame(for: box(0, 0, span(3, 3))).size
+        let large = HomeArrangement(boxes: [("devices", box(0, 0, .large))], grid: HomeGrid.maximum)
+        let pulled = CGSize(width: threeByThree.width - HomeGrid.frame(for: box(0, 0, .large)).width + 20,
+                            height: threeByThree.height - HomeGrid.frame(for: box(0, 0, .large)).height)
+        let preview = try #require(large.resizePreview("devices", dragging: pulled, supported: devices))
+        #expect(preview.target == box(0, 0, span(3, 3)) && preview.allowed)
+        #expect(large.resizing("devices", toward: preview.target.size, supported: devices)?.box("devices") == box(0, 0, span(3, 3)))
+    }
+
+    /// A box that cannot be one cell, pulled toward one cell, keeps its shape at its smallest rather than turning on
+    /// its side.
+    @Test func aBoxPulledBelowItsSmallestKeepsItsShape() throws {
+        let column = HomeArrangement(boxes: [("devices", box(0, 0, .tall))])
+        let up = try #require(column.resizePreview("devices", dragging: CGSize(width: 0, height: -120), supported: from(.tall, .wide)))
+        #expect(up.target == box(0, 0, .tall))
+        let row = HomeArrangement(boxes: [("devices", box(0, 0, .wide))])
+        let left = try #require(row.resizePreview("devices", dragging: CGSize(width: -250, height: 0), supported: from(.tall, .wide)))
+        #expect(left.target == box(0, 0, .wide))
+    }
+
     /// Past the largest size that fits (here the grid's edge cuts off the banner), the box gives a few points and no
     /// more, and snaps to that largest size.
     @Test func aResizeStopsAtTheLargestSizeThatFits() throws {
         let home = HomeArrangement(boxes: [("claude", box(1, 0, .small))])
-        let preview = try #require(home.resizePreview(
-            "claude", dragging: CGSize(width: 1000, height: 1000), supported: [.small, .wide, .banner, .large]
-        ))
+        let preview = try #require(home.resizePreview("claude", dragging: CGSize(width: 1000, height: 1000), supported: from(.small)))
         let largest = HomeGrid.frame(for: box(1, 0, .large)).size
         #expect(preview.target == box(1, 0, .large))
         #expect(preview.atStop)
         #expect(preview.free.width > largest.width && preview.free.width < largest.width + HomeGrid.stopGive)
         #expect(preview.free.height > largest.height && preview.free.height < largest.height + HomeGrid.stopGive)
         // Pulled a little past, it gives less than pulled.
-        let near = try #require(home.resizePreview("claude", dragging: CGSize(width: 230, height: 0), supported: [.small, .wide]))
+        let near = try #require(home.resizePreview("claude", dragging: CGSize(width: 230, height: 0), supported: from(.small)))
         let wide = HomeGrid.frame(for: box(1, 0, .wide)).size
         #expect(near.atStop && near.free.width - wide.width < 10 && near.free.height == wide.height)
     }
 
-    /// The smallest size is a stop too, axis by axis, at the module's smallest offered width and height, not one cell.
+    /// The smallest size is a stop too, axis by axis, at the module's smallest allowed width and height, not one cell.
     @Test func aResizeStopsAtTheSmallestOfferedSize() throws {
         let home = HomeArrangement(boxes: [("phones", box(0, 0, .large))])
         let large = HomeGrid.frame(for: box(0, 0, .large)).size
-        let both = try #require(home.resizePreview("phones", dragging: CGSize(width: -300, height: -150), supported: [.large, .full]))
+        let both = try #require(home.resizePreview("phones", dragging: CGSize(width: -300, height: -150), supported: from(.large)))
         #expect(both.target == box(0, 0, .large) && both.atStop)
         #expect(both.free.width < large.width && both.free.width > large.width - HomeGrid.stopGive)
         #expect(both.free.height < large.height && both.free.height > large.height - HomeGrid.stopGive)
-        // Offering a one-column size frees the width but not the height.
+        // Allowing a one-column size frees the width but not the height.
         let tall = HomeGrid.frame(for: box(0, 0, .tall)).size
-        let narrow = try #require(home.resizePreview("phones", dragging: CGSize(width: -220, height: -150), supported: [.tall, .large]))
+        let narrow = try #require(home.resizePreview("phones", dragging: CGSize(width: -220, height: -150), supported: from(.tall)))
         #expect(narrow.target == box(0, 0, .tall))
         #expect(narrow.free.width == tall.width && narrow.free.height < tall.height && narrow.atStop)
         // Inside the stops: no stop.
-        let free = try #require(home.resizePreview("phones", dragging: CGSize(width: -100, height: 0), supported: [.tall, .large]))
+        let free = try #require(home.resizePreview("phones", dragging: CGSize(width: -100, height: 0), supported: from(.tall)))
         #expect(!free.atStop && free.free.width == large.width - 100)
     }
 
     /// A target that would overlap another box is refused: shown so, and releasing changes nothing.
     @Test func aResizeOntoAnotherBoxIsRefused() throws {
         let home = HomeArrangement(boxes: [("claude", box(0, 0, .small)), ("music", box(1, 0, .tall))])
-        let sizes: [HomeSize] = [.small, .wide]
+        let sizes = from(.small)
         let preview = try #require(home.resizePreview("claude", dragging: CGSize(width: 150, height: 0), supported: sizes))
         #expect(preview.target == box(0, 0, .wide))
         #expect(!preview.allowed)
@@ -514,25 +634,25 @@ struct HomeGridTests {
 
     // MARK: Adding with room made
 
-    private static let allSizes: [ModuleID: [HomeSize]] = [
-        "calendar": [.small, .wide], "claudeAgents": [.small, .tall], "nowPlaying": [.small, .tall, .large],
-        "convert": [.tall, .large], "shelf": [.small, .large], "phones": [.tall, .large],
+    private static let allSizes: [ModuleID: HomeSizes] = [
+        "calendar": from(.small), "claudeAgents": from(.small), "nowPlaying": from(.small), "convert": from(.tall),
+        "shelf": from(.small), "phones": from(.tall),
     ]
 
     @Test func aPickGoesInTheFirstFreeCell() throws {
         let room = today.removing("calendar")
-        let added = try #require(room.adding("shelf", sizes: [.small, .large], makingRoomWith: Self.allSizes))
+        let added = try #require(room.adding("shelf", sizes: from(.small), makingRoomWith: Self.allSizes))
         #expect(added.box("shelf") == box(0, 0, .small) && added.grid == HomeGrid.standard)
     }
 
     @Test func aPickOnAFullGridAddsAColumnThenARow() throws {
-        let added = try #require(today.adding("shelf", sizes: [.small, .large], makingRoomWith: Self.allSizes))
+        let added = try #require(today.adding("shelf", sizes: from(.small), makingRoomWith: Self.allSizes))
         #expect(added.grid == HomeSize(columns: 4, rows: 2) && added.box("shelf") == box(3, 0, .small))
         let wide = HomeArrangement(boxes: [
             ("calendar", box(0, 0, .small)), ("claudeAgents", box(0, 1, .small)), ("nowPlaying", box(1, 0, .tall)),
             ("convert", box(2, 0, .large)),
         ], grid: HomeSize(columns: 4, rows: 2))
-        let lower = try #require(wide.adding("shelf", sizes: [.small], makingRoomWith: Self.allSizes))
+        let lower = try #require(wide.adding("shelf", sizes: from(.small), makingRoomWith: Self.allSizes))
         #expect(lower.grid == HomeGrid.maximum && lower.box("shelf") == box(0, 2, .small))
         #expect(lower.isValid(sizes: Self.allSizes))
     }
@@ -544,9 +664,9 @@ struct HomeGridTests {
             ("calendar", box(0, 2, .small)), ("claudeAgents", box(1, 2, .small)), ("phones", box(2, 2, .wide)),
         ], grid: HomeGrid.maximum)
         var sizes = Self.allSizes
-        sizes["phones"] = [.wide]
-        let added = try #require(packed.adding("shelf", sizes: [.small, .large], makingRoomWith: sizes))
-        #expect(added.isValid(sizes: sizes.merging(["shelf": [.small, .large]]) { $1 }))
+        sizes["phones"] = from(.wide)
+        let added = try #require(packed.adding("shelf", sizes: from(.small), makingRoomWith: sizes))
+        #expect(added.isValid(sizes: sizes.merging(["shelf": from(.small)]) { $1 }))
         #expect(added.box("shelf")?.size == .small)
         // Now Playing, the first of the largest, gave up cells; Convert kept its size.
         #expect(added.box("nowPlaying")?.size != .large && added.box("convert")?.size == .large)
@@ -557,21 +677,21 @@ struct HomeGridTests {
         let full = HomeArrangement(
             boxes: ids.enumerated().map { ($1, box($0 % 4, $0 / 4, .small)) }, grid: HomeGrid.maximum
         )
-        let sizes = Dictionary(uniqueKeysWithValues: ids.map { ($0, [HomeSize.small]) })
-        #expect(full.adding("shelf", sizes: [.small], makingRoomWith: sizes) == nil)
+        let sizes = Dictionary(uniqueKeysWithValues: ids.map { ($0, from(.small)) })
+        #expect(full.adding("shelf", sizes: from(.small), makingRoomWith: sizes) == nil)
         // One box that can still shrink is enough.
         var roomy = full.removing(ids[10]).removing(ids[11])
-        roomy = roomy.adding("phones", sizes: [.wide], makingRoomWith: sizes)!
+        roomy = roomy.adding("phones", sizes: from(.wide), makingRoomWith: sizes)!
         #expect(roomy.box("phones") == box(2, 2, .wide))
-        #expect(roomy.adding("shelf", sizes: [.small], makingRoomWith: sizes.merging(["phones": [.small, .wide]]) { $1 })?.box("shelf") != nil)
-        #expect(today.adding("calendar", sizes: [.small], makingRoomWith: Self.allSizes) == nil, "already on Home")
+        #expect(roomy.adding("shelf", sizes: from(.small), makingRoomWith: sizes.merging(["phones": from(.small)]) { $1 })?.box("shelf") != nil)
+        #expect(today.adding("calendar", sizes: from(.small), makingRoomWith: Self.allSizes) == nil, "already on Home")
     }
 
     @Test func aGrownGridHasRoomForMore() throws {
         let grown = try #require(today.addingColumn()?.moving("convert", toColumn: 3, row: 0))
-        #expect(grown.firstFreeSpot(for: [.tall]) == box(2, 0, .tall))
-        #expect(grown.resizing("convert", toward: .large, supported: [.tall, .large]) == grown, "the last column is the edge")
-        let resized = try #require(grown.removing("nowPlaying").resizing("calendar", toward: .wide, supported: [.small, .wide]))
+        #expect(grown.firstFreeSpot(for: from(.tall)) == box(2, 0, .tall))
+        #expect(grown.resizing("convert", toward: .large, supported: from(.tall)) == grown, "the last column is the edge")
+        let resized = try #require(grown.removing("nowPlaying").resizing("calendar", toward: .wide, supported: from(.small)))
         #expect(resized.box("calendar") == box(0, 0, .wide))
     }
 
@@ -600,7 +720,7 @@ struct HomeGridTests {
 
     @Test func theGridIsKeptWhenResolvingAndSaving() {
         let grown = HomeArrangement(boxes: [("calendar", box(3, 0, .small))], grid: HomeSize(columns: 4, rows: 2))
-        let resolved = grown.resolved(for: [HomeArrangement.Module(id: "calendar", sizes: [.small])])
+        let resolved = grown.resolved(for: [HomeArrangement.Module(id: "calendar", sizes: from(.small))])
         #expect(resolved.grid == grown.grid && resolved.box("calendar") == box(3, 0, .small))
         // A module that is off keeps its entry, but not a box the trimmed grid no longer has.
         let stored = HomeArrangement(boxes: [("calendar", box(0, 0, .small)), ("shelf", box(3, 1, .small))], grid: HomeSize(columns: 4, rows: 2))

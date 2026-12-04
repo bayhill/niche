@@ -1,7 +1,7 @@
 import NotchCore
 import SwiftUI
 
-/// The page on the module's own tab and in a 3×2 box on Home, which is the page's size; the card in any other box.
+/// The page on the module's own tab and in a box on Home at least 3×2, the page's size; the card in any other box.
 struct ClaudePanel: View {
     let module: ClaudeAgentsModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.

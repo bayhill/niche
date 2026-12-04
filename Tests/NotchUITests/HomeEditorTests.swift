@@ -42,11 +42,11 @@ struct HomeEditorTests {
         let cells = (0..<grid.rows).flatMap { row in (0..<grid.columns).map { (column: $0, row: row) } }
         let placed = cells.map { cell in
             let module = FakeModule(ModuleID(rawValue: "m\(cell.column)\(cell.row)"), placement: .page(order: 1))
-            module.homeSizes = [.small]
+            module.homeSizes = HomeSizes(minimum: .small)
             return (module, box(cell.column, cell.row, .small))
         }
         let extra = FakeModule("extra", placement: .page(order: 2))
-        extra.homeSizes = [.small]
+        extra.homeSizes = HomeSizes(minimum: .small)
         let modules = placed.map(\.0) + [extra]
         let full = HomeArrangement(boxes: placed.map { ($0.0.id, $0.1) }, grid: grid)
         let refused = PanelContent.addChoices(modules, to: full)

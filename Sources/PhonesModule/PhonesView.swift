@@ -5,15 +5,16 @@ import SwiftUI
 /// build's reason), then the app servers when there is room. Everything truncates; nothing grows the card.
 struct PhonesCard: View {
     let module: PhonesModule
-    var fit: HomeFit = .large
+    var size: HomeSize = .large
 
     var body: some View {
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            switch fit {
+            switch HomeFit(size, fullIsPage: true) {
             case .large, .page: PhonesCardContent(card: module.card, perform: module.perform)
-            case .column: PhonesColumnContent(card: module.card, perform: module.perform)
-            // 1×1 is not offered; were it given, the strip's one row is what fits.
+            case .column:
+                PhonesColumnContent(card: module.card, maxRows: PhonesColumnContent.maxRows(rows: size.rows), perform: module.perform)
+            // 1×1 is below its minimums; were it given, the strip's one row is what fits.
             case .strip, .small: PhonesStripContent(card: module.card, perform: module.perform)
             }
         }
@@ -73,16 +74,18 @@ extension HomeFit {
     }
 }
 
-/// The 1×2 card: the build in the header, then up to two phones, each its name with the refresh at the right, its
-/// state line, and what it can run under them.
+/// The one-column card: the build in the header, then a phone for each cell of height (two at 1×2, three at 1×3),
+/// each its name with the refresh at the right, its state line, and what it can run under them.
 struct PhonesColumnContent: View {
     let card: PhonesCardModel
+    var maxRows = 2
     let perform: (CardAction) -> Void
-    /// Two stacked phones fill the column; more are on the tab.
-    static let maxRows = 2
+
+    /// One stacked phone for each row of cells, at most the rows the card's model holds; more are on the tab.
+    static func maxRows(rows: Int) -> Int { min(max(rows, 2), PhonesCardModel.maxRows) }
 
     /// The first rows, except that a failed build's row (with Ask Claude to Fix It) takes the last place.
-    static func rows(_ card: PhonesCardModel) -> [PhonesCardModel.Row] {
+    static func rows(_ card: PhonesCardModel, maxRows: Int = 2) -> [PhonesCardModel.Row] {
         let phones = card.rows.filter { !$0.isStacked }
         guard let build = card.rows.first(where: \.isStacked) else { return Array(phones.prefix(maxRows)) }
         return Array(phones.prefix(maxRows - 1)) + [build]
@@ -95,7 +98,7 @@ struct PhonesColumnContent: View {
             } else {
                 SectionHeader(PhonesCopy.title, symbol: "iphone.gen3")
             }
-            let rows = Self.rows(card)
+            let rows = Self.rows(card, maxRows: maxRows)
             if let empty = card.emptyTitle {
                 Group {
                     // Alone, the state before any content, its title only: the column's two lines of message would
@@ -574,8 +577,8 @@ private struct PageList<Content: View>: View {
 
 // MARK: - Panel
 
-/// The page on its own tab and at 3×2, which is the page's size; the card shaped by the kit's fit everywhere else
-/// (2×2 the full card, 1×2 the column, 2×1 the strip).
+/// The page on its own tab and in any box at least 3×2, the page's size; the card shaped by the kit's fit everywhere
+/// else (2×2 and 2×3 the full card, one column the column, one row the strip).
 struct PhonesPanel: View {
     let module: PhonesModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -585,7 +588,7 @@ struct PhonesPanel: View {
     var body: some View {
         switch HomeFit(size, fullIsPage: true) {
         case .page: PhonesPage(module: module, scrolls: scrolls)
-        case let fit: PhonesCard(module: module, fit: fit)
+        default: PhonesCard(module: module, size: size ?? .large)
         }
     }
 }

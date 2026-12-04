@@ -15,8 +15,8 @@ import Testing
 
     @Test func sizes() throws {
         let module = DevServersModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 })
-        let url = try ViewSnapshot.writeSizes(offered: module.homeSizes, to: Self.dir.appending(path: "home-sizes-devServers.png")) {
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
+        let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-devServers.png")) {
             AnyView(DevServersPanel(module: module, scrolls: false))
         }
         #expect(FileManager.default.fileExists(atPath: url.path))
@@ -41,7 +41,7 @@ import Testing
     /// detailed server, inside the card's 12 pt padding. The 1×1's second line takes 1 pt of that padding.
     @Test func layoutsFitTheirBoxes() {
         let module = DevServersModule.sample()
-        for size in module.homeSizes where size != .full {
+        for size in module.homeSizes.spans(upTo: HomeGrid.maximum) where HomeFit(size, fullIsPage: true) != .page {
             let layout = DevServersBoxLayout(size)
             let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - 16 - Tokens.Spacing.xs
             #expect(CGFloat(layout.linesPerColumn) * 22 <= room + 1, "\(size)")

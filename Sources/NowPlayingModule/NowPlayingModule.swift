@@ -81,9 +81,9 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
     public let placement = PanelPlacement.dashboard(.center)
     /// Beside Calendar: the two glanceable ones lead the tabs.
     public let tabOrder = 4
-    /// 1×2 is the card, in the middle of the starting Home. 1×1 and 2×1 are one row under the header; 2×2 and 3×2 draw
-    /// the page.
-    public let homeSizes: [HomeSize] = [.small, .wide, .tall, .large, .full]
+    /// Any span: one row under the header in a box one cell high, the card in one a cell wide (1×2 is the middle of
+    /// the starting Home), the page from 2×2 up.
+    public let homeSizes = HomeSizes(minimum: .small)
     public var requirements: [PermissionRequirement] {
         ScriptablePlayer.allCases.map {
             PermissionRequirement(

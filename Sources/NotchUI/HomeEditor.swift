@@ -141,6 +141,7 @@ struct HomeEditView: View {
         let travel = lift == .move ? gesture?.translation ?? .zero : .zero
         return EditableBox(
             card: card, size: card.box.size, lift: lift,
+            resizable: card.module.homeSizes.spans(upTo: current.room(card.box)).count > 1,
             onRemove: {
                 Haptics.tick()
                 model.onArrange(current.removing(card.id))
@@ -366,6 +367,8 @@ private struct EditableBox: View {
     let size: HomeSize
     /// How the pointer holds it, if it does.
     let lift: EditGesture.Kind?
+    /// It has another size to go to from where it is.
+    let resizable: Bool
     let onRemove: () -> Void
     let move: AnyGesture<DragGesture.Value>
     let resize: AnyGesture<DragGesture.Value>
@@ -401,7 +404,7 @@ private struct EditableBox: View {
             }
             .overlay(alignment: .bottomTrailing) {
                 // Only a box with another size to go to has a grip.
-                if card.module.homeSizes.count > 1 {
+                if resizable {
                     ResizeGrip(active: lift == .resize)
                         .gesture(resize)
                         // A drawn arc, not a control: made one element so the label lands on it.

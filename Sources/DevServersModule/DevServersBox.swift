@@ -1,8 +1,8 @@
 import NotchCore
 import SwiftUI
 
-/// How a Home box lays its servers out: one column of lines, or two side by side in a box two cells wide or wider,
-/// as many lines down as its rows hold. Pure.
+/// How a Home box lays its servers out: one column of lines, or two side by side in a box two cells wide or wider
+/// (wider still gives the lines more room, not more columns), as many lines down as its rows hold. Pure.
 struct DevServersBoxLayout: Equatable, Sendable {
     let fit: HomeFit
     let rows: Int
@@ -90,8 +90,8 @@ enum DevServersMessage: Equatable, Sendable {
     }
 }
 
-/// The module's view: the compact list in a Home box smaller than the whole grid, the page on its own tab or across
-/// all of Home. Both keep the list fresh while they show.
+/// The module's view: the compact list in a Home box smaller than the page, the page on its own tab or in a box at
+/// least 3×2. Both keep the list fresh while they show.
 struct DevServersPanel: View {
     let module: DevServersModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -99,7 +99,7 @@ struct DevServersPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        if let size, size != .full {
+        if let size, HomeFit(size, fullIsPage: true) != .page {
             DevServersBoxContent(
                 phase: module.phase, servers: module.servers, layout: DevServersBoxLayout(size), showsAll: module.showsAll,
                 open: module.open
@@ -160,6 +160,8 @@ struct DevServersBoxContent: View {
                 .frame(maxWidth: .infinity, alignment: .topLeading)
             }
         }
+        // The lines' hover fill runs into the card's margin, so the ports line up with the header.
+        .rowBleed()
     }
 }
 

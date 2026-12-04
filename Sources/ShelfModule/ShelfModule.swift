@@ -14,9 +14,9 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     public let title = "Shelf"
     public let symbol = "tray.full"
     public let placement: PanelPlacement = .page(order: 10)
-    /// The page, with four cards across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few items as
-    /// rows in one column or one row of cells.
-    public let homeSizes: [HomeSize] = [.full, .large, .tower, .tall, .wide, .small]
+    /// Any span: the newest few items as rows in a box one cell wide or high, as many as it holds; from 2×2 up the
+    /// page, with as many whole cards across as the width holds (the strip scrolls sideways).
+    public let homeSizes = HomeSizes(minimum: .small)
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.

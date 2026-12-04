@@ -6,22 +6,30 @@ import SwiftUI
 nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
     /// Rows side by side: one per column of the box.
     let columns: Int
-    /// Rows stacked in each column: one in a single row of Home, three in two.
+    /// Rows stacked in each column: as many whole ones as the height holds under the header, one in a single row of
+    /// Home, three in two, five in three.
     let rows: Int
+
+    /// A row (`ResultRow`) with its hover fill's room above and below (`RowButtonStyle`).
+    static let rowHeight: CGFloat = 30 + 2 * 4
+    /// The header (`SectionHeader`) and the card's gap under it.
+    static let headerPitch: CGFloat = 16 + Tokens.Spacing.xs
 
     init?(_ size: HomeSize?) {
         switch HomeFit(size) {
         case .small, .strip, .column:
             guard let size else { return nil }
             columns = size.columns
-            rows = size.rows == 1 ? 1 : 3
+            let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - Self.headerPitch
+            let gap = Tokens.Spacing.s
+            rows = max(1, Int(((room + gap) / (Self.rowHeight + gap)).rounded(.down)))
         case .large, .page:
             return nil
         }
     }
 
-    /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
-    /// fit), so the band is shared out between them.
+    /// The gap between stacked rows: whole rows leave a band under them in a box two cells tall or more, so the band
+    /// is shared out between them.
     var rowSpacing: CGFloat { rows > 1 ? Tokens.Spacing.s : 0 }
 
     /// How many screenshots the box shows; older ones are on the tab.

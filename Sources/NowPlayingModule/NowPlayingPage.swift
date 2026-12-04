@@ -1,7 +1,8 @@
 import NotchCore
 import SwiftUI
 
-/// The module's panel: one row at 1×1 and 2×1, the card at 1×2, the page at 2×2, 3×2 and on its own tab.
+/// The module's panel: one row in a box one cell high, the card in one a cell wide, the page in any box at least 2×2
+/// and on its own tab.
 struct NowPlayingPanel: View {
     let module: NowPlayingModule
     @Environment(\.homeBoxSize) private var size
@@ -16,22 +17,35 @@ struct NowPlayingPanel: View {
     }
 }
 
-/// The page (`PanelLayout.pageSize`, and a 2×2 or 3×2 box, which are as tall): large artwork, then the track, its
-/// position and the transport beside it. A click on the artwork or the track opens the source app, as on the card.
-/// While nothing plays it keeps that layout, dimmed, with "Not playing".
+/// The page (`PanelLayout.pageSize`, and a box at least 2×2): large artwork, then the track, its position and the
+/// transport beside it. A click on the artwork or the track opens the source app, as on the card. While nothing plays
+/// it keeps that layout, dimmed, with "Not playing".
 struct NowPlayingPage: View {
     let module: NowPlayingModule
+    @Environment(\.homeBoxSize) private var size
 
-    /// The artwork fills the page's height inside the card's padding.
-    static let artworkSize = PanelLayout.pageSize.height - 2 * Tokens.Spacing.m
+    /// The room the track lines and the transport keep beside the artwork: what they have at 2×2.
+    static let trackWidth: CGFloat = 222
+
+    /// The artwork's side in a box of `size` (the tab with `nil`): the box's height inside the card's margins, as
+    /// long as that leaves the track its room, so it grows in a box three rows tall and wide enough.
+    static func artworkSize(for size: HomeSize?) -> CGFloat {
+        let box = size.map(PanelLayout.boxSize(for:)) ?? PanelLayout.pageSize
+        let insets = PanelLayout.cardInsets(for: size)
+        let tall = box.height - insets.top - insets.bottom
+        let wide = box.width - insets.leading - insets.trailing - Tokens.Spacing.l - trackWidth
+        return max(0, min(tall, wide))
+    }
 
     var body: some View {
         let shown = NowPlayingShown(module)
+        let insets = PanelLayout.cardInsets(for: size)
+        let artworkSize = Self.artworkSize(for: size)
         GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
             if let track = shown.track {
                 SourceAppClickArea(app: shown.app, open: module.openSourceApp) {
                     HStack(alignment: .top, spacing: Tokens.Spacing.l) {
-                        Artwork(image: track.artwork, size: Self.artworkSize).notchHero(.nowPlaying)
+                        Artwork(image: track.artwork, size: artworkSize).notchHero(.nowPlaying)
                         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                             NowPlayingHeader(playing: track.isPlaying)
                             TrackLines(state: track).dimmedWhileNotPlaying(!shown.isLive).frame(maxHeight: .infinity, alignment: .top)
@@ -39,15 +53,16 @@ struct NowPlayingPage: View {
                             Controls(state: track, send: { _ in }).hidden().accessibilityHidden(true)
                         }
                     }
-                    .padding(Tokens.Spacing.m)
+                    .padding(insets)
                 }
                 // Over the click area, beside the artwork: a click on a button never opens the app; one between
                 // them falls through to the click area and does.
                 .overlay(alignment: .bottom) {
                     Controls(state: track, send: module.send)
                         .disabled(!shown.isLive)
-                        .padding(.leading, Tokens.Spacing.m + Self.artworkSize + Tokens.Spacing.l)
-                        .padding([.trailing, .bottom], Tokens.Spacing.m)
+                        .padding(.leading, insets.leading + artworkSize + Tokens.Spacing.l)
+                        .padding(.trailing, insets.trailing)
+                        .padding(.bottom, insets.bottom)
                 }
                 .transition(.opacity)
             } else {
@@ -55,7 +70,7 @@ struct NowPlayingPage: View {
                     NowPlayingHeader(playing: false)
                     NowPlayingPrompt(module: module, content: shown.content).transition(.opacity)
                 }
-                .padding(Tokens.Spacing.m)
+                .padding(insets)
             }
         }
         .motion(Motion.morph, value: shown.content)

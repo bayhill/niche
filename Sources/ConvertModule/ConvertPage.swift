@@ -4,11 +4,11 @@ import SwiftUI
 
 /// Which view Convert draws for the box it was given (`HomeFit`).
 enum ConvertLayout: Equatable, Sendable {
-    /// One row high: the file converting now, else the last result.
+    /// One row high, however wide: the file converting now, else the last result.
     case latest
     /// One column: the card with its rows in one column.
     case column
-    /// Two columns or more: the card with its rows in two columns.
+    /// Two columns or more, two rows or more: the card with its rows in two columns.
     case columns
     /// Its own tab.
     case page
@@ -21,6 +21,18 @@ enum ConvertLayout: Equatable, Sendable {
         case .page: self = .page
         }
     }
+
+    /// A file row with its hover fill's room above and below (`RowButtonStyle`); rows sit with no gap between.
+    static let rowPitch: CGFloat = 30 + 2 * 4
+    /// The card's header (`SectionHeader`) and the gap under it.
+    static let headerPitch: CGFloat = 16 + Tokens.Spacing.s
+
+    /// How many whole rows a column of the card holds in a box of `size`, under the header: three in two rows of
+    /// Home, six in three. At least one.
+    static func rowsPerColumn(_ size: HomeSize) -> Int {
+        let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - headerPitch
+        return max(1, Int((room / rowPitch).rounded(.down)))
+    }
 }
 
 /// The module's panel: the widget on Home, the page on its own tab.
@@ -31,8 +43,8 @@ struct ConvertPanel: View {
     var body: some View {
         switch ConvertLayout(size) {
         case .latest: ConvertLatest(module: module)
-        case .column: ConvertCard(module: module, columns: false)
-        case .columns: ConvertCard(module: module, columns: true)
+        case .column: ConvertCard(module: module, columns: false, rowsPerColumn: ConvertLayout.rowsPerColumn(size ?? .tall))
+        case .columns: ConvertCard(module: module, columns: true, rowsPerColumn: ConvertLayout.rowsPerColumn(size ?? .large))
         case .page: ConvertPage(module: module)
         }
     }
@@ -98,7 +110,7 @@ private struct RecentList: View {
                     )
                     .transition(.opacity)
                 } else {
-                    TwoColumnRows(module: module).transition(.opacity)
+                    TwoColumnRows(module: module, perColumn: ConvertModule.visibleLimit).transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

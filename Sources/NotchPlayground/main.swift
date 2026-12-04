@@ -212,11 +212,10 @@ MainActor.assumeIsolated {
         )
     }
     if options.editHome {
-        let sizes: [ModuleID: [HomeSize]] = [
-            .nowPlaying: [.small, .wide], .calendar: [.small, .wide, .banner], .convert: [.tall, .large],
-            .claudeAgents: [.tall, .large, .small], .shelf: [.full, .large], .clipboard: [.full, .large],
+        let minimums: [ModuleID: HomeSize] = [
+            .nowPlaying: .small, .calendar: .small, .convert: .tall, .claudeAgents: .small, .shelf: .large, .clipboard: .large,
         ]
-        for module in modules { if let offered = sizes[module.id] { module.homeSizes = offered } }
+        for module in modules { if let minimum = minimums[module.id] { module.homeSizes = HomeSizes(minimum: minimum) } }
         settings.set(NotchSettings.homeArrangement, HomeArrangement(
             boxes: [
                 (.claudeAgents, HomeBox(column: 0, row: 0, size: .tall)), (.convert, HomeBox(column: 1, row: 0, size: .tall)),

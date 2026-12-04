@@ -12,7 +12,7 @@ import Testing
 
     @Test func sizes() throws {
         let module = ConvertModule.sample()
-        #expect(module.homeSizes.contains { $0.area <= 2 }, "every module fits beside others on Home")
+        #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         let url = try ViewSnapshot.writeSizes(module: module, to: Self.dir.appending(path: "home-sizes-convert.png"))
         #expect(FileManager.default.fileExists(atPath: url.path))
         print("snapshots in \(Self.dir.path)")

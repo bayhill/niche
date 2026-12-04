@@ -38,22 +38,27 @@ public enum ViewSnapshot {
         return try write(module.panelView().environment(\.homeBoxSize, boxSize), size: frame, to: url)
     }
 
-    /// One sheet with the module's `panelView()` at every Home size and on its own tab, each labelled, for choosing
-    /// which sizes its view works at.
+    /// The spans a sheet shows: the seven named ones, which reach every shape (`HomeFit`) within the standard
+    /// grid's width. Not every span: the sheet would hold the main actor long enough to trip the suite's wall-clock
+    /// tests.
+    public static let sheetSizes: [HomeSize] = [.small, .tall, .wide, .tower, .large, .banner, .full]
+
+    /// One sheet with the module's `panelView()` at the sheet's spans and on its own tab, each labelled, for checking
+    /// how its view lays out at each.
     @discardableResult
     public static func writeSizes(module: any NotchModule, to url: URL) throws -> URL {
-        try writeSizes(offered: module.homeSizes, to: url) { module.panelView() }
+        try writeSizes(allowed: module.homeSizes, to: url) { module.panelView() }
     }
 
     /// The same sheet for any view standing in for a module's panel (a page built with `scrolls: false`, since a
     /// scroll view draws nothing off-screen). `view` is called once per box and reads `\.homeBoxSize` like a panel.
     @discardableResult
-    public static func writeSizes(offered: [HomeSize], to url: URL, view: @escaping () -> AnyView) throws -> URL {
+    public static func writeSizes(allowed: HomeSizes, to url: URL, view: @escaping () -> AnyView) throws -> URL {
         let page = PanelLayout.pageSize
         let sheet = VStack(alignment: .leading, spacing: 18) {
-            ForEach(HomeSize.all, id: \.self) { size in
+            ForEach(sheetSizes, id: \.self) { size in
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "\(size.description)\(offered.contains(size) ? " · offered" : "")").notchStyle(.label)
+                    Text(verbatim: "\(size.description)\(allowed.allows(size) ? " · allowed" : "")").notchStyle(.label)
                     view()
                         .environment(\.homeBoxSize, size)
                         .frame(width: PanelLayout.boxSize(for: size).width, height: PanelLayout.boxSize(for: size).height)
@@ -65,7 +70,7 @@ public enum ViewSnapshot {
                 view().frame(width: page.width, height: page.height).clipped()
             }
         }
-        let height = HomeSize.all.reduce(CGFloat(0)) { $0 + PanelLayout.boxSize(for: $1).height + 34 } + page.height + 34
+        let height = sheetSizes.reduce(CGFloat(0)) { $0 + PanelLayout.boxSize(for: $1).height + 34 } + page.height + 34
         // At 1×: eleven of these at 2× hold the main actor long enough to trip the suite's wall-clock tests.
         return try write(
             sheet.frame(maxHeight: .infinity, alignment: .top), size: CGSize(width: page.width, height: height), to: url, scale: 1

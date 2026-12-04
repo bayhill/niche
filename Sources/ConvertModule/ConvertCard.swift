@@ -2,10 +2,13 @@ import ImageEngine
 import NotchCore
 import SwiftUI
 
-/// The Home widget at two cells or more: a header, then one row per file, in one column (1×2) or two (2×2, 3×2).
+/// The Home widget at two rows or more: a header, then one row per file, in one column one cell wide or two
+/// otherwise, each as many rows as the box's height holds.
 struct ConvertCard: View {
     let module: ConvertModule
     let columns: Bool
+    /// Whole rows in each column (`ConvertLayout.rowsPerColumn`).
+    let rowsPerColumn: Int
 
     var body: some View {
         let running = module.batch?.isRunning == true
@@ -19,9 +22,9 @@ struct ConvertCard: View {
                 } else if module.rows.isEmpty {
                     ConvertPrompt().transition(.opacity)
                 } else if columns {
-                    TwoColumnRows(module: module).transition(.opacity)
+                    TwoColumnRows(module: module, perColumn: rowsPerColumn).transition(.opacity)
                 } else {
-                    RowList(module: module, rows: module.visibleRows).transition(.opacity)
+                    RowList(module: module, rows: ConvertRowWindow.rows(module.rows, limit: rowsPerColumn)).transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -32,8 +35,8 @@ struct ConvertCard: View {
     }
 }
 
-/// The 1×1 widget: the file converting now, else the last result, or the prompt. No options here: they belong to
-/// the larger sizes and the tab.
+/// The widget one row high: the file converting now, else the last result, or the prompt. No options here: they
+/// belong to the larger sizes and the tab.
 struct ConvertLatest: View {
     let module: ConvertModule
 
@@ -104,14 +107,14 @@ struct ConvertHeaderTrailing: View {
     }
 }
 
-/// Up to `pageLimit` rows in two columns of equal width, read down the first, then the second; the second stays
-/// empty until a fourth row arrives, so the first never reflows.
+/// Up to `perColumn` rows in each of two columns of equal width, read down the first, then the second; the second
+/// stays empty until the first is full, so the first never reflows.
 struct TwoColumnRows: View {
     let module: ConvertModule
+    let perColumn: Int
 
     var body: some View {
-        let rows = ConvertRowWindow.rows(module.rows, limit: ConvertModule.pageLimit)
-        let perColumn = ConvertModule.visibleLimit
+        let rows = ConvertRowWindow.rows(module.rows, limit: 2 * perColumn)
         HStack(alignment: .top, spacing: Tokens.Spacing.l) {
             RowList(module: module, rows: Array(rows.prefix(perColumn))).frame(maxWidth: .infinity)
             RowList(module: module, rows: Array(rows.dropFirst(perColumn))).frame(maxWidth: .infinity)

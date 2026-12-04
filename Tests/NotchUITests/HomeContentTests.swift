@@ -12,7 +12,7 @@ private func box(_ column: Int, _ row: Int, _ size: HomeSize) -> HomeBox { HomeB
 private func appModules() -> [FakeModule] {
     func make(_ id: ModuleID, _ placement: PanelPlacement, _ sizes: [HomeSize]) -> FakeModule {
         let module = FakeModule(id, placement: placement)
-        module.homeSizes = sizes
+        module.homeSizes = HomeSizes(minimums: sizes)
         return module
     }
     return [
@@ -252,7 +252,7 @@ struct HomeContentTests {
     static func cards() -> [FakeModule] {
         func card(_ id: ModuleID, _ title: String, _ symbol: String, _ placement: PanelPlacement, _ sizes: [HomeSize]) -> FakeModule {
             let module = FakeModule(id, title: title, symbol: symbol, placement: placement, view: AnyView(SizeCard(title: title, symbol: symbol)))
-            module.homeSizes = sizes
+            module.homeSizes = HomeSizes(minimums: sizes)
             return module
         }
         return [
