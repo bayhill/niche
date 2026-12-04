@@ -59,14 +59,20 @@ extension PhonesLogic {
 
     /// `serverLinks`: `lsof -nP -iTCP -sTCP:ESTABLISHED` → whether a live connection to one of `ports` came in on a
     /// cable interface, or on any other (Wi‑Fi). A phone that reaches the Mac by its `.local` name often comes in on
-    /// the Wi‑Fi's IPv6 link-local address.
+    /// the Wi‑Fi's IPv6 link-local address. A connection on an interface in `ignoring` (another device's cable)
+    /// counts as neither.
     public nonisolated static func serverLinks(
-        established lsof: String, addresses: MacAddresses, cableInterfaces: Set<String>, ports: Set<Int> = [8081]
+        established lsof: String, addresses: MacAddresses, cableInterfaces: Set<String>, ignoring: Set<String> = [],
+        ports: Set<Int> = [8081]
     ) -> ServerLinks {
         var links = ServerLinks(cable: false, wifi: false)
         func count(_ iface: String?) {
             guard let iface else { return }
-            if cableInterfaces.contains(iface) { links.cable = true } else { links.wifi = true }
+            if cableInterfaces.contains(iface) {
+                links.cable = true
+            } else if !ignoring.contains(iface) {
+                links.wifi = true
+            }
         }
         let v4 = #"TCP ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)->[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+ \(ESTABLISHED\)"#
         for m in TextPattern.all(v4, in: lsof) where m[2].flatMap({ Int($0) }).map(ports.contains) == true {
@@ -82,19 +88,25 @@ extension PhonesLogic {
     }
 
     /// The `livePort` closure in `checkDevices`: the lowest port whose server lists the phone's app, while a connection
-    /// to that port is still alive (any on Wi‑Fi, or on the cable while its kind is plugged in). Android is not
+    /// to that port is still alive (any on Wi‑Fi, or on its own kind's cable while that kind is plugged in; another
+    /// kind's cable counts for nothing, so an iPad's connection never vouches for an iPhone). Android is not
     /// checked for a live connection (adb reverse comes in on loopback), nor is anything when `established` could
     /// not be read. `targetsByPort` holds only the servers that answered. A phone that is off is live nowhere: else an
     /// unreachable second iPhone would read as live on the first one's app.
     public nonisolated static func livePort(
         of phone: Phone, targetsByPort: [Int: [MetroTarget]], known: [String: String], established: String?,
-        addresses: MacAddresses, cableInterfaces: Set<String>, usb: Set<PhoneKind>
+        addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], usb: Set<PhoneKind>
     ) -> Int? {
         guard phone.link != .off else { return nil }
+        let own = cableInterfaces[phone.kind] ?? []
+        let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+            .subtracting(own)
         return targetsByPort.keys.sorted().first { port in
             guard isLive(phone, targets: targetsByPort[port] ?? [], known: known) else { return false }
             guard let established, phone.kind != .android else { return true }
-            let links = serverLinks(established: established, addresses: addresses, cableInterfaces: cableInterfaces, ports: [port])
+            let links = serverLinks(
+                established: established, addresses: addresses, cableInterfaces: own, ignoring: others, ports: [port]
+            )
             return links.wifi || (usb.contains(phone.kind) && links.cable)
         }
     }

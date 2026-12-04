@@ -1,4 +1,5 @@
 import Foundation
+import NotchCore
 import Testing
 @testable import PhonesModule
 
@@ -62,7 +63,7 @@ struct LogicLinksTests {
         let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]
         func port(_ phone: Phone = iPhone, established: String?, usb: Set<PhoneKind> = [.iPhone]) -> Int? {
             PhonesLogic.livePort(of: phone, targetsByPort: byPort, known: [:], established: established, addresses: mine,
-                                 cableInterfaces: cable, usb: usb)
+                                 cableInterfaces: [.iPhone: cable], usb: usb)
         }
         #expect(port(established: Fixtures.lsofEstablishedCable) == 8081)
         // Listed, but the only connection is on the cable and no iPhone is plugged in.
@@ -77,7 +78,42 @@ struct LogicLinksTests {
         // Android comes in through adb on loopback: the list decides.
         let samsung = Phone(name: "SM S911B", kind: .android, id: "RF8T1", link: .cable)
         #expect(PhonesLogic.livePort(of: samsung, targetsByPort: [8082: [MetroTarget(name: "SM-S911B - 14 - API 34", id: "x")]], known: [:],
-                                     established: "", addresses: mine, cableInterfaces: cable, usb: []) == 8082)
+                                     established: "", addresses: mine, cableInterfaces: [.iPhone: cable], usb: []) == 8082)
+    }
+
+    @Test func anIPadOnTheCableNeverVouchesForAnIPhone() {
+        // iPhone on en14 (172.20.34.106), iPad on en17 (172.20.40.2); both listed on 8081, only the iPad connected.
+        let addresses = MacAddresses(byAddress: ["172.20.34.106": "en14", "172.20.40.2": "en17", "10.10.100.98": "en0"])
+        let byPort = [8081: [MetroTarget(name: "iPhone", id: "a"), MetroTarget(name: "iPad", id: "b")]]
+        let cables: [PhoneKind: Set<String>] = [.iPhone: ["en14"], .iPad: ["en17"]]
+        let iPadOnly = "node 9465 alex 19u IPv6 0x2 0t0 TCP 172.20.40.2:8081->172.20.40.9:56456 (ESTABLISHED)\n"
+        func port(_ phone: Phone, _ established: String) -> Int? {
+            PhonesLogic.livePort(of: phone, targetsByPort: byPort, known: [:], established: established, addresses: addresses,
+                                 cableInterfaces: cables, usb: [.iPhone, .iPad])
+        }
+        let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
+        let iPad = Phone(name: "iPad", kind: .iPad, id: "u2", link: .cable)
+        #expect(port(iPad, iPadOnly) == 8081)
+        #expect(port(iPhone, iPadOnly) == nil)
+        // On its own cable, or on Wi‑Fi, the iPhone is live.
+        #expect(port(iPhone, iPadOnly.replacingOccurrences(of: "172.20.40.2:", with: "172.20.34.106:")) == 8081)
+        #expect(port(iPhone, iPadOnly.replacingOccurrences(of: "172.20.40.2:", with: "10.10.100.98:")) == 8081)
+    }
+
+    @Test func withoutTheMacsAddressesTheConnectionTableSaysNothing() {
+        let table = CommandResult(status: 0, stdout: Data(Fixtures.lsofEstablishedOldCable.utf8))
+        let addresses = CommandResult(status: 0, stdout: Data(Fixtures.ifconfig.utf8))
+        let tree = CommandResult(status: 0, stdout: Data(Fixtures.ioregNetworkTree.utf8))
+        func facts(_ established: CommandResult, _ ifconfig: CommandResult) -> LinkFacts {
+            PhonesModule.linkFacts(established: established, ifconfig: ifconfig, tree: tree, usb: [.iPhone], rules: .standard)
+        }
+        #expect(facts(table, addresses).established != nil)
+        #expect(facts(table, addresses).cableInterfaces == [.iPhone: ["en9", "en14"], .iPad: ["en17"]])
+        // A failed, slow or silent ifconfig: the list decides, as with a failed lsof.
+        #expect(facts(table, CommandResult(status: 1)).established == nil)
+        #expect(facts(table, CommandResult(status: -1, timedOut: true)).established == nil)
+        #expect(facts(table, CommandResult(status: 0)).established == nil)
+        #expect(facts(CommandResult(status: -1, timedOut: true), addresses).established == nil)
     }
 
     @Test func saysWhatToDoWhenTheLaunchFails() {

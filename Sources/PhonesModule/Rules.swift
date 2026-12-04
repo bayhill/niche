@@ -19,7 +19,7 @@ struct PhonesRules: Sendable {
     /// `PhonesLogic.livePort(of:…)`: the port a phone's app is live on, the connection still alive.
     var livePort: @Sendable (
         _ phone: Phone, _ targetsByPort: [Int: [MetroTarget]], _ known: [String: String], _ established: String?,
-        _ addresses: MacAddresses, _ cableInterfaces: Set<String>, _ usb: Set<PhoneKind>
+        _ addresses: MacAddresses, _ cableInterfaces: [PhoneKind: Set<String>], _ usb: Set<PhoneKind>
     ) -> Int?
     /// `PhonesLogic.learnIDs(byPhone:…)`, the shape `device-ids.json` keeps.
     var learnIDs: @Sendable (

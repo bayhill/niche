@@ -11,11 +11,12 @@ struct FolderFacts: Sendable, Equatable {
 
 /// What the last round read about live connections, for telling a dead connection from a live one.
 struct LinkFacts: Sendable, Equatable {
-    /// `lsof -sTCP:ESTABLISHED`, or `nil` when it could not be read or was not needed (then any listed app counts as
-    /// live).
+    /// `lsof -sTCP:ESTABLISHED`, or `nil` when it, or the Mac's addresses, could not be read or were not needed (then
+    /// any listed app counts as live).
     var established: String?
     var addresses = MacAddresses()
-    var cableInterfaces: Set<String> = []
+    /// The Mac's network interfaces to each kind on the cable, apart: an iPad's cable never vouches for an iPhone.
+    var cableInterfaces: [PhoneKind: Set<String>] = [:]
     var usb: Set<PhoneKind> = []
 }
 
@@ -232,14 +233,7 @@ extension PhonesModule {
             async let established = runner.run(ToolPaths.lsof, arguments: establishedArguments, timeout: timeout)
             async let tree = runner.run(ToolPaths.ioreg, arguments: ["-w0", "-t", "-r", "-c", "IONetworkInterface"], timeout: timeout)
             let (ifconfigText, establishedText, treeText) = await (ifconfig, established, tree)
-            links = LinkFacts(
-                established: PhonesLogic.lsofAnswered(
-                    status: establishedText.status, output: establishedText.text, timedOut: establishedText.timedOut
-                ) ? establishedText.text : nil,
-                addresses: rules.macAddresses(ifconfigText.text),
-                cableInterfaces: Set(rules.cableInterfaces(treeText.text).values.flatMap { $0 }),
-                usb: usb
-            )
+            links = linkFacts(established: establishedText, ifconfig: ifconfigText, tree: treeText, usb: usb, rules: rules)
         }
 
         // Who is live where: a Connect's new app id on its port is that phone's.
@@ -275,6 +269,22 @@ extension PhonesModule {
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
             presence: presence, phones: phones
+        )
+    }
+
+    /// The connection facts from their three readings. A connection counts only by the Mac address it came in on, so
+    /// the table says nothing without the addresses: when lsof or ifconfig could not be read, `established` is `nil`
+    /// and the servers' lists decide, as they do with no table at all.
+    nonisolated static func linkFacts(
+        established: CommandResult, ifconfig: CommandResult, tree: CommandResult, usb: Set<PhoneKind>, rules: PhonesRules
+    ) -> LinkFacts {
+        let tableRead = PhonesLogic.lsofAnswered(status: established.status, output: established.text, timedOut: established.timedOut)
+        let addressesRead = ifconfig.succeeded && !ifconfig.text.isEmpty
+        return LinkFacts(
+            established: tableRead && addressesRead ? established.text : nil,
+            addresses: addressesRead ? rules.macAddresses(ifconfig.text) : MacAddresses(),
+            cableInterfaces: rules.cableInterfaces(tree.text).mapValues { Set($0) },
+            usb: usb
         )
     }
 
