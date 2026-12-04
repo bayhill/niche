@@ -1,79 +1,57 @@
 import NotchCore
 import SwiftUI
 
-/// The centre dashboard card (210 × 184): header, artwork with track lines, live position, transport.
+/// The 1×2 card (210 × 184): header, artwork with track lines, live position, transport. While nothing plays it keeps
+/// that layout, dimmed, with "Not playing".
 struct NowPlayingCard: View {
     let module: NowPlayingModule
 
     var body: some View {
-        let state = module.state
-        let app = state == nil ? nil : module.sourceApp
+        let shown = NowPlayingShown(module)
         // Zero card padding: the click area and the transport row carry the padding themselves, so together they
         // cover the whole card, margins included.
-        GlassCard(padding: 0, spacing: 0, ambient: module.ambientArtwork ? state?.artwork : nil, hoverable: app != nil) {
-            if let state {
-                SourceAppClickArea(app: app, open: module.openSourceApp) {
-                    VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                        NowPlayingHeader(playing: state.isPlaying)
-                        TrackInfo(state: state)
-                        Spacer(minLength: 0)
-                    }
-                    .padding([.top, .horizontal], Tokens.Spacing.m)
-                }
-                TransportRow(state: state, send: module.send)
-                    .padding([.horizontal, .bottom], Tokens.Spacing.m)
-                    .padding(.top, Tokens.Spacing.s)
-                    .background {
-                        // Behind the buttons: a click between or beside them opens the app; a click on one never does.
-                        if app != nil {
-                            Color.clear.contentShape(Rectangle()).onTapGesture { module.openSourceApp() }.accessibilityHidden(true)
+        GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
+            if let track = shown.track {
+                Group {
+                    SourceAppClickArea(app: shown.app, open: module.openSourceApp) {
+                        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+                            NowPlayingHeader(playing: track.isPlaying)
+                            TrackInfo(state: track, dimmed: !shown.isLive)
+                            Spacer(minLength: 0)
                         }
+                        .padding([.top, .horizontal], Tokens.Spacing.m)
                     }
-                    .transition(.opacity)
+                    TransportRow(state: track, send: module.send)
+                        .disabled(!shown.isLive)
+                        .frame(maxWidth: .infinity)
+                        .padding([.horizontal, .bottom], Tokens.Spacing.m)
+                        .padding(.top, Tokens.Spacing.s)
+                        .background {
+                            // Behind the buttons: a click between or beside them opens the app; one on a button never does.
+                            if shown.app != nil {
+                                Color.clear.contentShape(Rectangle()).onTapGesture { module.openSourceApp() }.accessibilityHidden(true)
+                            }
+                        }
+                }
+                .transition(.opacity)
             } else {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                     NowPlayingHeader(playing: false)
-                    NowPlayingPrompt(module: module).transition(.opacity)
+                    NowPlayingPrompt(module: module, content: shown.content).transition(.opacity)
                 }
                 .padding(Tokens.Spacing.m)
             }
         }
-        .motion(Motion.morph, value: state == nil)
+        .motion(Motion.morph, value: shown.content)
     }
 }
 
-/// The card's and the page's header: the title with the equaliser.
+/// The header of every size: the title with the equaliser.
 struct NowPlayingHeader: View {
     let playing: Bool
 
     var body: some View {
         SectionHeader("Now Playing", symbol: "music.note") { EqualizerBars(playing: playing) }
-    }
-}
-
-/// What shows while nothing is playing: the next step for the current phase.
-struct NowPlayingPrompt: View {
-    let module: NowPlayingModule
-
-    var body: some View {
-        switch module.phase {
-        case .needsConnect:
-            StatePrompt(
-                symbol: "music.note", title: "Connect Spotify and Music", message: "Track and controls appear here",
-                action: StateAction("Connect", prominence: .accent) { module.connect() }
-            )
-        case .notAuthorized(let app):
-            StatePrompt(
-                symbol: "lock", title: "Allow Niche to control \(app)", message: "Privacy & Security › Automation",
-                action: StateAction("Open System Settings") { module.openAutomationSettings() }
-            )
-        case .unavailable:
-            StatePrompt(symbol: "music.note", title: "Now Playing unavailable", message: "Check again in Settings")
-        case .active(.appleScript):
-            StatePrompt(symbol: "music.note", title: "Play something in Spotify or Music")
-        case .idle, .active:
-            StatePrompt(symbol: "music.note", title: "Play something in any app")
-        }
     }
 }
 
@@ -101,6 +79,7 @@ struct SourceAppClickArea<Label: View>: View {
 
 private struct TrackInfo: View {
     let state: NowPlayingState
+    let dimmed: Bool
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
@@ -112,6 +91,7 @@ private struct TrackInfo: View {
                     if let album = state.album { Text(album).notchStyle(.caption).lineLimit(1) }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
+                .dimmedWhileNotPlaying(dimmed)
                 .id(state.trackKey)
                 .transition(.blurReplace)
             }
@@ -124,20 +104,25 @@ private struct TrackInfo: View {
     }
 }
 
+/// Previous, play/pause and next; or play/pause alone, where a 1×1 has room for one action.
 struct TransportRow: View {
     let state: NowPlayingState
     let send: (MediaCommand) -> Void
+    var playPauseOnly = false
 
     var body: some View {
         HStack(spacing: Tokens.Spacing.m) {
-            GlassIconButton("backward.fill", label: "Previous track", kind: .plain, size: 28, tint: .secondary) { send(.previous) }
+            if !playPauseOnly {
+                GlassIconButton("backward.fill", label: "Previous track", kind: .plain, size: 28, tint: .secondary) { send(.previous) }
+            }
             GlassIconButton(state.isPlaying ? "pause.fill" : "play.fill", label: state.isPlaying ? "Pause" : "Play", size: 32) {
                 send(.togglePlayPause)
             }
             .contentTransition(.symbolEffect(.replace))
-            GlassIconButton("forward.fill", label: "Next track", kind: .plain, size: 28, tint: .secondary) { send(.next) }
+            if !playPauseOnly {
+                GlassIconButton("forward.fill", label: "Next track", kind: .plain, size: 28, tint: .secondary) { send(.next) }
+            }
         }
-        .frame(maxWidth: .infinity)
         .motion(Motion.quick, value: state.isPlaying)
     }
 }
@@ -160,8 +145,7 @@ struct PositionRow: View {
 
     private func time(_ text: String) -> some View {
         Text(text)
-            .font(NotchTextStyle.caption.font.monospacedDigit())
-            .foregroundStyle(NotchTextStyle.caption.color)
+            .notchStyle(.captionNumeric)
             .contentTransition(.numericText())
             .lineLimit(1)
             .fixedSize()
@@ -170,7 +154,7 @@ struct PositionRow: View {
 
 struct Artwork: View {
     let image: SendableImage?
-    /// The side of the square: 64 on the card, larger on the page.
+    /// The side of the square: 64 on the card, smaller in one row, larger on the page.
     var size: CGFloat = 64
 
     var body: some View {

@@ -1,29 +1,24 @@
 import NotchCore
 import SwiftUI
 
-/// Which view Now Playing draws: the card in any Home box, the whole-height card included; the page on its own tab.
-enum NowPlayingLayout: Equatable, Sendable {
-    case card
-    case page
-
-    init(_ size: HomeSize?) { self = size == nil ? .page : .card }
-}
-
-/// The module's panel: the card on Home, the page on its own tab.
+/// The module's panel: one row at 1×1 and 2×1, the card at 1×2, the page at 2×2, 3×2 and on its own tab.
 struct NowPlayingPanel: View {
     let module: NowPlayingModule
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         switch NowPlayingLayout(size) {
+        case .small: NowPlayingCompact(module: module, wide: false)
+        case .strip: NowPlayingCompact(module: module, wide: true)
         case .card: NowPlayingCard(module: module)
         case .page: NowPlayingPage(module: module)
         }
     }
 }
 
-/// The page (`PanelLayout.pageSize`): large artwork, then the track, its position and the transport beside it.
-/// A click on the artwork or the track opens the source app, as on the card.
+/// The page (`PanelLayout.pageSize`, and a 2×2 or 3×2 box, which are as tall): large artwork, then the track, its
+/// position and the transport beside it. A click on the artwork or the track opens the source app, as on the card.
+/// While nothing plays it keeps that layout, dimmed, with "Not playing".
 struct NowPlayingPage: View {
     let module: NowPlayingModule
 
@@ -31,18 +26,17 @@ struct NowPlayingPage: View {
     static let artworkSize = PanelLayout.pageSize.height - 2 * Tokens.Spacing.m
 
     var body: some View {
-        let state = module.state
-        let app = state == nil ? nil : module.sourceApp
-        GlassCard(padding: 0, spacing: 0, ambient: module.ambientArtwork ? state?.artwork : nil, hoverable: app != nil) {
-            if let state {
-                SourceAppClickArea(app: app, open: module.openSourceApp) {
+        let shown = NowPlayingShown(module)
+        GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
+            if let track = shown.track {
+                SourceAppClickArea(app: shown.app, open: module.openSourceApp) {
                     HStack(alignment: .top, spacing: Tokens.Spacing.l) {
-                        Artwork(image: state.artwork, size: Self.artworkSize).notchHero(.nowPlaying)
+                        Artwork(image: track.artwork, size: Self.artworkSize).notchHero(.nowPlaying)
                         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-                            NowPlayingHeader(playing: state.isPlaying)
-                            TrackLines(state: state).frame(maxHeight: .infinity, alignment: .top)
+                            NowPlayingHeader(playing: track.isPlaying)
+                            TrackLines(state: track).dimmedWhileNotPlaying(!shown.isLive).frame(maxHeight: .infinity, alignment: .top)
                             // The controls' room, so the track lines know how much is left for them.
-                            Controls(state: state, send: { _ in }).hidden().accessibilityHidden(true)
+                            Controls(state: track, send: { _ in }).hidden().accessibilityHidden(true)
                         }
                     }
                     .padding(Tokens.Spacing.m)
@@ -50,7 +44,8 @@ struct NowPlayingPage: View {
                 // Over the click area, beside the artwork: a click on a button never opens the app; one between
                 // them falls through to the click area and does.
                 .overlay(alignment: .bottom) {
-                    Controls(state: state, send: module.send)
+                    Controls(state: track, send: module.send)
+                        .disabled(!shown.isLive)
                         .padding(.leading, Tokens.Spacing.m + Self.artworkSize + Tokens.Spacing.l)
                         .padding([.trailing, .bottom], Tokens.Spacing.m)
                 }
@@ -58,12 +53,12 @@ struct NowPlayingPage: View {
             } else {
                 VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
                     NowPlayingHeader(playing: false)
-                    NowPlayingPrompt(module: module).transition(.opacity)
+                    NowPlayingPrompt(module: module, content: shown.content).transition(.opacity)
                 }
                 .padding(Tokens.Spacing.m)
             }
         }
-        .motion(Motion.morph, value: state == nil)
+        .motion(Motion.morph, value: shown.content)
     }
 }
 
@@ -77,7 +72,7 @@ private struct Controls: View {
             if state.position(at: state.timestamp ?? .now) != nil {
                 PositionRow(state: state).transition(.opacity)
             }
-            TransportRow(state: state, send: send)
+            TransportRow(state: state, send: send).frame(maxWidth: .infinity)
         }
     }
 }
