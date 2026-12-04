@@ -108,6 +108,37 @@ struct PresenceTests {
         #expect(later.isEmpty)
     }
 
+    @Test func anAppThatLeftAndCameBackOnItsOwnIsOnlyAHint() {
+        var p = round([:], pid: 100, at: 0)
+        p = round(p, pid: 100, listed: false, at: 3)
+        #expect(p["U1"]?[8081]?.isAway == true)
+        let back = round(p, pid: 100, at: 6)
+        #expect(back["U1"]?[8081]?.cameBack == true && needsReload(back) == false)
+        #expect(back["U1"]?[8081]?.since == start.addingTimeInterval(6))
+        // Niche restarted it meanwhile: a fresh start, no hint.
+        let restarted = round(p, pid: 100, at: 6, fresh: ["U1": start.addingTimeInterval(4)])
+        #expect(restarted["U1"]?[8081]?.cameBack == false)
+        // A restart too long ago to be certain of is a hint too.
+        let late = round(round(p, pid: nil, at: 4), pid: 200, at: PhonesLogic.reattachWindow + 10)
+        #expect(late["U1"]?[8081]?.cameBack == true && needsReload(late) == false)
+        // Niche's reload, or its restart of the app, puts it right.
+        #expect(PhonesLogic.settled(back, port: 8081)["U1"]?[8081]?.cameBack == false)
+        #expect(PhonesLogic.settled(back, phoneID: "U1")["U1"]?[8081]?.cameBack == false)
+    }
+
+    @Test func aPhoneOutOfReachIsSeenLeavingButNeverArriving() {
+        let p = round([:], pid: 100, at: 0)
+        var away = iPhone
+        away.link = .off
+        func next(_ targets: [MetroTarget]) -> Presence? {
+            PhonesLogic.presence(p, phones: [away], answered: [8081: targets], listeners: [8081: 100], known: [:], freshStarts: [:],
+                                 reloads: [:], now: start.addingTimeInterval(3))["U1"]?[8081]
+        }
+        #expect(next([])?.isAway == true)
+        // An app like it is listed: maybe another iPhone's. Nothing changes.
+        #expect(next(onIt) == p["U1"]?[8081])
+    }
+
     @Test func aPhoneOnTwoServersIsLiveOnTheOneItArrivedOnLast() {
         let early = Presence(pid: 1, at: start), late = Presence(pid: 2, at: start.addingTimeInterval(30))
         #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: early, 8082: late]) == 8082)
@@ -181,6 +212,28 @@ struct StaleModuleTests {
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         #expect(phone(rig)?.livePort == 8082)
+    }
+
+    @Test func anAppThatCameBackOnItsOwnKeepsItsRowAndOnlyReloadStandsOut() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        let before = try #require(rig.module.card.rows.first)
+        rig.metro.set(8081, "[]")
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        rig.metro.set(8081, iPhoneLive)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.cameBack == true && phone(rig)?.needsReload == false)
+        let row = try #require(rig.module.card.rows.first)
+        #expect(row.mark == before.mark && row.detail == before.detail && row.restart == before.restart)
+        #expect(row.buttons.map(\.action) == [.reload(port: 8081)] && row.buttons.allSatisfy(\.prominent))
+        #expect(rig.module.page.servers.first?.reload?.prominent == true)
+        // A reload the server took puts it right.
+        await rig.module.reloadServer(8081)
+        #expect(phone(rig)?.cameBack == false)
+        rig.clock.advance(PhonesTimers.reloadNote)
+        #expect(rig.module.page.servers.first?.reload?.prominent == false)
     }
 
     @Test func aReloadTheServerDidNotTakeSettlesNothing() async throws {

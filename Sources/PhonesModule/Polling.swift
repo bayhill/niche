@@ -97,7 +97,7 @@ struct RoundResult: Sendable {
     var macName: String?
     var learned: [String: [String]]
     var presence: [String: [Int: Presence]]
-    /// With `livePort` and `needsReload` set.
+    /// With `livePort`, `needsReload` and `cameBack` set.
     var phones: [Phone]
 }
 
@@ -273,7 +273,9 @@ extension PhonesModule {
             }
             let live = PhonesLogic.freshestPort(ports, presence: presence[phones[index].id] ?? [:])
             phones[index].livePort = live
-            phones[index].needsReload = live.flatMap { presence[phones[index].id]?[$0]?.needsReload } ?? false
+            let seen = live.flatMap { presence[phones[index].id]?[$0] }
+            phones[index].needsReload = seen?.needsReload ?? false
+            phones[index].cameBack = seen?.cameBack ?? false
         }
 
         let servers = listeners.map { listener in

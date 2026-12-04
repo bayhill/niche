@@ -450,15 +450,20 @@ struct PhonesReading {
         servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
     }
 
-    /// The project's Reload on All Devices, while any app is on its server: "Reload Sent" for a moment once the server
+    /// The project's Reload on All Devices, while any app is on its server: prominent while a phone on it needs a
+    /// reload, or came back to it on its own (a hint the row never shows); "Reload Sent" for a moment once the server
     /// took it.
     func reloadButton(for server: AppServer) -> PhonesCardModel.Button? {
-        guard server.apps > 0 || snapshot.phones.contains(where: { $0.link != .off && $0.livePort == server.port }) else { return nil }
+        let onIt = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port }
+        guard server.apps > 0 || !onIt.isEmpty else { return nil }
         let action = CardAction.reload(port: server.port)
         if let record = reloads[server.port], record.outcome == .sent, now.timeIntervalSince(record.at) < PhonesTimers.reloadNote {
             return PhonesCardModel.Button(title: PhonesCopy.reloadSent, action: action, symbol: "checkmark")
         }
-        return PhonesCardModel.Button(title: PhonesCopy.reloadAll, action: action, help: PhonesCopy.Help.reloadAll(branch(of: server)))
+        return PhonesCardModel.Button(
+            title: PhonesCopy.reloadAll, action: action, prominent: onIt.contains { $0.needsReload || $0.cameBack },
+            help: PhonesCopy.Help.reloadAll(branch(of: server))
+        )
     }
 
     /// Whether the server on `port` just did not answer a reload.
@@ -566,9 +571,13 @@ struct PhonesReading {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
+            // Came back on its own: the row stays as it is, and only Reload stands out beside it.
+            let hint = phone.cameBack && port != 0
+                ? [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.Help.reloadAll(code))]
+                : []
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: "Live from \(code)", buttons: [],
+                detail: "Live from \(code)", buttons: hint,
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : Card.Button(

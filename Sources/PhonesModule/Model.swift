@@ -36,13 +36,16 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// The server on `livePort` restarted while the app stayed open: it is attached again, but saved changes no
     /// longer reach it until it reloads.
     public var needsReload: Bool
+    /// A hint, never shown as a state: its app left `livePort`'s list and came back without Niche restarting it, so
+    /// Fast Refresh may be gone. Only makes Reload stand out.
+    public var cameBack: Bool
 
     public init(
         name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false,
-        needsReload: Bool = false
+        needsReload: Bool = false, cameBack: Bool = false
     ) {
         self.name = name; self.kind = kind; self.id = id; self.link = link; self.livePort = livePort
-        self.needsApproval = needsApproval; self.needsReload = needsReload
+        self.needsApproval = needsApproval; self.needsReload = needsReload; self.cameBack = cameBack
     }
 }
 

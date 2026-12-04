@@ -4,6 +4,9 @@ import Foundation
 // cannot see: the server restarting under an app that stayed open. The app then attaches to the new process again,
 // and lists there, but its Fast Refresh socket never reconnects, so saved changes stop reaching it.
 //
+// A phone that left a server's list and came back without Niche restarting it may have lost Fast Refresh the same
+// way, or may not: that is only a hint, which makes Reload stand out and changes nothing the row says.
+//
 // Only a server's fresh answer says whether a phone is on it: a server that missed this round's answer (bundling,
 // say) says nothing, and its remembered list is not a sighting.
 
@@ -19,6 +22,9 @@ struct Presence: Sendable, Equatable {
     var isAway = false
     /// Certain: the server process changed while the app stayed open, so Fast Refresh no longer reaches it.
     var needsReload = false
+    /// A hint: it left the list and came back without Niche restarting it (or after a restart too long ago to call
+    /// certain). Fast Refresh may be gone.
+    var cameBack = false
 
     init(pid: Int32, at date: Date) { self.pid = pid; since = date; seen = date }
 }
@@ -36,7 +42,8 @@ extension PhonesLogic {
     /// The next round's memory of each phone on each server.
     /// - Parameters:
     ///   - previous: phone id → port → what the last rounds saw.
-    ///   - phones: the phones read this round. One out of reach, or not read, keeps what was known.
+    ///   - phones: the phones read this round. One out of reach can only be seen leaving (a list with no app of its
+    ///     kind); one not read keeps what was known.
     ///   - answered: the servers that answered `/json/list` this round, and their apps.
     ///   - listeners: who listens on each port this round (the last good reading when lsof failed).
     ///   - known: learned app id → phone id, as `isLive` takes it.
@@ -47,6 +54,13 @@ extension PhonesLogic {
         known: [String: String], freshStarts: [String: Date], reloads: [Int: Date], now: Date
     ) -> [String: [Int: Presence]] {
         var next = previous
+        for phone in phones where phone.link == .off {
+            // Out of reach: a list without it says it left; a list with an app like it says nothing, as that may be
+            // another phone's.
+            for (port, targets) in answered where !isLive(phone, targets: targets, known: known) {
+                next[phone.id]?[port]?.isAway = true
+            }
+        }
         for phone in phones where phone.link != .off {
             var mine = previous[phone.id] ?? [:]
             for port in Set(mine.keys).union(answered.keys) {
@@ -68,8 +82,11 @@ extension PhonesLogic {
                 let isNewStay = seen.isAway || seen.pid != pid
                 if isFresh {
                     seen.needsReload = false
+                    seen.cameBack = false
                 } else if seen.pid != pid, now.timeIntervalSince(seen.seen) <= reattachWindow {
                     seen.needsReload = true
+                } else if isNewStay {
+                    seen.cameBack = true
                 }
                 if isNewStay { seen.since = now }
                 seen.pid = pid
@@ -103,6 +120,7 @@ extension PhonesLogic {
         for (id, ports) in presence where phoneID == nil || id == phoneID {
             for key in ports.keys where port == nil || key == port {
                 next[id]?[key]?.needsReload = false
+                next[id]?[key]?.cameBack = false
             }
         }
         return next
