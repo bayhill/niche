@@ -22,8 +22,6 @@ final class NotchViewModel {
     var arrangement: HomeArrangement?
     /// Home is being arranged (`NotchStateMachine.editing`).
     var editing = false
-    /// The "+" list is open over Home being edited.
-    var addingToHome = false
     /// The welcome card shows in place of Home (`NotchStateMachine.welcoming`).
     var welcoming = false
     var fpsText: String?
@@ -488,7 +486,8 @@ private struct BandView: View {
         }
     }
 
-    /// While Home is edited: the mode's name on the leading side; "+" and Done, both glass, on the trailing side.
+    /// While Home is edited: the mode's name on the leading side; "+" and Done, both glass, on the trailing side. Done
+    /// is the panel's one accent button.
     private func editing(leading: CGFloat, trailing: CGFloat) -> some View {
         HStack(spacing: 0) {
             Text("Arrange Home")
@@ -498,18 +497,17 @@ private struct BandView: View {
                 .frame(width: leading, alignment: .leading)
                 .motionAppear(0)
             Color.clear.frame(width: notchWidth)
-            HStack(spacing: BandLayout.spacing) {
-                Spacer(minLength: 0)
-                GlassIconButton(
-                    "plus", label: "Add to Home", size: BandLayout.iconSize, tint: model.addingToHome ? .accent : .primary
-                ) {
-                    Motion.animate(Motion.morph) { model.addingToHome.toggle() }
+            // One container for the two glass controls side by side, as the system groups adjacent glass; the
+            // spacing is under their gap, so they stay apart.
+            GlassEffectContainer(spacing: BandLayout.spacing / 2) {
+                HStack(spacing: BandLayout.spacing) {
+                    Spacer(minLength: 0)
+                    AddWidgetMenu(model: model)
+                        .motionAppear(1)
+                    GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
+                        .fixedSize()
+                        .motionAppear(2)
                 }
-                .accessibilityAddTraits(model.addingToHome ? .isSelected : [])
-                .motionAppear(1)
-                GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
-                    .fixedSize()
-                    .motionAppear(2)
             }
             .padding(.trailing, PanelLayout.contentInsets.trailing)
             .frame(width: trailing)
@@ -562,6 +560,56 @@ private struct BandView: View {
             .motionAppear(first + index)
         }
     }
+}
+
+/// The band's "+" while arranging: a native menu of every feature not on Home, by its own symbol and name. A pick puts
+/// it on Home, making room (`PanelContent.adding`). What cannot be added is decided before the menu opens, since a menu
+/// closes on a pick: an item with no room even after making some is dimmed, and when none has room the menu says why.
+private struct AddWidgetMenu: View {
+    let model: NotchViewModel
+
+    var body: some View {
+        Menu {
+            let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
+            let choices = PanelContent.addChoices(model.modules, to: current)
+            if choices.isEmpty {
+                Text("Everything is on Home")
+            } else {
+                Section {
+                    ForEach(choices) { choice in
+                        Button {
+                            guard let added = choice.added else { return }
+                            Haptics.tick()
+                            model.onArrange(added)
+                        } label: {
+                            Label(choice.entry.title, systemImage: choice.entry.symbol)
+                        }
+                        .disabled(choice.added == nil)
+                    }
+                } header: {
+                    if PanelContent.homeIsFull(choices) { Text("Home is full. Remove a widget to add another.") }
+                }
+            }
+        } label: {
+            // The kit's glass icon button, as a menu: the same circle and symbol weight as `GlassIconButton`.
+            Label(Self.title, systemImage: "plus")
+                .labelStyle(.iconOnly)
+                .font(.system(size: BandLayout.iconSize * 0.44, weight: .semibold))
+                .foregroundStyle(Tokens.Colors.textPrimary)
+                .frame(width: BandLayout.iconSize - 6, height: BandLayout.iconSize - 6)
+        }
+        .menuStyle(.button)
+        .menuIndicator(.hidden)
+        .buttonStyle(.glass)
+        .buttonBorderShape(.circle)
+        .controlSize(.small)
+        .fixedSize()
+        .accessibilityLabel(Self.title)
+        // The band names its icons with a label under them, not a tooltip (`hoverLabel`).
+        .hoverLabel(Self.title)
+    }
+
+    static let title = "Add Widget"
 }
 
 private struct BandButton: View {

@@ -69,18 +69,6 @@ struct HomeEditView: View {
             ForEach(cards) { card in
                 box(card, at: shown.box(card.id) ?? card.box, in: current)
             }
-            if model.addingToHome {
-                AddList(entries: PanelContent.addable(model.modules, to: current)) { id in
-                    guard let added = PanelContent.adding(id, to: current, modules: model.modules) else { return false }
-                    Haptics.tick()
-                    model.addingToHome = false
-                    model.onArrange(added)
-                    return true
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
-                .zIndex(Layer.list)
-                .transition(.notchContent(reduceMotion: reduceMotion))
-            }
         }
         .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
         .coordinateSpace(.named(Self.space))
@@ -115,7 +103,6 @@ struct HomeEditView: View {
         static let resting = 0.0
         static let settling = 1.0
         static let lifted = 2.0
-        static let list = 3.0
     }
 
     /// The arrangement the boxes are drawn in while one is moved: the one a drop would make now (`dropped`; `nil`
@@ -429,56 +416,5 @@ private struct EditableBox: View {
     private var scale: CGFloat {
         if reduceMotion || !settled { return 1 }
         return lift == .move ? Tokens.Arranging.liftScale : Tokens.Arranging.restScale
-    }
-}
-
-/// The "+" list: every module that is not on Home. A pick makes room for itself; only when Home is full of boxes at
-/// their smallest does the list say so.
-private struct AddList: View {
-    let entries: [PageEntry]
-    /// Puts the module on Home; false when there was no room even after making some.
-    let onAdd: (ModuleID) -> Bool
-    @State private var full = false
-
-    var body: some View {
-        GlassCard(padding: Tokens.Spacing.s, spacing: Tokens.Spacing.xs) {
-            if entries.isEmpty {
-                EmptyState(symbol: "house", title: "Everything is on Home", message: "Every feature has a widget.", compact: true)
-            } else {
-                SectionHeader("Add to Home", symbol: "plus")
-                if full {
-                    Text("Home is full. Remove a widget to add another.")
-                        .notchStyle(.caption)
-                        .fixedSize(horizontal: false, vertical: true)
-                        .transition(.opacity)
-                }
-                if entries.count > Self.unscrolledRows {
-                    ScrollView(.vertical, showsIndicators: false) { rows }
-                } else {
-                    rows
-                }
-            }
-        }
-        // Opaque under the glass, so the boxes beneath do not show through the list.
-        .background(Tokens.Colors.notchBlack, in: RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous))
-        .frame(width: 220)
-        .frame(maxHeight: PanelLayout.pageSize.height)
-        .fixedSize(horizontal: true, vertical: entries.count <= Self.unscrolledRows)
-    }
-
-    /// Rows that fit under the header in the grid's height without scrolling.
-    static let unscrolledRows = 4
-
-    private var rows: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            ForEach(entries) { entry in
-                Button { full = !onAdd(entry.id) } label: {
-                    Label(entry.title, systemImage: entry.symbol)
-                        .notchStyle(.body)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .buttonStyle(RowButtonStyle())
-            }
-        }
     }
 }

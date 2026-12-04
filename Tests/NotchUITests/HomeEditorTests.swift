@@ -36,6 +36,31 @@ struct HomeEditorTests {
         #expect(!PanelContent.addable(modules + [hidden], to: HomeArrangement()).contains { $0.id == "hidden" })
     }
 
+    @Test func thePlusMenuOffersAWidgetOnlyWhenRoomCanBeMadeForIt() throws {
+        // The largest grid, every cell a box that cannot shrink: one more module has nowhere to go.
+        let grid = HomeGrid.maximum
+        let cells = (0..<grid.rows).flatMap { row in (0..<grid.columns).map { (column: $0, row: row) } }
+        let placed = cells.map { cell in
+            let module = FakeModule(ModuleID(rawValue: "m\(cell.column)\(cell.row)"), placement: .page(order: 1))
+            module.homeSizes = [.small]
+            return (module, box(cell.column, cell.row, .small))
+        }
+        let extra = FakeModule("extra", placement: .page(order: 2))
+        extra.homeSizes = [.small]
+        let modules = placed.map(\.0) + [extra]
+        let full = HomeArrangement(boxes: placed.map { ($0.0.id, $0.1) }, grid: grid)
+        let refused = PanelContent.addChoices(modules, to: full)
+        #expect(refused.map(\.id) == ["extra"] && refused[0].added == nil)
+        #expect(PanelContent.homeIsFull(refused))
+        // One cell freed: the same module is offered with Home as the pick makes it.
+        let freed = full.removing(placed[0].0.id)
+        let offered = PanelContent.addChoices(modules, to: freed)
+        #expect(offered.first { $0.id == "extra" }?.added == PanelContent.adding("extra", to: freed, modules: modules))
+        #expect(offered.allSatisfy { $0.added != nil } && !PanelContent.homeIsFull(offered))
+        // Nothing left to add is not "full".
+        #expect(!PanelContent.homeIsFull(PanelContent.addChoices(Array(modules.prefix(placed.count)), to: full)))
+    }
+
     @Test func freeCellsAreTheOnesNoBoxCovers() {
         #expect(HomeEditView.freeCells(HomeArrangement()).count == 6)
         let some = HomeArrangement(boxes: [("a", box(0, 0, .large)), ("b", box(2, 1, .small))])

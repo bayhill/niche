@@ -144,6 +144,24 @@ enum PanelContent {
         return arrangement.adding(id, sizes: module.homeSizes, makingRoomWith: sizes)
     }
 
+    /// One item in the band's "+" menu while arranging: a module not on Home, and Home with it added (`adding`), or
+    /// `nil` when there is no room for it even after making some, so the item is offered but cannot be picked.
+    struct AddChoice: Identifiable {
+        let entry: PageEntry
+        let added: HomeArrangement?
+        var id: ModuleID { entry.id }
+    }
+
+    /// The "+" menu's items, decided before it opens: a menu closes on a pick, so a refusal cannot be said after one.
+    static func addChoices(_ modules: [any NotchModule], to arrangement: HomeArrangement) -> [AddChoice] {
+        addable(modules, to: arrangement).map { AddChoice(entry: $0, added: adding($0.id, to: arrangement, modules: modules)) }
+    }
+
+    /// Home is full: something could be added, but nothing has room even after making some.
+    static func homeIsFull(_ choices: [AddChoice]) -> Bool {
+        !choices.isEmpty && choices.allSatisfy { $0.added == nil }
+    }
+
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
     /// `all` keeps them (the editor shows every box).
     static func homeCards(_ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false) -> [HomeCard] {

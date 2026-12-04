@@ -340,7 +340,6 @@ public final class NotchController: NotchControlling {
             model.layout = layout
             model.editing = machine.editing
             model.welcoming = machine.welcoming
-            if !machine.editing { model.addingToHome = false }
         }
         // Escape reaches the panel only while it is key: take key focus for editing and the welcome, hand it back after.
         let holding = machine.editing || machine.welcoming, held = before.editing || before.welcoming
