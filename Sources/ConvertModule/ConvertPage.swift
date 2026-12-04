@@ -2,22 +2,37 @@ import ImageEngine
 import NotchCore
 import SwiftUI
 
-/// Which view Convert draws: the card in any Home box, the whole-height card included; the page on its own tab.
+/// Which view Convert draws for the box it was given (`HomeFit`).
 enum ConvertLayout: Equatable, Sendable {
-    case card
+    /// One row high: the file converting now, else the last result.
+    case latest
+    /// One column: the card with its rows in one column.
+    case column
+    /// Two columns or more: the card with its rows in two columns.
+    case columns
+    /// Its own tab.
     case page
 
-    init(_ size: HomeSize?) { self = size == nil ? .page : .card }
+    init(_ size: HomeSize?) {
+        switch HomeFit(size) {
+        case .small, .strip: self = .latest
+        case .column: self = .column
+        case .large: self = .columns
+        case .page: self = .page
+        }
+    }
 }
 
-/// The module's panel: the card on Home, the page on its own tab.
+/// The module's panel: the widget on Home, the page on its own tab.
 struct ConvertPanel: View {
     let module: ConvertModule
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         switch ConvertLayout(size) {
-        case .card: ConvertCard(module: module)
+        case .latest: ConvertLatest(module: module)
+        case .column: ConvertCard(module: module, columns: false)
+        case .columns: ConvertCard(module: module, columns: true)
         case .page: ConvertPage(module: module)
         }
     }
@@ -45,14 +60,13 @@ private struct DropArea: View {
 
     var body: some View {
         GlassCard(spacing: Tokens.Spacing.s) {
-            SectionHeader("Convert", symbol: "photo") { ConvertHeaderTrailing(module: module) }
+            SectionHeader("Convert", symbol: module.symbol) { ConvertHeaderTrailing(module: module) }
             ZStack(alignment: .top) {
                 if module.showingOptions {
                     OptionsPanel(module: module)
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                 } else {
-                    EmptyState(symbol: "arrow.down.doc", title: "Drop images here", message: "PNG, JPEG and HEIC become WebP")
-                        .transition(.opacity)
+                    ConvertPrompt().transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
@@ -80,19 +94,11 @@ private struct RecentList: View {
                 if module.rows.isEmpty {
                     EmptyState(
                         symbol: "photo.on.rectangle", title: "Converted images show here",
-                        message: "Click one to reveal it in Finder, or drag it out"
+                        message: "Click one to reveal it in Finder, or drag it out."
                     )
                     .transition(.opacity)
                 } else {
-                    // Two columns of equal width, read down the first, then the second; the second stays empty
-                    // until a fourth row arrives, so the first never reflows.
-                    let rows = ConvertRowWindow.rows(module.rows, limit: ConvertModule.pageLimit)
-                    let perColumn = ConvertModule.visibleLimit
-                    HStack(alignment: .top, spacing: Tokens.Spacing.l) {
-                        RowList(module: module, rows: Array(rows.prefix(perColumn))).frame(maxWidth: .infinity)
-                        RowList(module: module, rows: Array(rows.dropFirst(perColumn))).frame(maxWidth: .infinity)
-                    }
-                    .transition(.opacity)
+                    TwoColumnRows(module: module).transition(.opacity)
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)

@@ -45,6 +45,7 @@ public struct ConvertRow: Identifiable, Equatable, Sendable {
         case .done, .failed: false
         }
     }
+    public var isConverting: Bool { if case .converting = state { true } else { false } }
     /// `1 - output/input` for a finished row.
     public var savedFraction: Double? {
         guard case .done(_, let input, let output) = state, input > 0 else { return nil }
@@ -114,8 +115,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let placement: PanelPlacement = .dashboard(.trailing)
     /// After Screenshots (30): both are about files of images.
     public let tabOrder = 35
-    /// Both rows of Home: the card needs its full height.
-    public let homeSizes: [HomeSize] = [.tall, .large, .full]
+    /// One cell for the latest file; otherwise both rows of Home, as the card needs its full height. `.tall` is the
+    /// starting Home's right-hand column when Claude Code is not set up.
+    public let homeSizes: [HomeSize] = [.small, .tall, .large, .full]
 
     public private(set) var liveActivity: LiveActivity?
     /// Newest batch first, files in drop order within a batch. Older batches keep at most `pageLimit` rows.
@@ -211,9 +213,15 @@ public final class ConvertModule: NotchModule, ImageConverting {
     /// The rows that fit the card (`ConvertRowWindow`).
     public var visibleRows: [ConvertRow] { ConvertRowWindow.rows(rows, limit: Self.visibleLimit) }
 
+    /// The one row the 1×1 widget shows: the file converting now, so the wing's ring has its row to fly into; else
+    /// what a one-row window shows, the last result; `nil` before anything was dropped.
+    public var latestRow: ConvertRow? {
+        rows.first(where: \.isConverting) ?? ConvertRowWindow.rows(rows, limit: 1).first
+    }
+
     /// The row whose ring the wing's progress ring flies into.
     public var heroRowID: UUID? {
-        rows.first { if case .converting = $0.state { true } else { false } }?.id
+        rows.first(where: \.isConverting)?.id
     }
 
     /// Batch progress including the files part-way through.

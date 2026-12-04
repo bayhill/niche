@@ -4,12 +4,33 @@ import NotchCore
 import NotchCoreTesting
 import Testing
 
-/// The page on Convert's own tab: when it is chosen, and which rows it lists.
+/// Which view each box gets, and which rows it lists.
 @MainActor
 @Suite struct PageTests {
-    @Test func pageOnItsOwnTabCardOnHome() {
+    @Test func layoutFollowsTheBox() {
         #expect(ConvertLayout(nil) == .page)
-        for size in HomeSize.all { #expect(ConvertLayout(size) == .card, "\(size)") }
+        #expect(ConvertLayout(.small) == .latest)
+        #expect(ConvertLayout(.tall) == .column)
+        #expect(ConvertLayout(.large) == .columns)
+        #expect(ConvertLayout(.full) == .columns)
+    }
+
+    @Test func offersOneCellAndKeepsTheStartingColumn() {
+        let sizes = ConvertModule.sample().homeSizes
+        #expect(sizes.contains(.small))
+        #expect(sizes.contains(.tall), "the starting Home places Convert at 1×2 without Claude Code")
+    }
+
+    @Test func latestRowIsTheFileConvertingElseTheLastResult() {
+        let m = ConvertModule.sample(.empty)
+        #expect(m.latestRow == nil)
+        m.load(rows: [
+            Self.row("d1", batch: 2, .waiting), Self.row("c", batch: 2, .converting(0.3)), Self.row("w", batch: 2, .waiting),
+            Self.row("old", batch: 1),
+        ], batch: BatchProgress(id: 2, total: 3))
+        #expect(m.latestRow?.name == "c")
+        m.load(rows: [Self.row("n1", batch: 2), Self.row("n2", batch: 2), Self.row("old", batch: 1)], batch: nil)
+        #expect(m.latestRow?.name == "n2")
     }
 
     private static func row(_ name: String, batch: Int, _ state: ConvertRow.State = .failed("x")) -> ConvertRow {

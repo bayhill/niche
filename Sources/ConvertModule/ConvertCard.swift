@@ -2,22 +2,24 @@ import ImageEngine
 import NotchCore
 import SwiftUI
 
-/// The Home dashboard card (trailing slot): a header, then one row per file.
+/// The Home widget at two cells or more: a header, then one row per file, in one column (1×2) or two (2×2, 3×2).
 struct ConvertCard: View {
     let module: ConvertModule
+    let columns: Bool
 
     var body: some View {
         let running = module.batch?.isRunning == true
         GlassCard(spacing: Tokens.Spacing.s) {
-            SectionHeader("Convert", symbol: "photo") { ConvertHeaderTrailing(module: module) }
+            SectionHeader("Convert", symbol: module.symbol) { ConvertHeaderTrailing(module: module) }
 
             ZStack(alignment: .top) {
                 if module.showingOptions {
                     OptionsPanel(module: module)
                         .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: .top)))
                 } else if module.rows.isEmpty {
-                    EmptyState(symbol: "photo", title: "Drop images on the notch", message: "PNG, JPEG and HEIC become WebP")
-                        .transition(.opacity)
+                    ConvertPrompt().transition(.opacity)
+                } else if columns {
+                    TwoColumnRows(module: module).transition(.opacity)
                 } else {
                     RowList(module: module, rows: module.visibleRows).transition(.opacity)
                 }
@@ -30,46 +32,90 @@ struct ConvertCard: View {
     }
 }
 
-/// The header's right side, on the card and the page: Done while the options show, the count while working,
-/// otherwise the format, which opens the options.
+/// The 1×1 widget: the file converting now, else the last result, or the prompt. No options here: they belong to
+/// the larger sizes and the tab.
+struct ConvertLatest: View {
+    let module: ConvertModule
+
+    var body: some View {
+        GlassCard(spacing: Tokens.Spacing.s) {
+            SectionHeader("Convert", symbol: module.symbol) {
+                if module.batch?.isRunning == true { ConvertProgressCaption(module: module).transition(.opacity) }
+            }
+            ZStack(alignment: .top) {
+                if let row = module.latestRow {
+                    RowList(module: module, rows: [row]).transition(.opacity)
+                } else {
+                    ConvertPrompt().transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+        .motion(Motion.morph, value: module.batch?.isRunning == true)
+    }
+}
+
+/// What every size and the tab say before anything is converted.
+struct ConvertPrompt: View {
+    var body: some View {
+        StatePrompt(symbol: "photo", title: "Drop images on the notch", message: "PNG, JPEG and HEIC images become WebP.")
+    }
+}
+
+/// "2/5" while a batch runs.
+struct ConvertProgressCaption: View {
+    let module: ConvertModule
+
+    var body: some View {
+        Text(module.headerTrailing)
+            .notchStyle(.captionNumeric)
+            .lineLimit(1)
+            .contentTransition(.numericText())
+            .accessibilityLabel("\(module.batch?.completed ?? 0) of \(module.batch?.total ?? 0) converted")
+    }
+}
+
+/// The header's right side, on the card and the page: the count while working, otherwise the format, then the
+/// button that shows the options.
 struct ConvertHeaderTrailing: View {
     let module: ConvertModule
 
     var body: some View {
-        Group {
-            if module.showingOptions {
-                HeaderButton(title: "Done", help: "Close options") { toggleOptions() }
-            } else if module.batch?.isRunning == true {
-                Text(module.headerTrailing)
-                    .font(NotchTextStyle.numeric.font)
-                    .foregroundStyle(Tokens.Colors.textSecondary)
-                    .contentTransition(.numericText())
-                    .accessibilityLabel("\(module.batch?.completed ?? 0) of \(module.batch?.total ?? 0) converted")
-            } else {
-                HeaderButton(title: module.headerTrailing, help: "Conversion options") { toggleOptions() }
-                    .accessibilityLabel("Conversion options, \(ConvertSettings.summary(module.options))")
+        HStack(spacing: Tokens.Spacing.xs) {
+            Group {
+                if module.batch?.isRunning == true {
+                    ConvertProgressCaption(module: module)
+                } else {
+                    Text(module.headerTrailing)
+                        .notchStyle(.caption)
+                        .lineLimit(1)
+                        .contentTransition(.numericText())
+                        .accessibilityLabel(ConvertSettings.summary(module.options))
+                }
+            }
+            .transition(.opacity)
+            GlassIconButton(
+                "slider.horizontal.3", label: module.showingOptions ? "Hide Options" : "Show Options", kind: .plain,
+                size: 20, tint: module.showingOptions ? .accent : .secondary
+            ) {
+                Motion.animate(Motion.morph) { module.showingOptions.toggle() }
             }
         }
-        .transition(.opacity)
     }
-
-    private func toggleOptions() { Motion.animate(Motion.morph) { module.showingOptions.toggle() } }
 }
 
-/// A quiet text control in the header: hover fill from `RowButtonStyle`, laid out as if it were plain text.
-private struct HeaderButton: View {
-    let title: String
-    let help: String
-    let action: () -> Void
+/// Up to `pageLimit` rows in two columns of equal width, read down the first, then the second; the second stays
+/// empty until a fourth row arrives, so the first never reflows.
+struct TwoColumnRows: View {
+    let module: ConvertModule
 
     var body: some View {
-        Button(action: action) {
-            Text(title).notchStyle(.caption).lineLimit(1).contentTransition(.numericText())
+        let rows = ConvertRowWindow.rows(module.rows, limit: ConvertModule.pageLimit)
+        let perColumn = ConvertModule.visibleLimit
+        HStack(alignment: .top, spacing: Tokens.Spacing.l) {
+            RowList(module: module, rows: Array(rows.prefix(perColumn))).frame(maxWidth: .infinity)
+            RowList(module: module, rows: Array(rows.dropFirst(perColumn))).frame(maxWidth: .infinity)
         }
-        .buttonStyle(RowButtonStyle())
-        .rowBleed()
-        .padding(.vertical, -4)
-        .help(help)
     }
 }
 
