@@ -36,9 +36,6 @@ enum BuildsBoxFit: Equatable, Sendable {
         total > rowCount ? "\(rowCount) of \(total)" : nil
     }
 
-    /// Whether an empty state gets its message under the title: only two rows have room for it.
-    var showsMessage: Bool { self == .column }
-
     /// The shown row whose mark the wing's glyph flies into: the announced one when it is shown, else the first.
     static func heroID(shown: [BuildRow], announced: String?) -> String? {
         if let announced, shown.contains(where: { $0.id == announced }) { return announced }
@@ -59,44 +56,71 @@ enum BuildBoxDetails: Equatable, Sendable {
     var isBelow: Bool { self == .below || self == .belowJoined }
 }
 
-/// What the box says in place of the rows; `nil` when it lists them. Pure.
-enum BuildsBoxMessage: Equatable, Sendable {
-    case noRepositories
-    case ghMissing
-    case signedOut
+/// What Builds says in place of its rows, the same words in every widget size and on the tab; `nil` when it lists
+/// them. Pure.
+struct BuildsPrompt: Equatable, Sendable {
+    enum Action: Equatable, Sendable {
+        /// Opens Niche Settings on Builds, where repositories are added.
+        case openNicheSettings
+        /// Copies a Terminal command for the user to paste.
+        case copy(command: String)
+    }
 
-    init?(_ status: BuildsModule.Status) {
+    let symbol: String
+    let title: String
+    let message: String
+    let action: Action
+
+    /// - Parameter hosts: the repositories' hosts, which name what to sign in to.
+    init?(_ status: BuildsModule.Status, hosts: [String]) {
         switch status {
-        case .noRepositories: self = .noRepositories
-        case .ghMissing: self = .ghMissing
-        case .signedOut: self = .signedOut
-        case .ready: return nil
+        case .noRepositories:
+            symbol = "folder.badge.plus"
+            title = "Add a repository"
+            message = "CI runs for the branch checked out in each repository show here."
+            action = .openNicheSettings
+        case .ghMissing:
+            symbol = "terminal"
+            title = "Install the GitHub CLI"
+            message = "Builds reads runs through it. Copy the Homebrew command and paste it in Terminal."
+            action = .copy(command: GitHubCLI.installCommand)
+        case .signedOut:
+            symbol = "person.crop.circle.badge.questionmark"
+            title = "Sign in to GitHub"
+            message = "Copy the command, paste it in Terminal and follow its steps."
+            action = .copy(command: GitHubCLI.signInCommand(hosts: hosts))
+        case .ready:
+            return nil
         }
     }
 
-    var symbol: String {
-        switch self {
-        case .noRepositories: "folder.badge.plus"
-        case .ghMissing: "terminal"
-        case .signedOut: "person.crop.circle.badge.questionmark"
-        }
+    /// The button where it fits: none for Settings when the app cannot open them, and none in a single cell, where
+    /// "Open Niche Settings" leaves the title too little room; a double-click opens the tab, which has it.
+    func action(in size: HomeSize?, canOpenSettings: Bool) -> Action? {
+        guard action == .openNicheSettings else { return action }
+        return canOpenSettings && size != .small ? action : nil
+    }
+}
+
+/// A `BuildsPrompt` drawn as the kit's state prompt, with "Copied" on its button for a moment after a copy.
+struct BuildsStatePrompt: View {
+    let prompt: BuildsPrompt
+    let module: BuildsModule
+    @Environment(\.homeBoxSize) private var size
+
+    var body: some View {
+        StatePrompt(
+            symbol: prompt.symbol, title: prompt.title, message: prompt.message,
+            action: prompt.action(in: size, canOpenSettings: module.canOpenSettings).map(stateAction)
+        )
     }
 
-    /// The next step, on one line short enough for a single cell; the page explains it.
-    var title: String {
-        switch self {
-        case .noRepositories: "Add a repository in Settings"
-        case .ghMissing: "Install the GitHub CLI"
-        case .signedOut: "Sign in to the GitHub CLI"
-        }
-    }
-
-    /// Under the title, where the box has room: the page's explanation, cut to what fits.
-    var message: String {
-        switch self {
-        case .noRepositories: "CI runs for the checked-out branch show here."
-        case .ghMissing: "Homebrew installs it with brew install gh."
-        case .signedOut: "Run gh auth login in Terminal."
+    private func stateAction(_ action: BuildsPrompt.Action) -> StateAction {
+        switch action {
+        case .openNicheSettings:
+            StateAction("Open Niche Settings", prominence: .accent) { module.openSettings() }
+        case .copy(let command):
+            StateAction(module.commandCopied ? "Copied" : "Copy Command", prominence: .accent) { module.copyCommand(command) }
         }
     }
 }
@@ -111,10 +135,7 @@ struct BuildsPanel: View {
 
     var body: some View {
         if let size, size != .full {
-            BuildsBoxContent(
-                status: module.status, rows: module.rows, announcedID: module.announcedRepositoryID,
-                fit: BuildsBoxFit(size), open: module.open
-            )
+            BuildsBoxContent(module: module, fit: BuildsBoxFit(size))
             .onAppear { module.pageAppeared() }
         } else {
             BuildsPage(module: module, scrolls: scrolls)
@@ -124,14 +145,12 @@ struct BuildsPanel: View {
 
 /// The compact box drawn from the module's state: the header, then the latest runs. A click on a row opens its run.
 struct BuildsBoxContent: View {
-    let status: BuildsModule.Status
-    let rows: [BuildRow]
-    /// The repository whose run is beside the notch, if any.
-    var announcedID: String?
+    let module: BuildsModule
     let fit: BuildsBoxFit
-    let open: (BuildRow) -> Void
 
     var body: some View {
+        let status = module.status
+        let rows = module.rows
         GlassCard(spacing: Tokens.Spacing.xs) {
             SectionHeader("Builds", symbol: "hammer") {
                 if status == .ready, let count = fit.countText(total: rows.count) {
@@ -141,19 +160,15 @@ struct BuildsBoxContent: View {
                         .accessibilityLabel("\(count) repositories")
                 }
             }
-            if let message = BuildsBoxMessage(status) {
-                EmptyState(
-                    symbol: message.symbol, title: message.title, message: fit.showsMessage ? message.message : nil,
-                    compact: !fit.showsMessage
-                )
-                .transition(.opacity)
+            if let prompt = module.prompt {
+                BuildsStatePrompt(prompt: prompt, module: module).transition(.opacity)
             } else {
                 let shown = fit.rows(rows)
-                let heroID = BuildsBoxFit.heroID(shown: shown, announced: announcedID)
+                let heroID = BuildsBoxFit.heroID(shown: shown, announced: module.announcedRepositoryID)
                 let details = fit.details(total: rows.count)
                 VStack(spacing: details.isBelow ? Tokens.Spacing.s : Tokens.Spacing.xs) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
-                        BuildBoxRow(row: row, isHero: row.id == heroID, details: details) { open(row) }
+                        BuildBoxRow(row: row, isHero: row.id == heroID, details: details) { module.open(row) }
                             .motionAppear(index)
                             .transition(.asymmetric(insertion: .identity, removal: .opacity))
                     }

@@ -287,6 +287,14 @@ import Testing
         #expect(GitHubCLI.candidates == ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"])
     }
 
+    /// One paste signs in to every host the repositories use, each once, github.com without `--hostname`.
+    @Test func signInCommand() {
+        #expect(GitHubCLI.signInCommand(hosts: []) == "gh auth login")
+        #expect(GitHubCLI.signInCommand(hosts: ["github.com", "github.com"]) == "gh auth login")
+        #expect(GitHubCLI.signInCommand(hosts: ["git.example.com", "github.com", "git.example.com"])
+            == "gh auth login --hostname git.example.com && gh auth login")
+    }
+
     @Test func arguments() {
         #expect(GitHubCLI.arguments(for: dotCom, branch: "feature/x") == [
             "run", "list", "--repo=acme/widget", "--branch=feature/x", "--limit=5",

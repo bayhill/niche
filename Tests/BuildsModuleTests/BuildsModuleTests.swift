@@ -19,6 +19,7 @@ private final class Harness {
     @MainActor final class Browser {
         var opened: [URL] = []
         var chosen: URL?
+        var copied: [String] = []
     }
 
     var opened: [URL] { browser.opened }
@@ -38,6 +39,7 @@ private final class Harness {
             now: { clock.now },
             sleep: { try await sleeper.sleep($0) },
             openURL: { browser.opened.append($0) },
+            copy: { browser.copied.append($0) },
             chooseFolder: { browser.chosen },
             activityDuration: activity
         )
@@ -162,6 +164,35 @@ private final class Harness {
         h.module.refreshNow()
         await waitUntil { h.module.status == .ready && h.module.rows.first?.run != nil }
         #expect(h.module.rows.first?.state == .passed)
+    }
+
+    /// With no "Try Again", opening the panel is the retry: while gh is missing it looks again at once, however
+    /// recent the last look.
+    @Test func openingThePanelLooksForGhAgainAtOnce() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.installed.on = false
+        await h.start()
+        try h.add("widget")
+        await h.waitForSleep()
+        #expect(h.module.status == .ghMissing)
+
+        h.installed.on = true
+        h.clock.advance(1)
+        h.module.pageAppeared()
+        await waitUntil { h.module.status == .ready }
+        #expect(h.module.status == .ready)
+    }
+
+    @Test func copyCommandCopiesTheStatesCommand() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.installed.on = false
+        await h.start()
+        try h.add("widget")
+        await h.waitForSleep()
+        guard case .copy(let command) = h.module.prompt?.action else { Issue.record("no command"); return }
+        h.module.copyCommand(command)
+        #expect(h.browser.copied == ["brew install gh"])
+        #expect(h.module.commandCopied)
     }
 
     @Test func signedOutEverywhereIsOneState() async throws {

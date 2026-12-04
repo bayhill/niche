@@ -23,34 +23,9 @@ struct BuildsPage: View {
             }
 
             ZStack {
-                switch status {
-                case .noRepositories:
-                    StatusMessage(
-                        symbol: "folder.badge.plus", title: "Add a repository in Settings",
-                        message: "CI runs for the checked-out branch show here, through the GitHub CLI."
-                    ) {
-                        if module.canOpenSettings {
-                            GlassButton("Open Settings", symbol: "gear", prominence: .accent) { module.openSettings() }
-                        }
-                    }
-                    .transition(.opacity)
-                case .ghMissing:
-                    StatusMessage(
-                        symbol: "terminal", title: "Install the GitHub CLI to see builds",
-                        message: "Homebrew installs it with brew install gh. Sign in with gh auth login, then try again."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { module.refreshNow() }
-                    }
-                    .transition(.opacity)
-                case .signedOut:
-                    StatusMessage(
-                        symbol: "person.crop.circle.badge.questionmark", title: "Sign in to the GitHub CLI",
-                        message: "Run gh auth login in Terminal, then try again."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { module.refreshNow() }
-                    }
-                    .transition(.opacity)
-                case .ready:
+                if let prompt = module.prompt {
+                    BuildsStatePrompt(prompt: prompt, module: module).transition(.opacity)
+                } else {
                     RowList(module: module, scrolls: scrolls)
                         .transition(.opacity)
                 }
@@ -60,23 +35,6 @@ struct BuildsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { module.pageAppeared() }
-    }
-}
-
-/// Explanation plus one action, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .motionAppear()
     }
 }
 

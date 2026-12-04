@@ -44,6 +44,12 @@ public final class BuildsModule: NotchModule {
         return .ready
     }
 
+    /// What the page and the widget say in place of rows; `nil` when they list them.
+    var prompt: BuildsPrompt? { BuildsPrompt(status, hosts: repositories.map(\.host)) }
+
+    /// True for a moment after "Copy Command", while its button says "Copied".
+    public private(set) var commandCopied = false
+
     /// The page's rows: work in flight first, then failures, then by recency.
     public var rows: [BuildRow] { BuildBoard.rows(repositories: repositories, outcomes: outcomes) }
 
@@ -93,6 +99,7 @@ public final class BuildsModule: NotchModule {
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: (@Sendable (Duration) async throws -> Void)?
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
+    @ObservationIgnored private let copyText: @MainActor (String) -> Void
     @ObservationIgnored private let chooseFolder: @MainActor () async -> URL?
     @ObservationIgnored private let activeInterval: Duration
     @ObservationIgnored private let idleInterval: Duration
@@ -108,6 +115,7 @@ public final class BuildsModule: NotchModule {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var loopTask: Task<Void, Never>?
     @ObservationIgnored private var announceTask: Task<Void, Never>?
+    @ObservationIgnored private var copiedTask: Task<Void, Never>?
 
     /// - Parameters:
     ///   - runner: runs gh (`ProcessCommandRunner` in the app).
@@ -117,6 +125,8 @@ public final class BuildsModule: NotchModule {
     ///   - now: clock for staleness and the live activity.
     ///   - sleep: waits between refreshes; tests hand in one they control.
     ///   - openURL: opens a run in the browser.
+    ///   - copy: puts a Terminal command on the clipboard. Nothing by default, so a test never reaches the pasteboard;
+    ///     `live()` hands in the general pasteboard.
     ///   - chooseFolder: asks for a repository folder (an `NSOpenPanel` in the app).
     ///   - activeInterval: time between refreshes while a run is queued or in progress.
     ///   - idleInterval: time between refreshes otherwise.
@@ -130,6 +140,7 @@ public final class BuildsModule: NotchModule {
         now: @escaping @MainActor () -> Date = { Date() },
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        copy: @escaping @MainActor (String) -> Void = { _ in },
         chooseFolder: @escaping @MainActor () async -> URL? = BuildsModule.chooseFolderWithPanel,
         activeInterval: Duration = .seconds(60),
         idleInterval: Duration = .seconds(300),
@@ -137,7 +148,7 @@ public final class BuildsModule: NotchModule {
         activityDuration: Duration = .seconds(8)
     ) {
         self.runner = runner; self.files = files; self.isExecutable = isExecutable; self.environment = environment
-        self.now = now; self.sleep = sleep; self.openURL = openURL; self.chooseFolder = chooseFolder
+        self.now = now; self.sleep = sleep; self.openURL = openURL; self.copyText = copy; self.chooseFolder = chooseFolder
         self.activeInterval = activeInterval; self.idleInterval = idleInterval; self.staleAfter = staleAfter
         self.activityDuration = activityDuration
         self.isFixture = false
@@ -152,6 +163,7 @@ public final class BuildsModule: NotchModule {
         self.now = { Date() }
         sleep = nil
         openURL = { _ in }
+        copyText = { _ in }
         chooseFolder = { nil }
         activeInterval = .seconds(60); idleInterval = .seconds(300); staleAfter = 30; activityDuration = .seconds(8)
         isFixture = true
@@ -160,8 +172,15 @@ public final class BuildsModule: NotchModule {
         lastFetched = now
     }
 
-    /// The module the app runs: the user's gh, the real `.git` folders, the browser.
-    public static func live() -> BuildsModule { BuildsModule() }
+    /// The module the app runs: the user's gh, the real `.git` folders, the browser, the general pasteboard.
+    public static func live() -> BuildsModule { BuildsModule(copy: copyToGeneralPasteboard) }
+
+    /// The app's copy: replaces the general pasteboard's contents with the text.
+    public static func copyToGeneralPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
 
     /// Invented repositories and runs, already showing. Runs no command and reads no file.
     public static func sample() -> BuildsModule {
@@ -199,16 +218,21 @@ public final class BuildsModule: NotchModule {
         generation += 1
         loopTask?.cancel(); loopTask = nil
         announceTask?.cancel(); announceTask = nil
+        copiedTask?.cancel(); copiedTask = nil
+        commandCopied = false
         announcement = nil
         isFetching = false
     }
 
     // MARK: Refreshing
 
-    /// The page came into view: refresh now when the last refresh is older than `staleAfter`.
+    /// The page or the widget came into view: refresh now when the last refresh is older than `staleAfter`, or at
+    /// once while gh is missing or signed out, since there is no "Try Again": opening the panel after installing gh
+    /// or signing in is the retry.
     public func pageAppeared() {
         guard running, !isFixture, !isFetching else { return }
-        if let lastFetched, now().timeIntervalSince(lastFetched) <= staleAfter { return }
+        let waitingOnGh = status == .ghMissing || status == .signedOut
+        if !waitingOnGh, let lastFetched, now().timeIntervalSince(lastFetched) <= staleAfter { return }
         restartLoop()
     }
 
@@ -340,6 +364,19 @@ public final class BuildsModule: NotchModule {
     }
 
     public func openSettings() { context?.services.openSettings?(.builds) }
+
+    /// "Copy Command": copies the command, and the button says "Copied" for a moment.
+    public func copyCommand(_ command: String) {
+        copyText(command)
+        Haptics.tick()
+        Motion.animate(Motion.quick) { commandCopied = true }
+        copiedTask?.cancel()
+        copiedTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled, let self else { return }
+            Motion.animate(Motion.quick) { self.commandCopied = false }
+        }
+    }
 
     /// "Add repository…": asks for a folder and adds it.
     public func chooseRepository() async {

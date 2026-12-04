@@ -41,7 +41,6 @@ import Testing
         // The rest of the repositories are counted only when some are left out.
         #expect(BuildsBoxFit.small.countText(total: 1) == nil && BuildsBoxFit.small.countText(total: 4) == "1 of 4")
         #expect(BuildsBoxFit.column.countText(total: 3) == nil && BuildsBoxFit.column.countText(total: 4) == "3 of 4")
-        #expect(BuildsBoxFit.column.showsMessage && !BuildsBoxFit.small.showsMessage && !BuildsBoxFit.strip.showsMessage)
     }
 
     /// A run that just finished sorts below one in flight; the glyph flies into it only when the box shows it.
@@ -56,9 +55,18 @@ import Testing
         #expect(BuildsBoxFit.heroID(shown: [], announced: storefront) == nil)
     }
 
-    @Test func messages() {
-        #expect(BuildsBoxMessage(.ready) == nil)
-        for status in [BuildsModule.Status.noRepositories, .ghMissing, .signedOut] { #expect(BuildsBoxMessage(status) != nil) }
+    /// Only the next step that fits is offered: no Settings button in a single cell or when Settings cannot open.
+    @Test func thePromptOffersItsButtonWhereItFits() throws {
+        #expect(BuildsPrompt(.ready, hosts: []) == nil)
+        let settings = try #require(BuildsPrompt(.noRepositories, hosts: []))
+        #expect(settings.action(in: nil, canOpenSettings: true) == .openNicheSettings)
+        #expect(settings.action(in: .wide, canOpenSettings: true) == .openNicheSettings)
+        #expect(settings.action(in: .small, canOpenSettings: true) == nil)
+        #expect(settings.action(in: nil, canOpenSettings: false) == nil)
+        let install = try #require(BuildsPrompt(.ghMissing, hosts: []))
+        #expect(install.action(in: .small, canOpenSettings: false) == .copy(command: "brew install gh"))
+        let signIn = try #require(BuildsPrompt(.signedOut, hosts: ["github.com"]))
+        #expect(signIn.action(in: .small, canOpenSettings: false) == .copy(command: "gh auth login"))
     }
 
     private static func sampleRows() -> [BuildRow] {

@@ -27,7 +27,7 @@ import Testing
         let sleeper = ManualSleeper()
         let module = BuildsModule(
             runner: gh.runner, isExecutable: { _ in installed }, environment: [:],
-            sleep: { try await sleeper.sleep($0) }, openURL: { _ in }, chooseFolder: { nil }
+            sleep: { try await sleeper.sleep($0) }, openURL: { _ in }, copy: { _ in }, chooseFolder: { nil }
         )
         await module.start(env.context(for: .builds))
         for name in repositories {
