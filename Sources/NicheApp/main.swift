@@ -202,7 +202,7 @@ private struct NotchSettingsRows: View {
         Toggle("Open the panel with ⌃⌥N", isOn: settings.binding(NotchSettings.hotkeyEnabled))
         Toggle(isOn: settings.binding(NotchSettings.reopenLastPage)) {
             Text("Open the panel on the tab used last")
-            Text("A tab that was only looked at is not remembered. Home opens otherwise.")
+            Text("Otherwise it opens on Home.")
         }
     }
 }

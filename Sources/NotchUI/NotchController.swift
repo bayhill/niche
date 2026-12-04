@@ -440,7 +440,6 @@ public final class NotchController: NotchControlling {
             guard !pinned else { break }
             if inPanel, model.layout.hits(location) {
                 guard type == .leftMouseDown else { break }
-                if model.layout.hitsPage(location) { send(.pageUsed) }
                 let files = (machine.state == .activity || machine.state == .hover) ? (model.activity?.files ?? []) : []
                 let press = BarPress(at: location, hasFiles: !files.isEmpty)
                 if press.onPress == .click { send(.click) } else { self.press = press }

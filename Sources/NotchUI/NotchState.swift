@@ -61,8 +61,6 @@ public enum NotchEvent: Sendable, Equatable {
     case toggle
     /// A page icon in the band (`nil` = Home).
     case selectPage(ModuleID?)
-    /// A click or the start of a drag in the open page's content, below the band: the page was put to use.
-    case pageUsed
     /// Whether the arbiter currently has an activity to show.
     case activityChanged(Bool)
     /// Whether `NudgeArbiter` currently has a nudge to show.
@@ -149,8 +147,7 @@ public struct NotchStateMachine: Sendable, Equatable {
     public var openOnHover: Bool
     /// Opening without naming a page lands on `rememberedPage` rather than Home.
     public var remembersPage: Bool
-    /// The page last put to use (`pageUsed`), `nil` for Home. Choosing Home in the band forgets it. A page that was
-    /// only looked at is not remembered.
+    /// The page last shown in the open panel, `nil` for Home.
     public var rememberedPage: ModuleID?
     /// Pending timers and when they are due.
     public private(set) var deadlines: [NotchTimer: NotchInstant] = [:]
@@ -305,7 +302,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .expand(let target):
             switch state {
             case .drop: resume = (target, resume?.transient ?? true)
-            case .expanded: if !editing && !welcoming { page = target }
+            case .expanded: if !editing && !welcoming { page = target; rememberedPage = target }
             case .closed, .activity, .hover, .nudge: expand(page: target, opening: .request, now: now, &fx)
             }
 
@@ -315,11 +312,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .selectPage(let target):
             guard state == .expanded, !editing, !welcoming else { break }
             page = target
-            // Going Home is a choice in itself: the next opening lands there too.
-            if target == nil { rememberedPage = nil }
-
-        case .pageUsed:
-            if state == .expanded { rememberedPage = page }
+            rememberedPage = target
 
         case .activityChanged(let value):
             hasActivity = value

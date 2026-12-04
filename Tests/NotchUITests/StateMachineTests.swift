@@ -286,7 +286,6 @@ struct StateMachineTests {
         d.send(.click)
         #expect(d.machine.page == nil)
         d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
         #expect(d.machine.rememberedPage == .shelf)
         d.send(.clickOutside)
         // Every way of opening without naming a page lands there.
@@ -302,37 +301,24 @@ struct StateMachineTests {
         #expect(d.state == .expanded && d.machine.page == .shelf)
     }
 
-    @Test func aPageOnlyLookedAtIsNotRemembered() {
-        var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
-        d.send(.click)
-        d.send(.selectPage(.clipboard))
-        d.send(.clickOutside)
-        d.send(.click)
-        #expect(d.machine.page == .shelf)
-    }
-
-    @Test func choosingHomeForgetsThePage() {
+    @Test func choosingHomeIsRememberedToo() {
         var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
         d.send(.click)
         d.send(.selectPage(nil))
-        #expect(d.machine.rememberedPage == nil)
         d.send(.clickOutside)
         d.send(.click)
         #expect(d.machine.page == nil)
-        // Using Home after using a page does the same.
-        d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
-        d.send(.selectPage(.clipboard))
-        d.send(.expand(page: nil))
-        d.send(.pageUsed)
-        #expect(d.machine.rememberedPage == nil)
+        // A tab opened while the panel is open, as a widget's double click does, is remembered as well.
+        d.send(.expand(page: .clipboard))
+        d.send(.clickOutside)
+        d.send(.click)
+        #expect(d.machine.page == .clipboard)
     }
 
     @Test func withTheSettingOffThePanelOpensOnHome() {
         var d = Driver()
         d.send(.click)
         d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
         d.send(.clickOutside)
         d.send(.click)
         #expect(d.machine.page == nil)
@@ -352,15 +338,6 @@ struct StateMachineTests {
         d.send(.expand(page: nil))
         #expect(d.machine.page == nil)
         #expect(d.machine.rememberedPage == .shelf)
-    }
-
-    @Test func pageUsedIsIgnoredWhenNotExpanded() {
-        var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
-        for state in [NotchState.closed, .activity, .hover, .nudge, .drop] {
-            d.machine = NotchStateMachine(state: state, remembersPage: true, rememberedPage: .shelf)
-            d.send(.pageUsed)
-            #expect(d.machine.rememberedPage == .shelf)
-        }
     }
 
     @Test func selectPageIsIgnoredWhenNotExpanded() {
