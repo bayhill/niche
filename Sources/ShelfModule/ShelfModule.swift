@@ -212,8 +212,10 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
 
     // MARK: Quick Look
 
-    /// What Quick Look reads the shown file from, handed to the panel by `ShelfKeyView`.
-    var quickLookSource: (any QLPreviewPanelDataSource)? { previewer as? any QLPreviewPanelDataSource }
+    /// What Quick Look reads the shown file from and sends its keys to, handed to the panel by `ShelfKeyView`.
+    var quickLookSource: (any QLPreviewPanelDataSource & QLPreviewPanelDelegate)? {
+        previewer as? any QLPreviewPanelDataSource & QLPreviewPanelDelegate
+    }
 
     /// The pointer entered or left an item's card or row.
     func hover(_ id: ShelfItem.ID, inside: Bool) {

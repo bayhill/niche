@@ -70,7 +70,8 @@ public protocol ShelfPreviewing: AnyObject {
 }
 
 /// The system's Quick Look panel. It takes its items from the controller in the key window's responder chain,
-/// which is `ShelfKeyView` while the pointer is on the shelf; this object is the data source that view hands it.
+/// which is `ShelfKeyView` while the pointer is on the shelf; this object is the data source and delegate that view
+/// hands it.
 @MainActor
 public final class QuickLookPreviewer: NSObject, ShelfPreviewing {
     private var url: URL?
@@ -96,6 +97,15 @@ extension QuickLookPreviewer: @preconcurrency QLPreviewPanelDataSource {
 
     public func previewPanel(_ panel: QLPreviewPanel!, previewItemAt index: Int) -> (any QLPreviewItem)! {
         url as NSURL?
+    }
+}
+
+extension QuickLookPreviewer: @preconcurrency QLPreviewPanelDelegate {
+    /// Space closes the panel when the panel itself has the keyboard, as it does when the shelf has it.
+    public func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
+        guard event.type == .keyDown, ShelfKeyView.isPlainSpace(event) else { return false }
+        if !event.isARepeat { close() }
+        return true
     }
 }
 
@@ -131,15 +141,19 @@ final class ShelfKeyView: NSView {
 
     override var acceptsFirstResponder: Bool { true }
 
+    /// Checked each on its own: Quick Look can take key from the panel while this view stays its first responder.
     func claimKeys() {
-        guard let window, window.firstResponder !== self else { return }
+        guard let window else { return }
         if !window.isKeyWindow { window.makeKey() }
-        window.makeFirstResponder(self)
+        if window.firstResponder !== self { window.makeFirstResponder(self) }
+    }
+
+    static func isPlainSpace(_ event: NSEvent) -> Bool {
+        event.modifierFlags.intersection([.command, .option, .control]).isEmpty && event.charactersIgnoringModifiers == " "
     }
 
     override func keyDown(with event: NSEvent) {
-        let plain = event.modifierFlags.intersection([.command, .option, .control]).isEmpty
-        if plain, event.charactersIgnoringModifiers == " " {
+        if Self.isPlainSpace(event) {
             // Held down, Space would open and close the panel over and over.
             if event.isARepeat { return }
             if module?.toggleQuickLook() == true { return }
@@ -153,10 +167,19 @@ final class ShelfKeyView: NSView {
     }
 
     override func beginPreviewPanelControl(_ panel: QLPreviewPanel!) {
-        MainActor.assumeIsolated { panel.dataSource = module?.quickLookSource }
+        MainActor.assumeIsolated {
+            panel.dataSource = module?.quickLookSource
+            panel.delegate = module?.quickLookSource
+        }
     }
 
-    /// The data source is the module's and outlives this view, so the panel keeps it: a preview stays up when the
-    /// notch closes under it.
-    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {}
+    /// The header asks a controller to unset what it set when control ends, which happens when the notch closes and
+    /// hands key focus back. With no data source the panel has nothing to show, so the preview closes with the notch.
+    override func endPreviewPanelControl(_ panel: QLPreviewPanel!) {
+        MainActor.assumeIsolated {
+            panel.dataSource = nil
+            panel.delegate = nil
+            panel.orderOut(nil)
+        }
+    }
 }
