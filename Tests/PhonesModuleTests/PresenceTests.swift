@@ -1,0 +1,181 @@
+import Foundation
+import NotchCore
+import NotchCoreTesting
+import Testing
+@testable import PhonesModule
+
+// What the readings remember of a phone on a server between rounds: a server that restarted under an open app.
+
+private let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable)
+private let onIt = [MetroTarget(name: "iPhone", id: "abc")]
+private let iPhoneLive = #"[{"deviceName":"iPhone","id":"abc-1","reactNative":{"logicalDeviceId":"abc"}}]"#
+private let udid = "00008130-0019A4E23C58802E"
+
+@Suite("Phones logic: presence between readings")
+struct PresenceTests {
+    let start = Date(timeIntervalSince1970: 1_764_763_200)
+
+    /// One round: the phone listed (or not) by an answer from `pid` on 8081; `pid` nil means nothing listens there.
+    private func round(
+        _ previous: [String: [Int: Presence]], pid: Int32?, listed: Bool = true, answered: Bool = true, at seconds: TimeInterval,
+        fresh: [String: Date] = [:], reloads: [Int: Date] = [:]
+    ) -> [String: [Int: Presence]] {
+        let listeners = pid.map { [8081: $0] } ?? [:]
+        let answers: [Int: [MetroTarget]] = pid != nil && answered ? [8081: listed ? onIt : []] : [:]
+        return PhonesLogic.presence(
+            previous, phones: [iPhone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh, reloads: reloads,
+            now: start.addingTimeInterval(seconds)
+        )
+    }
+
+    private func needsReload(_ p: [String: [Int: Presence]]) -> Bool? { p["U1"]?[8081]?.needsReload }
+
+    @Test func aServerThatRestartsUnderAnOpenAppNeedsAReload() {
+        var p = round([:], pid: 100, at: 0)
+        p = round(p, pid: 100, at: 3)
+        #expect(needsReload(p) == false)
+        // A new process on the port, and the app is on it at once.
+        p = round(p, pid: 200, at: 6)
+        #expect(needsReload(p) == true)
+        // It stays so while the app stays.
+        p = round(p, pid: 200, at: 9)
+        #expect(needsReload(p) == true)
+    }
+
+    @Test func aRestartAcrossReadingsWithNothingListeningCountsToo() {
+        var p = round([:], pid: 100, at: 0)
+        p = round(p, pid: nil, at: 3)
+        #expect(p["U1"]?[8081]?.isAway == true)
+        // The new process answers before the app is back, then the app reattaches.
+        p = round(p, pid: 200, listed: false, at: 6)
+        p = round(p, pid: 200, at: 9)
+        #expect(needsReload(p) == true)
+    }
+
+    @Test func aServerThatOnlyMissedAnAnswerSaysNothing() {
+        var p = round([:], pid: 100, at: 0)
+        // Bundling: listening, but no answer. Neither away nor back.
+        p = round(p, pid: 100, answered: false, at: 3)
+        #expect(p["U1"]?[8081]?.isAway == false)
+        p = round(p, pid: 100, at: 6)
+        #expect(needsReload(p) == false && p["U1"]?[8081]?.since == start)
+    }
+
+    @Test func anAppBackLongAfterTheRestartIsNotHeldToIt() {
+        var p = round([:], pid: 100, at: 0)
+        p = round(p, pid: nil, at: 3)
+        p = round(p, pid: 200, at: PhonesLogic.reattachWindow + 10)
+        #expect(needsReload(p) == false)
+    }
+
+    @Test func anAppNicheJustRestartedOrReloadedStartsAfresh() {
+        var p = round([:], pid: 100, at: 0)
+        p = round(p, pid: nil, at: 3)
+        // Restart App pressed a minute before it came back.
+        let restarted = round(p, pid: 200, at: 60, fresh: ["U1": start.addingTimeInterval(1)])
+        #expect(needsReload(restarted) == false)
+        // A reload of another server is no excuse; one of this server is.
+        #expect(needsReload(round(p, pid: 200, at: 60, reloads: [8082: start])) == true)
+        #expect(needsReload(round(p, pid: 200, at: 60, reloads: [8081: start])) == false)
+        // A fresh start long before is no excuse either.
+        #expect(needsReload(round(p, pid: 200, at: 60, fresh: ["U1": start.addingTimeInterval(-PhonesLogic.freshWindow)])) == true)
+        // And a build that has just installed clears what was held.
+        let held = round(round(p, pid: 200, at: 6), pid: 200, at: 9)
+        #expect(needsReload(held) == true)
+        #expect(needsReload(round(held, pid: 200, at: 12, fresh: ["U1": start.addingTimeInterval(11)])) == false)
+    }
+
+    @Test func whatNicheReloadsOrRestartsIsSettledAtOnce() {
+        var stale = Presence(pid: 1, at: start)
+        stale.needsReload = true
+        let p = ["U1": [8081: stale, 8082: stale], "U2": [8081: stale]]
+        let byPort = PhonesLogic.settled(p, port: 8081)
+        #expect(byPort["U1"]?[8081]?.needsReload == false && byPort["U2"]?[8081]?.needsReload == false)
+        #expect(byPort["U1"]?[8082]?.needsReload == true)
+        let byPhone = PhonesLogic.settled(p, phoneID: "U1")
+        #expect(byPhone["U1"]?.values.allSatisfy { !$0.needsReload } == true && byPhone["U2"]?[8081]?.needsReload == true)
+    }
+
+    @Test func aPhoneOutOfReachKeepsWhatWasKnownAndOldSightingsAreForgotten() {
+        let p = round([:], pid: 100, at: 0)
+        var away = iPhone
+        away.link = .off
+        let kept = PhonesLogic.presence(p, phones: [away], answered: [:], listeners: [:], known: [:], freshStarts: [:], reloads: [:],
+                                        now: start.addingTimeInterval(10))
+        #expect(kept == p)
+        let later = PhonesLogic.presence(p, phones: [], answered: [:], listeners: [:], known: [:], freshStarts: [:], reloads: [:],
+                                         now: start.addingTimeInterval(PhonesLogic.presenceKeep + 1))
+        #expect(later.isEmpty)
+    }
+
+    @Test func aStalePhoneIsNeitherLiveNorOther() {
+        var phone = iPhone
+        phone.livePort = 8081
+        phone.needsReload = true
+        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .stale)
+        #expect(PhonesLogic.state(of: phone, myPort: 8082, connect: nil, now: start) == .stale)
+        phone.needsReload = false
+        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .live)
+    }
+}
+
+@Suite("Phones module: a server restarted under an open app")
+@MainActor
+struct StaleModuleTests {
+    /// One iPhone on the cable, listed by 8081; the connection table cannot be read, so the list decides.
+    private func rig() throws -> Rig {
+        let tools = Tools()
+        tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
+        tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
+        tools.fail(establishedLsof, status: 2)
+        tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        return try Rig(tools: tools, metro: FakeMetro([8081: iPhoneLive]))
+    }
+
+    private func restartServer(_ rig: Rig) async {
+        rig.tools.answer(listenLsof, "node 200 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+    }
+
+    private var phone: (Rig) -> Phone? { { $0.module.snapshot.phones.first { $0.id == udid } } }
+
+    @Test func theRowSaysReloadOnceTheServerRestartsAndAReloadSettlesIt() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.needsReload == false)
+        await restartServer(rig)
+        #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == true)
+        let row = try #require(rig.module.card.rows.first)
+        #expect(row.mark == .dot(.problem, pulsing: false) && row.buttons.map(\.action) == [.reload(port: 8081)])
+        #expect(row.restart?.action == .show(phoneID: udid, port: 8081))
+
+        await rig.module.reloadServer(8081)
+        #expect(phone(rig)?.needsReload == false)
+        // And it stays settled on the next reading.
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.needsReload == false)
+    }
+
+    @Test func aReloadTheServerDidNotTakeSettlesNothing() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        await restartServer(rig)
+        rig.metro.set(8081, nil)
+        await rig.module.reloadServer(8081)
+        #expect(phone(rig)?.needsReload == true)
+    }
+
+    @Test func restartingTheAppOnThePhoneSettlesIt() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        await restartServer(rig)
+        let stale = try #require(phone(rig))
+        #expect(rig.module.beginConnect(stale, to: 8081))
+        #expect(phone(rig)?.needsReload == false)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.needsReload == false)
+    }
+}

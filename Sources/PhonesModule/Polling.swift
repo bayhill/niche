@@ -67,6 +67,14 @@ struct RoundInput: Sendable {
     var legacyMarkers: URL
     /// A folder's React Native app name.
     var readProject: @Sendable (String) -> String?
+    /// When the round runs.
+    var at: Date
+    /// What the last rounds saw of each phone on each server.
+    var presence: [String: [Int: Presence]]
+    /// Phone id → when Niche last restarted its app, or a build last installed to it.
+    var freshStarts: [String: Date]
+    /// Port → when its server last took a reload from Niche.
+    var reloadedAt: [Int: Date]
 }
 
 /// One round's reading, parsed.
@@ -85,7 +93,8 @@ struct RoundResult: Sendable {
     var links: LinkFacts
     var macName: String?
     var learned: [String: [String]]
-    /// With `livePort` set.
+    var presence: [String: [Int: Presence]]
+    /// With `livePort` and `needsReload` set.
     var phones: [Phone]
 }
 
@@ -113,7 +122,8 @@ extension PhonesModule {
             tools: tools, lastListeners: serverFacts.map(\.listener), folders: folders, memory: metroMemory, lastUSB: lastUSB,
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
-            legacyMarkers: legacyMarkers, readProject: readProject
+            legacyMarkers: legacyMarkers, readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
+            reloadedAt: reloadedAt
         )
         let round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
 
@@ -123,6 +133,7 @@ extension PhonesModule {
         metroMemory = round.memory
         links = round.links
         apple = round.apple
+        presence = round.presence
         if let missing = round.xcodeMissing { xcodeMissing = missing }
         if round.wasSlow {
             lastUSB = round.usb
@@ -133,6 +144,19 @@ extension PhonesModule {
             saveLearned()
         }
         apply(phones: round.phones, macName: round.macName ?? snapshot.macName)
+    }
+
+    /// Phone id → the last time its app started afresh by Niche's doing: a Connect or Restart App, or a build that
+    /// installed to it.
+    func freshStarts() -> [String: Date] {
+        var starts = restartedAt
+        for session in snapshot.sessions where session.isAppFolder {
+            for build in session.allBuilds where build.status == .done {
+                guard let ended = build.endedDate, let phone = rules.buildTarget(build.platform, build.target, snapshot.phones) else { continue }
+                starts[phone.id] = max(starts[phone.id] ?? ended, ended)
+            }
+        }
+        return starts
     }
 
     /// The Connects whose new app id may be learned: still launching, or within their wait.
@@ -221,10 +245,18 @@ extension PhonesModule {
         // Who is live where: a Connect's new app id on its port is that phone's.
         let learned = rules.learnIDs(input.learned, input.pending, targetsByPort, phones)
         let known = rules.targetOwners(learned)
+        // Only this round's answers are sightings; a server that missed one keeps what it said for the card alone.
+        let presence = PhonesLogic.presence(
+            input.presence, phones: phones, answered: answered,
+            listeners: Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first }),
+            known: known, freshStarts: input.freshStarts, reloads: input.reloadedAt, now: input.at
+        )
         for index in phones.indices {
-            phones[index].livePort = rules.livePort(
+            let live = rules.livePort(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
+            phones[index].livePort = live
+            phones[index].needsReload = live.flatMap { presence[phones[index].id]?[$0]?.needsReload } ?? false
         }
 
         let servers = listeners.map { listener in
@@ -241,7 +273,8 @@ extension PhonesModule {
         }
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
-            usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned, phones: phones
+            usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
+            presence: presence, phones: phones
         )
     }
 

@@ -106,6 +106,12 @@ public final class PhonesModule: NotchModule {
     /// The first session reading since `start` has been taken: builds already done then are not connected.
     @ObservationIgnored var sessionsSeeded = false
     @ObservationIgnored var isRefreshing = false
+    /// What the readings remember of each phone on each server (`PhonesLogic.presence`).
+    @ObservationIgnored var presence: [String: [Int: Presence]] = [:]
+    /// Phone id → when Niche last restarted its app (a Connect or Restart App, pressed or sent).
+    @ObservationIgnored var restartedAt: [String: Date] = [:]
+    /// Port → when its server last took a reload from Niche.
+    @ObservationIgnored var reloadedAt: [Int: Date] = [:]
 
     /// - Parameters:
     ///   - runner: runs devicectl, adb, lsof, git, scutil, npx (`ProcessCommandRunner` in the app).

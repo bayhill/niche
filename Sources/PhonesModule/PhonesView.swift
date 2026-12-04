@@ -182,7 +182,7 @@ private struct StackedPhoneRow: View {
                 if !row.buttons.isEmpty || !row.choices.isEmpty {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
-                            GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                            GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
@@ -308,7 +308,7 @@ private struct PhoneRowView: View {
 
     @ViewBuilder private var buttons: some View {
         ForEach(row.buttons) { button in
-            GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+            GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                 .lineLimit(1)
                 .fixedSize()
                 .layoutPriority(1)
@@ -555,7 +555,7 @@ private struct PagePhoneRow: View {
     private func buttons(_ list: [PhonesCardModel.Button]) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
-                GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                     .lineLimit(1)
                     .fixedSize()
                     .help(button.help ?? "")

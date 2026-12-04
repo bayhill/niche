@@ -33,10 +33,16 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// An Android device adb lists as unauthorized: attached, and asking on its own screen whether to allow this Mac
     /// to debug it. Nothing can be sent to it until that is allowed.
     public var needsApproval: Bool
+    /// The server on `livePort` restarted while the app stayed open: it is attached again, but saved changes no
+    /// longer reach it until it reloads.
+    public var needsReload: Bool
 
-    public init(name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false) {
+    public init(
+        name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false,
+        needsReload: Bool = false
+    ) {
         self.name = name; self.kind = kind; self.id = id; self.link = link; self.livePort = livePort
-        self.needsApproval = needsApproval
+        self.needsApproval = needsApproval; self.needsReload = needsReload
     }
 }
 
@@ -94,6 +100,8 @@ public struct AppProject: Sendable, Equatable {
 public enum PhoneState: Sendable, Equatable {
     /// Its app is connected to this server.
     case live
+    /// Its app is attached to a server that restarted under it: saved changes no longer reach it until it reloads.
+    case stale
     /// Its app is connected to another server.
     case other
     /// A Connect was sent and the app has not shown up yet (up to 30 s).

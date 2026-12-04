@@ -46,8 +46,24 @@ extension PhonesModule {
               reloads[port]?.outcome != .sending else { return }
         reloads[port] = ReloadRecord(at: now(), outcome: .sending)
         let sent = await metro.reload(port: port)
-        reloads[port] = ReloadRecord(at: now(), outcome: sent ? .sent : .failed)
-        if !sent { log?.notice("reload on port \(port, privacy: .public) was not taken") }
+        let at = now()
+        reloads[port] = ReloadRecord(at: at, outcome: sent ? .sent : .failed)
+        guard sent else {
+            log?.notice("reload on port \(port, privacy: .public) was not taken")
+            return
+        }
+        // Every app on it loads its code again, which sets Fast Refresh up anew.
+        reloadedAt[port] = at
+        presence = PhonesLogic.settled(presence, port: port)
+        settleShown { $0.livePort == port }
+    }
+
+    /// Clears `needsReload` at once on the phones shown that `matches` picks, without waiting for a reading.
+    func settleShown(_ matches: (Phone) -> Bool) {
+        guard snapshot.phones.contains(where: { matches($0) && $0.needsReload }) else { return }
+        var next = snapshot
+        for index in next.phones.indices where matches(next.phones[index]) { next.phones[index].needsReload = false }
+        Motion.animate(Motion.morph) { snapshot = next }
     }
 
     /// Keeps one build of a session off the card and the wing: the one on `platform`, or the session's most recent
@@ -89,6 +105,10 @@ extension PhonesModule {
     func beginConnect(_ phone: Phone, to port: Int) -> Bool {
         guard PhonesLogic.serverPortRange.contains(port), !inFlight.contains(phone.id) else { return false }
         inFlight.insert(phone.id)
+        // The app restarts: whatever its server did to it before is over.
+        restartedAt[phone.id] = now()
+        presence = PhonesLogic.settled(presence, phoneID: phone.id)
+        settleShown { $0.id == phone.id }
         let before = (targetsByPort[port] ?? []).map(\.id)
         connects[phone.id] = ConnectRecord(
             phoneID: phone.id, status: .connecting, port: port, at: now(), idsBefore: before, isLaunching: true
@@ -118,6 +138,7 @@ extension PhonesModule {
             let at = now()
             connects[phone.id] = ConnectRecord(phoneID: phone.id, status: .connecting, port: port, at: at, idsBefore: before)
             sentTo[phone.id] = SentRecord(port: port, at: at)
+            restartedAt[phone.id] = at
         case .failed(let error, let detail, let isRelease):
             log?.notice("connect to port \(port, privacy: .public) failed: \(detail ?? error, privacy: .public)")
             connects[phone.id] = ConnectRecord(

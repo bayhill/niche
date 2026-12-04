@@ -253,9 +253,9 @@ extension PhonesLogic {
 
     /// `connectState`: live on this server; else what the last Connect to this server says (a release copy, failed,
     /// or connecting while its launch runs and then until `connectWait` runs out); else live elsewhere; else off. A record for another phone is
-    /// ignored.
+    /// ignored. Live anywhere on a server that restarted under the app is stale, never live.
     nonisolated static func decideState(of phone: Phone, myPort: Int?, connect: ConnectRecord?, now: Date) -> PhoneState {
-        if let live = phone.livePort, live == myPort { return .live }
+        if let live = phone.livePort, live == myPort { return phone.needsReload ? .stale : .live }
         if let connect, connect.phoneID == phone.id, let myPort, connect.port == myPort {
             switch connect.status {
             case .failed:
@@ -265,6 +265,6 @@ extension PhonesLogic {
                 return .failed(reason: connectTimedOut)
             }
         }
-        return phone.livePort == nil ? .off : .other
+        return phone.livePort == nil ? .off : phone.needsReload ? .stale : .other
     }
 }

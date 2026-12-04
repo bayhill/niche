@@ -200,11 +200,19 @@ enum PhonesCopy {
         static func start(_ code: String) -> String {
             "Starts Metro, React Native's dev server, in the project of \(code), so a phone can run its code."
         }
+        /// Stale: the server restarted under the app.
+        static func stale(_ code: String, phone: String, via: String) -> String {
+            "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Reload, or restart the app, to see them again. Connected by \(via)."
+        }
         static func reloadAll(_ code: String) -> String {
             "Reloads the code on every device running \(code), for when saved changes have stopped showing."
         }
     }
 
+    /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
+    static func stale(_ code: String) -> String { "Running \(code) · reload to see changes" }
+    /// A phone row's button that reloads its project on every device.
+    static let reload = "Reload"
     /// The project's button that reloads every device on its dev server.
     static let reloadAll = "Reload on All Devices"
     /// The same button for a moment after the dev server took it.
@@ -566,6 +574,18 @@ struct PhonesReading {
                 restart: port == 0 ? nil : Card.Button(
                     title: "Restart App", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
                 ),
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch To",
+                menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+            )
+        case .stale:
+            // Attached again, but Fast Refresh is gone: Reload (every device on the project) or Restart App (this one).
+            let port = phone.livePort ?? 0
+            let code = branch(port: port)
+            return Card.Row(
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale(code),
+                buttons: [Card.Button(title: PhonesCopy.reload, action: .reload(port: port), prominent: true, help: PhonesCopy.Help.reloadAll(code))],
+                help: PhonesCopy.Help.stale(code, phone: phone.name, via: via),
+                restart: Card.Button(title: "Restart App", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch To",
                 menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
