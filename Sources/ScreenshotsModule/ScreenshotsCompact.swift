@@ -1,7 +1,7 @@
 import NotchCore
 import SwiftUI
 
-/// How a Home box smaller than two cells lays out the screenshots: columns of rows, the newest first, reading down
+/// How a Home box one cell wide or one cell high lays out the screenshots: columns of rows, the newest first, reading down
 /// each column. `nil` for the sizes that get the page.
 nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
     /// Rows side by side: one per column of the box.
@@ -10,9 +10,9 @@ nonisolated struct ScreenshotsCompactFit: Equatable, Sendable {
     let rows: Int
 
     init?(_ size: HomeSize?) {
-        guard let size, size.area <= 2 else { return nil }
         switch HomeFit(size) {
         case .small, .strip, .column:
+            guard let size else { return nil }
             columns = size.columns
             rows = size.rows == 1 ? 1 : 3
         case .large, .page:
@@ -120,7 +120,7 @@ nonisolated enum ScreenshotsTextNote {
         case .reading: "Reading text…"
         case .copied: "Text copied"
         case .noText: "No text found"
-        case .unreadable: "Can't read this screenshot"
+        case .unreadable: "Can't read file"
         }
     }
 }

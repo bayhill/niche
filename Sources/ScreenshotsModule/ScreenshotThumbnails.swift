@@ -21,8 +21,8 @@ public protocol ScreenshotThumbnailing: Sendable {
     func thumbnail(for url: URL, maxPixelSize: Int) async -> ThumbnailResult
 }
 
-/// ImageIO thumbnails, decoded on a background task. Opening the file is the only operation in this module that
-/// reads a screenshot, so it is the one that can raise the macOS folder-access prompt.
+/// ImageIO thumbnails, decoded on a background task. Opening the file, as Copy Text does, can raise the macOS
+/// folder-access prompt.
 public struct ImageIOThumbnails: ScreenshotThumbnailing {
     public init() {}
 

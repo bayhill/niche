@@ -56,7 +56,8 @@ public final class ScreenshotsModule: NotchModule {
     public var screenshots: [Screenshot] { list.items }
     /// The most screenshots listed.
     public var capacity: Int { list.capacity }
-    /// What touching the screenshot folder found on the last click this session; `nil` before one.
+    /// What touching the screenshot folder found as the switch was turned on, or as the panel last opened on an empty
+    /// page; `nil` before either.
     public private(set) var folderAccess: FolderAccess?
     /// True when a converter is available (the Convert module is enabled). Looked up at use time.
     public var canConvert: Bool { context?.services.converter != nil }
@@ -475,7 +476,7 @@ public final class ScreenshotsModule: NotchModule {
     func thumbnail(for shot: Screenshot) -> ThumbnailResult? { thumbnails[ThumbnailKey(shot)] }
 
     /// Reads the file for its picture, off the main actor, once per file and modification date.
-    /// The only place the module opens a screenshot; never before the user asked for screenshots.
+    /// With Copy Text, the only places the module opens a screenshot; never before it is turned on.
     /// - Parameter retrying: read again a file that could not be read before; the old result stays until this one is better.
     func loadThumbnail(for shot: Screenshot, retrying: Bool = false) async {
         guard status == .watching else { return }
