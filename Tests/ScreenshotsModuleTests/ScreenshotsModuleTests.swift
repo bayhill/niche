@@ -51,6 +51,28 @@ actor FakeThumbnails: ScreenshotThumbnailing {
     }
 }
 
+/// Never reads a file: hands back the result the test set, and holds its answer until released when asked to.
+actor FakeText: ScreenshotTextRecognizing {
+    private(set) var requests: [URL] = []
+    private var result: RecognizedText = .text("Invoice 42")
+    private var holds = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    func set(_ result: RecognizedText) { self.result = result }
+    func hold() { holds = true }
+    func release() { holds = false; held.forEach { $0.resume() }; held = [] }
+
+    func text(in url: URL) async -> RecognizedText {
+        requests.append(url)
+        if holds { await withCheckedContinuation { held.append($0) } }
+        return result
+    }
+}
+
+/// What would have gone on the pasteboard as text; the real one is never touched.
+@MainActor
+final class Strings { var written: [String] = [] }
+
 @MainActor
 final class TestClock {
     var now: Date
@@ -67,14 +89,17 @@ struct Rig {
     let thumbnails = FakeThumbnails()
     let clock = TestClock()
     let revealed = Revealed()
+    let text = FakeText()
+    let strings = Strings()
     let module: ScreenshotsModule
 
     init(activityDuration: Duration = .seconds(30)) throws {
         env = try TestEnvironment()
-        let clock = clock, revealed = revealed
+        let clock = clock, revealed = revealed, strings = strings
         module = ScreenshotsModule(
             source: source, thumbnails: thumbnails, now: { clock.now }, reveal: { revealed.urls.append($0) },
-            openPrivacySettings: {}, activityDuration: activityDuration, pruneInterval: .seconds(3600)
+            openPrivacySettings: {}, copy: { _ in }, text: text, copyString: { strings.written.append($0) },
+            activityDuration: activityDuration, pruneInterval: .seconds(3600)
         )
     }
 
@@ -327,6 +352,63 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         rig.module.retry()
         try await eventually { rig.source.accessRequests == 2 && rig.source.isRunning }
         #expect(rig.source.calls == ["access", "start", "stop", "access", "start"])
+    }
+
+    @Test func copyTextPutsTheTextOnThePasteboard() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        let shot = rig.shot("receipt", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+
+        rig.module.copyText(shot)
+        #expect(rig.module.textOutcome(for: shot) == .reading)
+        try await eventually { rig.module.textOutcome(for: shot) == .copied }
+        #expect(rig.module.textOutcome(for: shot) == .copied)
+        #expect(rig.strings.written == ["Invoice 42"])
+        #expect(await rig.text.requests == [shot.url])
+        #expect(rig.module.textOutcome(for: rig.shot("other")) == nil)
+    }
+
+    /// No text, or a file that cannot be read: said on the screenshot, and the pasteboard is left as it was.
+    @Test func copyTextWithNothingToCopyLeavesThePasteboard() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        let shot = rig.shot("blank", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+
+        await rig.text.set(.noText)
+        rig.module.copyText(shot)
+        try await eventually { rig.module.textOutcome(for: shot) == .noText }
+        #expect(rig.module.textOutcome(for: shot) == .noText)
+
+        await rig.text.set(.unreadable)
+        rig.module.copyText(shot)
+        try await eventually { rig.module.textOutcome(for: shot) == .unreadable }
+        #expect(rig.module.textOutcome(for: shot) == .unreadable)
+        #expect(rig.strings.written.isEmpty)
+    }
+
+    /// Chosen twice while reading: read once. Stopped meanwhile: the late result is dropped.
+    @Test func copyTextReadsOnceAndDropsALateResult() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        rig.module.copyText(rig.shot("early"))
+        #expect(await rig.text.requests.isEmpty)  // not started: nothing is read
+
+        await rig.start()
+        let shot = rig.shot("slow", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+        await rig.text.hold()
+        rig.module.copyText(shot)
+        rig.module.copyText(shot)
+        for _ in 0..<1500 where await rig.text.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await rig.text.requests.count == 1)
+
+        rig.module.stop()
+        #expect(rig.module.textOutcome(for: shot) == nil)
+        await rig.text.release()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(rig.strings.written.isEmpty)
+        #expect(rig.module.textOutcome(for: shot) == nil)
     }
 
     @Test func convertAndShelfGoThroughServices() async throws {

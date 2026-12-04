@@ -19,11 +19,12 @@ public struct ScreenshotClip: Sendable, Equatable {
     }
 }
 
-/// Recent screenshots, ready to drag out, copy, convert or shelve.
+/// Recent screenshots, ready to drag out, copy, convert or shelve, or to copy the text in them.
 ///
 /// Off until it is turned on in Settings, the one switch it has: until then it is not started, and no folder and no
-/// file is touched. Once started, the folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file. Nothing is
-/// persisted, and no screenshot is ever moved, renamed, copied or deleted.
+/// file is touched. Once started, the folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file,
+/// and so does Copy Text, on the device and only when chosen. Nothing is persisted, and no screenshot is ever moved,
+/// renamed, copied or deleted.
 @MainActor
 @Observable
 public final class ScreenshotsModule: NotchModule {
@@ -87,6 +88,8 @@ public final class ScreenshotsModule: NotchModule {
     private var context: ModuleContext?
     /// The screenshot just copied, which shows a tick for `copiedDuration`.
     private var copied: String?
+    /// Copy Text on one screenshot: under way, then its outcome for `copiedDuration`.
+    private var textNote: (key: String, outcome: TextOutcome)?
 
     @ObservationIgnored let source: any ScreenshotSource
     @ObservationIgnored private let thumbnailer: any ScreenshotThumbnailing
@@ -94,6 +97,9 @@ public final class ScreenshotsModule: NotchModule {
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
     @ObservationIgnored private let openPrivacyPane: @MainActor () -> Void
     @ObservationIgnored private let writeClip: @MainActor (ScreenshotClip) -> Void
+    @ObservationIgnored private let textRecognizer: any ScreenshotTextRecognizing
+    @ObservationIgnored private let writeString: @MainActor (String) -> Void
+    @ObservationIgnored private var textTask: Task<Void, Never>?
     @ObservationIgnored private let copiedDuration: Duration
     @ObservationIgnored private var copiedTask: Task<Void, Never>?
     @ObservationIgnored private let activityDuration: Duration
@@ -120,7 +126,9 @@ public final class ScreenshotsModule: NotchModule {
     ///   - reveal: selects files in Finder.
     ///   - openPrivacySettings: opens System Settings › Privacy & Security › Files and Folders.
     ///   - copy: puts a screenshot on the pasteboard (the general pasteboard in the app).
-    ///   - copiedDuration: how long a copied screenshot's button shows a tick.
+    ///   - text: reads the text in a screenshot for Copy Text (Vision in the app).
+    ///   - copyString: puts that text on the pasteboard (the general pasteboard in the app).
+    ///   - copiedDuration: how long a copied screenshot's button shows a tick, and Copy Text its outcome.
     ///   - activityDuration: how long a new screenshot stays beside the notch.
     ///   - pruneInterval: how often screenshots that aged out of the window are dropped while running.
     ///   - newWindow: a file first reported later than this after it was taken (moved or copied in) is listed, not announced.
@@ -132,6 +140,8 @@ public final class ScreenshotsModule: NotchModule {
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
         openPrivacySettings: @escaping @MainActor () -> Void = ScreenshotsModule.openFilesAndFoldersSettings,
         copy: @escaping @MainActor (ScreenshotClip) -> Void = ScreenshotsModule.writeToPasteboard,
+        text: any ScreenshotTextRecognizing = VisionTextRecognizer(),
+        copyString: @escaping @MainActor (String) -> Void = ScreenshotsModule.writeToPasteboard,
         copiedDuration: Duration = .milliseconds(1500),
         activityDuration: Duration = .seconds(6),
         pruneInterval: Duration = .seconds(60),
@@ -144,6 +154,8 @@ public final class ScreenshotsModule: NotchModule {
         self.revealInFinder = reveal
         self.openPrivacyPane = openPrivacySettings
         self.writeClip = copy
+        self.textRecognizer = text
+        self.writeString = copyString
         self.copiedDuration = copiedDuration
         self.activityDuration = activityDuration
         self.pruneInterval = pruneInterval
@@ -160,6 +172,8 @@ public final class ScreenshotsModule: NotchModule {
         revealInFinder = { _ in }
         openPrivacyPane = {}
         writeClip = { _ in }
+        textRecognizer = NoTextRecognizer()
+        writeString = { _ in }
         copiedDuration = .milliseconds(1500)
         activityDuration = .seconds(6)
         pruneInterval = .seconds(3600)
@@ -175,7 +189,7 @@ public final class ScreenshotsModule: NotchModule {
         status = .watching
     }
 
-    /// The module the app runs: the screenshot folder and ImageIO. Dormant until the user asks for screenshots.
+    /// The module the app runs: the screenshot folder, ImageIO and Vision. Dormant until turned on in Settings.
     public static func live() -> ScreenshotsModule { ScreenshotsModule() }
 
     /// Invented screenshots with generated pictures, already showing. Touches no files and no folder.
@@ -242,6 +256,58 @@ public final class ScreenshotsModule: NotchModule {
     /// Whether `shot` was copied a moment ago. Observed.
     public func isCopied(_ shot: Screenshot) -> Bool { copied == shot.dedupeKey }
 
+    /// How Copy Text on a screenshot is going.
+    public enum TextOutcome: Sendable, Equatable {
+        case reading
+        /// The text is on the pasteboard.
+        case copied
+        /// The picture holds no text; the pasteboard is left as it was.
+        case noText
+        /// The file could not be read.
+        case unreadable
+    }
+
+    /// Reads the text in `shot` on the device, off the main actor, and puts it on the pasteboard as plain text.
+    /// Only on the user's choice. Choosing it again while it reads changes nothing; choosing another screenshot
+    /// drops the first. A result that arrives after the module stopped is dropped. The text is never logged.
+    public func copyText(_ shot: Screenshot) {
+        guard status == .watching else { return }
+        let key = shot.dedupeKey
+        if let textNote, textNote.key == key, textNote.outcome == .reading { return }
+        textTask?.cancel()
+        textNote = (key, .reading)
+        let recognizer = textRecognizer, url = shot.url, duration = copiedDuration
+        textTask = Task { [weak self] in
+            let result = await recognizer.text(in: url)
+            guard !Task.isCancelled, let self, self.status == .watching else { return }
+            let outcome: TextOutcome
+            switch result {
+            case .text(let text):
+                self.writeString(text)
+                outcome = .copied
+            case .noText: outcome = .noText
+            case .unreadable: outcome = .unreadable
+            }
+            self.log?.info("copy text: \(String(describing: outcome), privacy: .public)")
+            Motion.animate(Motion.quick) { self.textNote = (key, outcome) }
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            Motion.animate(Motion.quick) { self.textNote = nil }
+        }
+    }
+
+    /// Copy Text's progress or outcome on `shot`, while it shows. Observed.
+    public func textOutcome(for shot: Screenshot) -> TextOutcome? {
+        textNote.flatMap { $0.key == shot.dedupeKey ? $0.outcome : nil }
+    }
+
+    /// Copy Text's copy: the general pasteboard gets the text alone.
+    public static func writeToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
     /// The app's copy: the general pasteboard gets one item holding the file's URL and, when the file can be read,
     /// its bytes under its image type.
     public static func writeToPasteboard(_ clip: ScreenshotClip) {
@@ -301,6 +367,8 @@ public final class ScreenshotsModule: NotchModule {
     private func stopWatching() {
         accessTask?.cancel(); accessTask = nil
         announceTask?.cancel(); announceTask = nil
+        textTask?.cancel(); textTask = nil
+        textNote = nil
         source.stop()
         guard !isFixture else { announcement = nil; return }
         Motion.animate(Motion.morph) {
