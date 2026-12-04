@@ -52,7 +52,7 @@ struct PhonesPageTests {
         // Each session's build, the failed one first, with its reason and its buttons.
         #expect(page.builds.map(\.id) == ["s2/Android", "s1/iOS"])
         #expect(page.builds[0].line.state == .failed && page.builds[0].row?.detail == PhonesCopy.buildError(.phoneFull))
-        #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to fix it"])
+        #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to Fix It"])
         #expect(page.builds[0].row?.id == "build-s2-Android")
         #expect(page.builds[1].line.text == "iOS · Compiling · 0:42 of 2:30")
         // Each server under the name its phones' rows use, with who is live on it, its branch when that says more,

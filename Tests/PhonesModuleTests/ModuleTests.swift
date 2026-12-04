@@ -322,7 +322,7 @@ struct PhonesModuleTests {
         #expect(record.detail == "ERROR: The device is locked.")
         let row = try #require(rig.module.card.rows.first)
         #expect(row.detail == "The phone is locked. Unlock it, then try again.")
-        #expect(row.buttons.map(\.title) == ["Try again"])
+        #expect(row.buttons.map(\.title) == ["Try Again"])
     }
 
     @Test func connectingAnAndroidPhoneReversesThePortsAndRestartsTheApp() async throws {
@@ -356,7 +356,7 @@ struct PhonesModuleTests {
         #expect(rig.module.connects["RF8T1"]?.isRelease == true)
         let row = try #require(rig.module.card.rows.first { $0.id == "RF8T1" })
         let button = try #require(row.buttons.first)
-        #expect(button.title == "Put the debug build back" && button.action == .debugBack(phoneID: "RF8T1", port: 8082))
+        #expect(button.title == "Put the Debug Build Back" && button.action == .debugBack(phoneID: "RF8T1", port: 8082))
 
         rig.module.perform(button.action)
         #expect(rig.module.connects["RF8T1"] == nil)

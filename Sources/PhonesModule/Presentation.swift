@@ -145,8 +145,8 @@ enum PhonesCopy {
             "Code: a project with its dev server (Metro) running, named after its Claude Code window.",
             "Run opens the app on a device with that code. A green dot: changes show as they are saved.",
         ]
-        static let open = "How it works"
-        static let close = "Back to builds and dev servers"
+        static let open = "How It Works"
+        static let close = "Back to Builds and Dev Servers"
     }
 
     /// What the pointer says over each part, for what a short line leaves out.
@@ -176,7 +176,7 @@ enum PhonesCopy {
         static let noServer = "A phone runs code from a React Native project's dev server (Metro). Start one in the project, and it shows here to run."
         static let unreachable = "The Mac knows this device but can't reach it. Unlock it, then plug it in or join the Mac's Wi‑Fi. An iPhone or iPad may ask to trust this Mac."
         static let approval = "Android asks once for each Mac whether to allow USB debugging. With no prompt on its screen, unplug it and plug it in again."
-        static let releaseCopy = "A release build has live changes switched off. A debug build, installed from the project, shows them."
+        static let releaseCopy = "A release build has live changes turned off. A debug build, installed from the project, shows them."
         static func ready(_ servers: [String]) -> String {
             "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
         }
@@ -310,14 +310,14 @@ struct PhonesCardModel: Sendable, Equatable {
         var isStacked = false
         /// More than the row shows: a tool's own error line, for the pointer and VoiceOver.
         var help: String?
-        /// Restarts the app on the phone, on the server it is live on: "Restart app" on the page, an icon with its
+        /// Restarts the app on the phone, on the server it is live on: "Restart App" on the page, an icon with its
         /// `help` as the label on a card. A dropped Fast Refresh connection never comes back by itself, and the
         /// server cannot tell.
         var restart: Button?
         /// How the Mac reaches the phone ("cable", "Wi‑Fi"), beside its name on the page; `nil` for one out of reach.
         var link: String?
         /// The other projects the phone can run (each choice's title), as one menu however many there are: under
-        /// "Switch to" for a live phone, under "Run" for a phone on none with two or more to choose from.
+        /// "Switch To" for a live phone, under "Run" for a phone on none with two or more to choose from.
         var choices: [Button] = []
         /// The menu's title while there are `choices`.
         var menuTitle: String?
@@ -454,7 +454,7 @@ struct PhonesReading {
                 detail: cantReach
                     ? PhonesCopy.cantReach(b.target ?? "")
                     : PhonesCopy.naming(PhonesCopy.buildError(b.errorKind), for: target?.kind),
-                buttons: [Card.Button(title: "Ask Claude to fix it", action: .askFix(sessionID: s.sessionID, platform: b.platform), prominent: true)],
+                buttons: [Card.Button(title: "Ask Claude to Fix It", action: .askFix(sessionID: s.sessionID, platform: b.platform), prominent: true)],
                 dismiss: .dismissBuild(sessionID: s.sessionID, platform: b.platform), isStacked: true, help: b.error
             ))
         case .done:
@@ -513,9 +513,9 @@ struct PhonesReading {
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : Card.Button(
-                    title: "Restart app", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
+                    title: "Restart App", action: .show(phoneID: phone.id, port: port), help: PhonesCopy.Help.restart(on: phone.name)
                 ),
-                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch to",
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : "Switch To",
                 menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
         case .connecting:
@@ -527,13 +527,13 @@ struct PhonesReading {
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
                 detail: PhonesCopy.naming(reason, for: phone.kind),
-                buttons: record.map { [Card.Button(title: "Try again", action: .tryAgain(phoneID: phone.id, port: $0.port))] } ?? [],
+                buttons: record.map { [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: $0.port))] } ?? [],
                 link: via
             )
         case .releaseCopy:
             // Only a session's plugin can put the debug build back: without one, the row says so and offers nothing.
             let back = record.flatMap { r in
-                hasSession(port: r.port) ? [Card.Button(title: "Put the debug build back", action: .debugBack(phoneID: phone.id, port: r.port))] : nil
+                hasSession(port: r.port) ? [Card.Button(title: "Put the Debug Build Back", action: .debugBack(phoneID: phone.id, port: r.port))] : nil
             }
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseCopy,
@@ -567,7 +567,7 @@ struct PhonesReading {
     func startLine(_ s: SessionFile) -> PhonesCardModel.ServerLine {
         typealias Card = PhonesCardModel
         let name = windowNames[s.sessionID].flatMap { $0.isEmpty ? nil : $0 } ?? rules.shortBranch(s.branch)
-        let tryAgain = Card.Button(title: "Try again", action: .startServer(sessionID: s.sessionID))
+        let tryAgain = Card.Button(title: "Try Again", action: .startServer(sessionID: s.sessionID))
         if let start = starts[s.sessionID], let error = start.error {
             return Card.ServerLine(text: "The dev server for \(name) didn't start · \(error)", tone: .problem, button: tryAgain)
         } else if let start = starts[s.sessionID], start.isListening || now.timeIntervalSince(start.at) < PhonesTimers.start {
@@ -582,7 +582,7 @@ struct PhonesReading {
         }
         return Card.ServerLine(
             text: "No dev server for \(name)", tone: .other,
-            button: Card.Button(title: "Start one", action: .startServer(sessionID: s.sessionID), help: PhonesCopy.Help.start(name))
+            button: Card.Button(title: "Start One", action: .startServer(sessionID: s.sessionID), help: PhonesCopy.Help.start(name))
         )
     }
 }

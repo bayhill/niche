@@ -306,9 +306,9 @@ public enum BuildErrorKind: String, Codable, Sendable, CaseIterable {
 /// all prompt text from its own state: a request never carries any.
 public struct BuildWatchRequest: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
-        /// "Ask Claude to fix it": the session's failed build (`platform`'s).
+        /// "Ask Claude to Fix It": the session's failed build (`platform`'s).
         case askFix = "ask-fix"
-        /// "Put the debug build back": the phone has a release copy.
+        /// "Put the Debug Build Back": the phone has a release copy.
         case debugBack = "debug-back"
         /// Dismiss the session's finished or failed build (`platform`'s).
         case dismissBuild = "dismiss-build"

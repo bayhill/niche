@@ -68,12 +68,12 @@ struct PhonesCardTests {
         #expect(card.build?.state == .failed && card.build?.text == "iOS build failed after 2:11")
         #expect(card.rows.count == PhonesCardModel.maxRows)
         #expect(card.rows.map(\.id) == ["U1", "P1", "build"])
-        #expect(card.rows[1].buttons.map(\.title) == ["Try again"])
+        #expect(card.rows[1].buttons.map(\.title) == ["Try Again"])
         let build = try #require(card.rows.last)
         // The reason has a line of its own under the title and the buttons; the tool's own line is the help text.
         #expect(build.title == "iOS build for Test iPhone with a rather long name for its owner" && build.detail == PhonesCopy.naming(PhonesCopy.buildError(.signing), for: .iPhone) && build.isStacked)
         #expect(build.help?.hasPrefix("error: No profiles for 'harbourApp'") == true)
-        #expect(build.buttons.map(\.title) == ["Ask Claude to fix it"] && build.dismiss == .dismissBuild(sessionID: "s1", platform: .iOS))
+        #expect(build.buttons.map(\.title) == ["Ask Claude to Fix It"] && build.dismiss == .dismissBuild(sessionID: "s1", platform: .iOS))
         // No room for the servers line under three rows.
         #expect(card.servers == nil)
         // The longest reason, with the longest phone name.
@@ -88,14 +88,14 @@ struct PhonesCardTests {
             now: now, rules: .standard
         )
         #expect(dismissed.build == nil)
-        #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the debug build back"])
+        #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
     }
 
     @Test func aSessionWithNoServerOffersToStartOne() throws {
         let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
         let snapshot = Snapshot(sessions: sessions, checkedAt: now)
         let card = PhonesCardModel(snapshot: snapshot, connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(card.servers?.text == "No dev server for HB-1205" && card.servers?.button?.title == "Start one")
+        #expect(card.servers?.text == "No dev server for HB-1205" && card.servers?.button?.title == "Start One")
 
         let start = StartRecord(port: 8083, at: now.addingTimeInterval(-12), log: "/Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
         let starting = PhonesCardModel(snapshot: snapshot, connects: [:], starts: ["s1": start], dismissed: [], now: now, rules: .standard)
@@ -106,7 +106,7 @@ struct PhonesCardTests {
         // The path would be cut on the card: the line points at the log, the help text names it.
         #expect(late.servers?.text == "The dev server for HB-1205 didn't start · see its log")
         #expect(late.servers?.help == "Its output: /Users/sample/Library/Application Support/Niche/build-watch/servers/8083.log")
-        #expect(late.servers?.button?.title == "Try again")
+        #expect(late.servers?.button?.title == "Try Again")
     }
 
     @Test func aSessionInTheFolderOfAServerIsServedByIt() {
@@ -124,7 +124,7 @@ struct PhonesCardTests {
         let beside = SessionFile(sessionID: "s4", cwd: "/w/ab", branch: "HB-4-x", isAppFolder: true, updatedAt: ms(now))
         let other = PhonesCardModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
                                     connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(other.servers?.text == "No dev server for HB-4" && other.servers?.button?.title == "Start one")
+        #expect(other.servers?.text == "No dev server for HB-4" && other.servers?.button?.title == "Start One")
         #expect(PhonesLogic.servingPort(for: sessions[2], servers: [server]) == 8081)
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }

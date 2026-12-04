@@ -73,7 +73,7 @@ struct PollingTests {
         await rig.module.startServer(for: rig.module.snapshot.sessions[0])
         #expect(tools.lines("sh").isEmpty)
         let line = try #require(rig.module.card.servers)
-        #expect(line.text.contains("didn't start") && line.button?.title == "Try again")
+        #expect(line.text.contains("didn't start") && line.button?.title == "Try Again")
     }
 
     // MARK: C2c: Start one
@@ -125,7 +125,7 @@ struct PollingTests {
         let line = try #require(rig.module.card.servers)
         #expect(line.text.contains("didn't start") && line.text.contains("folder"))
         #expect(!line.text.contains(".log") && !line.text.contains("/"))
-        #expect(line.button?.title == "Try again")
+        #expect(line.button?.title == "Try Again")
     }
 
     // MARK: C3: a relaunch does not reconnect

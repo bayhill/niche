@@ -87,7 +87,7 @@ struct PhonesColumnContent: View {
     /// Two stacked phones fill the column; more are on the tab.
     static let maxRows = 2
 
-    /// The first rows, except that a failed build's row (with Ask Claude to fix it) takes the last place.
+    /// The first rows, except that a failed build's row (with Ask Claude to Fix It) takes the last place.
     static func rows(_ card: PhonesCardModel) -> [PhonesCardModel.Row] {
         let phones = card.rows.filter { !$0.isStacked }
         guard let build = card.rows.first(where: \.isStacked) else { return Array(phones.prefix(maxRows)) }
@@ -601,7 +601,7 @@ struct PhonesPanel: View {
     }
 }
 
-/// The other projects a phone can run, as a menu: "Switch to" for a phone live on one, "Run" for a phone on none
+/// The other projects a phone can run, as a menu: "Switch To" for a phone live on one, "Run" for a phone on none
 /// with two or more to choose from. Nothing for a row with no choices.
 private struct RunMenu: View {
     let row: PhonesCardModel.Row
