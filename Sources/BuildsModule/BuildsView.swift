@@ -277,7 +277,7 @@ struct BuildsSettings: View {
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
-                        .help("Remove \(repository.slug)")
+                        .accessibilityLabel("Remove \(repository.slug)")
                     } label: {
                         Text(repository.isGitHubDotCom ? repository.slug : repository.repoArgument)
                         Text((repository.folderPath as NSString).abbreviatingWithTildeInPath)

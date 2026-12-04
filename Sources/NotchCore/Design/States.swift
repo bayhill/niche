@@ -8,7 +8,7 @@ public struct StateAction {
     public let perform: () -> Void
 
     /// - Parameters:
-    ///   - symbol: what the button shows in a one-cell widget, where it is an icon whose tooltip is `title`.
+    ///   - symbol: what the button shows in a one-cell widget, where it is an icon labelled `title` for VoiceOver.
     ///   - prominence: `.accent` takes the accent on the feature's own tab only; on Home every prompt is standard
     ///     glass, so a Home of empty widgets never has more than one accent button.
     public init(
@@ -36,7 +36,7 @@ public struct StatePrompt: View {
         /// The title, then the button beside it, on one line: in a box one row high and two or more columns wide,
         /// where both fit. Asked for, a line under other content, taking only its own height.
         case line
-        /// The title on up to two lines, then the button as an icon of glass whose tooltip is its title: in one cell,
+        /// The title on up to two lines, then the button as an icon of glass: in one cell,
         /// where a title beside a button such as "Open System Settings" would get a third of the width.
         case compact
 
@@ -172,52 +172,3 @@ public struct Swatch: View {
     }
 }
 
-public extension View {
-    /// A small label that names an icon button under it while the pointer rests on it, as a toolbar's labels do. For
-    /// the band, whose icons carry no text; elsewhere `.help` is enough.
-    /// - Parameter anchor: which edge of the label lines up with the button's: `.trailing` for a button at the
-    ///   panel's trailing edge, so its label stays inside the panel.
-    func hoverLabel(_ text: String, anchor: HorizontalAlignment = .center) -> some View {
-        modifier(HoverLabel(text: text, anchor: anchor))
-    }
-}
-
-private struct HoverLabel: ViewModifier {
-    let text: String
-    let anchor: HorizontalAlignment
-    @State private var hovering = false
-    @State private var shown = false
-
-    /// How long the pointer rests before the label appears, so sweeping across the band does not flash every name.
-    static let delay: Duration = .milliseconds(450)
-
-    func body(content: Content) -> some View {
-        content
-            .onHover { hovering = $0 }
-            .overlay(alignment: Alignment(horizontal: anchor, vertical: .bottom)) {
-                if shown {
-                    Text(text)
-                        .font(NotchTextStyle.caption.font)
-                        .foregroundStyle(Tokens.Colors.textPrimary)
-                        .lineLimit(1)
-                        .fixedSize()
-                        .padding(.horizontal, Tokens.Spacing.s)
-                        .padding(.vertical, 3)
-                        .background(Tokens.Colors.notchBlack.opacity(0.85), in: .capsule)
-                        .overlay { Capsule().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
-                        .alignmentGuide(.bottom) { $0[.top] - Tokens.Spacing.xs }
-                        .transition(.opacity)
-                        .allowsHitTesting(false)
-                        .accessibilityHidden(true)
-                }
-            }
-            .zIndex(shown ? 1 : 0)
-            .task(id: hovering) {
-                if hovering {
-                    try? await Task.sleep(for: Self.delay)
-                    guard !Task.isCancelled else { return }
-                }
-                Motion.animate(Motion.quick) { shown = hovering }
-            }
-    }
-}

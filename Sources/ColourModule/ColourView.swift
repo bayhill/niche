@@ -318,7 +318,6 @@ private struct VerdictGrid: View {
         return Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle")
             .font(NotchTextStyle.caption.font)
             .foregroundStyle(passes ? TintRole.success.color : TintRole.secondary.color)
-            .help("\(level.rawValue), \(size.rawValue) text: \(passes ? "passes" : "fails")")
             .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
     }
 }

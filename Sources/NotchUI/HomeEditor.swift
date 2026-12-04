@@ -404,7 +404,6 @@ private struct EditableBox: View {
                 if card.module.homeSizes.count > 1 {
                     ResizeGrip(active: lift == .resize)
                         .gesture(resize)
-                        .help("Drag to resize")
                         // A drawn arc, not a control: made one element so the label lands on it.
                         .accessibilityElement()
                         .accessibilityLabel("Resize \(card.module.title)")

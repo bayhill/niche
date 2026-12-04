@@ -116,7 +116,7 @@ public struct GlassMenuButton: View {
 }
 
 /// An icon button: a circle of the system's Liquid Glass (`.glass`), or `plain`, borderless with a hover fill, for
-/// dense rows and headers. Its label is the accessibility label and the tooltip.
+/// dense rows and headers. Its label is the accessibility label. It has no tooltip, which would cover the icons beside it.
 public struct GlassIconButton: View {
     public enum Kind: Sendable { case glass, plain }
     private let symbol: String
@@ -127,7 +127,7 @@ public struct GlassIconButton: View {
     private let action: () -> Void
 
     /// - Parameters:
-    ///   - label: accessibility label and tooltip: the action, in title case ("Remove from Shelf").
+    ///   - label: accessibility label: the action, in title case ("Remove from Shelf").
     ///   - size: the button's diameter.
     public init(
         _ symbol: String, label: String, kind: Kind = .glass, size: CGFloat = 28, tint: TintRole = .primary,
@@ -152,7 +152,6 @@ public struct GlassIconButton: View {
                     .buttonStyle(PlainIconButtonStyle(size: size, tint: tint))
             }
         }
-        .help(label)
     }
 }
 
@@ -164,23 +163,21 @@ public struct GlassIconMenuButton<Items: View>: View {
     private let kind: GlassIconButton.Kind
     private let size: CGFloat
     private let tint: TintRole
-    private let tooltip: Bool
     private let items: Items
 
     /// - Parameters:
-    ///   - label: accessibility label and tooltip: what the menu does, in title case ("Filter or Clear History").
-    ///   - tooltip: `false` where the button is named another way, as the band's icons are by `hoverLabel`.
+    ///   - label: accessibility label: what the menu does, in title case ("Filter or Clear History").
     ///   - items: the menu's buttons, sections and pickers.
     public init(
         _ symbol: String, label: String, kind: GlassIconButton.Kind = .glass, size: CGFloat = 28, tint: TintRole = .primary,
-        tooltip: Bool = true, @ViewBuilder items: () -> Items
+        @ViewBuilder items: () -> Items
     ) {
         self.symbol = symbol; self.label = label; self.kind = kind; self.size = size; self.tint = tint
-        self.tooltip = tooltip; self.items = items()
+        self.items = items()
     }
 
     public var body: some View {
-        let menu = Group {
+        Group {
             switch kind {
             case .glass:
                 Menu { items } label: { GlassIconFace(symbol: symbol, label: label, size: size, tint: tint) }
@@ -199,7 +196,6 @@ public struct GlassIconMenuButton<Items: View>: View {
         }
         .fixedSize()
         .accessibilityLabel(label)
-        if tooltip { menu.help(label) } else { menu }
     }
 }
 

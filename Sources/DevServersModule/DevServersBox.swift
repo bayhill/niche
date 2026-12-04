@@ -134,7 +134,6 @@ struct DevServersBoxContent: View {
                     Image(systemName: "exclamationmark.triangle")
                         .font(NotchTextStyle.caption.font)
                         .foregroundStyle(TintRole.warning.color)
-                        .help(DevServersMessage.staleText)
                         .accessibilityLabel(DevServersMessage.staleText)
                 }
             }

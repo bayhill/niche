@@ -540,7 +540,7 @@ private struct BandView: View {
                     .motionAppear(pages.count + 1)
                 }
                 BandButton(
-                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection, labelAnchor: .trailing
+                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection
                 ) {
                     model.onOpenSettings()
                 }
@@ -568,7 +568,7 @@ private struct AddWidgetMenu: View {
     let model: NotchViewModel
 
     var body: some View {
-        GlassIconMenuButton("plus", label: Self.title, size: BandLayout.iconSize, tooltip: false) {
+        GlassIconMenuButton("plus", label: Self.title, size: BandLayout.iconSize) {
             let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
             let choices = PanelContent.addChoices(model.modules, to: current)
             if choices.isEmpty {
@@ -590,8 +590,6 @@ private struct AddWidgetMenu: View {
                 }
             }
         }
-        // The band names its icons with a label under them, not a tooltip (`hoverLabel`).
-        .hoverLabel(Self.title)
     }
 
     static let title = "Add Widget"
@@ -602,8 +600,6 @@ private struct BandButton: View {
     let label: String
     let selected: Bool
     let selection: Namespace.ID
-    /// Where the hover label lines up: the last button on the trailing side keeps its label inside the panel.
-    var labelAnchor: HorizontalAlignment = .center
     let action: () -> Void
 
     var body: some View {
@@ -616,7 +612,6 @@ private struct BandButton: View {
                         .matchedGeometryEffect(id: "band.selection", in: selection)
                 }
             }
-            .hoverLabel(label, anchor: labelAnchor)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
