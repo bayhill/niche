@@ -205,7 +205,7 @@ private struct BuildBoxRow: View {
             HStack(alignment: details.isBelow ? .top : .center, spacing: Tokens.Spacing.s) {
                 StatusMark(content: row.content)
                     .frame(width: 18, height: 18)
-                    .modifier(HeroIf(active: isHero))
+                    .notchHero(.builds, if: isHero)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.repository.name).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     state

@@ -172,7 +172,7 @@ struct ScreenshotTile: View {
                 RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous)
                     .strokeBorder(Tokens.Colors.hairline, lineWidth: 1)
             }
-            .hero(isHero)
+            .notchHero(.screenshots, if: isHero)
     }
 
     private func accessibilityText(_ result: ThumbnailResult?) -> String {
@@ -180,12 +180,6 @@ struct ScreenshotTile: View {
         if let size = shot.pixelSize { parts.append(size.text.replacingOccurrences(of: "\u{00D7}", with: "by")) }
         if result == .unreadable { parts.append("no access to its folder") }
         return parts.joined(separator: ", ")
-    }
-}
-
-private extension View {
-    @ViewBuilder func hero(_ on: Bool) -> some View {
-        if on { notchHero(.screenshots) } else { self }
     }
 }
 

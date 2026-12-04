@@ -85,10 +85,10 @@ private struct SessionRow: View {
         .accessibilityHint(session.pid == nil ? "" : "Brings the window running this session to the front")
     }
 
-    @ViewBuilder private var dot: some View {
-        let status = StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
+    private var dot: some View {
+        StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
-        if isHero && session.state.needsUser { status.notchHero(.claudeAgents) } else { status }
+            .notchHero(.claudeAgents, if: isHero && session.state.needsUser)
     }
 }
 

@@ -44,7 +44,7 @@ struct PhonesCardContent: View {
                         EmptyState(symbol: "iphone.gen3", title: empty, compact: true).frame(height: 30)
                     }
                 }
-                .hero(card.build == nil)
+                .notchHero(.phones, if: card.build == nil)
                 .transition(.opacity)
             }
             ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
@@ -113,7 +113,7 @@ struct PhonesColumnContent: View {
                         EmptyState(symbol: "iphone.gen3", title: empty)
                     }
                 }
-                .hero(card.build == nil)
+                .notchHero(.phones, if: card.build == nil)
                 .transition(.opacity)
             }
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -143,7 +143,7 @@ struct PhonesStripContent: View {
             }
             if let empty = card.emptyTitle {
                 // One row of Home: the prompt draws its title alone, beside its button if it had one.
-                StatePrompt(symbol: "iphone.gen3", title: empty).hero(card.build == nil).transition(.opacity)
+                StatePrompt(symbol: "iphone.gen3", title: empty).notchHero(.phones, if: card.build == nil).transition(.opacity)
             }
             let rows = card.rows.filter { !$0.isStacked }.prefix(card.build == nil ? 2 : 1)
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
@@ -171,7 +171,7 @@ private struct StackedPhoneRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: Tokens.Spacing.s) {
-                PhoneMark(mark: row.mark).frame(width: 14).hero(isHero)
+                PhoneMark(mark: row.mark).frame(width: 14).notchHero(.phones, if: isHero)
                 Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                 Spacer(minLength: Tokens.Spacing.xs)
                 if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
@@ -216,13 +216,6 @@ private struct PhoneMark: View {
     }
 }
 
-private extension View {
-    /// `.notchHero(.phones)` on the one element the wing's glyph flies into, and nothing on the others.
-    @ViewBuilder func hero(_ isHero: Bool) -> some View {
-        if isHero { notchHero(.phones) } else { self }
-    }
-}
-
 extension PhonesCardModel.Tone {
     var tint: TintRole {
         switch self {
@@ -244,7 +237,7 @@ private struct BuildStatus: View {
 
     var body: some View {
         HStack(spacing: markWidth == nil ? Tokens.Spacing.xs : Tokens.Spacing.s) {
-            glyph.frame(width: markWidth).hero(isHero)
+            glyph.frame(width: markWidth).notchHero(.phones, if: isHero)
             Text(line.text).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                 .contentTransition(.numericText())
             if line.canDismiss {
@@ -286,7 +279,7 @@ private struct PhoneRowView: View {
             if row.isStacked {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: Tokens.Spacing.s) {
-                        mark.frame(width: 14).hero(isHero)
+                        mark.frame(width: 14).notchHero(.phones, if: isHero)
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
                         buttons
@@ -298,7 +291,7 @@ private struct PhoneRowView: View {
                 }
             } else {
                 HStack(spacing: Tokens.Spacing.s) {
-                    mark.frame(width: 14).hero(isHero)
+                    mark.frame(width: 14).notchHero(.phones, if: isHero)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
@@ -453,7 +446,7 @@ struct PhonesPageContent: View {
         if let empty = page.emptyTitle {
             StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
                 .frame(maxWidth: .infinity, minHeight: PhonesPageContent.emptyHeight)
-                .hero(!heroIsBuild)
+                .notchHero(.phones, if: !heroIsBuild)
                 .transition(.opacity)
         }
         ForEach(Array(page.phones.enumerated()), id: \.element.id) { index, row in
@@ -506,7 +499,7 @@ private struct PagePhoneRow: View {
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-            mark.frame(width: 14).hero(isHero)
+            mark.frame(width: 14).notchHero(.phones, if: isHero)
             VStack(alignment: .leading, spacing: 1) {
                 HStack(spacing: Tokens.Spacing.xs) {
                     Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)

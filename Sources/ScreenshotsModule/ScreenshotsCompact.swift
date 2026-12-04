@@ -251,17 +251,11 @@ private struct ScreenshotsCompactRow: View {
         if let image = result?.image {
             Image(decorative: image.cgImage, scale: 2).resizable().aspectRatio(contentMode: .fill)
                 .frame(width: 26, height: 26).clipped()
-                .hero(isHero)
+                .notchHero(.screenshots, if: isHero)
         } else {
             Image(systemName: result == .unreadable ? "lock" : "photo")
                 .font(NotchTextStyle.body.font).foregroundStyle(Tokens.Colors.textTertiary)
-                .hero(isHero)
+                .notchHero(.screenshots, if: isHero)
         }
-    }
-}
-
-private extension View {
-    @ViewBuilder func hero(_ on: Bool) -> some View {
-        if on { notchHero(.screenshots) } else { self }
     }
 }

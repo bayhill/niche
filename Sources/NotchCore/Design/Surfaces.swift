@@ -115,9 +115,10 @@ public extension EnvironmentValues {
 
 private struct NotchHero: ViewModifier {
     let module: ModuleID
+    var active = true
     @Environment(\.notchNamespace) private var namespace
     func body(content: Content) -> some View {
-        if let namespace {
+        if active, let namespace {
             content.matchedGeometryEffect(id: "hero.\(module.rawValue)", in: namespace)
         } else {
             content
@@ -129,4 +130,8 @@ public extension View {
     /// Marks the one element in a module's panel view (album art, progress ring, status badge) that its live-activity
     /// glyph should fly into when the notch expands. NotchUI applies the same id to the wing's leading glyph.
     func notchHero(_ module: ModuleID) -> some View { modifier(NotchHero(module: module)) }
+
+    /// `notchHero(_:)` on one of several like elements: the newest row's mark, the first tile's picture. Only the one
+    /// whose `active` is true takes the id, so two never share it.
+    func notchHero(_ module: ModuleID, if active: Bool) -> some View { modifier(NotchHero(module: module, active: active)) }
 }

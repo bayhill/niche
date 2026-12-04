@@ -99,7 +99,7 @@ struct BuildRowView: View {
             HStack(spacing: Tokens.Spacing.m) {
                 StatusMark(content: row.content)
                     .frame(width: 18, height: 18)
-                    .modifier(HeroIf(active: isHero))
+                    .notchHero(.builds, if: isHero)
                 name
                     .frame(maxWidth: .infinity, alignment: .leading)
                 details
@@ -257,14 +257,6 @@ struct BranchLabel: View {
                 .foregroundStyle(Tokens.Colors.textTertiary)
             Text(branch).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
         }
-    }
-}
-
-/// `.notchHero(.builds)` on one status mark only.
-struct HeroIf: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        if active { content.notchHero(.builds) } else { content }
     }
 }
 

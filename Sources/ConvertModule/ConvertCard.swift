@@ -180,15 +180,15 @@ private struct FileRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    @ViewBuilder private func ring(_ progress: Double?) -> some View {
-        let ring = Group {
+    private func ring(_ progress: Double?) -> some View {
+        Group {
             if let progress {
                 ProgressRing(progress: progress, size: 16, lineWidth: 2)
             } else {
                 SpinnerRing(size: 16)
             }
         }
-        if isHero { ring.notchHero(.convert) } else { ring }
+        .notchHero(.convert, if: isHero)
     }
 
     private var help: String {
