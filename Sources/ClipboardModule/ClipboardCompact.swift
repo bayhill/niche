@@ -1,22 +1,42 @@
 import NotchCore
 import SwiftUI
 
-/// How a Home box smaller than two cells lays out the history: columns of rows, the newest clip first, reading down
-/// each column. `nil` for the sizes that get the page.
+/// How a Home box one cell wide or one cell high lays out the history: columns of rows, the newest clip first,
+/// reading down each column. `nil` for the sizes that get the page (`HomeFit.large` and the tab).
 nonisolated struct ClipboardCompactFit: Equatable, Sendable {
+    /// A `ResultRow`'s height.
+    static let rowHeight: CGFloat = 30
+    /// A `SectionHeader`'s height.
+    static let headerHeight: CGFloat = 16
+
     /// Rows side by side: one per column of the box.
     let columns: Int
-    /// Rows stacked in each column: one in a single row of Home, three in two.
+    /// Rows stacked in each column: one in a single row of Home, else as many as the height holds (three at 1×2,
+    /// six at 1×3).
     let rows: Int
 
     init?(_ size: HomeSize?) {
-        guard let size, size.area <= 2 else { return nil }
+        switch HomeFit(size) {
+        case .small, .strip, .column: break
+        case .large, .page: return nil
+        }
+        guard let size else { return nil }
         columns = size.columns
-        rows = size.rows == 1 ? 1 : 3
+        rows = size.rows == 1 ? 1 : Self.rows(fitting: Self.listHeight(for: size))
     }
 
-    /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
-    /// fit), so the band is shared out between them.
+    /// The room under the header in a box of `size`: its height less the card's padding, the header and the gap
+    /// under it.
+    static func listHeight(for size: HomeSize) -> CGFloat {
+        PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - headerHeight - Tokens.Spacing.xs
+    }
+
+    /// How many rows, `rowSpacing` apart, fit in `height`.
+    static func rows(fitting height: CGFloat) -> Int {
+        max(1, Int((height + Tokens.Spacing.s) / (rowHeight + Tokens.Spacing.s)))
+    }
+
+    /// The gap between stacked rows.
     var rowSpacing: CGFloat { rows > 1 ? Tokens.Spacing.s : 0 }
 
     /// How many clips the box shows; older ones are on the tab.
@@ -109,7 +129,7 @@ extension ClipboardPrompt {
     }
 }
 
-/// The view in a Home box: the compact card in a box of one or two cells, the page anywhere bigger and on its tab.
+/// The view in a Home box: the compact card in a box one cell wide or high, the page in a 2×2 or 3×2 box and on its tab.
 struct ClipboardPanel: View {
     let module: ClipboardModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -133,14 +153,10 @@ struct ClipboardCompactCard: View {
     var body: some View {
         let entries = module.entries
         GlassCard(spacing: Tokens.Spacing.xs) {
-            SectionHeader("Clipboard", symbol: "doc.on.clipboard") {
-                if module.status == .monitoring, !entries.isEmpty {
-                    Text("\(entries.count) of \(module.capacity)")
-                        .notchStyle(.caption)
-                        .contentTransition(.numericText(value: Double(entries.count)))
-                        .transition(.opacity)
-                }
-            }
+            SectionHeader(
+                "Clipboard", symbol: "doc.on.clipboard",
+                count: module.status == .monitoring && !entries.isEmpty ? "\(entries.count)" : nil
+            ) {}
             if let prompt = ClipboardPrompt(status: module.status, isEmpty: entries.isEmpty) {
                 prompt.view(module).id(prompt.title).transition(.opacity)
             } else {
@@ -168,8 +184,8 @@ struct ClipboardCompactCard: View {
     }
 }
 
-/// One clip, laid out like the design kit's `ResultRow` but cut at the end, since a clip is read from its start: its
-/// picture, swatch or kind, what it says, then where it came from and when.
+/// One clip as the kit's row, cut at the end since a clip is read from its start: its picture, swatch or kind, what
+/// it says, then where it came from and when.
 private struct ClipboardCompactRow: View {
     let entry: ClipboardEntry
     let module: ClipboardModule
@@ -177,49 +193,39 @@ private struct ClipboardCompactRow: View {
 
     var body: some View {
         let confirmed = module.confirmedID == entry.id
-        Button { module.copy(entry) } label: {
-            HStack(spacing: Tokens.Spacing.s) {
-                leading
-                    .frame(width: 26, height: 26)
-                    .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(ClipboardCompactFit.title(entry)).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                    Text(ClipboardCompactFit.detail(entry, age: now.timeIntervalSince(entry.copiedAt)))
-                        .notchStyle(.caption).lineLimit(1)
-                }
-                Spacer(minLength: Tokens.Spacing.xs)
-                if confirmed {
-                    Image(systemName: "checkmark").font(NotchTextStyle.caption.font).foregroundStyle(TintRole.success.color)
-                        .transition(.opacity)
-                }
-            }
-            .frame(height: 30)
-        }
-        .buttonStyle(RowButtonStyle())
-        .motion(Motion.quick, value: confirmed)
-        .help("Copy again")
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("\(entry.kind.label): \(ClipboardCompactFit.title(entry))")
-        .accessibilityHint("Copies it again")
+        Button { module.copy(entry) } label: { row(confirmed: confirmed) }
+            .buttonStyle(RowButtonStyle())
+            .motion(Motion.quick, value: confirmed)
+            .help("Copy again")
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("\(entry.kind.label): \(ClipboardCompactFit.title(entry))")
+            .accessibilityHint("Copies it again")
     }
 
-    @ViewBuilder private var leading: some View {
-        switch entry.kind {
-        case .colour(let colour):
-            Color(red: Double(colour.red) / 255, green: Double(colour.green) / 255, blue: Double(colour.blue) / 255)
-        case .image:
-            if let thumbnail = module.thumbnail(for: entry.id) {
-                Image(decorative: thumbnail.cgImage, scale: 2).resizable().aspectRatio(contentMode: .fill)
-            } else {
-                symbol
+    @ViewBuilder private func row(confirmed: Bool) -> some View {
+        let title = ClipboardCompactFit.title(entry)
+        let detail = ClipboardCompactFit.detail(entry, age: now.timeIntervalSince(entry.copiedAt))
+        if case .colour(let colour) = entry.kind {
+            ResultRow(title: title, detail: detail, truncation: .tail) {
+                Swatch(red: Double(colour.red) / 255, green: Double(colour.green) / 255, blue: Double(colour.blue) / 255)
+            } accessory: {
+                mark(confirmed: confirmed)
             }
-        case .text, .link:
-            symbol
+        } else {
+            ResultRow(
+                thumbnail: module.thumbnail(for: entry.id), symbol: entry.kind.symbol, title: title, detail: detail,
+                truncation: .tail
+            ) {
+                mark(confirmed: confirmed)
+            }
         }
     }
 
-    private var symbol: some View {
-        Image(systemName: entry.kind.symbol).font(NotchTextStyle.body.font).foregroundStyle(Tokens.Colors.textSecondary)
-            .frame(maxWidth: .infinity, maxHeight: .infinity).background(Tokens.Colors.cardFill)
+    /// "Copied": a check for the moment after a click.
+    @ViewBuilder private func mark(confirmed: Bool) -> some View {
+        if confirmed {
+            Image(systemName: "checkmark").font(NotchTextStyle.caption.font).foregroundStyle(TintRole.success.color)
+                .transition(.opacity)
+        }
     }
 }

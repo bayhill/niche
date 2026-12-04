@@ -30,7 +30,7 @@ import Testing
             let fit = ClipboardCardFit(size)
             let width = size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width
             #expect(fit.width >= ClipboardCardFit.minimumWidth)
-            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * ClipboardCardFit.margin <= width)
+            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * CardRow<EmptyView>.margin <= width)
         }
         #expect(ClipboardCardFit(nil).count == 4 && ClipboardCardFit(.full).count == 4 && ClipboardCardFit(.large).count == 3)
     }
@@ -43,9 +43,10 @@ import Testing
     @Test func compactFit() throws {
         #expect(ClipboardCompactFit(nil) == nil && ClipboardCompactFit(.large) == nil && ClipboardCompactFit(.full) == nil)
         let small = try #require(ClipboardCompactFit(.small)), tall = try #require(ClipboardCompactFit(.tall))
-        let wide = try #require(ClipboardCompactFit(.wide))
+        let wide = try #require(ClipboardCompactFit(.wide)), tower = try #require(ClipboardCompactFit(.tower))
         let items = Array(1...7)
         #expect(small.split(items) == [[1]] && tall.split(items) == [[1, 2, 3]] && wide.split(items) == [[1], [2]])
+        #expect(tower.split(items) == [Array(1...6)])
         #expect(tall.split([1, 2]) == [[1, 2]] && wide.split([1]) == [[1]] && small.split([Int]()) == [])
 
         let now = Date()
@@ -53,6 +54,23 @@ import Testing
         #expect(ClipboardCompactFit.title(link) == "apple.com/mac" && ClipboardCompactFit.detail(link, age: 300) == "Safari · 5m")
         let colour = ClipboardEntry(content: .text("rgb(64, 158, 255)"), copiedAt: now)
         #expect(ClipboardCompactFit.title(colour) == "#409EFF" && ClipboardCompactFit.detail(colour, age: 0) == "now")
+    }
+
+    /// Every size the widget offers either gets the page or rows that fit under the header with room for no more,
+    /// one row high where the box is one cell high; 1×2 keeps the brief's three rows.
+    @Test func compactRowsFitTheirBox() {
+        for size in ClipboardModule.sample().homeSizes {
+            guard let fit = ClipboardCompactFit(size) else {
+                #expect(size.columns > 1 && size.rows > 1)
+                continue
+            }
+            let height = ClipboardCompactFit.listHeight(for: size)
+            let used = { (rows: Int) in CGFloat(rows) * ClipboardCompactFit.rowHeight + CGFloat(rows - 1) * Tokens.Spacing.s }
+            #expect(used(fit.rows) <= height, "\(size)")
+            #expect(size.rows == 1 ? fit.rows == 1 : used(fit.rows + 1) > height, "\(size)")
+        }
+        #expect(ClipboardCompactFit(.tall)?.rows == 3)
+        #expect(ClipboardModule.sample().homeSizes.contains(.tower))
     }
 
     /// One prompt per state, the same at every size: refused access has exactly one way out, System Settings;

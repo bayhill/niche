@@ -6,20 +6,19 @@ import SwiftUI
 nonisolated struct ClipboardCardFit: Equatable, Sendable {
     /// The narrowest a card gets before one fewer fits: room for a kind label and the convert and remove buttons.
     static let minimumWidth: CGFloat = 130
-    /// The scroll view's content margin on each side, which the row has to leave room for.
-    static let margin: CGFloat = 1
 
     let count: Int
     let width: CGFloat
 
-    init(width available: CGFloat) {
-        let room = available - 2 * Self.margin, gap = Tokens.Spacing.s
+    /// Main-actor bound only because `CardRow.margin`, a view's, is.
+    @MainActor init(width available: CGFloat) {
+        let room = available - 2 * CardRow<EmptyView>.margin, gap = Tokens.Spacing.s
         count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
         width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
     }
 
     /// The fit for a Home box of `size`, or the page with `nil`.
-    init(_ size: HomeSize?) {
+    @MainActor init(_ size: HomeSize?) {
         self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
     }
 }
@@ -37,15 +36,10 @@ struct ClipboardPage: View {
         let fit = ClipboardCardFit(size)
         let showsList = module.status == .monitoring && !entries.isEmpty
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            SectionHeader("Clipboard", symbol: "doc.on.clipboard") {
+            SectionHeader("Clipboard", symbol: "doc.on.clipboard", count: showsList ? "\(entries.count)" : nil) {
                 if showsList {
-                    HStack(spacing: Tokens.Spacing.xs) {
-                        Text("\(entries.count) of \(module.capacity)")
-                            .notchStyle(.caption)
-                            .contentTransition(.numericText(value: Double(entries.count)))
-                        GlassIconButton("trash", label: "Clear history", kind: .plain, size: 20) { module.clear() }
-                    }
-                    .transition(.opacity)
+                    GlassIconButton("trash", label: "Clear History", kind: .plain, size: 20) { module.clear() }
+                        .transition(.opacity)
                 }
             }
 
