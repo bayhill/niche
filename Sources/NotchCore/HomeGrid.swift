@@ -21,7 +21,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static let tower = HomeSize(columns: 1, rows: 3)
     /// The standard grid's width, one row.
     public static let banner = HomeSize(columns: 3, rows: 1)
-    /// The standard grid: the size a tab's page gets.
+    /// The standard grid: the size a tab's page gets unless Home grew past it (`HomeGrid.tabGrid(forHome:)`).
     public static let full = HomeSize(columns: 3, rows: 2)
 
     public var area: Int { columns * rows }
@@ -81,14 +81,14 @@ public enum HomeFit: Sendable, Equatable {
     case column
     /// Two or more columns and rows, on Home.
     case large
-    /// The feature's own tab (`nil`); with `fullIsPage`, also a box at least as large as a tab's page (3×2).
+    /// The feature's own tab (`nil`); with `fullIsPage`, also a box at least as large as today's tab page (3×2).
     case page
 
     public init(_ size: HomeSize?) {
         self.init(size, fullIsPage: false)
     }
 
-    /// - Parameter fullIsPage: a box covering 3×2, the size of a tab's page (`HomeSize.full`), is `.page` too, for a
+    /// - Parameter fullIsPage: a box covering 3×2, the size of today's tab page (`HomeSize.full`), is `.page` too, for a
     ///   feature whose page is what it wants to draw there; otherwise it is `.large`, like 2×2.
     public init(_ size: HomeSize?, fullIsPage: Bool) {
         guard let size, !(fullIsPage && size.covers(.full)) else { self = .page; return }

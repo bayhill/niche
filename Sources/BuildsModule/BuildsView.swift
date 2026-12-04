@@ -1,8 +1,8 @@
 import NotchCore
 import SwiftUI
 
-/// The Builds page: a header, then one row per repository with its newest run that matters. Four rows fit;
-/// more scroll.
+/// The Builds page: a header, then one row per repository with its newest run that matters, the name taking any
+/// extra width. Four rows fit today's page and six one three rows tall; more scroll.
 struct BuildsPage: View {
     let module: BuildsModule
     /// `false` lays the rows out without a scroll view; only for off-screen snapshots, which cannot draw one.

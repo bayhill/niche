@@ -26,7 +26,7 @@ public struct NotchLayout: Sendable, Equatable {
     public var bottomRadius: CGFloat
     /// 0 = solid black, 1 = full Liquid Glass below the band.
     public var glassAmount: Double
-    /// The Home grid the expanded panel is sized for: Home's own on Home, `HomeGrid.standard` on a tab.
+    /// The Home grid the expanded panel is sized for: Home's own on Home, `HomeGrid.tabGrid(forHome:)` on a tab.
     public var grid: HomeSize = HomeGrid.standard
     /// Home is being arranged: the expanded panel has room for the "+" buttons (`PanelLayout.arrangingMargins`).
     public var arranging = false
@@ -178,7 +178,7 @@ public enum NotchGeometry {
     ///   - wings: what the current activity's text asks for (`WingText.request(for:)`).
     ///   - statusRoom: room before the nearest status item right of the notch (`StatusItemClearance.trailingRoom`).
     ///   - hoverHint: false when `NotchSettings.openOnHover` is on (nothing to click, compact swell).
-    ///   - grid: the Home grid the expanded panel is sized for (`HomeGrid.standard` on a tab).
+    ///   - grid: the Home grid the expanded panel is sized for (`HomeGrid.tabGrid(forHome:)` on a tab).
     ///   - arranging: Home is being arranged: the expanded panel has room for its "+" buttons.
     ///   - offset: how far right of centre the expanded panel sits (`extents`); kept on screen.
     public static func layout(

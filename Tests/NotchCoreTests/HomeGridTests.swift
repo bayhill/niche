@@ -79,6 +79,29 @@ struct HomeGridTests {
     }
 
     /// The same frames as today's full Home: the three columns centred in the page, one point in.
+    /// A tab has Home's grid wherever it is larger than the standard one, column by column and row by row, so a tab is
+    /// never smaller than today's page, and never larger than the largest Home.
+    @Test func aTabTakesHomesGridWhereItIsLarger() {
+        #expect(HomeGrid.tabGrid(forHome: nil) == HomeGrid.standard)
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 2, rows: 1)) == HomeGrid.standard)
+        #expect(HomeGrid.tabGrid(forHome: HomeGrid.standard) == HomeGrid.standard)
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 4, rows: 2)) == HomeSize(columns: 4, rows: 2))
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 3, rows: 3)) == HomeSize(columns: 3, rows: 3))
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 2, rows: 3)) == HomeSize(columns: 3, rows: 3))
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 4, rows: 1)) == HomeSize(columns: 4, rows: 2))
+        #expect(HomeGrid.tabGrid(forHome: HomeGrid.maximum) == HomeGrid.maximum)
+        #expect(HomeGrid.tabGrid(forHome: HomeSize(columns: 5, rows: 4)) == HomeGrid.maximum)
+        // The largest tab's page: four columns and three rows of cells.
+        #expect(PanelLayout.pageSize(for: HomeGrid.tabGrid(forHome: HomeGrid.maximum)) == CGSize(width: 872, height: 281))
+    }
+
+    /// A view's room: its Home box whatever the tab's grid, else the page for the tab's grid.
+    @Test func aViewsRoomIsItsBoxElseItsTabsPage() {
+        #expect(PanelLayout.roomSize(box: .full, tabGrid: HomeGrid.maximum) == PanelLayout.boxSize(for: .full))
+        #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.standard) == PanelLayout.pageSize)
+        #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.maximum) == PanelLayout.pageSize(for: HomeGrid.maximum))
+    }
+
     @Test func framesMatchTodaysHome() {
         let frames = today.frames()
         #expect(frames["calendar"] == CGRect(x: 1, y: 0, width: 210, height: 87))

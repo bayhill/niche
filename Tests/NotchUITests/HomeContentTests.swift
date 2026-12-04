@@ -230,7 +230,7 @@ struct HomeContentTests {
         #expect(BandLayout.leadingTabs(3, leadingWidth: 10) == 0)
     }
 
-    /// All eleven modules on, every one a tab: on each display, on a tab's page (the narrowest panel), the leading side
+    /// All eleven modules on, every one a tab: on each display, at the standard grid (the narrowest panel), the leading side
     /// holds Home and what fits, and the trailing side the rest with Edit and Settings.
     @Test func elevenTabsFitTheBand() {
         let air = ScreenMetrics(

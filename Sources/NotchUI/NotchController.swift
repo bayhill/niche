@@ -266,10 +266,11 @@ public final class NotchController: NotchControlling {
         if trimmed != shown { saveArrangement(trimmed, render: false) }
     }
 
-    /// The grid the expanded panel is sized for: Home's on Home, the standard one on a tab.
+    /// The grid the expanded panel is sized for: Home's on Home, and on a tab the same wherever Home's is larger than
+    /// the standard one (`HomeGrid.tabGrid(forHome:)`), so moving between Home and a tab never resizes the panel.
     private var panelGrid: HomeSize {
-        let arrangement = pendingArrangement ?? model.arrangement
-        return machine.page == nil ? arrangement?.grid ?? HomeGrid.standard : HomeGrid.standard
+        let home = (pendingArrangement ?? model.arrangement)?.grid
+        return machine.page == nil ? home ?? HomeGrid.standard : HomeGrid.tabGrid(forHome: home)
     }
 
     // MARK: - State

@@ -36,7 +36,7 @@ struct EditingStateTests {
     }
 
     /// Home's grid can shrink the panel out from under the pointer: after a column is trimmed when arranging ends, or
-    /// on a tab, which keeps the standard size. The pointer did not move, so the panel stays; once it moves outside
+    /// on a tab, which follows Home's grid, when that grid shrinks while the tab shows. The pointer did not move, so the panel stays; once it moves outside
     /// (after a short grace while the panel settles), the panel closes as after any leaving.
     @Test func aPanelThatShrinksFromUnderAStillPointerStaysUntilItMoves() {
         var m = editing()

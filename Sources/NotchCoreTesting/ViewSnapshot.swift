@@ -30,7 +30,7 @@ public enum ViewSnapshot {
     }
 
     /// Renders a module's `panelView()` as a box of `size` on Home, or with `size` `nil` at the size its placement
-    /// gets by default: its card's box, or `PanelLayout.pageSize` on its own tab.
+    /// gets by default: its card's box, or on its own tab today's page, `PanelLayout.pageSize` (the standard `tabGrid`).
     @discardableResult
     public static func write(module: any NotchModule, size: HomeSize? = nil, to url: URL) throws -> URL {
         let boxSize = size ?? module.placement.defaultHomeBox?.size
