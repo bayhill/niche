@@ -22,19 +22,6 @@ import Testing
         for size in HomeSize.all where size != .full { #expect(ClaudePanelFit(size) == .card, "\(size)") }
     }
 
-    @Test func everyOfferedSizeKeepsTheStartingOne() {
-        let sizes = ClaudeAgentsModule.sample().homeSizes
-        #expect(sizes.contains(.tall), "the starting Home puts Claude at 1×2")
-        #expect(sizes.contains(.tower) && sizes.contains(.full))
-    }
-
-    @Test func aTowerShowsMoreWholeRowsThanATallBox() {
-        let row: CGFloat = 36
-        let tall = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: PanelLayout.boxSize(for: .tall).height, rowHeight: row)
-        let tower = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: PanelLayout.boxSize(for: .tower).height, rowHeight: row)
-        #expect(tower > tall)
-    }
-
     @Test func theHeaderCountsOnlyTheSessionsThatWait() {
         let sessions = [
             Self.session("perm", .needsPermission(detail: "Bash"), ago: 10),

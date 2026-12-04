@@ -169,7 +169,8 @@ struct ClaudeSettingsView: View {
                     Label("Install Claude Code to turn on alerts.", systemImage: "exclamationmark.triangle.fill")
                         .symbolRenderingMode(.multicolor)
                 }
-                if module.alertsState == .offStillRegistered {
+                // Not while a change runs: turning alerts off passes through this state until Claude Code confirms.
+                if module.alertsState == .offStillRegistered, !module.isChangingHooks {
                     Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin.")
                     Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
                         .disabled(module.isChangingHooks || !module.canChangeAlerts)
