@@ -46,13 +46,6 @@ enum NowPlayingContent: Equatable, Sendable {
         }
     }
 
-    /// Whether the prompt's button fits beside its title in a box of this fit. At 1×1 "Open System Settings" would
-    /// leave "Allow Niche to control Spotify" about 35 pt, so there the title stands alone and the tab has the button.
-    func offersButton(in fit: HomeFit) -> Bool {
-        if case .notAllowed = self { return fit != .small }
-        return true
-    }
-
     /// The layout's stand-in track while nothing plays: "Not playing" where the title goes, the hint on the detail
     /// line, an empty artwork well and no position.
     static func placeholder(hint: String) -> NowPlayingState {
@@ -102,26 +95,23 @@ extension View {
 struct NowPlayingPrompt: View {
     let module: NowPlayingModule
     let content: NowPlayingContent
-    @Environment(\.homeBoxSize) private var size
-
     var body: some View {
-        let button = content.offersButton(in: HomeFit(size))
         switch content {
         case .connect:
             StatePrompt(
                 symbol: "music.note", title: "Connect Spotify and Music", message: "Your track and its controls appear here.",
-                action: StateAction("Connect", prominence: .accent) { module.connect() }
+                action: StateAction("Connect", symbol: "link", prominence: .accent) { module.connect() }
             )
         case .notAllowed(let app):
             StatePrompt(
                 symbol: "lock", title: "Allow Niche to control \(app)",
                 message: "Turn on Niche for \(app) in Privacy & Security › Automation.",
-                action: button ? StateAction("Open System Settings") { module.openAutomationSettings() } : nil
+                action: StateAction("Open System Settings", symbol: "gear") { module.openAutomationSettings() }
             )
         case .unavailable(let canCheckAgain):
             StatePrompt(
                 symbol: "music.note", title: "Now Playing unavailable", message: "Niche can't read what's playing on this Mac.",
-                action: canCheckAgain ? StateAction("Check Again") { module.checkAgain() } : nil
+                action: canCheckAgain ? StateAction("Check Again", symbol: "arrow.clockwise") { module.checkAgain() } : nil
             )
         case .track, .notPlaying:
             EmptyView()

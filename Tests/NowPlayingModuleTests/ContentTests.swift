@@ -27,15 +27,6 @@ import Testing
         #expect(NowPlayingContent(hasTrack: false, phase: .unavailable, canCheckAgain: false) == .unavailable(canCheckAgain: false))
     }
 
-    @Test func everyPromptKeepsItsButtonButAllowAtOneByOne() {
-        let fits: [HomeFit] = [.small, .strip, .column, .large, .page]
-        for fit in fits {
-            #expect(NowPlayingContent.connect.offersButton(in: fit))
-            #expect(NowPlayingContent.unavailable(canCheckAgain: true).offersButton(in: fit))
-            #expect(NowPlayingContent.notAllowed(app: "Music").offersButton(in: fit) == (fit != .small), "\(fit)")
-        }
-    }
-
     @Test func checkAgainNeedsAnAdapterAndNoRunningTest() async {
         let none = NowPlayingModule(adapter: nil, adapterSelfTest: { .failed }, fallback: nil)
         #expect(!none.canCheckAgain)

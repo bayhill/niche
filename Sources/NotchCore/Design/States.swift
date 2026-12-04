@@ -3,13 +3,19 @@ import SwiftUI
 /// The one button a `StatePrompt` offers: the next step, in title case ("Connect Calendar", "Allow Access").
 public struct StateAction {
     public let title: String
+    public let symbol: String
     public let prominence: GlassProminence
     public let perform: () -> Void
 
-    /// - Parameter prominence: `.accent` takes the accent on the feature's own tab only; on Home every prompt is
-    ///   standard glass, so a Home of empty widgets never has more than one accent button.
-    public init(_ title: String, prominence: GlassProminence = .standard, perform: @escaping () -> Void) {
-        self.title = title; self.prominence = prominence; self.perform = perform
+    /// - Parameters:
+    ///   - symbol: what the button shows in a one-cell widget, where it is an icon whose tooltip is `title`.
+    ///   - prominence: `.accent` takes the accent on the feature's own tab only; on Home every prompt is standard
+    ///     glass, so a Home of empty widgets never has more than one accent button.
+    public init(
+        _ title: String, symbol: String = "arrow.forward", prominence: GlassProminence = .standard,
+        perform: @escaping () -> Void
+    ) {
+        self.title = title; self.symbol = symbol; self.prominence = prominence; self.perform = perform
     }
 }
 
@@ -21,32 +27,67 @@ public struct StateAction {
 /// - The message is one sentence on what appears here, or what stays private.
 /// - No "Try Again" button: recheck when the panel opens.
 ///
-/// It reads `\.homeBoxSize`: in a box one row high it shows the title and the button only, side by side.
+/// It reads `\.homeBoxSize` and lays itself out by `Form`, so the title always keeps the room to be read.
 public struct StatePrompt: View {
+    /// How a prompt lays itself out. The rule: the title never gives way to the button.
+    public enum Form: Sendable, Equatable {
+        /// The symbol, title, message and button stacked: in a box two or more rows high, and on the tab.
+        case stack
+        /// The title, then the button beside it, on one line: in a box one row high and two or more columns wide,
+        /// where both fit. Asked for, a line under other content, taking only its own height.
+        case line
+        /// The title on up to two lines, then the button as an icon of glass whose tooltip is its title: in one cell,
+        /// where a title beside a button such as "Open System Settings" would get a third of the width.
+        case compact
+
+        /// The form for a Home box of `size`, or the tab with `nil`.
+        public init(_ size: HomeSize?) {
+            guard let size, size.rows == 1 else { self = .stack; return }
+            self = size.columns == 1 ? .compact : .line
+        }
+    }
+
     private let symbol: String
     private let title: String
     private let message: String?
     private let action: StateAction?
+    private let form: Form?
     @Environment(\.homeBoxSize) private var boxSize
 
-    public init(symbol: String, title: String, message: String? = nil, action: StateAction? = nil) {
-        self.symbol = symbol; self.title = title; self.message = message; self.action = action
+    /// - Parameter form: `nil` lays it out for the box it is in. `.line` puts it under other content, as one line
+    ///   in its own height, wherever it is.
+    public init(symbol: String, title: String, message: String? = nil, action: StateAction? = nil, form: Form? = nil) {
+        self.symbol = symbol; self.title = title; self.message = message; self.action = action; self.form = form
     }
 
     public var body: some View {
         Group {
-            if let boxSize, boxSize.rows == 1 { row } else { stack }
+            switch form ?? Form(boxSize) {
+            case .stack: stack
+            case .line: line
+            case .compact: compact
+            }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        // Asked for as a line, it takes its own height under the content above it; otherwise it fills its box.
+        .frame(maxWidth: .infinity, maxHeight: form == .line ? nil : .infinity)
         .motionAppear()
     }
 
-    /// One row high: the title, and the button beside it.
-    private var row: some View {
+    private var line: some View {
         HStack(spacing: Tokens.Spacing.s) {
             Text(title).notchStyle(.body).lineLimit(2).multilineTextAlignment(.leading)
             if action != nil { Spacer(minLength: 0) }
             button
+        }
+    }
+
+    private var compact: some View {
+        HStack(spacing: Tokens.Spacing.s) {
+            Text(title).notchStyle(.body).lineLimit(2).multilineTextAlignment(.leading)
+            if let action {
+                Spacer(minLength: 0)
+                GlassIconButton(action.symbol, label: action.title, action: action.perform)
+            }
         }
     }
 

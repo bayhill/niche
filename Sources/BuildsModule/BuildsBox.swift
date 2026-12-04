@@ -109,11 +109,9 @@ struct BuildsPrompt: Equatable, Sendable {
         }
     }
 
-    /// The button where it fits: none for Settings when the app cannot open them, and none in a single cell, where
-    /// "Open Niche Settings" leaves the title too little room; a double-click opens the tab, which has it.
-    func action(in size: HomeSize?, canOpenSettings: Bool) -> Action? {
-        guard action == .openNicheSettings else { return action }
-        return canOpenSettings && size != .small ? action : nil
+    /// The button, unless it is Settings and the app cannot open them.
+    func action(canOpenSettings: Bool) -> Action? {
+        action != .openNicheSettings || canOpenSettings ? action : nil
     }
 }
 
@@ -121,21 +119,23 @@ struct BuildsPrompt: Equatable, Sendable {
 struct BuildsStatePrompt: View {
     let prompt: BuildsPrompt
     let module: BuildsModule
-    @Environment(\.homeBoxSize) private var size
 
     var body: some View {
         StatePrompt(
             symbol: prompt.symbol, title: prompt.title, message: prompt.message,
-            action: prompt.action(in: size, canOpenSettings: module.canOpenSettings).map(stateAction)
+            action: prompt.action(canOpenSettings: module.canOpenSettings).map(stateAction)
         )
     }
 
     private func stateAction(_ action: BuildsPrompt.Action) -> StateAction {
         switch action {
         case .openNicheSettings:
-            StateAction("Open Niche Settings", prominence: .accent) { module.openSettings() }
+            StateAction("Open Niche Settings", symbol: "gearshape", prominence: .accent) { module.openSettings() }
         case .copy(let command):
-            StateAction(module.commandCopied ? "Copied" : "Copy Command", prominence: .accent) { module.copyCommand(command) }
+            StateAction(
+                module.commandCopied ? "Copied" : "Copy Command", symbol: module.commandCopied ? "checkmark" : "doc.on.doc",
+                prominence: .accent
+            ) { module.copyCommand(command) }
         }
     }
 }

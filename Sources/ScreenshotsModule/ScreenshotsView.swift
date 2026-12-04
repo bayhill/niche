@@ -67,11 +67,8 @@ struct ScreenshotsPage: View {
                             }
                         }
                         if let previews {
-                            // The kit's prompt lays itself out as one line only in a box one row high, so it is told
-                            // it is in one; it takes its own height, leaving the rest to the tiles.
-                            StatePrompt(previews, module: module)
-                                .environment(\.homeBoxSize, .banner)
-                                .fixedSize(horizontal: false, vertical: true)
+                            // One line in its own height, leaving the rest to the tiles.
+                            StatePrompt(previews, module: module, form: .line)
                                 .transition(.opacity)
                         }
                     }

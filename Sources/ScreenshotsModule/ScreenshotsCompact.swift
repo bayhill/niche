@@ -58,7 +58,7 @@ nonisolated struct ScreenshotsPrompt: Equatable, Sendable {
         }
     }
 
-    /// macOS refused the screenshot folder. Short, so it sits beside its button in a one-cell widget.
+    /// macOS refused the screenshot folder.
     static let denied = ScreenshotsPrompt(
         symbol: "lock", title: "Allow access", message: "Screenshots appear here once Niche can read their folder.",
         action: .openSystemSettings
@@ -98,17 +98,18 @@ nonisolated enum ScreenshotsState: Equatable, Sendable {
 }
 
 extension StatePrompt {
-    init(_ prompt: ScreenshotsPrompt, module: ScreenshotsModule) {
+    init(_ prompt: ScreenshotsPrompt, module: ScreenshotsModule, form: Form? = nil) {
         self.init(
             symbol: prompt.symbol, title: prompt.title, message: prompt.message,
             action: prompt.actionTitle.map { title in
-                StateAction(title) {
+                StateAction(title, symbol: "gear") {
                     switch prompt.action {
                     case .openSystemSettings: module.openPrivacySettings()
                     case nil: break
                     }
                 }
-            }
+            },
+            form: form
         )
     }
 }

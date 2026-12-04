@@ -72,18 +72,16 @@ import Testing
         #expect(BuildsBoxLayout.heroID(shown: [], announced: storefront) == nil)
     }
 
-    /// Only the next step that fits is offered: no Settings button in a single cell or when Settings cannot open.
-    @Test func thePromptOffersItsButtonWhereItFits() throws {
+    /// Every size offers the next step, but Settings only where the app can open them.
+    @Test func thePromptOffersItsButtonWhereItCanRun() throws {
         #expect(BuildsPrompt(.ready, hosts: []) == nil)
         let settings = try #require(BuildsPrompt(.noRepositories, hosts: []))
-        #expect(settings.action(in: nil, canOpenSettings: true) == .openNicheSettings)
-        #expect(settings.action(in: .wide, canOpenSettings: true) == .openNicheSettings)
-        #expect(settings.action(in: .small, canOpenSettings: true) == nil)
-        #expect(settings.action(in: nil, canOpenSettings: false) == nil)
+        #expect(settings.action(canOpenSettings: true) == .openNicheSettings)
+        #expect(settings.action(canOpenSettings: false) == nil)
         let install = try #require(BuildsPrompt(.ghMissing, hosts: []))
-        #expect(install.action(in: .small, canOpenSettings: false) == .copy(command: "brew install gh"))
+        #expect(install.action(canOpenSettings: false) == .copy(command: "brew install gh"))
         let signIn = try #require(BuildsPrompt(.signedOut, hosts: ["github.com"]))
-        #expect(signIn.action(in: .small, canOpenSettings: false) == .copy(command: "gh auth login"))
+        #expect(signIn.action(canOpenSettings: false) == .copy(command: "gh auth login"))
     }
 
     private static func sampleRows() -> [BuildRow] {

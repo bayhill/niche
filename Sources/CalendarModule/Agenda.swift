@@ -233,4 +233,13 @@ enum CalendarState: Equatable {
         case .empty: "Open Niche Settings"
         }
     }
+
+    /// The button's icon in a one-cell widget.
+    var buttonSymbol: String {
+        switch self {
+        case .connect: "calendar.badge.plus"
+        case .denied: "gear"
+        case .empty: "gearshape"
+        }
+    }
 }

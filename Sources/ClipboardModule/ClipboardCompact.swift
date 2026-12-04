@@ -116,6 +116,15 @@ nonisolated struct ClipboardPrompt: Equatable, Sendable {
         case nil: nil
         }
     }
+
+    /// The button's icon in a one-cell widget.
+    var actionSymbol: String {
+        switch action {
+        case .resume: "play.fill"
+        case .openSystemSettings: "gear"
+        case .showAll, nil: "line.3.horizontal.decrease.circle"
+        }
+    }
 }
 
 extension ClipboardPrompt {
@@ -123,7 +132,7 @@ extension ClipboardPrompt {
     @MainActor func view(_ module: ClipboardModule) -> StatePrompt {
         let button = action.flatMap { action in
             actionTitle.map { title in
-                StateAction(title, prominence: action == .resume ? .accent : .standard) {
+                StateAction(title, symbol: actionSymbol, prominence: action == .resume ? .accent : .standard) {
                     switch action {
                     case .resume: module.resume()
                     case .openSystemSettings: module.openSettings()

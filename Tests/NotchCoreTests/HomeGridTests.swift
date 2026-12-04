@@ -287,6 +287,15 @@ struct HomeGridTests {
         for size in HomeSize.all where size != .full { #expect(HomeFit(size, fullIsPage: true) == HomeFit(size), "\(size)") }
     }
 
+    /// A prompt stacks wherever there are two rows; one row high, its button sits beside the title where the width
+    /// leaves the title room, and is an icon in one cell.
+    @Test func aPromptKeepsItsTitleReadableAtEverySize() {
+        #expect(StatePrompt.Form(nil) == .stack)
+        #expect(StatePrompt.Form(.small) == .compact)
+        #expect([HomeSize.wide, .banner].map(StatePrompt.Form.init) == [.line, .line])
+        #expect([HomeSize.tall, .tower, .large, .full].map(StatePrompt.Form.init) == [.stack, .stack, .stack, .stack])
+    }
+
     @Test func resizingIsRefusedOnACollision() {
         #expect(today.resizing("calendar", toward: .wide, supported: sizes["calendar"]!) == nil)
         #expect(today.resizing("nowPlaying", toward: .large, supported: sizes["nowPlaying"]!) == nil)

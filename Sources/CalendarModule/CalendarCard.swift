@@ -115,7 +115,9 @@ struct CalendarPrompt: View {
     var body: some View {
         StatePrompt(
             symbol: state.symbol, title: state.title, message: state.message,
-            action: StateAction(state.button, prominence: state == .connect ? .accent : .standard) { module.perform(state) }
+            action: StateAction(state.button, symbol: state.buttonSymbol, prominence: state == .connect ? .accent : .standard) {
+                module.perform(state)
+            }
         )
         .id(state)
         .transition(.opacity)

@@ -104,7 +104,7 @@ struct ColourBoxContentView: View {
                 StatePrompt(
                     symbol: "eyedropper", title: ColourCopy.emptyTitle,
                     message: ColourCopy.emptyMessage(format: format, copiesOnPick: copiesOnPick),
-                    action: StateAction(ColourCopy.pickButton, perform: pick)
+                    action: StateAction(ColourCopy.pickButton, symbol: "eyedropper", perform: pick)
                 )
                 .transition(.opacity)
             }
