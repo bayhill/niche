@@ -334,9 +334,9 @@ struct PollingTests {
             onMain.withLock { $0["listeners"] = Thread.isMainThread }
             return PhonesLogic.listeners(lsof: text)
         }
-        rules.livePort = { phone, byPort, known, established, addresses, cable, usb in
+        rules.livePorts = { phone, byPort, known, established, addresses, cable, usb in
             onMain.withLock { $0["livePort"] = Thread.isMainThread }
-            return PhonesLogic.livePort(of: phone, targetsByPort: byPort, known: known, established: established,
+            return PhonesLogic.livePorts(of: phone, targetsByPort: byPort, known: known, established: established,
                                         addresses: addresses, cableInterfaces: cable, usb: usb)
         }
         rules.learnIDs = { known, pending, byPort, phones in

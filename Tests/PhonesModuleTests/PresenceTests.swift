@@ -108,6 +108,17 @@ struct PresenceTests {
         #expect(later.isEmpty)
     }
 
+    @Test func aPhoneOnTwoServersIsLiveOnTheOneItArrivedOnLast() {
+        let early = Presence(pid: 1, at: start), late = Presence(pid: 2, at: start.addingTimeInterval(30))
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: early, 8082: late]) == 8082)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: late, 8082: early]) == 8081)
+        // A tie, or nothing seen: the lowest port, as before.
+        #expect(PhonesLogic.freshestPort([8082, 8081], presence: [8081: early, 8082: early]) == 8081)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [:]) == 8081)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8082: early]) == 8082)
+        #expect(PhonesLogic.freshestPort([], presence: [:]) == nil)
+    }
+
     @Test func aStalePhoneIsNeitherLiveNorOther() {
         var phone = iPhone
         phone.livePort = 8081
@@ -156,6 +167,20 @@ struct StaleModuleTests {
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         #expect(phone(rig)?.needsReload == false)
+    }
+
+    @Test func aPhoneThatMovesToASecondServerIsLiveThereWhileTheFirstStillListsIt() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.livePort == 8081)
+        rig.tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\nnode 300 alex 15u IPv6 0x2 0t0 TCP *:8082 (LISTEN)\n")
+        rig.metro.set(8082, iPhoneLive)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.livePort == 8082)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.livePort == 8082)
     }
 
     @Test func aReloadTheServerDidNotTakeSettlesNothing() async throws {

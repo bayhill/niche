@@ -16,11 +16,11 @@ struct PhonesRules: Sendable {
     var connectErrorDevicectl: @Sendable (_ text: String) -> String
     var connectErrorAdb: @Sendable (_ text: String) -> String
     var rawError: @Sendable (_ text: String) -> String?
-    /// `PhonesLogic.livePort(of:…)`: the port a phone's app is live on, the connection still alive.
-    var livePort: @Sendable (
+    /// `PhonesLogic.livePorts(of:…)`: the ports a phone's app is listed on, the connection still alive.
+    var livePorts: @Sendable (
         _ phone: Phone, _ targetsByPort: [Int: [MetroTarget]], _ known: [String: String], _ established: String?,
         _ addresses: MacAddresses, _ cableInterfaces: [PhoneKind: Set<String>], _ usb: Set<PhoneKind>
-    ) -> Int?
+    ) -> [Int]
     /// `PhonesLogic.learnIDs(byPhone:…)`, the shape `device-ids.json` keeps.
     var learnIDs: @Sendable (
         _ known: [String: [String]], _ pending: [ConnectRecord], _ targetsByPort: [Int: [MetroTarget]], _ phones: [Phone]
@@ -50,8 +50,8 @@ struct PhonesRules: Sendable {
         connectErrorDevicectl: { PhonesLogic.connectError(devicectl: $0) },
         connectErrorAdb: { PhonesLogic.connectError(adb: $0) },
         rawError: { PhonesLogic.rawError($0) },
-        livePort: {
-            PhonesLogic.livePort(
+        livePorts: {
+            PhonesLogic.livePorts(
                 of: $0, targetsByPort: $1, known: $2, established: $3, addresses: $4, cableInterfaces: $5, usb: $6
             )
         },

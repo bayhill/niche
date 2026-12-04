@@ -107,21 +107,33 @@ extension PhonesLogic {
         return links
     }
 
-    /// The `livePort` closure in `checkDevices`: the lowest port whose server lists the phone's app, while a connection
-    /// to that port is still alive (any on Wi‑Fi, or on its own kind's cable while that kind is plugged in; another
-    /// kind's cable counts for nothing, so an iPad's connection never vouches for an iPhone). Android is not
-    /// checked for a live connection (adb reverse comes in on loopback), nor is anything when `established` could
-    /// not be read. `targetsByPort` holds only the servers that answered. A phone that is off is live nowhere: else an
-    /// unreachable second iPhone would read as live on the first one's app.
+    /// The lowest of `livePorts`: where the plugin's `livePort` closure in `checkDevices` would put the phone.
     public nonisolated static func livePort(
         of phone: Phone, targetsByPort: [Int: [MetroTarget]], known: [String: String], established: String?,
         addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], usb: Set<PhoneKind>
     ) -> Int? {
-        guard phone.link != .off else { return nil }
+        livePorts(
+            of: phone, targetsByPort: targetsByPort, known: known, established: established, addresses: addresses,
+            cableInterfaces: cableInterfaces, usb: usb
+        ).first
+    }
+
+    /// Every port, lowest first, whose server lists the phone's app while a connection to that port is still alive
+    /// (any on Wi‑Fi, or on its own kind's cable while that kind is plugged in; another kind's cable counts for
+    /// nothing, so an iPad's connection never vouches for an iPhone). Which of them it is live on is
+    /// `freshestPort`'s call. Android is not
+    /// checked for a live connection (adb reverse comes in on loopback), nor is anything when `established` could
+    /// not be read. `targetsByPort` holds only the servers that answered. A phone that is off is live nowhere: else an
+    /// unreachable second iPhone would read as live on the first one's app.
+    public nonisolated static func livePorts(
+        of phone: Phone, targetsByPort: [Int: [MetroTarget]], known: [String: String], established: String?,
+        addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], usb: Set<PhoneKind>
+    ) -> [Int] {
+        guard phone.link != .off else { return [] }
         let own = cableInterfaces[phone.kind] ?? []
         let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             .subtracting(own)
-        return targetsByPort.keys.sorted().first { port in
+        return targetsByPort.keys.sorted().filter { port in
             guard isLive(phone, targets: targetsByPort[port] ?? [], known: known) else { return false }
             guard let established, phone.kind != .android else { return true }
             let links = serverLinks(

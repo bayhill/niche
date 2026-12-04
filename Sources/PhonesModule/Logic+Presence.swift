@@ -86,6 +86,16 @@ extension PhonesLogic {
         return next
     }
 
+    /// Of the ports a phone is live on, the one it most recently arrived on: an app listed by two servers has moved to
+    /// the newer one, and the older one has not dropped it yet. A port it was never seen arriving on counts as
+    /// oldest; on a tie, the lowest port.
+    nonisolated static func freshestPort(_ ports: [Int], presence: [Int: Presence]) -> Int? {
+        ports.max { a, b in
+            let sa = presence[a]?.since ?? .distantPast, sb = presence[b]?.since ?? .distantPast
+            return sa != sb ? sa < sb : a > b
+        }
+    }
+
     /// Clears what Niche itself has just put right: every phone on `port` after its server took a reload, or every
     /// server of `phoneID` after Niche restarted the app on it.
     nonisolated static func settled(_ presence: [String: [Int: Presence]], port: Int? = nil, phoneID: String? = nil) -> [String: [Int: Presence]] {

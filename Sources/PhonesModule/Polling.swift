@@ -246,9 +246,10 @@ extension PhonesModule {
             known: known, freshStarts: input.freshStarts, reloads: input.reloadedAt, now: input.at
         )
         for index in phones.indices {
-            let live = rules.livePort(
+            let ports = rules.livePorts(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
+            let live = PhonesLogic.freshestPort(ports, presence: presence[phones[index].id] ?? [:])
             phones[index].livePort = live
             phones[index].needsReload = live.flatMap { presence[phones[index].id]?[$0]?.needsReload } ?? false
         }
