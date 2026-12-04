@@ -1,40 +1,33 @@
 import NotchCore
 import SwiftUI
 
-/// Which of the compact layouts a Home box gets.
-enum DevServersBoxFit: Equatable, Sendable {
-    /// 1×1: two lines.
-    case small
-    /// One row of Home, two cells or more: two columns of two lines.
-    case strip
-    /// Two rows: one column of lines down the box.
-    case column
+/// How a Home box lays its servers out: one column of lines, or two side by side in a box two cells wide or wider,
+/// as many lines down as its rows hold. Pure.
+struct DevServersBoxLayout: Equatable, Sendable {
+    let fit: HomeFit
+    let rows: Int
 
-    init(_ size: HomeSize) {
-        self = size.rows >= 2 ? .column : size.columns >= 2 ? .strip : .small
-    }
+    init(_ size: HomeSize) { fit = HomeFit(size); rows = size.rows }
 
-    /// How many lines the box holds.
-    var capacity: Int {
-        switch self {
-        case .small: 2
-        case .strip: 4
-        case .column: 6
-        }
-    }
+    /// Two columns of lines in a box two cells wide or wider, else one.
+    var columns: Int { fit == .strip || fit == .large ? 2 : 1 }
 
-    /// One server per line, in columns of `capacity / columns`.
-    var columns: Int { self == .strip ? 2 : 1 }
+    /// One-line servers per column: two in a row of Home, and four more for each row past it (each row adds a cell
+    /// and a gap, 97 pt, which holds four 22 pt lines).
+    var linesPerColumn: Int { 4 * rows - 2 }
 
-    /// Whether each server gets a second line with its process and reach: in two rows, while at most
-    /// `detailedCapacity` are listed, so a short list fills the box instead of leaving it half empty.
-    func isDetailed(total: Int) -> Bool { self == .column && total <= Self.detailedCapacity }
+    /// Two-line servers per column: none in one row, three in two, six in three.
+    var detailedPerColumn: Int { 3 * (rows - 1) }
 
-    /// How many two-line servers a two-row box holds.
-    static let detailedCapacity = 3
+    /// How many servers the box holds, one line each.
+    var capacity: Int { linesPerColumn * columns }
 
-    /// Whether an empty state gets its message under the title: only two rows have room for it.
-    var showsMessage: Bool { self == .column }
+    /// Whether each server gets a second line with its process and reach: in a box two rows or taller, while every
+    /// server listed fits so, so a short list fills the box instead of leaving it half empty.
+    func isDetailed(total: Int) -> Bool { detailedPerColumn > 0 && total <= detailedPerColumn * columns }
+
+    /// Servers per column for a list of `total`: the detailed count while they are detailed, else one-line ones.
+    func perColumn(total: Int) -> Int { isDetailed(total: total) ? detailedPerColumn : linesPerColumn }
 }
 
 /// The lines a compact box shows: the servers by port, one per line, as many as fit. Pure.
@@ -51,8 +44,8 @@ struct DevServersBoxLines: Equatable, Sendable {
     var countText: String { servers.count < total ? "\(servers.count) of \(total)" : "\(total)" }
 }
 
-/// What the box says in place of the lines; `nil` when it lists servers. Pure.
-enum DevServersBoxMessage: Equatable, Sendable {
+/// What the page or a box says in place of the servers; `nil` when it lists them. The same words in both. Pure.
+enum DevServersMessage: Equatable, Sendable {
     case couldNotRead
     case none
 
@@ -66,26 +59,34 @@ enum DevServersBoxMessage: Equatable, Sendable {
 
     var symbol: String { self == .none ? "server.rack" : "exclamationmark.triangle" }
 
-    /// Whether the lines on show are the last listing kept after a later one failed, so the header marks them.
+    /// Whether the servers on show are the last listing kept after a later one failed, so the header marks them.
     static func isStale(phase: DevServersModule.Phase, isEmpty: Bool) -> Bool { phase == .failed && !isEmpty }
 
     /// The stale mark's tooltip and spoken label.
-    static let staleText = "The last listing failed; these may be out of date"
+    static let staleText = "Can't read servers. These may be out of date."
 
-    /// One line, short enough for a single cell.
+    /// The next step, else the state; short enough for a single cell.
     var title: String {
         switch self {
-        case .couldNotRead: "Servers could not be read"
+        case .couldNotRead: "Can't read servers"
         case .none: "Start a dev server"
         }
     }
 
-    /// Under the title, where the box has room for it.
-    var message: String {
+    /// What shows here. `StatePrompt` leaves it out in a box one row high.
+    func message(showsAll: Bool) -> String {
         switch self {
-        case .couldNotRead: "Another try follows in a few seconds."
-        case .none: "Listening servers show here, by port."
+        case .couldNotRead: "Niche will try again shortly."
+        case .none:
+            showsAll
+                ? "Every process listening on a TCP port shows here."
+                : "Servers started from a folder in your home folder show here, by port."
         }
+    }
+
+    /// No button: the list is read again every few seconds while it shows.
+    @MainActor func prompt(showsAll: Bool) -> StatePrompt {
+        StatePrompt(symbol: symbol, title: title, message: message(showsAll: showsAll))
     }
 }
 
@@ -99,7 +100,10 @@ struct DevServersPanel: View {
 
     var body: some View {
         if let size, size != .full {
-            DevServersBoxContent(phase: module.phase, servers: module.servers, fit: DevServersBoxFit(size), open: module.open)
+            DevServersBoxContent(
+                phase: module.phase, servers: module.servers, layout: DevServersBoxLayout(size), showsAll: module.showsAll,
+                open: module.open
+            )
                 .onAppear { module.pageAppeared() }
                 .onDisappear { module.pageDisappeared() }
         } else {
@@ -113,11 +117,12 @@ struct DevServersPanel: View {
 struct DevServersBoxContent: View {
     let phase: DevServersModule.Phase
     let servers: [DevServer]
-    let fit: DevServersBoxFit
+    let layout: DevServersBoxLayout
+    let showsAll: Bool
     let open: (DevServer) -> Void
 
     var body: some View {
-        let lines = DevServersBoxLines(servers: servers, capacity: fit.capacity)
+        let lines = DevServersBoxLines(servers: servers, capacity: layout.capacity)
         GlassCard(spacing: Tokens.Spacing.xs) {
             SectionHeader("Dev servers", symbol: "server.rack") {
                 if phase == .listed, !servers.isEmpty {
@@ -125,20 +130,16 @@ struct DevServersBoxContent: View {
                         .notchStyle(.caption)
                         .contentTransition(.numericText(value: Double(servers.count)))
                         .accessibilityLabel(servers.count == 1 ? "1 listening" : "\(servers.count) listening")
-                } else if DevServersBoxMessage.isStale(phase: phase, isEmpty: servers.isEmpty) {
+                } else if DevServersMessage.isStale(phase: phase, isEmpty: servers.isEmpty) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(NotchTextStyle.caption.font)
                         .foregroundStyle(TintRole.warning.color)
-                        .help(DevServersBoxMessage.staleText)
-                        .accessibilityLabel(DevServersBoxMessage.staleText)
+                        .help(DevServersMessage.staleText)
+                        .accessibilityLabel(DevServersMessage.staleText)
                 }
             }
-            if let message = DevServersBoxMessage(phase: phase, isEmpty: servers.isEmpty) {
-                EmptyState(
-                    symbol: message.symbol, title: message.title, message: fit.showsMessage ? message.message : nil,
-                    compact: !fit.showsMessage
-                )
-                    .transition(.opacity)
+            if let message = DevServersMessage(phase: phase, isEmpty: servers.isEmpty) {
+                message.prompt(showsAll: showsAll).transition(.opacity)
             } else {
                 columns(lines).transition(.opacity)
             }
@@ -147,10 +148,10 @@ struct DevServersBoxContent: View {
     }
 
     private func columns(_ lines: DevServersBoxLines) -> some View {
-        let perColumn = fit.capacity / fit.columns
-        let detailed = fit.isDetailed(total: lines.total)
+        let perColumn = layout.perColumn(total: lines.total)
+        let detailed = layout.isDetailed(total: lines.total)
         return HStack(alignment: .top, spacing: Tokens.Spacing.s) {
-            ForEach(0..<fit.columns, id: \.self) { column in
+            ForEach(0..<layout.columns, id: \.self) { column in
                 VStack(alignment: .leading, spacing: 0) {
                     ForEach(Array(lines.servers.enumerated().dropFirst(column * perColumn).prefix(perColumn)), id: \.element.id) { index, server in
                         ServerLine(server: server, detailed: detailed) { open(server) }

@@ -16,32 +16,22 @@ struct DevServersPage: View {
                         .notchStyle(.caption)
                         .contentTransition(.numericText(value: Double(servers.count)))
                         .transition(.opacity)
-                } else if DevServersBoxMessage.isStale(phase: module.phase, isEmpty: servers.isEmpty) {
+                } else if DevServersMessage.isStale(phase: module.phase, isEmpty: servers.isEmpty) {
                     Image(systemName: "exclamationmark.triangle")
                         .font(NotchTextStyle.caption.font)
                         .foregroundStyle(TintRole.warning.color)
-                        .help(DevServersBoxMessage.staleText)
-                        .accessibilityLabel(DevServersBoxMessage.staleText)
+                        .help(DevServersMessage.staleText)
+                        .accessibilityLabel(DevServersMessage.staleText)
                         .transition(.opacity)
                 }
             }
 
             ZStack {
-                switch module.phase {
-                case .waiting:
-                    Color.clear
-                case .failed where servers.isEmpty:
-                    StatusMessage(
-                        symbol: "exclamationmark.triangle", title: "Listening processes could not be read",
-                        message: "Another try follows in a few seconds while this page is open."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { Task { await module.refresh() } }
-                    }
-                    .transition(.opacity)
-                case .listed where servers.isEmpty:
-                    EmptyState(symbol: "server.rack", title: "Start a dev server in a project folder", message: emptyMessage)
-                        .transition(.opacity)
-                case .listed, .failed:
+                if module.phase == .waiting {
+                    SpinnerRing().accessibilityLabel("Reading servers").transition(.opacity)
+                } else if let message = DevServersMessage(phase: module.phase, isEmpty: servers.isEmpty) {
+                    message.prompt(showsAll: module.showsAll).transition(.opacity)
+                } else {
                     ServerGrid(module: module, servers: servers, scrolls: scrolls)
                         .transition(.opacity)
                 }
@@ -51,28 +41,6 @@ struct DevServersPage: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { module.pageAppeared() }
         .onDisappear { module.pageDisappeared() }
-    }
-
-    private var emptyMessage: String {
-        module.showsAll
-            ? "Every process listening on a TCP port shows here."
-            : "Servers started from a folder in the home folder show here, by port."
-    }
-}
-
-/// Explanation plus an action, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
     }
 }
 
@@ -109,8 +77,8 @@ struct ServerRow: View {
     let server: DevServer
     let module: DevServersModule
 
-    static let actionSize: CGFloat = 22
-    static let portWidth: CGFloat = 68
+    static let actionSize: CGFloat = 20
+    static let portWidth: CGFloat = 44
 
     var body: some View {
         let note = module.note?.server == server.id ? module.note?.kind : nil
@@ -118,9 +86,8 @@ struct ServerRow: View {
             GlassCard(padding: Tokens.Spacing.s, spacing: 0, highlighted: note == .copied, hoverable: true) {
                 HStack(spacing: Tokens.Spacing.s) {
                     Text(server.portText)
-                        .notchStyle(.display)
+                        .notchStyle(.numeric)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                         .frame(width: Self.portWidth, alignment: .leading)
                         .contentTransition(.numericText(value: Double(server.port)))
                     VStack(alignment: .leading, spacing: 1) {
@@ -171,10 +138,10 @@ struct ServerRow: View {
 
     private func actions(_ note: DevServersModule.RowNote?) -> some View {
         HStack(spacing: 0) {
-            GlassIconButton("arrow.up.right", label: "Open in browser", kind: .plain, size: Self.actionSize, tint: .secondary) {
+            GlassIconButton("arrow.up.right", label: "Open in Browser", kind: .plain, size: Self.actionSize, tint: .secondary) {
                 module.open(server)
             }
-            GlassIconButton("doc.on.doc", label: "Copy \(server.address)", kind: .plain, size: Self.actionSize, tint: .secondary) {
+            GlassIconButton("doc.on.doc", label: "Copy Address", kind: .plain, size: Self.actionSize, tint: .secondary) {
                 module.copy(server)
             }
             Group {
@@ -183,7 +150,7 @@ struct ServerRow: View {
                 } else {
                     let armed = note == .confirmStop
                     GlassIconButton(
-                        armed ? "stop.circle.fill" : "stop.circle", label: armed ? "Click again to stop" : "Stop",
+                        armed ? "stop.circle.fill" : "stop.circle", label: armed ? "Click Again to Stop" : "Stop",
                         kind: .plain, size: Self.actionSize, tint: armed ? .warning : .secondary
                     ) { module.requestStop(server) }
                     .contentTransition(.symbolEffect(.replace))

@@ -23,13 +23,31 @@ import Testing
         print("snapshots in \(Self.dir.path)")
     }
 
-    @Test func fits() {
-        #expect(DevServersBoxFit(.small) == .small && DevServersBoxFit(.wide) == .strip && DevServersBoxFit(.tall) == .column)
-        // Two rows give a short list a second line each; a longer one, or a one-row box, one line.
-        #expect(DevServersBoxFit.column.isDetailed(total: 1) && DevServersBoxFit.column.isDetailed(total: 3))
-        #expect(!DevServersBoxFit.column.isDetailed(total: 4))
-        #expect(!DevServersBoxFit.small.isDetailed(total: 1) && !DevServersBoxFit.strip.isDetailed(total: 1))
-        #expect(DevServersBoxFit.column.showsMessage && !DevServersBoxFit.small.showsMessage && !DevServersBoxFit.strip.showsMessage)
+    @Test func layouts() {
+        let small = DevServersBoxLayout(.small), wide = DevServersBoxLayout(.wide), tall = DevServersBoxLayout(.tall)
+        let large = DevServersBoxLayout(.large), tower = DevServersBoxLayout(.tower)
+        #expect([small, wide, tall, large, tower].map(\.columns) == [1, 2, 1, 2, 1])
+        #expect([small, wide, tall, large, tower].map(\.capacity) == [2, 4, 6, 12, 10])
+        // Two rows or more give a short list a second line each; a longer one, or a one-row box, one line.
+        #expect(tall.isDetailed(total: 1) && tall.isDetailed(total: 3) && !tall.isDetailed(total: 4))
+        #expect(large.isDetailed(total: 6) && !large.isDetailed(total: 7))
+        #expect(tower.isDetailed(total: 6) && !tower.isDetailed(total: 7))
+        #expect(!small.isDetailed(total: 1) && !wide.isDetailed(total: 1))
+        // A detailed 2×2 splits its servers three to a column, not six down the first.
+        #expect(large.perColumn(total: 4) == 3 && large.perColumn(total: 8) == 6)
+    }
+
+    /// Every offered box holds its lines under the header: 16 pt of header, a 4 pt gap, 22 pt per line and 37 per
+    /// detailed server, inside the card's 12 pt padding. The 1×1's second line takes 1 pt of that padding.
+    @Test func layoutsFitTheirBoxes() {
+        let module = DevServersModule.sample()
+        for size in module.homeSizes where size != .full {
+            let layout = DevServersBoxLayout(size)
+            let room = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - 16 - Tokens.Spacing.xs
+            #expect(CGFloat(layout.linesPerColumn) * 22 <= room + 1, "\(size)")
+            #expect(CGFloat(layout.detailedPerColumn) * 37 <= room, "\(size)")
+            #expect(CGFloat(layout.linesPerColumn + 1) * 22 > room + 1, "\(size) holds another line")
+        }
     }
 
     @Test func linesShowAsManyAsFitAndCountTheRest() {
@@ -38,21 +56,21 @@ import Testing
         #expect(all.servers.map(\.port) == [3000, 3001] && all.countText == "2")
         let over = DevServersBoxLines(servers: Array(servers.prefix(3)), capacity: 2)
         #expect(over.servers.map(\.port) == [3000, 3001] && over.countText == "2 of 3")
-        let column = DevServersBoxLines(servers: servers, capacity: 6)
+        let column = DevServersBoxLines(servers: servers, capacity: DevServersBoxLayout(.tall).capacity)
         #expect(column.servers.count == 6 && column.countText == "6 of 8")
         #expect(DevServersBoxLines(servers: [], capacity: 2).servers.isEmpty)
     }
 
     @Test func messages() {
-        #expect(DevServersBoxMessage(phase: .waiting, isEmpty: true) == nil)
-        #expect(DevServersBoxMessage(phase: .listed, isEmpty: true) == DevServersBoxMessage.none)
-        #expect(DevServersBoxMessage(phase: .failed, isEmpty: true) == .couldNotRead)
+        #expect(DevServersMessage(phase: .waiting, isEmpty: true) == nil)
+        #expect(DevServersMessage(phase: .listed, isEmpty: true) == DevServersMessage.none)
+        #expect(DevServersMessage(phase: .failed, isEmpty: true) == .couldNotRead)
         // A failed refresh keeps the last listing on show.
-        #expect(DevServersBoxMessage(phase: .failed, isEmpty: false) == nil)
-        #expect(DevServersBoxMessage(phase: .listed, isEmpty: false) == nil)
+        #expect(DevServersMessage(phase: .failed, isEmpty: false) == nil)
+        #expect(DevServersMessage(phase: .listed, isEmpty: false) == nil)
         // Only a kept listing after a failure is marked stale.
-        #expect(DevServersBoxMessage.isStale(phase: .failed, isEmpty: false))
-        #expect(!DevServersBoxMessage.isStale(phase: .failed, isEmpty: true) && !DevServersBoxMessage.isStale(phase: .listed, isEmpty: false))
+        #expect(DevServersMessage.isStale(phase: .failed, isEmpty: false))
+        #expect(!DevServersMessage.isStale(phase: .failed, isEmpty: true) && !DevServersMessage.isStale(phase: .listed, isEmpty: false))
     }
 
     private static func many(_ count: Int) -> [DevServer] {

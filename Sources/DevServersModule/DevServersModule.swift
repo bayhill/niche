@@ -21,7 +21,7 @@ public final class DevServersModule: NotchModule {
     public let symbol = "server.rack"
     public let placement: PanelPlacement = .page(order: 50)
     /// The page across all of Home first, as before Home could be arranged; then the compact lists.
-    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall]
+    public let homeSizes: [HomeSize] = [.full, .small, .wide, .tall, .large, .tower]
 
     public enum Phase: Sendable, Equatable {
         /// Not listed yet.
