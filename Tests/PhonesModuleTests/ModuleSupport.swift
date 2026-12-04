@@ -61,13 +61,21 @@ final class Tools: Sendable {
     }
 }
 
-/// Serves each port's `/json/list`; a port with no body does not answer.
+/// Serves each port's `/json/list`; a port with no body does not answer. A reload is taken by a port that answers,
+/// and noted.
 final class FakeMetro: MetroReading {
     private let bodies = Mutex<[Int: Data]>([:])
+    private let reloaded = Mutex<[Int]>([])
     init(_ bodies: [Int: String] = [:]) { self.bodies.withLock { $0 = bodies.mapValues { Data($0.utf8) } } }
     func list(port: Int) async -> Data? { bodies.withLock { $0[port] } }
+    func reload(port: Int) async -> Bool {
+        reloaded.withLock { $0.append(port) }
+        return bodies.withLock { $0[port] != nil }
+    }
     /// Changes what a port answers; `nil` stops it answering.
     func set(_ port: Int, _ body: String?) { bodies.withLock { $0[port] = body.map { Data($0.utf8) } } }
+    /// The ports asked to reload, in order.
+    var reloads: [Int] { reloaded.withLock { $0 } }
 }
 
 /// Every wait the module's loops asked for, in order; each then sleeps for an hour, so a loop runs once per start.

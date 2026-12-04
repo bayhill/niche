@@ -32,7 +32,22 @@ extension PhonesModule {
             guard let session = snapshot.sessions.first(where: { $0.sessionID == sessionID }),
                   !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }) else { return }
             Task { await startServer(for: session) }
+        case .reload(let port):
+            Task { await reloadServer(port) }
         }
+    }
+
+    // MARK: Reload on All Devices
+
+    /// `POST /reload` to the app server on `port`: every app on it reloads its code, which sets Fast Refresh up
+    /// again. One at a time per port; the line says sent, or not, for a moment after.
+    func reloadServer(_ port: Int) async {
+        guard !isFixture, PhonesLogic.serverPortRange.contains(port), snapshot.servers.contains(where: { $0.port == port }),
+              reloads[port]?.outcome != .sending else { return }
+        reloads[port] = ReloadRecord(at: now(), outcome: .sending)
+        let sent = await metro.reload(port: port)
+        reloads[port] = ReloadRecord(at: now(), outcome: sent ? .sent : .failed)
+        if !sent { log?.notice("reload on port \(port, privacy: .public) was not taken") }
     }
 
     /// Keeps one build of a session off the card and the wing: the one on `platform`, or the session's most recent

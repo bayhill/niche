@@ -347,8 +347,12 @@ private struct ServerLineView: View {
                 .fixedSize(horizontal: false, vertical: lines > 1)
             Spacer(minLength: Tokens.Spacing.xs)
             if let button = line.button {
-                GlassButton(button.title) { perform(button.action) }.lineLimit(1).fixedSize().layoutPriority(1)
-                    .help(button.help ?? "")
+                GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) {
+                    perform(button.action)
+                }
+                .lineLimit(1).fixedSize().layoutPriority(1)
+                .help(button.help ?? "")
+                .contentTransition(.numericText())
             }
         }
         .frame(minHeight: 28)
@@ -469,10 +473,19 @@ struct PhonesPageContent: View {
                     Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                 }
+                .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
+                if let reload = server.reload {
+                    GlassButton(reload.title, symbol: reload.symbol, prominence: reload.prominent ? .accent : .standard) {
+                        perform(reload.action)
+                    }
+                    .lineLimit(1).fixedSize().layoutPriority(1)
+                    .help(reload.help ?? "")
+                    .contentTransition(.numericText())
+                }
             }
             .frame(height: 30)
-            .accessibilityElement(children: .combine)
+            .accessibilityElement(children: .contain)
         }
         ForEach(Array(page.starts.enumerated()), id: \.offset) { _, line in
             // Two lines: beside its button, one cuts "didn't start" from the reason.

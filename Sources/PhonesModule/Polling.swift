@@ -303,7 +303,7 @@ extension PhonesModule {
             AppServer(
                 port: facts.listener.port, pid: facts.listener.pid, folder: facts.folder, branch: facts.branch,
                 ownerSessionID: rules.owner(facts.listener, facts.folder, facts.parents, facts.marker, sessions),
-                projectName: facts.project
+                projectName: facts.project, apps: targetsByPort[facts.listener.port]?.count ?? 0
             )
         }
     }

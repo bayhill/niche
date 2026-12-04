@@ -44,6 +44,8 @@ public final class PhonesModule: NotchModule {
     var sentTo: [String: SentRecord] = [:]
     /// The last Start one per session id, until its server answers.
     var starts: [String: StartRecord] = [:]
+    /// The last Reload on All Devices per port, for its brief confirmation.
+    var reloads: [Int: ReloadRecord] = [:]
     /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
     /// and the wing.
     var dismissed: Set<String> = []
@@ -260,7 +262,7 @@ public final class PhonesModule: NotchModule {
     var card: PhonesCardModel {
         PhonesCardModel(
             snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames()
+            windowNames: windowNames(), reloads: reloads
         )
     }
 
@@ -268,7 +270,7 @@ public final class PhonesModule: NotchModule {
     var page: PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames()
+            windowNames: windowNames(), reloads: reloads
         )
     }
 
@@ -285,6 +287,7 @@ private struct NoCommands: CommandRunning {
 
 private struct NoMetro: MetroReading {
     func list(port: Int) async -> Data? { nil }
+    func reload(port: Int) async -> Bool { false }
 }
 
 private struct NoProcesses: ProcessTableReading {

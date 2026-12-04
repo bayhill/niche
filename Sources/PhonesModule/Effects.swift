@@ -93,10 +93,14 @@ struct ToolPaths: Sendable, Equatable {
 
 // MARK: - Metro
 
-/// Reads an app server's `/json/list`. Injected so tests serve their own.
+/// Reads an app server's `/json/list`, and asks it to reload its apps. Injected so tests serve their own.
 protocol MetroReading: Sendable {
     /// The body, or `nil` when the server does not answer with 200 within its time.
     func list(port: Int) async -> Data?
+    /// `POST /reload`: the server tells every app attached to it to reload its code, over the socket each app keeps
+    /// to it for commands (not the Fast Refresh one). True when the server answered 200; whether an app reloaded
+    /// cannot be told.
+    func reload(port: Int) async -> Bool
 }
 
 /// `URLSession`, 1.5 s for the whole exchange: a server that hangs counts as not answering.
@@ -121,6 +125,18 @@ struct URLSessionMetro: MetroReading {
             return data
         } catch {
             return nil
+        }
+    }
+
+    func reload(port: Int) async -> Bool {
+        guard PhonesLogic.serverPortRange.contains(port), let url = URL(string: "http://localhost:\(port)/reload") else { return false }
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        do {
+            let (_, response) = try await session.data(for: request)
+            return (response as? HTTPURLResponse)?.statusCode == 200
+        } catch {
+            return false
         }
     }
 }
