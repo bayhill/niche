@@ -104,10 +104,11 @@ struct PhonesColumnContent: View {
             let rows = Self.rows(card)
             if let empty = card.emptyTitle {
                 Group {
-                    // Alone, the state before any content, with the message. Above a build's row, the symbol over the
-                    // title alone, which shrinks to leave the row its room: a prompt's stack does not.
+                    // Alone, the state before any content, its title only: the column's two lines of message would
+                    // cut every one of its sentences. Above a build's row, the symbol over the title alone, which
+                    // shrinks to leave the row its room: a prompt's stack does not.
                     if rows.isEmpty {
-                        StatePrompt(symbol: "iphone.gen3", title: empty, message: card.emptyMessage)
+                        StatePrompt(symbol: "iphone.gen3", title: empty)
                     } else {
                         EmptyState(symbol: "iphone.gen3", title: empty)
                     }
