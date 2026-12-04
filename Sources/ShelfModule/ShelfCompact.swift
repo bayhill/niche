@@ -47,6 +47,7 @@ nonisolated struct ShelfCompactFit: Equatable, Sendable {
 }
 
 /// The view in a Home box: the compact card in a box one cell wide or tall, the page anywhere bigger and on its tab.
+/// While the pointer is on an item, it takes the keyboard so that Space opens Quick Look.
 struct ShelfPanel: View {
     let module: ShelfModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -61,11 +62,13 @@ struct ShelfPanel: View {
                 ShelfPage(module: module, scrolls: scrolls)
             }
         }
+        .background(ShelfKeyAnchor(module: module, active: module.preview.hovered != nil))
+        .onDisappear { module.endHover() }
     }
 }
 
-/// The newest few items as rows: click reveals in Finder, drag takes the file out, and its menu copies or removes it.
-/// Clearing the shelf is on the tab.
+/// The newest few items as rows: click reveals in Finder, drag takes the file out, Space shows it in Quick Look, and
+/// its menu copies or removes it. Clearing the shelf is on the tab.
 struct ShelfCompactCard: View {
     let module: ShelfModule
     let fit: ShelfCompactFit
@@ -125,6 +128,7 @@ private struct ShelfCompactRow: View {
         .buttonStyle(RowButtonStyle())
         .fileDragSource([item.url])  // exactly this row's file
         .modifier(ShelfItemMenu(item: item, module: module))
+        .onHover { module.hover(item.id, inside: $0) }
         .task(id: item.path) { await module.loadThumbnail(for: item) }
         .help(ShelfCopy.itemHelp)
         .accessibilityElement(children: .combine)

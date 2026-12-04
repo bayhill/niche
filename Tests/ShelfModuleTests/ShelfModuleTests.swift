@@ -7,12 +7,22 @@ import Testing
 @MainActor
 private final class Revealed { var urls: [[URL]] = [] }
 
+/// Stands in for Quick Look: records what it was asked to show.
+@MainActor
+private final class FakePreview: ShelfPreviewing {
+    var isVisible = false
+    var shown: [URL] = []
+    func show(_ url: URL) { shown.append(url); isVisible = true }
+    func close() { isVisible = false }
+}
+
 @MainActor
 private func makeShelf(
-    capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed()
+    capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed(),
+    preview: FakePreview = FakePreview()
 ) -> ShelfModule {
     ShelfModule(
-        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) },
+        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) }, preview: preview,
         pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
     )
 }
@@ -339,6 +349,29 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(copied.urls == [[URL(fileURLWithPath: "/tmp/c.txt")]])
     }
 
+    /// Space opens the item under the pointer; the preview follows the pointer, and closes when its item goes.
+    @Test func quickLookFollowsThePointerAndTheList() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        let urls = try files(env, ["a.txt", "b.txt", "c.txt"])
+        shelf.add(urls, origin: .dropped)
+        let (a, b, c) = (shelf.items[0], shelf.items[1], shelf.items[2])
+
+        #expect(!shelf.toggleQuickLook())
+        shelf.hover(a.id, inside: true)
+        #expect(shelf.toggleQuickLook())
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        #expect(preview.shown == [a.url, b.url])
+        shelf.remove(c.id)
+        #expect(preview.isVisible)
+        shelf.remove(b.id)
+        #expect(!preview.isVisible && shelf.preview.hovered == nil)
+        shelf.stop()
+    }
+
     @Test func startIsIdempotentAndLogsReady() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let shelf = makeShelf()
@@ -372,3 +405,41 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
     }
 }
 
+@Suite struct ShelfPreviewTests {
+    @Test func spaceOpensTheHoveredItemAndClosesTheOpenOne() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.space(visible: false) == nil)
+        #expect(preview.hover(a, inside: true, visible: false) == .none)
+        #expect(preview.space(visible: false) == .show(a))
+        // Leaving the item keeps the preview; another item takes it over.
+        #expect(preview.hover(a, inside: false, visible: true) == .none)
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.space(visible: true) == .close)
+        #expect(preview.space(visible: false) == .show(b))
+    }
+
+    /// The panel closed itself (Esc, its close button): the next Space opens rather than closes, and hovering
+    /// another item opens nothing.
+    @Test func aPanelThatClosedItselfIsClosed() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        _ = preview.space(visible: false)
+        #expect(preview.hover(b, inside: true, visible: false) == .none)
+        #expect(preview.space(visible: false) == .show(b))
+    }
+
+    @Test func goneItemsLeaveThePointerAndThePreview() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        _ = preview.space(visible: false)
+        #expect(preview.keep([a, b], visible: true) == .none)
+        #expect(preview.keep([b], visible: true) == .close)
+        #expect(preview.hovered == nil && preview.shown == nil)
+        _ = preview.hover(b, inside: true, visible: false)
+        preview.leave()
+        #expect(preview.space(visible: false) == nil)
+    }
+}

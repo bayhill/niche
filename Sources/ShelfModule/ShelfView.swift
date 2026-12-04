@@ -77,8 +77,8 @@ struct ShelfPage: View {
     }
 }
 
-/// One file: picture, name, then kind, size and age. Click reveals in Finder, drag takes the file out, hover
-/// offers removal, and its menu copies or removes it.
+/// One file: picture, name, then kind, size and age. Click reveals in Finder, drag takes the file out, Space shows
+/// it in Quick Look; hover offers removal, and its menu copies or removes it.
 struct ShelfCard: View {
     let item: ShelfItem
     let module: ShelfModule
@@ -111,7 +111,10 @@ struct ShelfCard: View {
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
             }
         }
-        .onHover { hovering = $0 }
+        .onHover { inside in
+            hovering = inside
+            module.hover(item.id, inside: inside)
+        }
         .motion(Motion.quick, value: hovering)
         .task(id: item.path) { await module.loadThumbnail(for: item) }
         .help(ShelfCopy.itemHelp)
