@@ -73,12 +73,13 @@ private struct ServerGrid: View {
                     .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.8).combined(with: .opacity)))
             }
         }
-        .padding(.horizontal, CardRow<EmptyView>.margin)
+        // Room so the rows' outlines are not cut by the scroll bounds.
+        .padding(CardRow<EmptyView>.margin)
         if scrolls {
+            // To the panel's edges, which cut the rows.
             ScrollView(.vertical, showsIndicators: false) { grid }
-                // Room so the first and last rows' outlines are not cut by the scroll bounds.
-                .contentMargins(.vertical, CardRow<EmptyView>.margin, for: .scrollContent)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
         } else {
             Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
