@@ -457,11 +457,12 @@ struct PhonesPageContent: View {
         return tallest + Tokens.Spacing.s
     }
 
-    /// Whole phone slots of `pitch` that fit a list `height` tall, at least one: the list is that many slots tall, so
-    /// no phone is cut at its foot. Two on today's page with a button line in a slot; more on a taller tab.
+    /// Whole phone slots of `pitch` that fit a list `height` tall, at least one: the list is that many slots tall, less
+    /// the gap under the last, so no phone is cut at its foot. On today's page, about 120 pt, two phones without
+    /// buttons fit, or one where any phone has a button line; more on a taller tab.
     static func wholePhoneRows(forHeight height: CGFloat, pitch: CGFloat) -> Int {
         guard pitch > 0 else { return 1 }
-        return max(1, Int((height / pitch).rounded(.down)))
+        return max(1, Int(((height + Tokens.Spacing.s) / pitch).rounded(.down)))
     }
 
     /// The glyph flies into the first build when there is one, else into the first phone.
@@ -540,29 +541,25 @@ private struct PhoneList: View {
 
     var body: some View {
         let pitch = PhonesPageContent.phonePitch(rowHeights: rows.compactMap { heights[$0.id] })
-        // No gap between slots: each slot ends in its own, so a list of whole slots ends in one.
-        let list = VStack(alignment: .leading, spacing: 0) {
+        let stack = VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 PagePhoneRow(row: row, isHero: heroIsFirst && index == 0, perform: perform)
                     .fixedSize(horizontal: false, vertical: true)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[row.id] = $0 }
                     .frame(height: pitch.map { $0 - Tokens.Spacing.s }, alignment: .top)
-                    .padding(.bottom, Tokens.Spacing.s)
                     .motionAppear(min(index, 6))
             }
         }
-        // Room at the sides for the buttons' glass, given back by the bleed around the list below, so the rows still
-        // line up with the header. A scroll view clips to its bounds: it is the list that bleeds, not each row.
-        .padding(.horizontal, RowButtonStyle.inset)
-        .frame(maxWidth: .infinity, alignment: .leading)
         if scrolls {
             GeometryReader { proxy in
                 // A row taller than the whole list is cut rather than pushing out of the card.
                 let height = pitch.map { pitch in
-                    min(CGFloat(PhonesPageContent.wholePhoneRows(forHeight: proxy.size.height, pitch: pitch)) * pitch, proxy.size.height)
+                    let fit = PhonesPageContent.wholePhoneRows(forHeight: proxy.size.height, pitch: pitch)
+                    return min(CGFloat(fit) * pitch - Tokens.Spacing.s, proxy.size.height)
                 }
                 ScrollView(.vertical) {
-                    list.scrollTargetLayout()
+                    // On the stack itself, so each row is a place to settle, not the list as a whole.
+                    list(stack.scrollTargetLayout())
                 }
                 .scrollIndicators(.never)
                 .scrollTargetBehavior(.viewAligned)
@@ -571,8 +568,16 @@ private struct PhoneList: View {
                 .frame(height: height, alignment: .top)
             }
         } else {
-            Color.clear.overlay(alignment: .topLeading) { list.fixedSize(horizontal: false, vertical: true).rowBleed() }.clipped()
+            Color.clear.overlay(alignment: .topLeading) { list(stack).fixedSize(horizontal: false, vertical: true).rowBleed() }.clipped()
         }
+    }
+}
+
+extension PhoneList {
+    /// Room at the sides for the buttons' glass, given back by the bleed around the list, so the rows still line up
+    /// with the header. A scroll view clips to its bounds: it is the list that bleeds, not each row.
+    fileprivate func list(_ stack: some View) -> some View {
+        stack.padding(.horizontal, RowButtonStyle.inset).frame(maxWidth: .infinity, alignment: .leading)
     }
 }
 
@@ -599,8 +604,7 @@ private struct PagePhoneRow: View {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
                 }
-                // Two lines kept whether the state takes one or two, so a row's height does not change as it ticks.
-                Text(row.detail).notchStyle(.caption).lineLimit(2, reservesSpace: true).truncationMode(.tail)
+                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                 if hasButtonLine {
                     // As many buttons as fit beside the menu and Restart App, and last the first one alone, its title

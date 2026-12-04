@@ -167,10 +167,11 @@ struct PhonesPageListTests {
     }
 
     @Test func theListHoldsWholeSlotsOnly() {
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 156, pitch: 78) == 2)
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 155, pitch: 78) == 1, "a slot that would be cut is left for scrolling")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 400, pitch: 78) == 5, "more on a taller tab")
-        #expect(PhonesPageContent.wholePhoneRows(forHeight: 40, pitch: 78) == 1, "at least one")
+        let gap = Tokens.Spacing.s
+        #expect(PhonesPageContent.wholePhoneRows(forHeight: 2 * 70 + gap, pitch: 70 + gap) == 2, "no gap under the last")
+        #expect(PhonesPageContent.wholePhoneRows(forHeight: 2 * 70 + gap - 1, pitch: 70 + gap) == 1, "a slot that would be cut is left for scrolling")
+        #expect(PhonesPageContent.wholePhoneRows(forHeight: 400, pitch: 70 + gap) == 5, "more on a taller tab")
+        #expect(PhonesPageContent.wholePhoneRows(forHeight: 40, pitch: 70 + gap) == 1, "at least one")
         #expect(PhonesPageContent.wholePhoneRows(forHeight: 156, pitch: 0) == 1)
     }
 }
