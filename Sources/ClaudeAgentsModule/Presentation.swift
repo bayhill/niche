@@ -196,17 +196,9 @@ public enum ClaudeAgentsModuleLayout {
         max(1, Int(((height - 2 * Tokens.Spacing.m + Tokens.Spacing.xs) / rowPitch).rounded(.down)))
     }
 
-    /// Whole card rows of `rowHeight` that fit `height`, at least one, so no row is cut at the card's foot.
-    public static func wholeCardRows(forHeight height: CGFloat, rowHeight: CGFloat) -> Int {
-        guard rowHeight > 0 else { return 1 }
-        return max(1, Int((height / rowHeight).rounded(.down)))
-    }
-
     /// A page row's three lines (a 12 pt title over two 11 pt captions), kept whether or not it has a place line so
     /// every row of the grid is the same height.
     static let pageRowHeight: CGFloat = 45
-    /// A page row inside `RowButtonStyle`'s 4 pt padding, and the gap after it.
-    static let pageRowPitch: CGFloat = pageRowHeight + 2 * 4 + Tokens.Spacing.xs
 
     /// The narrowest a page column gets before one fewer fits: room for a title beside its time, and a folder.
     static let pageColumnMinimumWidth: CGFloat = 240
@@ -215,23 +207,6 @@ public enum ClaudeAgentsModuleLayout {
     /// three on a page or in a box four columns wide.
     public static func pageColumns(forWidth width: CGFloat) -> Int {
         max(1, Int((width + Tokens.Spacing.m) / (pageColumnMinimumWidth + Tokens.Spacing.m)))
-    }
-
-    /// Whole rows of the page's grid that fit `height`, at least one: 2 at `PanelLayout.pageSize`, 4 three rows tall.
-    public static func wholePageRows(forHeight height: CGFloat) -> Int {
-        max(1, Int(((height + Tokens.Spacing.xs) / pageRowPitch).rounded(.down)))
-    }
-
-    /// The height `rows` whole page rows take, with the gaps between them.
-    public static func pageGridHeight(rows: Int) -> CGFloat {
-        CGFloat(max(1, rows)) * pageRowPitch - Tokens.Spacing.xs
-    }
-
-    /// The line under the page's list when sessions lie below the rows in view: "1 more session below". `firstRow`
-    /// is the first row in view, `rowsInView` how many whole rows show, `columns` the sessions to a row. `nil` when none.
-    public static func moreBelow(sessions: Int, firstRow: Int, rowsInView: Int, columns: Int = 2) -> String? {
-        let below = sessions - (max(0, firstRow) + rowsInView) * max(1, columns)
-        return below <= 0 ? nil : below == 1 ? "1 more session below" : "\(below) more sessions below"
     }
 }
 

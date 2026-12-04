@@ -5,48 +5,36 @@ import SwiftUI
 /// holds. Headed "Claude windows", as the other cards are headed.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
-    /// One row's height with its hover fill, measured from the first row: the list shows whole rows of it.
-    @State private var rowHeight: CGFloat = 36
 
     var body: some View {
         // All of them: the list scrolls past what the box holds.
         let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState, limit: .max)
-        GlassCard(spacing: 0) {
+        GlassCard(spacing: Tokens.Spacing.xs) {
             ClaudeHeader(
                 count: nil, waiting: content.waiting, showsTurnOnAlerts: content.showsEnableAlerts,
                 openAlertSettings: module.openAlertSettings
             )
-            .padding(.bottom, Tokens.Spacing.xs)
             if content.rows.isEmpty {
                 ClaudeEmptyPrompt()
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
-                    // Every session, scrolling past what the box holds: the most recently active on top. The list is
-                    // as tall as the whole rows that fit, and scrolling settles on a row, so no row is cut at its foot.
-                    GeometryReader { proxy in
-                        let fit = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: proxy.size.height, rowHeight: rowHeight)
-                        ScrollView(.vertical) {
-                            // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
-                            VStack(alignment: .leading, spacing: 0) {
-                                ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
-                                    SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
-                                        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if index == 0 { rowHeight = $0 } }
-                                        .transition(.opacity)
-                                }
+                    // Every session, the most recently active on top, scrolling to the card's edges, which cut it.
+                    ScrollView(.vertical) {
+                        // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
+                        VStack(alignment: .leading, spacing: 0) {
+                            ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
+                                SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
+                                    .transition(.opacity)
                             }
-                            .scrollTargetLayout()
-                            .motion(Motion.morph, value: content.rows)
                         }
-                        .scrollIndicators(.never)
-                        .scrollTargetBehavior(.viewAligned)
-                        .scrollEdgeEffectStyle(.soft, for: .vertical)
-                        // The rows' hover fill reaches into the card's padding. A scroll view clips to its bounds, so
-                        // it is the list that bleeds, not each row, or the fills would be cut at the sides.
+                        // The rows' hover fill reaches into the card's padding, so their text lines up with the header.
                         .rowBleed()
-                        .frame(height: CGFloat(fit) * rowHeight, alignment: .top)
+                        .motion(Motion.morph, value: content.rows)
                     }
+                    .scrollIndicators(.never)
+                    .scrollEdgeEffectStyle(.soft, for: .vertical)
+                    .scrollsToEdges()
                 }
-                Spacer(minLength: 0)
             }
         }
     }
@@ -77,7 +65,7 @@ private struct SessionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        // RowButtonStyle pads its hover fill; the list around the rows bleeds sideways into the card padding, so the
+        // RowButtonStyle pads its hover fill; the list around the rows bleeds sideways into the card's padding, so the
         // text lines up with the header. Upwards and downwards the padding stays: it is the room between rows.
         .buttonStyle(RowButtonStyle())
         .disabled(session.pid == nil)

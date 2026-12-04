@@ -66,35 +66,12 @@ import Testing
         #expect(byID["desktop"] == "~/projects/desktop \u{00B7} Claude app", "the desktop app is named by its entrypoint")
     }
 
-    @Test func thePageShowsOnlyWholeRows() {
-        // The page's list sits below the header in the card's padding: about 136 pt of the 184.
-        #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: 136) == 2)
-        // On a tab three rows tall, 97 pt more: four.
-        #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: 136 + 97) == 4)
-        #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: 20) == 1, "always at least one")
-        for rows in 1...5 {
-            let height = ClaudeAgentsModuleLayout.pageGridHeight(rows: rows)
-            #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: height) == rows)
-            #expect(ClaudeAgentsModuleLayout.wholePageRows(forHeight: height - 1) == rows - 1 || rows == 1)
-        }
-    }
-
     /// Two columns across today's page or a 3×2 box (628 and 618 pt inside the card), three across one four columns
     /// wide (848 and 838).
     @Test func thePageHasAColumnForEachSessionTheWidthHolds() {
         for width: CGFloat in [618, 628] { #expect(ClaudeAgentsModuleLayout.pageColumns(forWidth: width) == 2) }
         for width: CGFloat in [838, 848] { #expect(ClaudeAgentsModuleLayout.pageColumns(forWidth: width) == 3) }
         #expect(ClaudeAgentsModuleLayout.pageColumns(forWidth: 100) == 1, "always at least one")
-    }
-
-    @Test func countsTheSessionsBelowTheRowsInView() {
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 0, rowsInView: 2, columns: 3) == "6 more sessions below")
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 0, rowsInView: 4, columns: 3) == nil)
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 4, firstRow: 0, rowsInView: 2) == nil)
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 5, firstRow: 0, rowsInView: 2) == "1 more session below")
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 0, rowsInView: 2) == "8 more sessions below")
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 3, rowsInView: 2) == "2 more sessions below")
-        #expect(ClaudeAgentsModuleLayout.moreBelow(sessions: 12, firstRow: 4, rowsInView: 2) == nil, "scrolled to the end")
     }
 
     @Test func ordersAsTheCardDoesAndOffersAlertsOnlyWithSessions() {
