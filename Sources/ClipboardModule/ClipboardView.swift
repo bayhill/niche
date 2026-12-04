@@ -1,8 +1,10 @@
 import NotchCore
 import SwiftUI
 
-/// How many whole cards fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
-/// three in a 2×2 box. The cards share the width, so none is cut at the edge; the rest scroll in from the right.
+/// How many whole cards fit across a page or a Home box, and how wide each is: four on today's page and in a
+/// 3×2 box, three in a 2×2 box, six on a page four columns wide. Three rows tall, they widen in step to keep their
+/// shape: three across three columns, four across four. They share the width, so none is cut at the edge; the
+/// rest scroll in from the right.
 nonisolated struct ClipboardCardFit: Equatable, Sendable {
     /// The narrowest a card gets before one fewer fits: room for a kind label and the remove button.
     static let minimumWidth: CGFloat = 130
@@ -10,15 +12,19 @@ nonisolated struct ClipboardCardFit: Equatable, Sendable {
     let count: Int
     let width: CGFloat
 
-    init(width available: CGFloat) {
+    /// - Parameter height: the room's height. Taller than a page of two rows, the narrowest grows with it, so the
+    ///   cards keep their shape rather than turning into slivers: three rows fit fewer, wider ones.
+    init(width available: CGFloat, height: CGFloat = PanelLayout.pageSize.height) {
         let room = available - 2 * CardRow<EmptyView>.margin, gap = Tokens.Spacing.s
-        count = max(1, Int((room + gap) / (Self.minimumWidth + gap)))
+        let narrowest = (Self.minimumWidth * max(1, height / PanelLayout.pageSize.height)).rounded(.down)
+        count = max(1, Int((room + gap) / (narrowest + gap)))
         width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
     }
 
-    /// The fit for a Home box of `size`, or the page with `nil`.
-    init(_ size: HomeSize?) {
-        self.init(width: size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width)
+    /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`).
+    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) {
+        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
+        self.init(width: room.width, height: room.height)
     }
 }
 
@@ -30,11 +36,12 @@ struct ClipboardPage: View {
     /// `false` lays the row out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
 
     var body: some View {
         let all = module.entries
         let entries = module.filter.apply(all)
-        let fit = ClipboardCardFit(size)
+        let fit = ClipboardCardFit(size, tabGrid: tabGrid)
         // Keyed to the whole history, so a filter that matches nothing keeps the menu that set it.
         let showsList = module.status == .monitoring && !all.isEmpty
         let count = module.filter == .all ? "\(all.count)" : "\(entries.count) of \(all.count)"

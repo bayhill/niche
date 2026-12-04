@@ -24,7 +24,7 @@ import Testing
         print("snapshots in \(Self.dir.path)")
     }
 
-    /// Whole cards only: four on the page and at 3×2, three at 2×2, each at least the minimum and none past the edge.
+    /// Whole cards only: four on the page and at 3×2, three at 2×2, more on a larger tab, each at least the minimum and none past the edge.
     @Test func cardFit() {
         for size in [HomeSize?.none, .full, .large] {
             let fit = ShelfCardFit(size)
@@ -33,6 +33,12 @@ import Testing
             #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * CardRow<EmptyView>.margin <= width)
         }
         #expect(ShelfCardFit(nil).count == 4 && ShelfCardFit(.full).count == 4 && ShelfCardFit(.large).count == 3)
+        // A larger tab: more across a wider page; three rows tall, as many as columns, wider, so they keep their shape.
+        #expect(ShelfCardFit(nil, tabGrid: HomeSize(columns: 4, rows: 2)).count == 6)
+        #expect(ShelfCardFit(nil, tabGrid: HomeSize(columns: 3, rows: 3)).count == 3)
+        #expect(ShelfCardFit(nil, tabGrid: HomeGrid.maximum).count == 4)
+        #expect(ShelfCardFit(nil, tabGrid: HomeGrid.maximum).width > ShelfCardFit(nil).width)
+        #expect(ShelfCardFit(nil, tabGrid: HomeGrid.standard) == ShelfCardFit(nil))
         #expect(ShelfCardFit(width: 100).count == 1)
     }
 
