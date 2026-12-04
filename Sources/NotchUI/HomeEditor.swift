@@ -78,19 +78,19 @@ struct HomeEditView: View {
         // Behind the grid: a box's controls reach a little past its corners, and stay above the rooms' hover areas.
         .background(alignment: .topLeading) {
             if margins.width > 0, let wider = current.addingColumnAtLeft() {
-                AddEdge(label: "Add a Column on the Left", shown: showsAddButtons) { addColumn(wider, leading: true) }
+                AddEdge(label: "Add Column on Left", shown: showsAddButtons) { addColumn(wider, leading: true) }
                     .frame(width: margins.width, height: page.height)
             }
         }
         .background(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
-                AddEdge(label: "Add a Column on the Right", shown: showsAddButtons) { addColumn(wider, leading: false) }
+                AddEdge(label: "Add Column on Right", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
             }
         }
         .background(alignment: .bottom) {
             if margins.height > 0, let taller = current.addingRow() {
-                AddEdge(label: "Add a Row", shown: showsAddButtons) { add(taller) }
+                AddEdge(label: "Add Row Below", shown: showsAddButtons) { add(taller) }
                     .frame(width: page.width, height: margins.height)
             }
         }
@@ -296,7 +296,7 @@ private struct MoveOutline: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         shape.fill(landing ? Tokens.Colors.accentWash : .clear)
-            .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: landing ? 1.5 : 1) }
+            .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: landing ? Tokens.Arranging.targetLine : 1) }
             .frame(width: frame.width, height: frame.height)
             .offset(x: frame.minX, y: frame.minY)
             .transition(.opacity)
@@ -315,10 +315,15 @@ private struct ResizeTarget: View {
         Group {
             if preview.allowed {
                 shape.fill(Tokens.Colors.accentWash)
-                    .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: 1.5) }
+                    .overlay { shape.strokeBorder(Tokens.Colors.accent, lineWidth: Tokens.Arranging.targetLine) }
             } else {
                 shape.fill(Tokens.Colors.warningWash)
-                    .overlay { shape.strokeBorder(Tokens.Colors.warning, style: StrokeStyle(lineWidth: 1.5, dash: [5, 4])) }
+                    .overlay {
+                        shape.strokeBorder(
+                            Tokens.Colors.warning,
+                            style: StrokeStyle(lineWidth: Tokens.Arranging.targetLine, dash: Tokens.Arranging.refusedDash)
+                        )
+                    }
             }
         }
         .frame(width: frame.width, height: frame.height)
@@ -400,6 +405,8 @@ private struct EditableBox: View {
                     ResizeGrip(active: lift == .resize)
                         .gesture(resize)
                         .help("Drag to resize")
+                        // A drawn arc, not a control: made one element so the label lands on it.
+                        .accessibilityElement()
                         .accessibilityLabel("Resize \(card.module.title)")
                         .opacity(controls ? 1 : 0)
                         .allowsHitTesting(controls)
@@ -408,7 +415,9 @@ private struct EditableBox: View {
             .scaleEffect(scale)
             .motion(Motion.lift, value: lift)
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("\(card.module.title), \(size.description)")
+            // "1 by 2", as it is said: `HomeSize.description`'s "×" is read aloud as "times".
+            .accessibilityLabel("\(card.module.title) widget")
+            .accessibilityValue("\(size.columns) by \(size.rows)")
     }
 
     /// Smaller than on Home while arranging, larger while moved; a resize keeps the resting scale, so the corner

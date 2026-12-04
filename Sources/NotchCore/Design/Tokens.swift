@@ -64,6 +64,11 @@ public enum Tokens {
         public static let placeholderFill = Color.white.opacity(0.035)
         /// Where the box being moved lands.
         public static let slotFill = Color.white.opacity(0.10)
+        /// The outline of a target in the accent or the warning colour: the size a resize snaps to, and with Reduce
+        /// Motion where a moved box lands.
+        public static let targetLine: CGFloat = 1.5
+        /// The dashes of a refused target: a resize that would overlap another box.
+        public static let refusedDash: [CGFloat] = [5, 4]
         /// The "–" on a box's top leading corner, and how far past the corner it sits.
         public static let badgeSize: CGFloat = 20
         public static let badgeOverhang: CGFloat = 5
