@@ -17,8 +17,12 @@ struct ColourPage: View {
             Controls(module: module).frame(width: Self.controlsWidth)
             ZStack {
                 if picks.isEmpty {
-                    EmptyState(symbol: "eyedropper", title: "Pick a colour anywhere on screen", message: emptyMessage)
-                        .transition(.opacity.combined(with: .scale(scale: 0.96)))
+                    // No button: the one to pick sits beside it.
+                    StatePrompt(
+                        symbol: "eyedropper", title: ColourCopy.emptyTitle,
+                        message: ColourCopy.emptyMessage(format: module.format, copiesOnPick: module.copiesOnPick)
+                    )
+                    .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     HStack(alignment: .top, spacing: PanelLayout.gap) {
                         Swatches(module: module, scrolls: scrolls)
@@ -31,19 +35,17 @@ struct ColourPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
-
-    private var emptyMessage: String {
-        module.copiesOnPick ? "Each pick is copied as \(module.format.label) and kept here." : "Picks are kept here, newest first."
-    }
 }
 
-/// "Pick a colour" and the format a click copies.
+/// "Pick a Colour" and the format a click copies.
 private struct Controls: View {
     let module: ColourModule
+    /// `nil` on the tab; the page across all of Home keeps to standard glass, as every widget there does.
+    @Environment(\.homeBoxSize) private var boxSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            GlassButton("Pick a colour", symbol: "eyedropper", prominence: .accent) {
+            GlassButton(ColourCopy.pickButton, symbol: "eyedropper", prominence: boxSize == nil ? .accent : .standard) {
                 Task { await module.pick() }
             }
             .fixedSize()
@@ -97,11 +99,8 @@ private struct Swatches: View {
     var body: some View {
         let picks = module.picks
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            SectionHeader(module.isComparing ? "Choose two to compare" : "Picks") {
+            SectionHeader(module.isComparing ? "Choose two to compare" : "Picks", count: module.isComparing ? nil : "\(picks.count)") {
                 HStack(spacing: Tokens.Spacing.xs) {
-                    Text("\(picks.count) of \(module.capacity)")
-                        .notchStyle(.caption)
-                        .contentTransition(.numericText(value: Double(picks.count)))
                     GlassIconButton(
                         "circle.lefthalf.filled", label: module.isComparing ? "Done choosing" : "Choose two to compare",
                         kind: .plain, size: 20, tint: module.isComparing ? .accent : .secondary
@@ -156,9 +155,9 @@ private struct SwatchCard: View {
         Button { module.activate(pick) } label: {
             GlassCard(padding: Tokens.Spacing.xs, spacing: 0, highlighted: copied || chosen, hoverable: true) {
                 HStack(spacing: Tokens.Spacing.s) {
-                    Swatch(colour: pick.colour)
-                        .frame(width: 22, height: 22)
-                        .modifier(HeroIf(active: isNewest))
+                    let swatch = Swatch(colour: pick.colour).frame(width: 22, height: 22)
+                    // The newest only, so there is exactly one hero.
+                    if isNewest { swatch.notchHero(.colour) } else { swatch }
                     VStack(alignment: .leading, spacing: 1) {
                         ViewThatFits(in: .horizontal) {
                             Text(value.text).notchStyle(.numeric).lineLimit(1).fixedSize()
@@ -224,14 +223,6 @@ extension Swatch {
     }
 }
 
-/// `.notchHero(.colour)` on the newest swatch only, so there is exactly one hero.
-struct HeroIf: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        if active { content.notchHero(.colour) } else { content }
-    }
-}
-
 /// Ratio, verdicts and an "Aa" preview each way for the pair being compared.
 private struct ContrastCard: View {
     let module: ColourModule
@@ -257,7 +248,7 @@ private struct ContrastCard: View {
                     .notchStyle(.caption)
                     .lineLimit(1)
             } else {
-                EmptyState(symbol: "circle.lefthalf.filled", title: emptyTitle)
+                StatePrompt(symbol: "circle.lefthalf.filled", title: emptyTitle)
             }
         }
         .motion(Motion.morph, value: module.contrastPair.map { [$0.0.id, $0.1.id] })
@@ -312,14 +303,11 @@ private struct VerdictGrid: View {
 
     private func cell(_ level: Contrast.Level, _ size: Contrast.TextSize) -> some View {
         let passes = contrast.passes(level, size)
-        return HStack(spacing: Tokens.Spacing.xs) {
-            Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle")
-                .foregroundStyle(passes ? TintRole.success.color : TintRole.secondary.color)
-            Text(passes ? "Pass" : "Fail").notchStyle(.caption)
-        }
-        .font(NotchTextStyle.caption.font)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
+        return Image(systemName: passes ? "checkmark.circle.fill" : "xmark.circle")
+            .font(NotchTextStyle.caption.font)
+            .foregroundStyle(passes ? TintRole.success.color : TintRole.secondary.color)
+            .help("\(level.rawValue), \(size.rawValue) text: \(passes ? "passes" : "fails")")
+            .accessibilityLabel("\(level.rawValue) \(size.rawValue) text: \(passes ? "passes" : "fails")")
     }
 }
 

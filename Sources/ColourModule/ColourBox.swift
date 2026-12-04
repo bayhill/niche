@@ -1,36 +1,22 @@
 import NotchCore
 import SwiftUI
 
-/// Which of the compact layouts a Home box gets.
-enum ColourBoxFit: Equatable, Sendable {
-    /// 1×1: the newest pick, its swatch beside its value and age.
-    case small
-    /// One row of Home, two cells or more: the newest pick, then the earlier ones as swatches along the row.
-    case strip
-    /// Two rows: a wide swatch of the newest pick over its value, the earlier ones as swatches under it.
-    case column
-
-    init(_ size: HomeSize) {
-        self = size.rows >= 2 ? .column : size.columns >= 2 ? .strip : .small
-    }
-
-    /// How many earlier picks show as swatches beside or under the newest.
+/// The compact layouts by `HomeFit`: the newest pick beside its value on one row (`.small`, with the earlier picks
+/// along the row in a `.strip`), or a wide swatch of it over its value with the earlier picks under it (`.column`, and
+/// `.large` with all of them).
+extension HomeFit {
+    /// How many earlier picks show as swatches beside or under the newest. A 2×2 has room for every one the history
+    /// keeps (`EarlierSwatches.width`); a column for five.
     var earlierCount: Int {
         switch self {
-        case .small: 0
+        case .small, .page: 0
         case .strip, .column: 5
+        case .large: ColourHistory.defaultCapacity - 1
         }
     }
 
-    /// Before the first pick. The whole sentence is cut short in one cell; the action alone fits.
-    var emptyTitle: String {
-        self == .small ? "Pick a colour" : "Pick a colour anywhere on screen"
-    }
-
-    /// Under the title where two rows leave room for a second line; the one-row fits have none.
-    var emptyMessage: String? {
-        self == .column ? "Picks are kept here, newest first." : nil
-    }
+    /// Whether the newest pick shows as a wide swatch over its value rather than a small one beside it.
+    var showsWideSwatch: Bool { self == .column || self == .large }
 }
 
 /// What a compact box shows: the newest pick, and as many earlier ones as its fit has room for. Pure.
@@ -39,9 +25,19 @@ struct ColourBoxContent: Equatable, Sendable {
     var earlier: [ColourPick]
 
     /// `picks` newest first, as `ColourHistory` keeps them.
-    init(picks: [ColourPick], fit: ColourBoxFit) {
+    init(picks: [ColourPick], fit: HomeFit) {
         newest = picks.first
         earlier = Array(picks.dropFirst().prefix(fit.earlierCount))
+    }
+}
+
+/// The words before the first pick, the same on Home and on the tab.
+enum ColourCopy {
+    static let emptyTitle = "No colours picked yet"
+    static let pickButton = "Pick a Colour"
+
+    static func emptyMessage(format: ColourFormat, copiesOnPick: Bool) -> String {
+        copiesOnPick ? "Each colour you pick is copied as \(format.label) and kept here." : "Each colour you pick is kept here."
     }
 }
 
@@ -53,26 +49,33 @@ struct ColourPanel: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
 
+    /// The page on the tab and across the whole 3×2 grid, else the box's own fit.
+    static func fit(for size: HomeSize?) -> HomeFit {
+        size == .full ? .page : HomeFit(size)
+    }
+
     var body: some View {
-        if let size, size != .full {
-            ColourBoxContentView(
-                picks: module.picks, format: module.format, copiedID: module.copiedID, isPicking: module.isPicking,
-                fit: ColourBoxFit(size), pick: { Task { await module.pick() } }, copy: module.copy
-            )
-        } else {
+        let fit = Self.fit(for: size)
+        if fit == .page {
             ColourPage(module: module, scrolls: scrolls)
+        } else {
+            ColourBoxContentView(
+                picks: module.picks, format: module.format, copiesOnPick: module.copiesOnPick, copiedID: module.copiedID,
+                isPicking: module.isPicking, fit: fit, pick: { Task { await module.pick() } }, copy: module.copy
+            )
         }
     }
 }
 
-/// The compact box drawn from the module's state: "Pick a colour" in the header, the newest pick, earlier picks as
+/// The compact box drawn from the module's state: a pick button in the header, the newest pick, earlier picks as
 /// swatches. A click on a pick copies it in the chosen format; comparing stays on the tab.
 struct ColourBoxContentView: View {
     let picks: [ColourPick]
     let format: ColourFormat
+    var copiesOnPick = true
     let copiedID: ColourPick.ID?
     var isPicking = false
-    let fit: ColourBoxFit
+    let fit: HomeFit
     let pick: () -> Void
     let copy: (ColourPick) -> Void
 
@@ -80,25 +83,30 @@ struct ColourBoxContentView: View {
         let content = ColourBoxContent(picks: picks, fit: fit)
         GlassCard(spacing: Tokens.Spacing.xs) {
             SectionHeader("Colour", symbol: "eyedropper") {
-                GlassIconButton("plus", label: "Pick a colour", kind: .plain, size: 20, tint: .secondary, action: pick)
-                    .disabled(isPicking)
+                // Before the first pick the prompt's button is the one way to pick.
+                if content.newest != nil {
+                    GlassIconButton("eyedropper", label: "Pick a colour", kind: .plain, size: 20, tint: .secondary, action: pick)
+                        .disabled(isPicking)
+                }
             }
             if let newest = content.newest {
-                switch fit {
-                case .small:
-                    NewestRow(pick: newest, format: format, copied: copiedID == newest.id, swatchSize: 32) { copy(newest) }
-                case .strip:
-                    HStack(spacing: Tokens.Spacing.s) {
-                        NewestRow(pick: newest, format: format, copied: copiedID == newest.id, swatchSize: 32) { copy(newest) }
-                        EarlierSwatches(picks: content.earlier, format: format, copy: copy)
-                    }
-                case .column:
-                    WideSwatch(pick: newest, format: format, copied: copiedID == newest.id) { copy(newest) }
+                let copyNewest = { copy(newest) }
+                if fit.showsWideSwatch {
+                    WideSwatch(pick: newest, format: format, copied: copiedID == newest.id, copy: copyNewest)
                     EarlierSwatches(picks: content.earlier, format: format, copy: copy)
+                } else {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        NewestRow(pick: newest, format: format, copied: copiedID == newest.id, swatchSize: 32, copy: copyNewest)
+                        if fit == .strip { EarlierSwatches(picks: content.earlier, format: format, copy: copy) }
+                    }
                 }
             } else {
-                EmptyState(symbol: "eyedropper", title: fit.emptyTitle, message: fit.emptyMessage, compact: fit != .column)
-                    .transition(.opacity)
+                StatePrompt(
+                    symbol: "eyedropper", title: ColourCopy.emptyTitle,
+                    message: ColourCopy.emptyMessage(format: format, copiesOnPick: copiesOnPick),
+                    action: StateAction(ColourCopy.pickButton, perform: pick)
+                )
+                .transition(.opacity)
             }
         }
         .motion(Motion.morph, value: content.newest?.id)
@@ -117,7 +125,7 @@ private struct NewestRow: View {
         let value = pick.colour.formatted(format)
         Button(action: copy) {
             HStack(spacing: Tokens.Spacing.s) {
-                Swatch(colour: pick.colour).frame(width: swatchSize, height: swatchSize).modifier(HeroIf(active: true))
+                Swatch(colour: pick.colour).frame(width: swatchSize, height: swatchSize).notchHero(.colour)
                 VStack(alignment: .leading, spacing: 1) {
                     ViewThatFits(in: .horizontal) {
                         Text(value.text).notchStyle(.numeric).lineLimit(1).fixedSize()
@@ -150,7 +158,7 @@ private struct WideSwatch: View {
         Button(action: copy) {
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 // Fills what the value and the earlier picks leave of the box.
-                Swatch(colour: pick.colour).frame(maxWidth: .infinity, minHeight: 32, maxHeight: .infinity).modifier(HeroIf(active: true))
+                Swatch(colour: pick.colour).frame(maxWidth: .infinity, minHeight: 32, maxHeight: .infinity).notchHero(.colour)
                 VStack(alignment: .leading, spacing: 1) {
                     ViewThatFits(in: .horizontal) {
                         Text(value.text).notchStyle(.numeric).lineLimit(1).fixedSize()
@@ -171,12 +179,19 @@ private struct WideSwatch: View {
 }
 
 /// Earlier picks as small swatches, newest first; a click copies one.
-private struct EarlierSwatches: View {
+struct EarlierSwatches: View {
     let picks: [ColourPick]
     let format: ColourFormat
     let copy: (ColourPick) -> Void
 
     static let size: CGFloat = 22
+    /// In line with a row's content under `RowButtonStyle`.
+    static let inset: CGFloat = 6
+
+    /// The row's width with `count` swatches, its insets included.
+    static func width(count: Int) -> CGFloat {
+        CGFloat(count) * size + CGFloat(max(0, count - 1)) * Tokens.Spacing.xs + 2 * inset
+    }
 
     var body: some View {
         HStack(spacing: Tokens.Spacing.xs) {
@@ -192,6 +207,6 @@ private struct EarlierSwatches: View {
                 .motionAppear(index)
             }
         }
-        .padding(.horizontal, 6)
+        .padding(.horizontal, Self.inset)
     }
 }
