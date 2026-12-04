@@ -34,6 +34,8 @@ public final class ClaudeAgentsModule: NotchModule {
     public private(set) var plan: InstallPlan?
     public private(set) var lastResult: InstallResult?
     public private(set) var isChangingHooks = false
+    /// Where the user moved the Alerts switch, while the install or removal it started runs; `nil` otherwise.
+    public private(set) var alertsSwitchTarget: Bool?
     /// The app each session runs in, by session id, where its process tree shows one: "iTerm", "Cursor".
     public private(set) var hostApps: [String: String] = [:]
 
@@ -379,6 +381,16 @@ public final class ClaudeAgentsModule: NotchModule {
             let (plan, status) = await Task.detached { (installer.plan(), installer.status()) }.value
             self.plan = plan
             self.hookStatus = status
+        }
+    }
+
+    /// The Alerts switch: installs or removes the plugin. The switch stays where the user moved it until that is done.
+    public func setAlerts(_ on: Bool) {
+        guard canChangeAlerts, !isChangingHooks, on != (alertsState == .on) else { return }
+        alertsSwitchTarget = on
+        Task {
+            if on { await installHooks() } else { await uninstallHooks() }
+            alertsSwitchTarget = nil
         }
     }
 

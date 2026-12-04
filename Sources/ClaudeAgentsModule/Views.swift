@@ -142,18 +142,46 @@ private struct JSONPreview: View {
     }
 }
 
-/// Settings pane: what enabling alerts does, the exact plan, and Install / Uninstall.
+/// Settings pane: the Alerts switch and one sentence, what the switch changes under a disclosure, then the wing's names
+/// and how a click finds a session's window.
 struct ClaudeSettingsView: View {
     let module: ClaudeAgentsModule
 
     var body: some View {
+        let alerts = AlertsSwitch(
+            state: module.alertsState, target: module.alertsSwitchTarget, changing: module.isChangingHooks,
+            canChange: module.canChangeAlerts
+        )
         Form {
-            Section("Claude Code alerts") {
-                Text("Niche shows which Claude Code sessions are running. Alerts add the moment a session needs permission or input, or finishes, beside the closed notch.")
-                Text("Install adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche is not running, and nothing goes over the network.")
+            Section {
+                Toggle(isOn: Binding(get: { alerts.isOn }, set: { module.setAlerts($0) })) {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        Text("Alerts")
+                        if module.isChangingHooks { ProgressView().controlSize(.small) }
+                    }
+                }
+                .disabled(!alerts.isEnabled)
+                Text("Shows beside the notch the moment a Claude Code session needs permission or input, or finishes.")
                     .foregroundStyle(.secondary)
-                LabeledContent("Status") {
-                    Label(statusText, systemImage: statusSymbol).symbolRenderingMode(.multicolor)
+                if !module.canChangeAlerts {
+                    Text("Turn on Claude above to set up alerts.").foregroundStyle(.secondary)
+                } else if module.alertsState == .unavailable {
+                    Label("Install Claude Code to turn on alerts.", systemImage: "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                }
+                if module.alertsState == .offStillRegistered {
+                    Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin.")
+                    Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
+                        .disabled(module.isChangingHooks || !module.canChangeAlerts)
+                }
+                if let result = module.lastResult {
+                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                        .symbolRenderingMode(.multicolor)
+                    if !result.log.isEmpty {
+                        DisclosureGroup("Details") {
+                            Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
+                        }
+                    }
                 }
             }
             Section("Beside the notch") {
@@ -191,60 +219,12 @@ struct ClaudeSettingsView: View {
                     }
                 }
             }
-            if let plan = module.plan {
-                Section(module.alertsState == .on ? "Installed with" : "What install does") {
-                    ForEach(Array(plan.installSteps.enumerated()), id: \.offset) { i, step in
-                        Text("\(i + 1). \(step)").textSelection(.enabled)
-                    }
-                    ForEach(plan.installCommands, id: \.display) { command in
-                        Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
-                    }
-                    if plan.cli == nil {
-                        Label("The claude command was not found. Install Claude Code first.", systemImage: "exclamationmark.triangle.fill")
-                            .symbolRenderingMode(.multicolor)
-                    }
-                }
-                Section("~/.claude/settings.json") {
-                    JSONPreview(title: "Before", json: plan.settingsBefore)
-                    JSONPreview(title: "After", json: plan.settingsAfter)
-                    Text("Only these two keys change, after a timestamped backup. Run /reload-plugins or restart open sessions to pick up the plugin.")
-                        .foregroundStyle(.secondary)
-                }
-                Section("Uninstall runs") {
-                    ForEach(plan.uninstallCommands, id: \.display) { command in
-                        Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
-                    }
-                }
-            }
             Section {
-                if module.alertsState == .offStillRegistered {
-                    Text("Alerts are off and nothing is collected, but Claude Code still lists the niche-bridge plugin. Remove it, or turn alerts back on.")
-                }
-                if !module.canChangeAlerts {
-                    Text("Turn on Claude above to set up alerts.").foregroundStyle(.secondary)
-                }
-                HStack {
-                    switch module.alertsState {
-                    case .on:
-                        Button("Turn Off") { Task { await module.uninstallHooks() } }
-                    case .offStillRegistered:
-                        Button("Remove from Claude Code") { Task { await module.uninstallHooks() } }
-                        Button("Turn On") { Task { await module.installHooks() } }
-                    case .off, .unavailable:
-                        Button("Install") { Task { await module.installHooks() } }
-                            .buttonStyle(.borderedProminent)
-                            .disabled(module.alertsState == .unavailable || !module.canChangeAlerts)
-                    }
-                    if module.isChangingHooks { ProgressView().controlSize(.small) }
-                }
-                .disabled(module.isChangingHooks)
-                if let result = module.lastResult {
-                    Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
-                        .symbolRenderingMode(.multicolor)
-                    if !result.log.isEmpty {
-                        DisclosureGroup("Details") {
-                            Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
-                        }
+                DisclosureGroup("What this changes") {
+                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
+                        .foregroundStyle(.secondary)
+                    if let plan = module.plan {
+                        AlertsPlanDetails(plan: plan)
                     }
                 }
             }
@@ -256,21 +236,29 @@ struct ClaudeSettingsView: View {
             module.refreshTerminalPermissions()
         }
     }
+}
 
-    private var statusText: String {
-        switch module.alertsState {
-        case .on: "On"
-        case .off: "Off"
-        case .offStillRegistered: "Off, plugin still registered in Claude Code"
-        case .unavailable: "Off. Install Claude Code to turn alerts on"
-        }
-    }
+/// The exact plan behind the Alerts switch: the steps, the commands, the settings file before and after, and what
+/// turning alerts off runs.
+private struct AlertsPlanDetails: View {
+    let plan: InstallPlan
 
-    private var statusSymbol: String {
-        switch module.alertsState {
-        case .on: "checkmark.circle.fill"
-        case .off: "bell.slash"
-        case .offStillRegistered, .unavailable: "exclamationmark.triangle.fill"
+    var body: some View {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            ForEach(Array(plan.installSteps.enumerated()), id: \.offset) { i, step in
+                Text("\(i + 1). \(step)").textSelection(.enabled)
+            }
+            ForEach(plan.installCommands, id: \.display) { command in
+                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
+            }
+            JSONPreview(title: "~/.claude/settings.json before", json: plan.settingsBefore)
+            JSONPreview(title: "After", json: plan.settingsAfter)
+            Text("Only these two keys change, after a timestamped backup. Run /reload-plugins or restart open sessions to pick up the plugin.")
+                .foregroundStyle(.secondary)
+            Text("Turning alerts off runs:").foregroundStyle(.secondary)
+            ForEach(plan.uninstallCommands, id: \.display) { command in
+                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
+            }
         }
     }
 }

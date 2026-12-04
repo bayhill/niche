@@ -297,3 +297,17 @@ enum ClaudePanelFit: Equatable {
     init(_ size: HomeSize?) { self = HomeFit(size) == .page || size == .full ? .page : .card }
 }
 
+/// The Alerts switch in Settings. Installing or removing the plugin takes a moment and can fail, so while it runs the
+/// switch shows where the user moved it, and afterwards whatever Claude Code actually has.
+struct AlertsSwitch: Equatable {
+    var isOn: Bool
+    var isEnabled: Bool
+
+    /// - Parameters:
+    ///   - target: where the user moved the switch, while the change runs; `nil` otherwise.
+    ///   - canChange: false for the sample, and until the module has started.
+    init(state: AlertsState, target: Bool?, changing: Bool, canChange: Bool) {
+        isOn = target ?? (state == .on)
+        isEnabled = canChange && !changing && state != .unavailable
+    }
+}
