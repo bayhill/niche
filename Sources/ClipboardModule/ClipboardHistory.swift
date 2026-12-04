@@ -84,12 +84,16 @@ public struct ClipboardHistory: Sendable, Equatable {
 
     public func isPinned(_ id: ClipboardEntry.ID) -> Bool { pinned.contains(id) }
 
-    /// Adds `entry` at the front. A copy identical to the newest clip, or to a pinned one, is ignored: the clip is
-    /// already there. Returns whether it was added.
+    /// Adds `entry` at the front. A copy identical to the newest clip is ignored; one identical to a pinned clip moves
+    /// that clip to the front instead, so the pin stays and the newest copy is still first in order of copying.
+    /// Returns whether it was added.
     @discardableResult
     public mutating func record(_ entry: ClipboardEntry) -> Bool {
         if let newest = newestFirst.first, newest.content == entry.content { return false }
-        if newestFirst.contains(where: { pinned.contains($0.id) && $0.content == entry.content }) { return false }
+        if let match = newestFirst.first(where: { pinned.contains($0.id) && $0.content == entry.content }) {
+            promote(match.id)
+            return false
+        }
         newestFirst.insert(entry, at: 0)
         trim()
         return true

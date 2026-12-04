@@ -4,15 +4,15 @@ import SwiftUI
 /// How a Home box one cell wide or one cell high lays out the history: columns of rows, the newest clip first,
 /// reading down each column. `nil` for the sizes that get the page (`HomeFit.large` and the tab).
 nonisolated struct ClipboardCompactFit: Equatable, Sendable {
-    /// A `ResultRow`'s height.
-    static let rowHeight: CGFloat = 30
+    /// A row's height: `ResultRow`'s 30 plus `RowButtonStyle`'s 4 above and below.
+    static let rowHeight: CGFloat = 30 + 2 * 4
     /// A `SectionHeader`'s height.
     static let headerHeight: CGFloat = 16
 
     /// Rows side by side: one per column of the box.
     let columns: Int
     /// Rows stacked in each column: one in a single row of Home, else as many as the height holds (three at 1×2,
-    /// six at 1×3).
+    /// five at 1×3).
     let rows: Int
 
     init?(_ size: HomeSize?) {
@@ -93,7 +93,7 @@ nonisolated struct ClipboardPrompt: Equatable, Sendable {
             )
         case .denied:
             (symbol, title, message, action) = (
-                "hand.raised", "Allow clipboard access", "Privacy & Security lists Niche under pasting from other apps.",
+                "hand.raised", "Allow clipboard access", "Privacy & Security controls pasting from other apps.",
                 .openSystemSettings
             )
         case .monitoring where isEmpty:

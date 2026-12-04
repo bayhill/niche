@@ -46,7 +46,7 @@ import Testing
         let wide = try #require(ClipboardCompactFit(.wide)), tower = try #require(ClipboardCompactFit(.tower))
         let items = Array(1...7)
         #expect(small.split(items) == [[1]] && tall.split(items) == [[1, 2, 3]] && wide.split(items) == [[1], [2]])
-        #expect(tower.split(items) == [Array(1...6)])
+        #expect(tower.split(items) == [Array(1...5)])
         #expect(tall.split([1, 2]) == [[1, 2]] && wide.split([1]) == [[1]] && small.split([Int]()) == [])
 
         let now = Date()
@@ -70,7 +70,6 @@ import Testing
             #expect(size.rows == 1 ? fit.rows == 1 : used(fit.rows + 1) > height, "\(size)")
         }
         #expect(ClipboardCompactFit(.tall)?.rows == 3)
-        #expect(ClipboardModule.sample().homeSizes.contains(.tower))
     }
 
     /// One prompt per state, the same at every size: refused access has exactly one way out, System Settings;

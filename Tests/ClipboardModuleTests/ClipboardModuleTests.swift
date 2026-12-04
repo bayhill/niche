@@ -732,14 +732,17 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(history.entries.isEmpty && history.pinned.isEmpty)
     }
 
-    /// Copying a pinned clip's content again adds nothing: the pinned clip already stands for it.
-    @Test func aCopyOfAPinnedClipIsNotAddedTwice() {
+    /// Copying a pinned clip's content again adds no second clip, but makes the pinned one the newest, so a small
+    /// widget shows what is on the clipboard.
+    @Test func aCopyOfAPinnedClipMovesItToTheFront() {
         var history = Self.history(["a", "b"])
-        history.setPinned(Self.id("a", in: history), true)
+        let a = Self.id("a", in: history)
+        history.setPinned(a, true)
         let again = history.record(ClipboardEntry(content: .text("a"), copiedAt: .now))
+        #expect(!again)
+        #expect(Self.texts(history.newestFirst) == ["a", "b"] && history.isPinned(a))
         let new = history.record(ClipboardEntry(content: .text("c"), copiedAt: .now))
-        #expect(!again && new)
-        #expect(Self.texts(history.newestFirst) == ["c", "b", "a"])
+        #expect(new && Self.texts(history.newestFirst) == ["c", "a", "b"])
     }
 }
 
