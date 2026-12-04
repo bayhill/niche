@@ -113,6 +113,41 @@ extension StatePrompt {
     }
 }
 
+/// What Copy Text shows in place of a screenshot's age or details while it reads, and for a moment after.
+nonisolated enum ScreenshotsTextNote {
+    static func text(_ outcome: ScreenshotsModule.TextOutcome) -> String {
+        switch outcome {
+        case .reading: "Reading text…"
+        case .copied: "Text copied"
+        case .noText: "No text found"
+        case .unreadable: "Can't read this screenshot"
+        }
+    }
+}
+
+/// A screenshot's actions beyond the click (reveal) and the drag: the same menu on a tile and a row.
+struct ScreenshotMenu: View {
+    let shot: Screenshot
+    let module: ScreenshotsModule
+
+    var body: some View {
+        Button("Copy Image", systemImage: "doc.on.doc") { module.copy(shot) }
+        Button("Copy Text", systemImage: "text.viewfinder") { module.copyText(shot) }
+            .disabled(module.textOutcome(for: shot) == .reading)
+        if module.canConvert || module.canShelve {
+            Divider()
+            if module.canConvert {
+                Button("Convert to WebP", systemImage: "wand.and.sparkles") { module.convert(shot) }
+            }
+            if module.canShelve {
+                Button("Add to Shelf", systemImage: "tray.and.arrow.down") { module.addToShelf(shot) }
+            }
+        }
+        Divider()
+        Button("Reveal in Finder", systemImage: "folder") { module.reveal(shot) }
+    }
+}
+
 /// The view in a Home box: the compact card in a box of one or two cells, the page anywhere bigger and on its tab.
 struct ScreenshotsPanel: View {
     let module: ScreenshotsModule
@@ -129,8 +164,8 @@ struct ScreenshotsPanel: View {
     }
 }
 
-/// The newest few screenshots as rows: click reveals in Finder, drag takes the file out. Converting and shelving are
-/// on the tab. A row whose picture cannot be read shows a lock; the tab says how to allow it.
+/// The newest few screenshots as rows: click reveals in Finder, drag takes the file out, and the rest is in each
+/// row's menu. A row whose picture cannot be read shows a lock; the tab says how to allow it.
 struct ScreenshotsCompactCard: View {
     let module: ScreenshotsModule
     let fit: ScreenshotsCompactFit
@@ -177,7 +212,7 @@ struct ScreenshotsCompactCard: View {
     }
 }
 
-/// One screenshot: its picture, pixel size, file size and age.
+/// One screenshot: its picture, pixel size, file size and age; Copy Text's progress in place of the sizes and age.
 private struct ScreenshotsCompactRow: View {
     let shot: Screenshot
     let module: ScreenshotsModule
@@ -193,23 +228,23 @@ private struct ScreenshotsCompactRow: View {
 
     var body: some View {
         let result = module.thumbnail(for: shot)
+        let detail = module.textOutcome(for: shot).map(ScreenshotsTextNote.text)
+            ?? ScreenshotsCompactFit.detail(shot, age: now.timeIntervalSince(shot.createdAt))
         Button { module.reveal(shot) } label: {
-            ResultRow(
-                title: ScreenshotsCompactFit.title(shot),
-                detail: ScreenshotsCompactFit.detail(shot, age: now.timeIntervalSince(shot.createdAt))
-            ) {
+            ResultRow(title: ScreenshotsCompactFit.title(shot), detail: detail) {
                 picture(result)
             }
         }
         .buttonStyle(RowButtonStyle())
         .fileDragSource([shot.url])  // exactly this row's file
+        .contextMenu { ScreenshotMenu(shot: shot, module: module) }
         .task(id: LoadID(path: shot.dedupeKey, modified: shot.modifiedAt)) { await module.loadThumbnail(for: shot) }
         .help(result == .unreadable ? "No access to this folder" : "Reveal in Finder")
         .accessibilityElement(children: .combine)
         .accessibilityLabel(
             ["Screenshot", shot.name, result == .unreadable ? "no access to its folder" : nil].compactMap { $0 }.joined(separator: ", ")
         )
-        .accessibilityHint("Reveals the file in Finder. Drag to take it elsewhere.")
+        .accessibilityHint("Reveals the file in Finder. Drag to take it elsewhere; more in its menu.")
     }
 
     @ViewBuilder private func picture(_ result: ThumbnailResult?) -> some View {

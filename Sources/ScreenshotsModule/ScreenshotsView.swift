@@ -4,7 +4,7 @@ import SwiftUI
 /// How many whole tiles fit across a page or a Home box, and how wide each is: four on the page and in a 3×2 box,
 /// three in a 2×2 box. The tiles share the width, so none is cut at the edge; the rest scroll in from the right.
 nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
-    /// The narrowest a tile gets before one fewer fits: room for the age and all four actions above the picture.
+    /// The narrowest a tile gets before one fewer fits, so its picture stays big enough to tell screenshots apart.
     static let minimumWidth: CGFloat = 130
 
     /// The narrowest tile whose footer holds the file size beside the largest pixel sizes ("3600 × 2338  2.7 MB").
@@ -90,8 +90,8 @@ struct ScreenshotsPage: View {
     }
 }
 
-/// One screenshot: age and actions (convert, shelve, copy, reveal), the picture, then pixel and file size. Click reveals in Finder,
-/// drag takes the file out.
+/// One screenshot: its age and Copy, the picture, then pixel and file size. Click reveals in Finder, drag takes the
+/// file out, and the rest (Copy Text, Convert, Add to Shelf) is in its menu. Copy Text's progress takes the age's place.
 struct ScreenshotTile: View {
     let shot: Screenshot
     let module: ScreenshotsModule
@@ -104,14 +104,19 @@ struct ScreenshotTile: View {
 
     var body: some View {
         let result = module.thumbnail(for: shot)
-        let actions = actionCount
         Button { module.reveal(shot) } label: {
             GlassCard(hoverable: true) {
                 HStack(spacing: Tokens.Spacing.xs) {
-                    AgeText(since: shot.createdAt)
+                    if let outcome = module.textOutcome(for: shot) {
+                        Text(ScreenshotsTextNote.text(outcome)).notchStyle(.caption).lineLimit(1)
+                            .transition(.opacity)
+                    } else {
+                        AgeText(since: shot.createdAt)
+                            .transition(.opacity)
+                    }
                     Spacer(minLength: Tokens.Spacing.xs)
-                    // Room for the actions, which sit outside the button.
-                    Color.clear.frame(width: CGFloat(actions) * Self.actionSize, height: 1)
+                    // Room for Copy, which sits outside the button.
+                    Color.clear.frame(width: Self.actionSize, height: 1)
                 }
                 .frame(height: Self.actionSize)
                 picture(result)
@@ -126,31 +131,21 @@ struct ScreenshotTile: View {
         }
         .buttonStyle(CardPressStyle())
         .fileDragSource([shot.url])  // exactly this tile's file
+        .contextMenu { ScreenshotMenu(shot: shot, module: module) }
         .overlay(alignment: .topTrailing) {
-            HStack(spacing: 0) {
-                if module.canConvert {
-                    GlassIconButton("wand.and.sparkles", label: "Convert to WebP", kind: .plain, size: Self.actionSize) { module.convert(shot) }
-                }
-                if module.canShelve {
-                    GlassIconButton("tray.and.arrow.down", label: "Add to shelf", kind: .plain, size: Self.actionSize) { module.addToShelf(shot) }
-                }
-                GlassIconButton(
-                    module.isCopied(shot) ? "checkmark" : "doc.on.doc", label: "Copy image", kind: .plain, size: Self.actionSize
-                ) { module.copy(shot) }
-                    .contentTransition(.symbolEffect(.replace))
-                GlassIconButton("folder", label: "Reveal in Finder", kind: .plain, size: Self.actionSize) { module.reveal(shot) }
-            }
-            .padding(.top, Tokens.Spacing.m)
-            .padding(.trailing, Tokens.Spacing.s)
+            GlassIconButton(
+                module.isCopied(shot) ? "checkmark" : "doc.on.doc", label: "Copy Image", kind: .plain, size: Self.actionSize
+            ) { module.copy(shot) }
+                .contentTransition(.symbolEffect(.replace))
+                .padding(.top, Tokens.Spacing.m)
+                .padding(.trailing, Tokens.Spacing.s)
         }
         .task(id: LoadID(path: shot.dedupeKey, modified: shot.modifiedAt)) { await module.loadThumbnail(for: shot) }
         .help(result == .unreadable ? "No access to this folder" : "Reveal in Finder")
         .accessibilityElement(children: .contain)
         .accessibilityLabel(accessibilityText(result))
-        .accessibilityHint("Reveals the file in Finder. Drag to take it elsewhere.")
+        .accessibilityHint("Reveals the file in Finder. Drag to take it elsewhere; more in its menu.")
     }
-
-    private var actionCount: Int { 2 + (module.canConvert ? 1 : 0) + (module.canShelve ? 1 : 0) }
 
     /// One load per file and modification date.
     private struct LoadID: Hashable {
