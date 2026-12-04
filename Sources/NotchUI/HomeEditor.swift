@@ -148,14 +148,18 @@ struct HomeEditView: View {
         var frame = HomeGrid.frame(for: lift == nil ? place : card.box)
         // Resizing: the box's corner follows the pointer, and its content is drawn at the size it lands on.
         var landing = card.box.size
+        let resting = frame.size
         if lift == .resize, let gesture,
            let preview = current.resizePreview(card.id, dragging: gesture.translation, supported: card.module.homeSizes) {
             frame.size = preview.free
             landing = preview.landing.size
         }
         let travel = lift == .move ? gesture?.translation ?? .zero : .zero
+        // Scaled about the resting box's centre, wherever the dragged corner takes the frame: about the frame's own
+        // centre, its top-left corner would drift as the frame grew.
+        let anchor = UnitPoint(x: resting.width / 2 / frame.width, y: resting.height / 2 / frame.height)
         return EditableBox(
-            card: card, size: landing, lift: lift,
+            card: card, size: landing, lift: lift, scaleAnchor: anchor,
             resizable: card.module.homeSizes.spans(upTo: current.room(card.box)).count > 1,
             onRemove: {
                 Haptics.tick()
@@ -441,6 +445,8 @@ private struct EditableBox: View {
     let size: HomeSize
     /// How the pointer holds it, if it does.
     let lift: EditGesture.Kind?
+    /// The point it scales about: the resting box's centre, so a resize keeps its top-left corner still.
+    let scaleAnchor: UnitPoint
     /// It has another size to go to from where it is.
     let resizable: Bool
     let onRemove: () -> Void
@@ -493,7 +499,7 @@ private struct EditableBox: View {
                         .allowsHitTesting(controls)
                 }
             }
-            .scaleEffect(scale)
+            .scaleEffect(scale, anchor: scaleAnchor)
             .motion(Motion.lift, value: lift)
             .accessibilityElement(children: .contain)
             // "1 by 2", as it is said: `HomeSize.description`'s "×" is read aloud as "times".
