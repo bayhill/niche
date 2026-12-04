@@ -25,8 +25,9 @@ public final class CalendarModule: NotchModule {
     public let placement = PanelPlacement.dashboard(.leadingTop)
     /// First of the tabs: the next meeting is what is looked at most.
     public let tabOrder = 2
-    /// One row of Home, as wide as it is given, or one column two rows tall (where a fresh install's Home puts it).
-    public let homeSizes: [HomeSize] = [.small, .tall, .wide, .banner]
+    /// One row (the next meeting), one column two rows tall (the next meeting, then the rest of today: where a fresh
+    /// install's Home puts it), 2×2 (today and tomorrow) or 3×2 (the page).
+    public let homeSizes: [HomeSize] = [.small, .tall, .wide, .banner, .large, .full]
     public let requirements = [PermissionRequirement(.calendar, rationale: "Shows the next meeting beside the notch and joins it with one click.")]
 
     public private(set) var access: CalendarAccess
@@ -123,7 +124,7 @@ public final class CalendarModule: NotchModule {
         wakeObserver = nil
     }
 
-    /// Shows the system calendar prompt (user clicked "Connect calendar").
+    /// Shows the system calendar prompt (the user clicked "Connect Calendar").
     public func connect() async {
         access = await source.requestAccess()
         log.notice("calendar access: \(String(describing: self.access), privacy: .public)")
@@ -162,6 +163,15 @@ public final class CalendarModule: NotchModule {
     private func answer(_ id: Nudge.ID) {
         answered[id] = nudge?.expiresAt ?? now()
         refresh()
+    }
+
+    /// The button of a state's prompt.
+    func perform(_ state: CalendarState) {
+        switch state {
+        case .connect: Task { await connect() }
+        case .denied: openPrivacySettings()
+        case .empty: services?.openSettings?(.calendar)
+        }
     }
 
     public func openPrivacySettings() {

@@ -88,10 +88,15 @@ import Testing
     @Test func pageSaysWhatToDoWhenItHasNoDays() {
         let none = make([])
         let allDay = make([Self.event("trip", Self.at(0), Self.at(day: 4, 0), allDay: true)])
-        #expect(CalendarPageCopy(.granted, agenda: none) == .empty)
-        #expect(CalendarPageCopy(.granted, agenda: allDay) == nil)
-        #expect(CalendarPageCopy(.notDetermined, agenda: []) == .connect)
-        for access in [CalendarAccess.denied, .restricted, .writeOnly] { #expect(CalendarPageCopy(access, agenda: []) == .denied) }
+        #expect(CalendarState(.granted, agenda: none, days: 3) == .empty)
+        #expect(CalendarState(.granted, agenda: allDay, days: 3) == nil)
+        // Two columns show their own "No meetings": "the next three days" would be wrong.
+        #expect(CalendarState(.granted, agenda: none, days: 2) == nil)
+        #expect(CalendarState(.notDetermined, agenda: [], days: 2) == .connect)
+        #expect(CalendarState(access: .notDetermined) == .connect && CalendarState(access: .granted) == nil)
+        for access in [CalendarAccess.denied, .restricted, .writeOnly] {
+            #expect(CalendarState(access, agenda: [], days: 3) == .denied && CalendarState(access: access) == .denied)
+        }
     }
 
     @Test func ordersAsTheCardDoes() {
@@ -119,8 +124,39 @@ import Testing
         #expect(plain.detail == "9:00 \u{2013} 10:00")
     }
 
-    @Test func panelIsThePageOnlyOnItsOwnTab() {
-        #expect(CalendarPanelFit(nil) == .page)
-        for size in HomeSize.all { #expect(CalendarPanelFit(size) == .card) }
+    @Test func layoutForEachSize() {
+        #expect(CalendarLayout(nil) == .days(3))
+        #expect(CalendarLayout(.full) == .days(3))
+        #expect(CalendarLayout(.large) == .days(2))
+        for size in [HomeSize.small, .wide, .banner] { #expect(CalendarLayout(size) == .next) }
+        for size in [HomeSize.tall, .tower] { #expect(CalendarLayout(size) == .nextThenToday) }
+    }
+
+    @Test func columnShowsTodayAfterTheNextMeeting() {
+        let days = make([
+            Self.event("running", Self.at(13), Self.at(17)),
+            Self.event("next", Self.at(15), Self.at(16)),
+            Self.event("later", Self.at(16), Self.at(17)),
+            Self.event("last", Self.at(18), Self.at(19)),
+            Self.event("tomorrow", Self.at(day: 4, 9), Self.at(day: 4, 10)),
+        ])
+        #expect(CalendarColumn.later(agenda: days, next: "next").map(\.id) == ["later", "last"])
+        #expect(CalendarColumn.later(agenda: days, next: "last").isEmpty)
+        // The next meeting is tomorrow, or there is none: nothing follows it today.
+        #expect(CalendarColumn.later(agenda: days, next: "tomorrow").isEmpty)
+        #expect(CalendarColumn.later(agenda: days, next: nil).isEmpty)
+    }
+
+    @Test func columnRowsFitTheBox() {
+        let inside = PanelLayout.boxSize(for: .tall).height - 2 * Tokens.Spacing.m
+        #expect(CalendarColumn.rowLimit(height: inside) == 3)
+        #expect(CalendarColumn.rowLimit(height: 40) == 0)
+        let rows = (1...5).map { AgendaMeeting(id: "\($0)", title: "\($0)", detail: "", link: nil, isNow: false) }
+        #expect(CalendarColumn.fit(Array(rows.prefix(3)), limit: 3).shown.count == 3)
+        #expect(CalendarColumn.fit(Array(rows.prefix(3)), limit: 3).more == 0)
+        // Over the limit, the last line says how many more instead of showing one.
+        let over = CalendarColumn.fit(rows, limit: 3)
+        #expect(over.shown.map(\.id) == ["1", "2"] && over.more == 3)
+        #expect(CalendarColumn.fit(rows, limit: 0).shown.isEmpty)
     }
 }

@@ -129,25 +129,77 @@ public enum CalendarAgenda: Sendable {
     }
 }
 
-/// What the Calendar module draws in the box it is given: its card in any Home box, its page on its own tab.
-enum CalendarPanelFit: Equatable {
-    case card, page
+/// What Calendar draws in the box it is given (`\.homeBoxSize`). Pure.
+enum CalendarLayout: Equatable {
+    /// One row high (1×1, 2×1, 3×1): the next meeting.
+    case next
+    /// One column, two or more rows (1×2): the next meeting, then the rest of today.
+    case nextThenToday
+    /// Two or more columns and rows: this many days a column, from today, as the page draws them. Two at 2×2, and
+    /// the whole page at 3×2 and on the tab.
+    case days(Int)
 
-    init(_ size: HomeSize?) { self = size == nil ? .page : .card }
+    init(_ size: HomeSize?) {
+        switch HomeFit(size) {
+        case .small, .strip: self = .next
+        case .column: self = .nextThenToday
+        case .large: self = .days(min(size?.columns ?? CalendarAgenda.dayCount, CalendarAgenda.dayCount))
+        case .page: self = .days(CalendarAgenda.dayCount)
+        }
+    }
 }
 
-/// What the Calendar page says when it has no days to show. Pure.
-enum CalendarPageCopy: Equatable {
-    case empty, connect, denied
+/// The 1×2 widget's rows: the rest of today after the next meeting. Pure.
+enum CalendarColumn {
+    /// Under the next meeting when nothing follows it today.
+    static let noMoreTitle = "No more meetings today"
+    /// What the rows stand under: the header, the next meeting's line and the card's gaps between them.
+    static let headerHeight: CGFloat = 16, rowHeight: CGFloat = 30
 
-    init?(_ access: CalendarAccess, agenda: [AgendaDay]) {
+    /// Today's meetings after `next`, in the page's order. None when there is no next meeting or it is not today: a
+    /// meeting today that began before the next one is already running, and the page shows it.
+    static func later(agenda: [AgendaDay], next: String?) -> [AgendaMeeting] {
+        guard let next, let today = agenda.first, let index = today.meetings.firstIndex(where: { $0.id == next }) else { return [] }
+        return Array(today.meetings[(index + 1)...])
+    }
+
+    /// How many rows fit under the header and the next meeting in a card `height` tall inside its padding.
+    static func rowLimit(height: CGFloat) -> Int {
+        let above = headerHeight + Tokens.Spacing.s + rowHeight + Tokens.Spacing.s
+        return max(0, Int(((height - above + Tokens.Spacing.xs) / (rowHeight + Tokens.Spacing.xs)).rounded(.down)))
+    }
+
+    /// The meetings to draw in at most `limit` lines, and how many are left out. When they run over, the last line
+    /// says how many more instead of showing one.
+    static func fit(_ meetings: [AgendaMeeting], limit: Int) -> (shown: [AgendaMeeting], more: Int) {
+        guard meetings.count > limit else { return (meetings, 0) }
+        let shown = Array(meetings.prefix(max(0, limit - 1)))
+        return (shown, meetings.count - shown.count)
+    }
+
+    /// "1 more today", "3 more today".
+    static func moreTitle(_ count: Int) -> String { "\(count) more today" }
+}
+
+/// Every state Calendar can be in before it has meetings to show, in the same words at every size. Pure.
+enum CalendarState: Equatable {
+    case connect, denied, empty
+
+    /// Connect or denied; `nil` once access is granted.
+    init?(access: CalendarAccess) {
         switch access {
-        case .granted:
-            guard agenda.allSatisfy(\.isEmpty) else { return nil }
-            self = .empty
+        case .granted: return nil
         case .notDetermined: self = .connect
         case .denied, .restricted, .writeOnly: self = .denied
         }
+    }
+
+    /// As `init(access:)`, and `.empty` when the page's columns would all be empty. Only the whole page, with all
+    /// its days, says so: fewer columns show their own "No meetings" lines, as "the next three days" would be wrong.
+    init?(_ access: CalendarAccess, agenda: [AgendaDay], days: Int) {
+        if let state = Self(access: access) { self = state; return }
+        guard days >= CalendarAgenda.dayCount, agenda.allSatisfy(\.isEmpty) else { return nil }
+        self = .empty
     }
 
     var symbol: String {
@@ -157,28 +209,28 @@ enum CalendarPageCopy: Equatable {
         }
     }
 
+    /// Short enough to sit in two lines beside the button in a 1×1 widget.
     var title: String {
         switch self {
+        case .connect: "Not connected"
+        case .denied: "No access"
         case .empty: "No meetings in the next three days"
-        case .connect: "Today and the next two days"
-        case .denied: "Calendar access is off"
         }
     }
 
     var message: String {
         switch self {
-        case .empty: "Choose which calendars show in Settings"
-        case .connect: "Meetings a day to a column, with a join button for calls"
-        case .denied: "Privacy & Security \u{203A} Calendars"
+        case .connect: "Your meetings appear here, with a Join button for calls."
+        case .denied: "Allow Niche in Privacy & Security \u{203A} Calendars."
+        case .empty: "Choose which calendars show in Niche Settings."
         }
     }
 
-    /// The prompt's button; `nil` when there is nothing to press.
-    var button: String? {
+    var button: String {
         switch self {
-        case .empty: nil
-        case .connect: "Connect calendar"
+        case .connect: "Connect Calendar"
         case .denied: "Open System Settings"
+        case .empty: "Open Niche Settings"
         }
     }
 }

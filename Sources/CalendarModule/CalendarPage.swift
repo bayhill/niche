@@ -1,7 +1,8 @@
 import NotchCore
 import SwiftUI
 
-/// The card in any Home box, the page on the module's own tab.
+/// Calendar in the box it is given: the next meeting one row high, the rest of today under it in a column, and days
+/// a column from 2×2 up and on its own tab.
 struct CalendarPanel: View {
     let module: CalendarModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -9,70 +10,46 @@ struct CalendarPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        switch CalendarPanelFit(size) {
-        case .card: CalendarCard(module: module)
-        case .page: CalendarPage(module: module, scrolls: scrolls)
+        switch CalendarLayout(size) {
+        case .next: CalendarCard(module: module)
+        case .nextThenToday: CalendarCard(module: module, today: true)
+        case .days(let count): CalendarPage(module: module, days: count, scrolls: scrolls)
         }
     }
 }
 
-/// The Calendar page: today and the next two days side by side, each with its meetings in order.
+/// The Calendar page: today and the next two days side by side, each with its meetings in order. At 2×2 on Home,
+/// today and tomorrow.
 struct CalendarPage: View {
     let module: CalendarModule
+    var days = CalendarAgenda.dayCount
     /// `false` lays the lists out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
 
     var body: some View {
         Group {
-            if let copy = CalendarPageCopy(module.access, agenda: module.agenda) {
-                GlassCard {
-                    PagePrompt(copy: copy) {
-                        switch copy {
-                        case .connect: Task { await module.connect() }
-                        case .denied: module.openPrivacySettings()
-                        case .empty: break
-                        }
-                    }
-                }
-                .id(copy)
-                .transition(.opacity)
+            if let state = CalendarState(module.access, agenda: module.agenda, days: days) {
+                GlassCard { CalendarPrompt(state: state, module: module) }
+                    .transition(.opacity)
             } else {
-                days.transition(.opacity)
+                columns.transition(.opacity)
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .motion(Motion.morph, value: module.agenda)
     }
 
-    private var days: some View {
-        let heroID = module.agenda.lazy.flatMap(\.meetings).first?.id
+    private var columns: some View {
+        let shown = Array(module.agenda.prefix(days))
+        let heroID = shown.lazy.flatMap(\.meetings).first?.id
         // With no meetings at all, the glyph flies into the first all-day line instead.
-        let allDayHero = heroID == nil ? module.agenda.first { !$0.allDay.isEmpty }?.id : nil
+        let allDayHero = heroID == nil ? shown.first { !$0.allDay.isEmpty }?.id : nil
         return HStack(alignment: .top, spacing: PanelLayout.gap) {
-            ForEach(module.agenda) { day in
+            ForEach(shown) { day in
                 DayColumn(day: day, heroID: heroID, allDayHero: day.id == allDayHero, nextID: module.meeting?.event.id,
                           imminent: module.isImminent, scrolls: scrolls, join: module.join)
             }
         }
-    }
-}
-
-/// The page's centred message when it has no days to show, with the button that is the next step.
-private struct PagePrompt: View {
-    let copy: CalendarPageCopy
-    let action: () -> Void
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.s) {
-            EmptyState(symbol: copy.symbol, title: copy.title, message: copy.message)
-                .fixedSize(horizontal: false, vertical: true)
-                .notchHero(.calendar)
-            if let button = copy.button {
-                GlassButton(button, symbol: copy == .connect ? "calendar" : nil, action: action).fixedSize()
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .motionAppear()
     }
 }
 
@@ -108,9 +85,9 @@ private struct DayColumn: View {
                     ForEach(Array(day.meetings.enumerated()), id: \.element.id) { index, meeting in
                         MeetingRow(
                             meeting: meeting, isHero: meeting.id == heroID,
-                            prominent: imminent && meeting.id == nextID
-                        ) { join(meeting) }
-                            .motionAppear(min(index, 6))
+                            prominent: imminent && meeting.id == nextID, join: { join(meeting) }
+                        )
+                        .motionAppear(min(index, 6))
                     }
                 }
             }
@@ -142,38 +119,27 @@ private struct AllDayLine: View {
     }
 }
 
-/// A meeting: the service's glyph (accent while it runs), the title, the time and place, and Join when it has a link.
-private struct MeetingRow: View {
+/// A meeting as a row: the service's glyph (accent while it runs), the title over the time and place, and Join when
+/// it has a link.
+struct MeetingRow: View {
     let meeting: AgendaMeeting
     let isHero: Bool
     let prominent: Bool
     let join: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-            glyph.frame(width: 14)
-            VStack(alignment: .leading, spacing: 1) {
-                Text(meeting.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                Text(meeting.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-            }
-            Spacer(minLength: 0)
+        ResultRow(title: meeting.title, detail: meeting.detail, truncation: .tail) {
+            MeetingGlyph(symbol: meeting.link?.provider.symbol, isNow: meeting.isNow, isHero: isHero)
+        } accessory: {
             if let link = meeting.link {
                 GlassIconButton(
-                    "arrow.up.right.video", label: "Join on \(link.provider.label)", kind: .plain, size: 22,
+                    "arrow.up.right.video", label: "Join on \(link.provider.label)", kind: .plain, size: 20,
                     tint: prominent ? .accent : .secondary, action: join
                 )
             }
         }
-        .frame(height: 30)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(meeting.title), \(meeting.detail)")
-    }
-
-    @ViewBuilder private var glyph: some View {
-        let image = Image(systemName: meeting.link?.provider.symbol ?? "calendar")
-            .font(NotchTextStyle.label.font)
-            .foregroundStyle(meeting.isNow ? Tokens.Colors.accent : Tokens.Colors.textTertiary)
-        if isHero { image.notchHero(.calendar) } else { image }
     }
 }
 
