@@ -119,7 +119,7 @@ struct BuildRowView: View {
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text("\(row.repository.owner)/").notchStyle(.caption).lineLimit(1).layoutPriority(-1)
-            Text(row.repository.name).notchStyle(.title).lineLimit(1).layoutPriority(1)
+            Text(row.repository.name).notchStyle(.body).lineLimit(1).layoutPriority(1)
         }
     }
 

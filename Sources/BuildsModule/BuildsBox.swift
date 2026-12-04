@@ -1,33 +1,48 @@
 import NotchCore
 import SwiftUI
 
-/// Which of the compact layouts a Home box gets.
-enum BuildsBoxFit: Equatable, Sendable {
-    /// 1×1: the first row, its name over its state and age.
-    case small
-    /// One row of Home, two cells or more: the first row, with its branch and workflow at the right.
-    case strip
-    /// Two rows: the first rows, one under the other.
-    case column
+/// How a Home widget lays out Builds: the kit's fit for its shape, and as many rows as its height holds.
+struct BuildsBoxLayout: Equatable, Sendable {
+    let fit: HomeFit
+    /// Points left for rows under the header.
+    let rowSpace: CGFloat
 
     init(_ size: HomeSize) {
-        self = size.rows >= 2 ? .column : size.columns >= 2 ? .strip : .small
+        fit = HomeFit(size)
+        rowSpace = PanelLayout.boxSize(for: size).height - 2 * Tokens.Spacing.m - Self.headerHeight - Tokens.Spacing.xs
     }
 
-    /// How many of the page's rows the box shows.
-    var rowCount: Int { self == .column ? 3 : 1 }
+    /// `SectionHeader`'s height.
+    static let headerHeight: CGFloat = 16
 
-    /// The rows the box shows: the page's first ones, so the latest run that matters leads (work in flight, then
+    /// A row's height with its details where `details` puts them, `RowButtonStyle`'s 4 pt above and below included:
+    /// the name over the state (a 12 and an 11 pt line, held to `ResultRow`'s 30 pt), then an 11 pt line, with its
+    /// 1 pt gap, for each line of details under them.
+    static func rowHeight(_ details: BuildBoxDetails) -> CGFloat {
+        let detailLines: CGFloat = switch details {
+        case .none, .trailing: 0
+        case .belowJoined: 1
+        case .below: 2
+        }
+        return 30 + detailLines * 14 + 8
+    }
+
+    /// How many of the page's rows the widget shows: as many plain rows as fit.
+    var rowCount: Int { max(1, Int(rowSpace / Self.rowHeight(.none))) }
+
+    /// The rows the widget shows: the page's first ones, so the latest run that matters leads (work in flight, then
     /// failures, then the most recent; `BuildBoard.rows`).
     func rows(_ rows: [BuildRow]) -> [BuildRow] { Array(rows.prefix(rowCount)) }
 
-    /// Where a row's branch and workflow go: at the right in one row of Home; in two rows, under the state, a line
-    /// each for one repository and sharing a line for two, so a short list fills the box; else nowhere.
+    /// Where a row's branch and workflow go: at the right where the widget is two cells wide; in one column, under
+    /// the state, a line each or sharing one, whichever of those the shown rows have height for; else nowhere.
     func details(total: Int) -> BuildBoxDetails {
-        switch self {
-        case .small: .none
-        case .strip: .trailing
-        case .column: total <= 1 ? .below : total == 2 ? .belowJoined : .none
+        switch fit {
+        case .small: return .none
+        case .strip, .large, .page: return .trailing
+        case .column:
+            let shown = CGFloat(min(total, rowCount))
+            return [.below, .belowJoined].first { shown * Self.rowHeight($0) <= rowSpace } ?? .none
         }
     }
 
@@ -135,8 +150,8 @@ struct BuildsPanel: View {
 
     var body: some View {
         if let size, size != .full {
-            BuildsBoxContent(module: module, fit: BuildsBoxFit(size))
-            .onAppear { module.pageAppeared() }
+            BuildsBoxContent(module: module, layout: BuildsBoxLayout(size))
+                .onAppear { module.pageAppeared() }
         } else {
             BuildsPage(module: module, scrolls: scrolls)
         }
@@ -146,27 +161,21 @@ struct BuildsPanel: View {
 /// The compact box drawn from the module's state: the header, then the latest runs. A click on a row opens its run.
 struct BuildsBoxContent: View {
     let module: BuildsModule
-    let fit: BuildsBoxFit
+    let layout: BuildsBoxLayout
 
     var body: some View {
         let status = module.status
         let rows = module.rows
         GlassCard(spacing: Tokens.Spacing.xs) {
-            SectionHeader("Builds", symbol: "hammer") {
-                if status == .ready, let count = fit.countText(total: rows.count) {
-                    Text(count)
-                        .notchStyle(.caption)
-                        .contentTransition(.numericText(value: Double(rows.count)))
-                        .accessibilityLabel("\(count) repositories")
-                }
-            }
+            SectionHeader("Builds", symbol: "hammer", count: status == .ready ? layout.countText(total: rows.count) : nil)
             if let prompt = module.prompt {
                 BuildsStatePrompt(prompt: prompt, module: module).transition(.opacity)
             } else {
-                let shown = fit.rows(rows)
-                let heroID = BuildsBoxFit.heroID(shown: shown, announced: module.announcedRepositoryID)
-                let details = fit.details(total: rows.count)
-                VStack(spacing: details.isBelow ? Tokens.Spacing.s : Tokens.Spacing.xs) {
+                let shown = layout.rows(rows)
+                let heroID = BuildsBoxLayout.heroID(shown: shown, announced: module.announcedRepositoryID)
+                let details = layout.details(total: rows.count)
+                // No gap: each row's own 4 pt above and below keeps rows apart.
+                VStack(spacing: 0) {
                     ForEach(Array(shown.enumerated()), id: \.element.id) { index, row in
                         BuildBoxRow(row: row, isHero: row.id == heroID, details: details) { module.open(row) }
                             .motionAppear(index)
@@ -198,7 +207,7 @@ private struct BuildBoxRow: View {
                     .frame(width: 18, height: 18)
                     .modifier(HeroIf(active: isHero))
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(row.repository.name).notchStyle(.title).lineLimit(1).truncationMode(.middle)
+                    Text(row.repository.name).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     state
                     if let run = row.run {
                         switch details {
@@ -215,6 +224,7 @@ private struct BuildBoxRow: View {
                         }
                     }
                 }
+                .frame(minHeight: 30)
                 Spacer(minLength: 0)
                 if details == .trailing, let run = row.run {
                     VStack(alignment: .leading, spacing: 1) {

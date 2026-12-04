@@ -23,36 +23,53 @@ import Testing
         print("snapshots in \(Self.dir.path)")
     }
 
-    @Test func aBoxLeadsWithTheRunThatMatters() {
-        #expect(BuildsBoxFit(.small) == .small && BuildsBoxFit(.wide) == .strip && BuildsBoxFit(.tall) == .column)
+    @Test func aWidgetLeadsWithTheRunThatMatters() {
         let rows = Self.sampleRows()
         // Running first, then the failure, then by recency.
-        #expect(BuildsBoxFit.small.rows(rows).map(\.repository.name) == ["api"])
-        #expect(BuildsBoxFit.strip.rows(rows).map(\.repository.name) == ["api"])
-        #expect(BuildsBoxFit.column.rows(rows).map(\.repository.name) == ["api", "docs", "storefront"])
-        #expect(BuildsBoxFit.column.rows([]).isEmpty)
+        #expect(BuildsBoxLayout(.small).rows(rows).map(\.repository.name) == ["api"])
+        #expect(BuildsBoxLayout(.wide).rows(rows).map(\.repository.name) == ["api"])
+        #expect(BuildsBoxLayout(.tall).rows(rows).map(\.repository.name) == ["api", "docs", "storefront"])
+        #expect(BuildsBoxLayout(.tower).rows(rows).map(\.repository.name) == ["api", "docs", "storefront", "mobile"])
+        #expect(BuildsBoxLayout(.tall).rows([]).isEmpty)
     }
 
-    @Test func detailsAndCountFollowTheFitAndTheListsLength() {
-        #expect(BuildsBoxFit.small.details(total: 1) == BuildBoxDetails.none)
-        #expect(BuildsBoxFit.strip.details(total: 4) == .trailing)
-        #expect(BuildsBoxFit.column.details(total: 1) == .below && BuildsBoxFit.column.details(total: 2) == .belowJoined)
-        #expect(BuildsBoxFit.column.details(total: 3) == BuildBoxDetails.none)
+    /// Each size shows as many rows as its height holds, and the 2×2 is the 1×2's list with the 2×1's details.
+    @Test func rowsFollowTheHeight() {
+        #expect(BuildsBoxLayout(.small).rowCount == 1 && BuildsBoxLayout(.wide).rowCount == 1)
+        #expect(BuildsBoxLayout(.tall).rowCount == 3 && BuildsBoxLayout(.large).rowCount == 3)
+        #expect(BuildsBoxLayout(.tower).rowCount > BuildsBoxLayout(.tall).rowCount)
+        #expect(BuildsBoxLayout(.small).details(total: 4) == BuildBoxDetails.none)
+        #expect(BuildsBoxLayout(.wide).details(total: 4) == .trailing && BuildsBoxLayout(.large).details(total: 4) == .trailing)
+        // One column puts the details under the state while the shown rows have the height for them.
+        #expect(BuildsBoxLayout(.tall).details(total: 1) == .below && BuildsBoxLayout(.tall).details(total: 3) == BuildBoxDetails.none)
+        #expect(BuildsBoxLayout(.tower).details(total: 3) == .below && BuildsBoxLayout(.tower).details(total: 4) == .belowJoined)
         // The rest of the repositories are counted only when some are left out.
-        #expect(BuildsBoxFit.small.countText(total: 1) == nil && BuildsBoxFit.small.countText(total: 4) == "1 of 4")
-        #expect(BuildsBoxFit.column.countText(total: 3) == nil && BuildsBoxFit.column.countText(total: 4) == "3 of 4")
+        #expect(BuildsBoxLayout(.small).countText(total: 1) == nil && BuildsBoxLayout(.small).countText(total: 4) == "1 of 4")
+        #expect(BuildsBoxLayout(.tall).countText(total: 3) == nil && BuildsBoxLayout(.tall).countText(total: 4) == "3 of 4")
     }
 
-    /// A run that just finished sorts below one in flight; the glyph flies into it only when the box shows it.
+    /// Whatever the list's length, the rows a widget shows, with their details, fit under its header.
+    @Test func everyOfferedSizeHoldsItsRows() {
+        let module = BuildsModule.sample()
+        for size in module.homeSizes where size != .full {
+            let layout = BuildsBoxLayout(size)
+            for total in 0...10 {
+                let shown = CGFloat(min(total, layout.rowCount))
+                #expect(shown * BuildsBoxLayout.rowHeight(layout.details(total: total)) <= layout.rowSpace, "\(size), \(total) rows")
+            }
+        }
+    }
+
+    /// A run that just finished sorts below one in flight; the glyph flies into it only when the widget shows it.
     @Test func theHeroIsAShownRow() throws {
-        let shown = BuildsBoxFit.small.rows(Self.sampleRows())
+        let shown = BuildsBoxLayout(.small).rows(Self.sampleRows())
         let api = shown[0].id
         let storefront = try #require(Self.sampleRows().first { $0.repository.name == "storefront" }).id
-        #expect(BuildsBoxFit.heroID(shown: shown, announced: nil) == api)
-        #expect(BuildsBoxFit.heroID(shown: shown, announced: storefront) == api)
-        let column = BuildsBoxFit.column.rows(Self.sampleRows())
-        #expect(BuildsBoxFit.heroID(shown: column, announced: storefront) == storefront)
-        #expect(BuildsBoxFit.heroID(shown: [], announced: storefront) == nil)
+        #expect(BuildsBoxLayout.heroID(shown: shown, announced: nil) == api)
+        #expect(BuildsBoxLayout.heroID(shown: shown, announced: storefront) == api)
+        let column = BuildsBoxLayout(.tall).rows(Self.sampleRows())
+        #expect(BuildsBoxLayout.heroID(shown: column, announced: storefront) == storefront)
+        #expect(BuildsBoxLayout.heroID(shown: [], announced: storefront) == nil)
     }
 
     /// Only the next step that fits is offered: no Settings button in a single cell or when Settings cannot open.
