@@ -7,12 +7,24 @@ struct ColourPage: View {
     let module: ColourModule
     /// `false` lays the picks out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
+    @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
 
     static let controlsWidth: CGFloat = 124
     static let contrastWidth: CGFloat = 168
+    /// The narrowest a pick gets before one fewer fits in a row: room for the longest value beside its swatch.
+    static let swatchMinimumWidth: CGFloat = 160
+
+    /// Picks to a row in a page `width` wide, at least one: what is left beside the controls and the contrast card,
+    /// two on today's page and in a 3×2 box, three on a page or in a box four columns wide.
+    static func swatchColumns(forWidth width: CGFloat) -> Int {
+        let room = width - controlsWidth - contrastWidth - 2 * PanelLayout.gap
+        return max(1, Int((room + Tokens.Spacing.xs) / (swatchMinimumWidth + Tokens.Spacing.xs)))
+    }
 
     var body: some View {
         let picks = module.picks
+        let columns = Self.swatchColumns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
         HStack(alignment: .top, spacing: PanelLayout.gap) {
             Controls(module: module).frame(width: Self.controlsWidth)
             ZStack {
@@ -25,7 +37,7 @@ struct ColourPage: View {
                     .transition(.opacity.combined(with: .scale(scale: 0.96)))
                 } else {
                     HStack(alignment: .top, spacing: PanelLayout.gap) {
-                        Swatches(module: module, scrolls: scrolls)
+                        Swatches(module: module, columns: columns, scrolls: scrolls)
                         ContrastCard(module: module).frame(width: Self.contrastWidth)
                     }
                     .transition(.opacity)
@@ -91,9 +103,10 @@ private struct FormatRow: View {
     }
 }
 
-/// The picks, newest first, two to a row.
+/// The picks, newest first, `columns` to a row.
 private struct Swatches: View {
     let module: ColourModule
+    let columns: Int
     let scrolls: Bool
 
     var body: some View {
@@ -108,7 +121,7 @@ private struct Swatches: View {
                     GlassIconButton("trash", label: "Clear picks", kind: .plain, size: 20) { module.clear() }
                 }
             }
-            let grid = SwatchGrid(module: module, picks: picks)
+            let grid = SwatchGrid(module: module, picks: picks, columns: columns)
             if scrolls {
                 ScrollView(.vertical, showsIndicators: false) { grid }
                     .contentMargins(.vertical, 1, for: .scrollContent)
@@ -124,16 +137,20 @@ private struct Swatches: View {
 private struct SwatchGrid: View {
     let module: ColourModule
     let picks: [ColourPick]
+    let columns: Int
 
     var body: some View {
         Grid(horizontalSpacing: Tokens.Spacing.xs, verticalSpacing: Tokens.Spacing.xs) {
-            ForEach(Array(stride(from: 0, to: picks.count, by: 2)), id: \.self) { start in
+            ForEach(Array(stride(from: 0, to: picks.count, by: columns)), id: \.self) { start in
                 GridRow {
-                    ForEach(start..<min(start + 2, picks.count), id: \.self) { index in
+                    ForEach(start..<min(start + columns, picks.count), id: \.self) { index in
                         SwatchCard(pick: picks[index], module: module, isNewest: index == 0)
                             .motionAppear(min(index, 6))
                     }
-                    if start + 1 >= picks.count { Color.clear.gridCellUnsizedAxes([.horizontal, .vertical]) }
+                    // A short last row keeps its cells the width of the others.
+                    ForEach(0..<(columns - min(columns, picks.count - start)), id: \.self) { _ in
+                        Color.clear.gridCellUnsizedAxes([.horizontal, .vertical])
+                    }
                 }
             }
         }

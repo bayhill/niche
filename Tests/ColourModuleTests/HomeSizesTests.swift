@@ -64,4 +64,13 @@ import Testing
         let none = ColourBoxContent(picks: [], earlierCount: 5)
         #expect(none.newest == nil && none.earlier.isEmpty)
     }
+
+    /// The page's picks: two to a row on today's page and in a 3×2 box, three on a page or in a box four columns wide.
+    @Test func thePageHasAColumnOfPicksForEachTheWidthHolds() {
+        #expect(ColourPage.swatchColumns(forWidth: PanelLayout.pageSize.width) == 2)
+        #expect(ColourPage.swatchColumns(forWidth: PanelLayout.boxSize(for: .full).width) == 2)
+        #expect(ColourPage.swatchColumns(forWidth: PanelLayout.pageSize(for: HomeGrid.maximum).width) == 3)
+        #expect(ColourPage.swatchColumns(forWidth: PanelLayout.boxSize(for: HomeGrid.maximum).width) == 3)
+        #expect(ColourPage.swatchColumns(forWidth: 0) == 1, "always at least one")
+    }
 }
