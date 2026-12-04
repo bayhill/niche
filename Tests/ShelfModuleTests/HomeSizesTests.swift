@@ -30,7 +30,7 @@ import Testing
             let fit = ShelfCardFit(size)
             let width = size.map { PanelLayout.boxSize(for: $0).width } ?? PanelLayout.pageSize.width
             #expect(fit.width >= ShelfCardFit.minimumWidth)
-            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * ShelfCardFit.margin <= width)
+            #expect(CGFloat(fit.count) * fit.width + CGFloat(fit.count - 1) * Tokens.Spacing.s + 2 * CardRow<EmptyView>.margin <= width)
         }
         #expect(ShelfCardFit(nil).count == 4 && ShelfCardFit(.full).count == 4 && ShelfCardFit(.large).count == 3)
         #expect(ShelfCardFit(width: 100).count == 1)
@@ -39,12 +39,23 @@ import Testing
     @Test func compactFit() throws {
         #expect(ShelfCompactFit(nil) == nil && ShelfCompactFit(.large) == nil && ShelfCompactFit(.full) == nil)
         let small = try #require(ShelfCompactFit(.small)), tall = try #require(ShelfCompactFit(.tall))
-        let wide = try #require(ShelfCompactFit(.wide))
+        let wide = try #require(ShelfCompactFit(.wide)), tower = try #require(ShelfCompactFit(.tower))
         let items = Array(1...7)
         #expect(small.split(items) == [[1]])
         #expect(tall.split(items) == [[1, 2, 3]])
+        #expect(tower.split(items) == [[1, 2, 3, 4, 5]])
         #expect(wide.split(items) == [[1], [2]])
         #expect(tall.split([1, 2]) == [[1, 2]] && wide.split([1]) == [[1]] && small.split([Int]()) == [])
+        // The rows fit under the header in every compact size, and one more would not.
+        for size in [HomeSize.small, .wide, .tall, .tower] {
+            let fit = try #require(ShelfCompactFit(size))
+            func height(_ rows: Int) -> CGFloat {
+                2 * Tokens.Spacing.m + ShelfCompactFit.headerHeight + Tokens.Spacing.xs
+                    + CGFloat(rows) * ShelfCompactFit.rowHeight + CGFloat(rows - 1) * Tokens.Spacing.s
+            }
+            let box = PanelLayout.boxSize(for: size).height
+            #expect(height(fit.rows) <= box && height(fit.rows + 1) > box)
+        }
         #expect(ShelfCompactFit.detail(size: 264_000, kind: "Image", age: 10) == "264 KB · now")
         #expect(ShelfCompactFit.detail(size: nil, kind: "Folder", age: 3 * 3600) == "Folder · 3h")
     }

@@ -8,9 +8,11 @@ import Testing
 private final class Revealed { var urls: [[URL]] = [] }
 
 @MainActor
-private func makeShelf(capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed()) -> ShelfModule {
+private func makeShelf(
+    capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed()
+) -> ShelfModule {
     ShelfModule(
-        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) },
+        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) },
         pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
     )
 }
@@ -330,6 +332,13 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(revealed.urls == [[URL(fileURLWithPath: "/tmp/r.txt")]])
     }
 
+    @Test func copyPutsTheFileOnThePasteboard() {
+        let copied = Revealed()
+        let shelf = makeShelf(copied: copied)
+        shelf.copy(ShelfItem(path: "/tmp/c.txt", origin: .dropped, addedAt: .now))
+        #expect(copied.urls == [[URL(fileURLWithPath: "/tmp/c.txt")]])
+    }
+
     @Test func startIsIdempotentAndLogsReady() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let shelf = makeShelf()
@@ -362,3 +371,4 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(FileManager.default.fileExists(atPath: empty.path))
     }
 }
+

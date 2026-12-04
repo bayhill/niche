@@ -1,22 +1,34 @@
 import NotchCore
 import SwiftUI
 
-/// How a Home box smaller than two cells lays out the shelf: columns of rows, the newest item first, reading down
-/// each column. `nil` for the sizes that get the page.
+/// How a Home box one cell wide or one cell tall lays out the shelf: columns of rows, the newest item first, reading
+/// down each column. `nil` for the sizes that get the page.
 nonisolated struct ShelfCompactFit: Equatable, Sendable {
+    /// A row's height: `ResultRow`'s 30 pt and the 4 pt `RowButtonStyle` puts above and below it.
+    static let rowHeight: CGFloat = 30 + 2 * 4
+    /// `SectionHeader`'s height.
+    static let headerHeight: CGFloat = 16
+
     /// Rows side by side: one per column of the box.
     let columns: Int
-    /// Rows stacked in each column: one in a single row of Home, three in two.
+    /// Rows stacked in each column: as many as the box's height holds, one in a single row of Home, three in two,
+    /// five in three.
     let rows: Int
 
     init?(_ size: HomeSize?) {
-        guard let size, size.area <= 2 else { return nil }
+        guard let size, [.small, .strip, .column].contains(HomeFit(size)) else { return nil }
         columns = size.columns
-        rows = size.rows == 1 ? 1 : 3
+        rows = Self.rows(fitting: PanelLayout.boxSize(for: size).height)
     }
 
-    /// The gap between stacked rows: three rows leave a band under them in a box two cells tall (a fourth does not
-    /// fit), so the band is shared out between them.
+    /// How many rows fit under the header in a box `height` tall, `rowSpacing` apart.
+    static func rows(fitting height: CGFloat) -> Int {
+        let room = height - 2 * Tokens.Spacing.m - headerHeight - Tokens.Spacing.xs
+        return max(1, Int((room + Tokens.Spacing.s) / (rowHeight + Tokens.Spacing.s)))
+    }
+
+    /// The gap between stacked rows: the rows leave a band under them in a box two or more cells tall (one more row
+    /// does not fit), so the band is shared out between them.
     var rowSpacing: CGFloat { rows > 1 ? Tokens.Spacing.s : 0 }
 
     /// How many items the box shows; older ones are on the tab.
@@ -34,7 +46,7 @@ nonisolated struct ShelfCompactFit: Equatable, Sendable {
     }
 }
 
-/// The view in a Home box: the compact card in a box of one or two cells, the page anywhere bigger and on its tab.
+/// The view in a Home box: the compact card in a box one cell wide or tall, the page anywhere bigger and on its tab.
 struct ShelfPanel: View {
     let module: ShelfModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -42,15 +54,18 @@ struct ShelfPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        if let fit = ShelfCompactFit(size) {
-            ShelfCompactCard(module: module, fit: fit)
-        } else {
-            ShelfPage(module: module, scrolls: scrolls)
+        Group {
+            if let fit = ShelfCompactFit(size) {
+                ShelfCompactCard(module: module, fit: fit)
+            } else {
+                ShelfPage(module: module, scrolls: scrolls)
+            }
         }
     }
 }
 
-/// The newest few items as rows: click reveals in Finder, drag takes the file out. Everything else is on the tab.
+/// The newest few items as rows: click reveals in Finder, drag takes the file out, and its menu copies or removes it.
+/// Clearing the shelf is on the tab.
 struct ShelfCompactCard: View {
     let module: ShelfModule
     let fit: ShelfCompactFit
@@ -58,17 +73,10 @@ struct ShelfCompactCard: View {
     var body: some View {
         let items = module.items
         GlassCard(spacing: Tokens.Spacing.xs) {
-            SectionHeader("Shelf", symbol: "tray.full") {
-                if !items.isEmpty {
-                    Text("\(items.count) of \(module.capacity)")
-                        .notchStyle(.caption)
-                        .contentTransition(.numericText(value: Double(items.count)))
-                        .notchHero(.shelf)
-                        .transition(.opacity)
-                }
-            }
+            SectionHeader("Shelf", symbol: "tray.full", count: items.isEmpty ? nil : "\(items.count)")
             if items.isEmpty {
-                EmptyState(symbol: "tray", title: ShelfCopy.emptyTitle, compact: true).transition(.opacity)
+                StatePrompt(symbol: "tray", title: ShelfCopy.emptyTitle, message: ShelfCopy.emptyMessage)
+                    .transition(.opacity)
             } else {
                 // Ages are kept fresh, as on the cards.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -76,7 +84,7 @@ struct ShelfCompactCard: View {
                         ForEach(Array(fit.split(items).enumerated()), id: \.offset) { _, column in
                             VStack(alignment: .leading, spacing: fit.rowSpacing) {
                                 ForEach(column) { item in
-                                    ShelfCompactRow(item: item, module: module, now: context.date)
+                                    ShelfCompactRow(item: item, module: module, now: context.date, isHero: item.id == items.first?.id)
                                         .transition(.opacity)
                                 }
                             }
@@ -99,6 +107,8 @@ private struct ShelfCompactRow: View {
     let item: ShelfItem
     let module: ShelfModule
     let now: Date
+    /// The newest item's picture is where the "+3" beside the notch flies to.
+    let isHero: Bool
 
     var body: some View {
         let kind = ShelfItemKind.of(item)
@@ -107,11 +117,16 @@ private struct ShelfCompactRow: View {
                 thumbnail: module.thumbnail(for: item), symbol: kind.symbol, title: item.name,
                 detail: ShelfCompactFit.detail(size: item.size, kind: kind.label, age: now.timeIntervalSince(item.addedAt))
             )
+            .overlay(alignment: .leading) {
+                // A stand-in the size of the row's picture: the hero needs a view of its own to land on.
+                if isHero { Color.clear.frame(width: 26, height: 26).notchHero(.shelf) }
+            }
         }
         .buttonStyle(RowButtonStyle())
         .fileDragSource([item.url])  // exactly this row's file
+        .modifier(ShelfItemMenu(item: item, module: module))
         .task(id: item.path) { await module.loadThumbnail(for: item) }
-        .help(item.path)
+        .help(ShelfCopy.itemHelp)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(kind.label), \(item.name)\(item.size.map { ", " + Format.bytes($0) } ?? "")")
         .accessibilityHint("Reveals the file in Finder. Drag to move it elsewhere.")

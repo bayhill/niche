@@ -14,8 +14,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     public let symbol = "tray.full"
     public let placement: PanelPlacement = .page(order: 10)
     /// The page, with four cards across at 3×2 and three at 2×2 (the strip scrolls sideways); the newest few items as
-    /// rows in one or two cells.
-    public let homeSizes: [HomeSize] = [.full, .large, .tall, .wide, .small]
+    /// rows in one column or one row of cells.
+    public let homeSizes: [HomeSize] = [.full, .large, .tower, .tall, .wide, .small]
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.
@@ -29,6 +29,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     @ObservationIgnored private let thumbnailer: any ShelfThumbnailing
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
+    @ObservationIgnored private let copyFiles: @MainActor ([URL]) -> Void
     @ObservationIgnored private let pruneInterval: Duration
     @ObservationIgnored private let confirmationDuration: Duration
     /// Fixture mode: no loading, saving or pruning.
@@ -45,6 +46,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     ///   - thumbnails: makes tile pictures (QuickLook in the app).
     ///   - now: clock for `addedAt` and the confirmation activity.
     ///   - reveal: what a click on a tile does (select in Finder in the app).
+    ///   - copy: what Copy in an item's menu does (puts the files on the general pasteboard in the app).
     ///   - pruneInterval: how often entries whose file disappeared are dropped while running.
     ///   - confirmationDuration: how long the "+3" confirmation stays beside the notch after a drop.
     ///   - capacity: maximum number of items.
@@ -52,6 +54,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         thumbnails: any ShelfThumbnailing = QuickLookThumbnails(),
         now: @escaping @MainActor () -> Date = { Date() },
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
+        copy: @escaping @MainActor ([URL]) -> Void = ShelfModule.copyToGeneralPasteboard,
         pruneInterval: Duration = .seconds(60),
         confirmationDuration: Duration = .seconds(2),
         capacity: Int = ShelfList.defaultCapacity
@@ -59,6 +62,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.thumbnailer = thumbnails
         self.now = now
         self.revealInFinder = reveal
+        self.copyFiles = copy
         self.pruneInterval = pruneInterval
         self.confirmationDuration = confirmationDuration
         self.list = ShelfList(capacity: capacity)
@@ -70,6 +74,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.thumbnailer = NoThumbnails()
         self.now = { Date() }
         self.revealInFinder = { _ in }
+        self.copyFiles = { _ in }
         self.pruneInterval = .seconds(3600)
         self.confirmationDuration = .seconds(2)
         self.list = ShelfList(fixtureItems)
@@ -79,6 +84,13 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
 
     /// The shelf the app runs: QuickLook thumbnails, persisted under `appSupport`.
     public static func live() -> ShelfModule { ShelfModule() }
+
+    /// The app's copy: the files on the general pasteboard, as Finder's Copy puts them, so a paste copies them.
+    public static func copyToGeneralPasteboard(_ urls: [URL]) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects(urls.map { $0 as NSURL })
+    }
 
     /// Built-in sample items with generated thumbnails. Touches no files.
     public static func sample() -> ShelfModule {
@@ -137,25 +149,25 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         let fresh = urls.filter(\.isFileURL).map { ShelfFiles.makeItem(for: $0, origin: origin, now: now()) }
         guard !fresh.isEmpty else { return }
         Motion.animate(Motion.morph) { list.add(fresh) }
-        dropUnusedThumbnails()
-        save()
+        listChanged()
     }
 
     /// Forgets one item. The file is not touched.
     public func remove(_ id: ShelfItem.ID) {
         Motion.animate(Motion.morph) { _ = list.remove(id: id) }
-        dropUnusedThumbnails()
-        save()
+        listChanged()
     }
 
     /// Forgets every item. No file is touched.
     public func clear() {
         Motion.animate(Motion.morph) { list.removeAll() }
-        thumbnailCache.removeAll()
-        save()
+        listChanged()
     }
 
     public func reveal(_ item: ShelfItem) { revealInFinder([item.url]) }
+
+    /// Puts the file on the pasteboard, as Finder's Copy does.
+    public func copy(_ item: ShelfItem) { copyFiles([item.url]) }
 
     /// Drops entries whose file is gone or in the Trash and follows files that moved.
     public func prune() async {
@@ -168,6 +180,11 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         let merged = list.items.compactMap { checked.contains($0.id) ? byID[$0.id] : $0 }
         guard merged != list.items else { return }
         Motion.animate(Motion.morph) { list.replace(with: merged) }
+        listChanged()
+    }
+
+    /// After the list changed: thumbnails of items that went are dropped, and the list is saved.
+    private func listChanged() {
         dropUnusedThumbnails()
         save()
     }
