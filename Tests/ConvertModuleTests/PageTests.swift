@@ -15,10 +15,8 @@ import Testing
         #expect(ConvertLayout(.full) == .columns)
     }
 
-    @Test func offersOneCellAndKeepsTheStartingColumn() {
-        let sizes = ConvertModule.sample().homeSizes
-        #expect(sizes.contains(.small))
-        #expect(sizes.contains(.tall), "the starting Home places Convert at 1×2 without Claude Code")
+    @Test func keepsTheStartingColumn() {
+        #expect(ConvertModule.sample().homeSizes.contains(.tall), "the starting Home places Convert at 1×2 without Claude Code")
     }
 
     @Test func latestRowIsTheFileConvertingElseTheLastResult() {

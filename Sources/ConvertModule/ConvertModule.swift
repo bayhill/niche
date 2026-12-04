@@ -161,7 +161,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     ///   - sleep: waits before clearing the finished summary.
     ///   - thumbnailer: makes a row thumbnail from an output file.
     ///   - reveal: shows a file in Finder.
-    ///   - fileExists: whether an output is still on disk when the finished activity offers it for dragging.
+    ///   - fileExists: whether a file is still on disk: an output, when the finished activity offers it for dragging;
+    ///     an original, when Convert Again is offered.
     public init(
         runner: any ConversionRunning,
         settings: SettingsStore? = nil,

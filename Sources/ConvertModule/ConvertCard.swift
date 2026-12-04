@@ -263,7 +263,7 @@ struct ConvertSettingsForm: View {
                 .disabled(lossless)
                 Picker("Maximum size", selection: settings.binding(ConvertSettings.maxPixelEdge)) {
                     ForEach(ConvertSettings.maxEdgeChoices, id: \.self) { edge in
-                        Text(edge.map { "\($0) px longest edge" } ?? "Original size").tag(edge)
+                        Text(edge.map { "\($0) px Longest Edge" } ?? "Original Size").tag(edge)
                     }
                 }
                 Toggle("Keep metadata", isOn: keepMetadata)
