@@ -53,12 +53,11 @@ struct PhonesCardTests {
         #expect(card.servers?.text == "Ready to run: develop · HB-1204")
     }
 
-    /// The 1×2 column and the 2×1 strip: which fit a size gets, and what the column lists.
-    @Test func compactFits() {
+    /// The 1×2 column: what it lists.
+    @Test func whatTheColumnLists() {
         let sample = PhonesModule.sample().card
         let (snapshot, connects) = failedState()
         let failed = PhonesCardModel(snapshot: snapshot, connects: connects, starts: [:], dismissed: [], now: now, rules: .standard)
-        #expect(PhonesCardFit(.tall) == .column && PhonesCardFit(.wide) == .strip && PhonesCardFit(.large) == .standard)
         #expect(PhonesColumnContent.rows(sample).map(\.title) == ["Test iPhone", "Pixel 8"])
         #expect(PhonesColumnContent.rows(failed).map(\.id) == ["U1", "build"])
     }

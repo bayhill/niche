@@ -5,15 +5,16 @@ import SwiftUI
 /// build's reason), then the app servers when there is room. Everything truncates; nothing grows the card.
 struct PhonesCard: View {
     let module: PhonesModule
-    var fit: PhonesCardFit = .standard
+    var fit: HomeFit = .large
 
     var body: some View {
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             switch fit {
-            case .standard: PhonesCardContent(card: module.card, perform: module.perform)
+            case .large, .page: PhonesCardContent(card: module.card, perform: module.perform)
             case .column: PhonesColumnContent(card: module.card, perform: module.perform)
-            case .strip: PhonesStripContent(card: module.card, perform: module.perform)
+            // 1×1 is not offered; were it given, the strip's one row is what fits.
+            case .strip, .small: PhonesStripContent(card: module.card, perform: module.perform)
             }
         }
         .onAppear { module.cardAppeared() }
@@ -48,7 +49,7 @@ struct PhonesCardContent: View {
             ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
                 PhoneRowView(
                     row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                    detailLines: PhonesCardFit.standard.detailLines(rows: card.rows.count), perform: perform
+                    detailLines: HomeFit.large.phoneDetailLines(rows: card.rows.count), perform: perform
                 )
                 .motionAppear(index)
             }
@@ -61,23 +62,17 @@ struct PhonesCardContent: View {
     }
 }
 
-/// Which of the card's layouts a Home box gets.
-enum PhonesCardFit: Equatable {
-    /// 2×2: the header with the build, up to three rows and the servers line.
-    case standard
-    /// 1×2: one column, full height. The build is the header; each phone stacks its name, state and what it can run.
-    case column
-    /// 2×1: one row of Home. The build and the first phone, or the first two phones.
-    case strip
-
-    init(_ size: HomeSize) {
-        self = size.columns == 1 ? .column : size.rows == 1 ? .strip : .standard
+extension HomeFit {
+    /// Which layout Test devices draws for the size it got: the page on its own tab and at 3×2, which is the page's
+    /// size; the card shaped by the kit's fit everywhere else (2×2 the full card, 1×2 the column, 2×1 the strip).
+    static func phones(_ size: HomeSize?) -> HomeFit {
+        size == .full ? .page : HomeFit(size)
     }
 
     /// Lines for a phone's state: more when it is the box's only row, which leaves the room, so a reason such as
     /// "Unlock it and check the cable" is not cut (three in the narrow column, two beside the 2×2's buttons); one
     /// otherwise. A failed build's row has two wherever it is.
-    func detailLines(rows: Int) -> Int {
+    func phoneDetailLines(rows: Int) -> Int {
         guard rows == 1 else { return 1 }
         return self == .column ? 3 : 2
     }
@@ -113,7 +108,7 @@ struct PhonesColumnContent: View {
             ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                 StackedPhoneRow(
                     row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                    detailLines: row.isStacked ? 2 : PhonesCardFit.column.detailLines(rows: rows.count),
+                    detailLines: row.isStacked ? 2 : HomeFit.column.phoneDetailLines(rows: rows.count),
                     keepsLines: rows.count == 1, perform: perform
                 )
                 .motionAppear(index)
@@ -587,10 +582,9 @@ struct PhonesPanel: View {
     @Environment(\.homeBoxSize) private var size
 
     var body: some View {
-        if let size, size != .full {
-            PhonesCard(module: module, fit: PhonesCardFit(size))
-        } else {
-            PhonesPage(module: module, scrolls: scrolls)
+        switch HomeFit.phones(size) {
+        case .page: PhonesPage(module: module, scrolls: scrolls)
+        case let fit: PhonesCard(module: module, fit: fit)
         }
     }
 }

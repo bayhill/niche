@@ -20,4 +20,11 @@ import Testing
         #expect(FileManager.default.fileExists(atPath: url.path))
         print("snapshots in \(Self.dir.path)")
     }
+
+    /// Each size offered gets its own layout: the page on the tab and at 3×2, the card's three shapes below it.
+    @Test func eachSizeGetsItsLayout() {
+        #expect(HomeFit.phones(nil) == .page && HomeFit.phones(.full) == .page)
+        #expect(HomeFit.phones(.large) == .large && HomeFit.phones(.tall) == .column && HomeFit.phones(.wide) == .strip)
+        #expect(PhonesModule.sample().homeSizes.allSatisfy { HomeFit.phones($0) != .small })
+    }
 }

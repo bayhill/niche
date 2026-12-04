@@ -98,7 +98,7 @@ struct PhonesStateSheetTests {
     }
 
     @Test func aLoneRowGetsTheLinesItsBoxHasRoomFor() {
-        #expect(PhonesCardFit.column.detailLines(rows: 1) == 3 && PhonesCardFit.column.detailLines(rows: 2) == 1)
-        #expect(PhonesCardFit.standard.detailLines(rows: 1) == 2 && PhonesCardFit.standard.detailLines(rows: 3) == 1)
+        #expect(HomeFit.column.phoneDetailLines(rows: 1) == 3 && HomeFit.column.phoneDetailLines(rows: 2) == 1)
+        #expect(HomeFit.large.phoneDetailLines(rows: 1) == 2 && HomeFit.large.phoneDetailLines(rows: 3) == 1)
     }
 }
