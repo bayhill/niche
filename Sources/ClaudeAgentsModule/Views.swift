@@ -40,6 +40,9 @@ struct ClaudeCard: View {
                         .scrollIndicators(.never)
                         .scrollTargetBehavior(.viewAligned)
                         .scrollEdgeEffectStyle(.soft, for: .vertical)
+                        // The rows' hover fill reaches into the card's padding. A scroll view clips to its bounds, so
+                        // it is the list that bleeds, not each row, or the fills would be cut at the sides.
+                        .rowBleed()
                         .frame(height: CGFloat(fit) * rowHeight, alignment: .top)
                     }
                 }
@@ -74,10 +77,9 @@ private struct SessionRow: View {
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
+        // RowButtonStyle pads its hover fill; the list around the rows bleeds sideways into the card padding, so the
+        // text lines up with the header. Upwards and downwards the padding stays: it is the room between rows.
         .buttonStyle(RowButtonStyle())
-        // RowButtonStyle pads its hover fill; let it bleed sideways into the card padding, so the text lines up with the
-        // header. Upwards and downwards the padding stays: it is the room between rows.
-        .rowBleed()
         .disabled(session.pid == nil)
         .motion(Motion.morph, value: state)
         .accessibilityElement(children: .combine)
