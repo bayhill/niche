@@ -126,12 +126,18 @@ public extension PanelLayout {
         EdgeInsets(top: spacing, leading: insets.leading, bottom: insets.bottom, trailing: insets.trailing)
     }
 
-    /// The room between a page's last child, laid out without a card, and the panel's edges: the panel's margins at
-    /// the sides and below on the page's own tab, and `spacing`, the gap under the child before it, above. In a box on
-    /// Home (`box` not `nil`) only the gap, as the box's sides are not the panel's.
-    static func panelEdgeBleed(box: HomeSize?, spacing: CGFloat) -> EdgeInsets {
-        guard box == nil else { return EdgeInsets(top: spacing, leading: 0, bottom: 0, trailing: 0) }
-        return EdgeInsets(top: spacing, leading: contentInsets.leading, bottom: contentInsets.bottom, trailing: contentInsets.trailing)
+    /// The room between a page's last child, laid out without a card, and the panel's edges: the panel's margins on
+    /// `edges` of the sides and the bottom on the page's own tab, and `spacing`, the gap under the child before it,
+    /// above. In a box on Home (`box` not `nil`) only the gap, as the box's sides are not the panel's. Leave a side out
+    /// of `edges` where something else sits beside the child.
+    static func panelEdgeBleed(box: HomeSize?, spacing: CGFloat, edges: Edge.Set = .all) -> EdgeInsets {
+        let panel = box == nil
+        return EdgeInsets(
+            top: edges.contains(.top) ? spacing : 0,
+            leading: panel && edges.contains(.leading) ? contentInsets.leading : 0,
+            bottom: panel && edges.contains(.bottom) ? contentInsets.bottom : 0,
+            trailing: panel && edges.contains(.trailing) ? contentInsets.trailing : 0
+        )
     }
 }
 
@@ -139,8 +145,9 @@ public extension PanelLayout {
 public enum ScrollReach: Sendable, Equatable {
     /// The edges of the `GlassCard` it is the last child of, clipped by the card's rounded corners.
     case card
-    /// The panel's edges, for a page drawn without a card, clipped by the panel; `spacing` is the gap above it.
-    case panel(spacing: CGFloat)
+    /// The panel's edges, for a page drawn without a card, clipped by the panel; `spacing` is the gap above it, and
+    /// `edges` the sides it reaches (`PanelLayout.panelEdgeBleed`).
+    case panel(spacing: CGFloat, edges: Edge.Set = .all)
 }
 
 public extension View {
@@ -148,6 +155,7 @@ public extension View {
     /// edges, out through the margins at the sides and below and up to the child above it, so its content is cut by
     /// the card or the panel, as a list is by its window, not short of it. The margins go back to its content as
     /// content margins, so the first and last rows rest where they would without it, lined up with the header.
+    /// Room the rows need of their own (for an outline) goes on the content as padding, not as more content margins.
     func scrollsToEdges(_ reach: ScrollReach = .card) -> some View { modifier(EdgeScroll(reach: reach)) }
 }
 
@@ -159,7 +167,7 @@ private struct EdgeScroll: ViewModifier {
     func body(content: Content) -> some View {
         let edges = switch reach {
         case .card: cardEdges
-        case .panel(let spacing): PanelLayout.panelEdgeBleed(box: box, spacing: spacing)
+        case .panel(let spacing, let sides): PanelLayout.panelEdgeBleed(box: box, spacing: spacing, edges: sides)
         }
         // The panel clips by its own shape; a card does not clip its content, so the list takes the card's corners.
         let corner = reach == .card ? Tokens.Radius.card : 0

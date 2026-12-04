@@ -793,5 +793,8 @@ struct CardEdgeTests {
         ))
         let box = PanelLayout.panelEdgeBleed(box: HomeSize(columns: 3, rows: 2), spacing: Tokens.Spacing.s)
         #expect(box == EdgeInsets(top: Tokens.Spacing.s, leading: 0, bottom: 0, trailing: 0), "a box's sides are not the panel's")
+        let between = PanelLayout.panelEdgeBleed(box: nil, spacing: Tokens.Spacing.s, edges: .vertical)
+        #expect(between == EdgeInsets(top: Tokens.Spacing.s, leading: 0, bottom: PanelLayout.contentInsets.bottom, trailing: 0),
+                "a column between others reaches only up and down")
     }
 }
