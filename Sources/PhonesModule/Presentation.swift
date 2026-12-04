@@ -727,7 +727,7 @@ extension PhonesCardModel {
     }
 }
 
-/// Everything the page draws (`PanelLayout.pageSize`, about 652×184): every phone, every build, every app server
+/// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
 /// with its branch and its session, and Start one for each session without one. The columns scroll; nothing is cut
 /// for room.
 struct PhonesPageModel: Sendable, Equatable {

@@ -371,11 +371,17 @@ struct PhonesPage: View {
     let module: PhonesModule
     /// `false` lays the lists out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
+    @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
 
     var body: some View {
+        let height = PanelLayout.roomSize(box: size, tabGrid: tabGrid).height
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
-            PhonesPageContent(page: module.page, perform: module.perform, scrolls: scrolls)
+            PhonesPageContent(
+                page: module.page, perform: module.perform, emptyHeight: PhonesPageContent.emptyHeight(forPageHeight: height),
+                scrolls: scrolls
+            )
         }
         .onAppear { module.cardAppeared() }
         .onDisappear { module.cardDisappeared() }
@@ -386,6 +392,8 @@ struct PhonesPage: View {
 struct PhonesPageContent: View {
     let page: PhonesPageModel
     let perform: (CardAction) -> Void
+    /// The empty phones list's height (`emptyHeight(forPageHeight:)`).
+    var emptyHeight = Self.emptyHeight(forPageHeight: PanelLayout.pageSize.height)
     var scrolls = true
     /// "How it works" takes the second column: asked for with its button, and there unasked while nothing is listed.
     @State private var showsGuide = false
@@ -437,8 +445,9 @@ struct PhonesPageContent: View {
         }
     }
 
-    /// The empty phones list's height, about the column's under its header, so the empty state sits in its middle.
-    static let emptyHeight: CGFloat = 120
+    /// The empty phones list's height in a page `height` tall: about the column's under its header, so the empty
+    /// state sits in its middle. 120 pt on today's page.
+    static func emptyHeight(forPageHeight height: CGFloat) -> CGFloat { max(0, height - 64) }
 
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
@@ -446,7 +455,7 @@ struct PhonesPageContent: View {
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
             StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
-                .frame(maxWidth: .infinity, minHeight: PhonesPageContent.emptyHeight)
+                .frame(maxWidth: .infinity, minHeight: emptyHeight)
                 .notchHero(.phones, if: !heroIsBuild)
                 .transition(.opacity)
         }
