@@ -2,7 +2,8 @@ import NotchCore
 import SwiftUI
 
 /// How many whole tiles fit across a page or a Home box, and how wide each is: four on today's page and in a
-/// 3×2 box, three in a 2×2 box, six on a page four columns wide. Three rows tall, they widen in step to keep their
+/// 3×2 box, three in a 2×2 box, five on a page four columns wide, where a tile keeps the file size it has on
+/// today's page. Three rows tall, they widen in step to keep their
 /// shape: three across three columns, four across four. They share the width, so none is cut at the edge; the
 /// rest scroll in from the right.
 nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
@@ -18,19 +19,22 @@ nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
     /// Whether the tiles show the file size: all of them or none, so a strip never mixes footers.
     var showsFileSize: Bool { width >= Self.fileSizeWidth }
 
-    /// - Parameter height: the room's height. Taller than a page of two rows, the narrowest grows with it, so the
-    ///   cards keep their shape rather than turning into slivers: three rows fit fewer, wider ones.
-    init(width available: CGFloat, height: CGFloat = PanelLayout.pageSize.height) {
+    /// - Parameters:
+    ///   - height: the room's height. Taller than a page of two rows, the narrowest grows with it, so the tiles keep
+    ///     their shape rather than turning into slivers: three rows fit fewer, wider ones.
+    ///   - floor: the narrowest a tile gets whatever the height.
+    init(width available: CGFloat, height: CGFloat = PanelLayout.pageSize.height, floor: CGFloat = Self.minimumWidth) {
         let room = available - 2 * CardRow<EmptyView>.margin, gap = Tokens.Spacing.s
-        let narrowest = (Self.minimumWidth * max(1, height / PanelLayout.pageSize.height)).rounded(.down)
+        let narrowest = max(floor, (Self.minimumWidth * max(1, height / PanelLayout.pageSize.height)).rounded(.down))
         count = max(1, Int((room + gap) / (narrowest + gap)))
         width = ((room - CGFloat(count - 1) * gap) / CGFloat(count)).rounded(.down)
     }
 
-    /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`).
+    /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`). A tab's tiles are never
+    /// too narrow for the file size, which today's tab shows, so a larger tab never shows less of each.
     init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) {
         let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
-        self.init(width: room.width, height: room.height)
+        self.init(width: room.width, height: room.height, floor: size == nil ? Self.fileSizeWidth : Self.minimumWidth)
     }
 }
 

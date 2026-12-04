@@ -34,11 +34,15 @@ import Testing
         }
         #expect(ScreenshotsTileFit(nil).count == 4 && ScreenshotsTileFit(.full).count == 4 && ScreenshotsTileFit(.large).count == 3)
         // A larger tab: more across a wider page; three rows tall, as many as columns, wider, so they keep their shape.
-        #expect(ScreenshotsTileFit(nil, tabGrid: HomeSize(columns: 4, rows: 2)).count == 6)
+        #expect(ScreenshotsTileFit(nil, tabGrid: HomeSize(columns: 4, rows: 2)).count == 5)
         #expect(ScreenshotsTileFit(nil, tabGrid: HomeSize(columns: 3, rows: 3)).count == 3)
         #expect(ScreenshotsTileFit(nil, tabGrid: HomeGrid.maximum).count == 4)
         #expect(ScreenshotsTileFit(nil, tabGrid: HomeGrid.maximum).width > ScreenshotsTileFit(nil).width)
         #expect(ScreenshotsTileFit(nil, tabGrid: HomeGrid.standard) == ScreenshotsTileFit(nil))
+        // Every tab keeps today's file size on each tile.
+        for grid in [HomeGrid.standard, HomeSize(columns: 4, rows: 2), HomeSize(columns: 3, rows: 3), HomeGrid.maximum] {
+            #expect(ScreenshotsTileFit(nil, tabGrid: grid).showsFileSize, "\(grid)")
+        }
         #expect(ScreenshotsTileFit(nil).showsFileSize && ScreenshotsTileFit(.full).showsFileSize && !ScreenshotsTileFit(.large).showsFileSize)
     }
 
