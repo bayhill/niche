@@ -169,7 +169,7 @@ struct ClaudeSettingsView: View {
                     Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
                         .symbolRenderingMode(.multicolor)
                     if !result.log.isEmpty {
-                        DisclosureGroup("Details") {
+                        SettingsDisclosure("Details") {
                             Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
                         }
                     }
@@ -211,7 +211,7 @@ struct ClaudeSettingsView: View {
                 }
             }
             Section {
-                DisclosureGroup("What this changes") {
+                SettingsDisclosure("What this changes") {
                     Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
                         .foregroundStyle(.secondary)
                     if let plan = module.plan {

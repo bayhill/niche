@@ -205,7 +205,7 @@ struct NowPlayingSettings: View {
             }
             // Diagnostics: where the track comes from, and the check behind it. Closed until asked for.
             Section {
-                DisclosureGroup("Details") {
+                SettingsDisclosure("Details") {
                     LabeledContent("Source", value: sourceLabel)
                     LabeledContent("System Now Playing") {
                         HStack {

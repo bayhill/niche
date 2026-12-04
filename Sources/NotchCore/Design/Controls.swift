@@ -310,3 +310,38 @@ public struct MenuRow<Value: Hashable>: View {
         .accessibilityElement(children: .combine)
     }
 }
+
+/// A disclosure for a grouped Settings form, as in System Settings. A click anywhere on its row opens or closes it, where
+/// a plain `DisclosureGroup` there answers only on its small chevron. Opening it scrolls the form so its row sits at the
+/// top, since it is often the last row and its content would otherwise open out of sight below the window.
+public struct SettingsDisclosure<Content: View>: View {
+    private let title: String
+    private let content: Content
+    @State private var isExpanded = false
+
+    public init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    public var body: some View {
+        ScrollViewReader { proxy in
+            // The chevron and the row both set this, and the scroll waits for the opening to finish: before that the
+            // form is no taller, and has nowhere to scroll to.
+            let expanded = Binding(get: { isExpanded }, set: { open in
+                withAnimation { isExpanded = open } completion: {
+                    if open { withAnimation { proxy.scrollTo(title, anchor: .top) } }
+                }
+            })
+            DisclosureGroup(isExpanded: expanded) {
+                content
+            } label: {
+                Text(title)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .contentShape(.rect)
+                    .onTapGesture { expanded.wrappedValue.toggle() }
+            }
+            .id(title)
+        }
+    }
+}
