@@ -43,7 +43,7 @@ enum GitHubCLI {
     static let candidates = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
     static let jsonFields = [
         "databaseId", "displayTitle", "workflowName", "headBranch", "headSha", "status", "conclusion", "event",
-        "createdAt", "updatedAt", "url",
+        "createdAt", "startedAt", "updatedAt", "url",
     ]
     static let limit = 5
     /// What "Copy Command" copies while gh is missing.

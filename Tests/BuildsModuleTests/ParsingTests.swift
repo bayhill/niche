@@ -158,6 +158,7 @@ import Testing
         [
           {"databaseId": 11, "displayTitle": "Add search", "workflowName": "CI", "headBranch": "main", "headSha": "aaa",
            "status": "in_progress", "conclusion": "", "event": "push", "createdAt": "2026-03-01T10:00:00Z",
+           "startedAt": "2026-03-01T10:01:00Z",
            "updatedAt": "2026-03-01T10:02:30.250Z", "url": "https://github.com/acme/widget/actions/runs/11"},
           {"databaseId": 10, "displayTitle": "Fix typo", "workflowName": "Lint", "headBranch": "main", "headSha": "bbb",
            "status": "completed", "conclusion": "failure", "event": "pull_request", "createdAt": "2026-03-01T09:00:00Z",
@@ -172,6 +173,8 @@ import Testing
         #expect(runs[0].workflow == "CI")
         #expect(runs[0].commit == "aaa")
         #expect(runs[0].createdAt == Date(timeIntervalSince1970: 1_772_359_200))
+        #expect(runs[0].startedAt == Date(timeIntervalSince1970: 1_772_359_260))
+        #expect(runs[1].startedAt == nil)
         #expect(abs(runs[0].updatedAt.timeIntervalSince(runs[0].createdAt) - 150.25) < 0.01)
         #expect(runs[0].url?.absoluteString == "https://github.com/acme/widget/actions/runs/11")
         #expect(runs[1].state == .failed)
@@ -198,6 +201,18 @@ import Testing
     ])
     func states(_ status: String, _ conclusion: String, _ state: BuildState) {
         #expect(BuildState(status: status, conclusion: conclusion) == state)
+    }
+
+    /// Only a running build counts its time, from its attempt's start, which a re-run moves on from its creation.
+    @Test func elapsedTimeCountsFromTheAttemptsStart() {
+        let created = Date(timeIntervalSince1970: 1_772_359_200), started = created.addingTimeInterval(3600)
+        let rerun = BuildRun(id: 1, workflow: "CI", branch: "main", status: "in_progress", createdAt: created, startedAt: started)
+        #expect(rerun.runningSince == started)
+        let unreported = BuildRun(id: 2, workflow: "CI", branch: "main", status: "in_progress", createdAt: created)
+        #expect(unreported.runningSince == created)
+        for status in ["queued", "waiting", "completed"] {
+            #expect(BuildRun(id: 3, workflow: "CI", branch: "main", status: status, createdAt: created, startedAt: started).runningSince == nil)
+        }
     }
 
     @Test func labelsFollowTheContentRules() {
@@ -298,7 +313,7 @@ import Testing
     @Test func arguments() {
         #expect(GitHubCLI.arguments(for: dotCom, branch: "feature/x") == [
             "run", "list", "--repo=acme/widget", "--branch=feature/x", "--limit=5",
-            "--json=databaseId,displayTitle,workflowName,headBranch,headSha,status,conclusion,event,createdAt,updatedAt,url",
+            "--json=databaseId,displayTitle,workflowName,headBranch,headSha,status,conclusion,event,createdAt,startedAt,updatedAt,url",
         ])
         let anyBranch = GitHubCLI.arguments(for: enterprise, branch: nil)
         #expect(anyBranch.contains("--repo=git.example.com/acme/tools"))

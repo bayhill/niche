@@ -136,7 +136,7 @@ struct BuildRowView: View {
                     .foregroundStyle(Self.tint(run.state).color)
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt).frame(width: 34, alignment: .trailing)
+                RunTime(run: run).frame(minWidth: 34, alignment: .trailing)
             }
             .frame(width: Self.outcomeWidth, alignment: .trailing)
             .motion(Motion.quick, value: run.state)
@@ -224,6 +224,27 @@ struct StatusMark: View {
             .font(NotchTextStyle.title.font)
             .foregroundStyle(tint.color)
             .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+}
+
+/// Beside a run's state: a running build's elapsed time, counting each second ("2:14"), else how long ago it was
+/// created (in flight) or finished ("4m").
+struct RunTime: View {
+    let run: BuildRun
+
+    var body: some View {
+        if let since = run.runningSince {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(Format.playback(seconds: context.date.timeIntervalSince(since)))
+                    .notchStyle(.captionNumeric)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .fixedSize()
+                    .accessibilityLabel("Running for \(Format.countdown(seconds: context.date.timeIntervalSince(since)))")
+            }
+        } else {
+            AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt)
+        }
     }
 }
 
