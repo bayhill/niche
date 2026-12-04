@@ -72,10 +72,11 @@ private struct ServerGrid: View {
 }
 
 /// One server: the port, the project and the process, a mark when other devices can reach it, and its actions.
-/// A click on the row opens it in the browser.
+/// A click on the row opens it in the browser; its context menu also offers a QR code for a phone, when one can reach it.
 struct ServerRow: View {
     let server: DevServer
     let module: DevServersModule
+    @State private var showsCode = false
 
     static let actionSize: CGFloat = 20
     static let portWidth: CGFloat = 44
@@ -105,6 +106,10 @@ struct ServerRow: View {
         }
         .buttonStyle(CardPressStyle())
         .overlay(alignment: .trailing) { actions(note).padding(.trailing, Tokens.Spacing.s - 2) }
+        .contextMenu { menu }
+        .popover(isPresented: $showsCode, arrowEdge: .bottom) {
+            if let url = module.networkURL(for: server) { NetworkCode(url: url) }
+        }
         .motion(Motion.quick, value: note)
         .help("Open \(server.address)")
         .accessibilityElement(children: .contain)
@@ -134,6 +139,15 @@ struct ServerRow: View {
         }
         .lineLimit(1)
         .transition(.opacity)
+    }
+
+    @ViewBuilder private var menu: some View {
+        Button("Open in Browser", systemImage: "arrow.up.right") { module.open(server) }
+        Button("Copy Address", systemImage: "doc.on.doc") { module.copy(server) }
+        if module.networkURL(for: server) != nil {
+            Divider()
+            Button("Show QR Code", systemImage: "qrcode") { showsCode = true }
+        }
     }
 
     private func actions(_ note: DevServersModule.RowNote?) -> some View {
@@ -186,6 +200,33 @@ struct NetworkMark: View {
     private var explanation: String {
         if server.reach == .allInterfaces { return "Listens on all interfaces: other devices on the network can reach it" }
         return "Listens on \(server.exposedHost ?? "a network address"): other devices on that network can reach it"
+    }
+}
+
+/// A QR code of the address a phone on the same network opens a server at, with the address under it.
+private struct NetworkCode: View {
+    let url: URL
+    /// Drawn once, when the popover opens.
+    private let code: CGImage?
+
+    init(url: URL) { self.url = url; code = QRCode.image(for: url.absoluteString) }
+
+    static let side: CGFloat = 132
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.s) {
+            if let code {
+                Image(decorative: code, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: Self.side, height: Self.side)
+                    .clipShape(.rect(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
+                    .accessibilityLabel("QR code of \(url.absoluteString)")
+            }
+            Text(url.absoluteString).notchStyle(.numeric).textSelection(.enabled)
+            Text("Scan with a phone on the same network.").notchStyle(.caption)
+        }
+        .padding(Tokens.Spacing.m)
     }
 }
 

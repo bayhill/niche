@@ -68,11 +68,14 @@ public final class DevServersModule: NotchModule {
     public private(set) var note: Note?
     /// The home folder the project rule measures against.
     public private(set) var home: String
+    /// This Mac's LAN addresses as of the last listing, for the address a phone opens a server at.
+    public private(set) var lanAddresses: [String] = []
 
     @ObservationIgnored private let scanner: any DevServerScanning
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
     @ObservationIgnored private let copyText: @MainActor (String) -> Void
     @ObservationIgnored private let signal: @MainActor (Int32) -> Bool
+    @ObservationIgnored private let readLANAddresses: @MainActor () -> [String]
     @ObservationIgnored private let sleep: (@Sendable (Duration) async throws -> Void)?
     @ObservationIgnored private let refreshInterval: Duration
     @ObservationIgnored private let followUpInterval: Duration
@@ -93,6 +96,7 @@ public final class DevServersModule: NotchModule {
     ///   - open: opens a URL in the default browser.
     ///   - copy: puts text on the clipboard.
     ///   - signal: sends SIGTERM to a pid and says whether it was delivered.
+    ///   - lanAddresses: this Mac's LAN addresses, read with each listing; none by default.
     ///   - sleep: waits between refreshes and before a note clears; injected so tests step through time.
     ///   - refreshInterval: how often the list is read again while the page shows.
     ///   - followUpInterval: the wait between checks after a stop.
@@ -104,6 +108,7 @@ public final class DevServersModule: NotchModule {
         open: @escaping @MainActor (URL) -> Void,
         copy: @escaping @MainActor (String) -> Void,
         signal: @escaping @MainActor (Int32) -> Bool,
+        lanAddresses: @escaping @MainActor () -> [String] = { [] },
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         refreshInterval: Duration = .seconds(3),
         followUpInterval: Duration = .milliseconds(500),
@@ -115,6 +120,7 @@ public final class DevServersModule: NotchModule {
         self.openURL = open
         self.copyText = copy
         self.signal = signal
+        self.readLANAddresses = lanAddresses
         self.sleep = sleep
         self.refreshInterval = refreshInterval
         self.followUpInterval = followUpInterval
@@ -124,25 +130,30 @@ public final class DevServersModule: NotchModule {
         self.ownPID = ownPID
     }
 
-    /// The module the app runs: `lsof` and `libproc`, the default browser, the general pasteboard, SIGTERM.
+    /// The module the app runs: `lsof` and `libproc`, the default browser, the general pasteboard, SIGTERM, and the
+    /// network interfaces' addresses.
     public static func live() -> DevServersModule {
         DevServersModule(
             scanner: LsofScanner(),
             open: { NSWorkspace.shared.open($0) },
             copy: DevServersModule.copyToGeneralPasteboard,
-            signal: { kill($0, SIGTERM) == 0 }
+            signal: { kill($0, SIGTERM) == 0 },
+            lanAddresses: LANAddresses.current
         )
     }
 
-    /// Four invented servers, one open to the network. Runs no command and signals nothing; Stop removes the row.
+    /// Four invented servers, one open to the network, on an invented LAN address. Runs no command and signals
+    /// nothing; Stop removes the row.
     public static func sample() -> DevServersModule {
         let scanner = SampleScanner()
         let module = DevServersModule(
             scanner: scanner, open: { _ in }, copy: { _ in },
             signal: { pid in scanner.remove(pid: pid); return true },
+            lanAddresses: { DevServerSamples.lanAddresses },
             home: DevServerSamples.home
         )
         module.allServers = DevServerSamples.servers
+        module.lanAddresses = DevServerSamples.lanAddresses
         module.phase = .listed
         return module
     }
@@ -182,6 +193,9 @@ public final class DevServersModule: NotchModule {
     public var servers: [DevServer] {
         showsAll ? allServers : allServers.filter { DevServerFilter.isDevServer($0, home: home) }
     }
+
+    /// The address a phone on the same network opens the server at; `nil` when it can't reach it.
+    public func networkURL(for server: DevServer) -> URL? { server.networkURL(lanAddresses: lanAddresses) }
 
     // MARK: Refreshing
 
@@ -225,6 +239,8 @@ public final class DevServersModule: NotchModule {
         applied = ticket
         switch result {
         case .success(let found):
+            let lan = readLANAddresses()
+            if lan != lanAddresses { lanAddresses = lan }
             if found != allServers || phase != .listed {
                 Motion.animate(Motion.morph) {
                     allServers = found
