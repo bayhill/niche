@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import NotchCore
+import SwiftUI
 import Testing
 
 private func box(_ column: Int, _ row: Int, _ size: HomeSize) -> HomeBox { HomeBox(column: column, row: row, size: size) }
@@ -769,5 +770,18 @@ struct HomeGridTests {
         // A drag may reach as far as the grid it is given.
         #expect(HomeGrid.snappedCell(origin: CGPoint(x: 661, y: 0), size: .small) == (2, 0))
         #expect(HomeGrid.snappedCell(origin: CGPoint(x: 661, y: 194), size: .small, grid: HomeGrid.maximum) == (3, 2))
+    }
+}
+
+/// How far a scrolling list reaches to its card's edges.
+@Suite("Card edges")
+struct CardEdgeTests {
+    @Test func aListReachesTheCardsMarginsAndTheGapAbove() {
+        let tab = PanelLayout.cardEdgeBleed(insets: PanelLayout.cardInsets(for: nil), spacing: Tokens.Spacing.s)
+        #expect(tab == EdgeInsets(top: Tokens.Spacing.s, leading: Tokens.Spacing.m, bottom: Tokens.Spacing.m, trailing: Tokens.Spacing.m))
+        let widget = PanelLayout.cardEdgeBleed(insets: PanelLayout.cardInsets(for: HomeSize(columns: 3, rows: 2)), spacing: 0)
+        #expect(widget.leading == Tokens.Spacing.widget, "a widget's wider sides")
+        #expect(widget.trailing == Tokens.Spacing.widget)
+        #expect(widget.top == 0, "no gap above in a card without spacing")
     }
 }
