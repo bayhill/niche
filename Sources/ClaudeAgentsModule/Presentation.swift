@@ -208,7 +208,16 @@ public enum ClaudeAgentsModuleLayout {
     /// A page row inside `RowButtonStyle`'s 4 pt padding, and the gap after it.
     static let pageRowPitch: CGFloat = pageRowHeight + 2 * 4 + Tokens.Spacing.xs
 
-    /// Whole rows of the page's two-column grid that fit `height`, at least one: 2 at `PanelLayout.pageSize`.
+    /// The narrowest a page column gets before one fewer fits: room for a title beside its time, and a folder.
+    static let pageColumnMinimumWidth: CGFloat = 240
+
+    /// Columns of sessions the page's grid has across `width`, at least one: two on today's page and in a 3×2 box,
+    /// three on a page or in a box four columns wide.
+    public static func pageColumns(forWidth width: CGFloat) -> Int {
+        max(1, Int((width + Tokens.Spacing.m) / (pageColumnMinimumWidth + Tokens.Spacing.m)))
+    }
+
+    /// Whole rows of the page's grid that fit `height`, at least one: 2 at `PanelLayout.pageSize`, 4 three rows tall.
     public static func wholePageRows(forHeight height: CGFloat) -> Int {
         max(1, Int(((height + Tokens.Spacing.xs) / pageRowPitch).rounded(.down)))
     }
@@ -219,9 +228,9 @@ public enum ClaudeAgentsModuleLayout {
     }
 
     /// The line under the page's list when sessions lie below the rows in view: "1 more session below". `firstRow`
-    /// is the first row in view, `rowsInView` how many whole rows show; two sessions to a row. `nil` when none.
-    public static func moreBelow(sessions: Int, firstRow: Int, rowsInView: Int) -> String? {
-        let below = sessions - (max(0, firstRow) + rowsInView) * 2
+    /// is the first row in view, `rowsInView` how many whole rows show, `columns` the sessions to a row. `nil` when none.
+    public static func moreBelow(sessions: Int, firstRow: Int, rowsInView: Int, columns: Int = 2) -> String? {
+        let below = sessions - (max(0, firstRow) + rowsInView) * max(1, columns)
         return below <= 0 ? nil : below == 1 ? "1 more session below" : "\(below) more sessions below"
     }
 }
