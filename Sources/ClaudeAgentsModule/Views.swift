@@ -2,7 +2,7 @@ import NotchCore
 import SwiftUI
 
 /// The Claude sessions card: every session as a two-line row, the most important first, scrolling past what the box
-/// holds; while alerts are off, a quiet bell on each row. Headed "Claude windows", as the other cards are headed.
+/// holds. Headed "Claude windows", as the other cards are headed.
 struct ClaudeCard: View {
     let module: ClaudeAgentsModule
     /// One row's height with its hover fill, measured from the first row: the list shows whole rows of it.
@@ -12,10 +12,13 @@ struct ClaudeCard: View {
         // All of them: the list scrolls past what the box holds.
         let content = SessionCardContent.make(sessions: module.sessions, alerts: module.alertsState, limit: .max)
         GlassCard(spacing: 0) {
-            SectionHeader("Claude windows", symbol: "sparkles") { EmptyView() }
-                .padding(.bottom, Tokens.Spacing.xs)
+            ClaudeHeader(
+                count: nil, waiting: content.waiting, showsTurnOnAlerts: content.showsEnableAlerts,
+                openAlertSettings: module.openAlertSettings
+            )
+            .padding(.bottom, Tokens.Spacing.xs)
             if content.rows.isEmpty {
-                EmptyState(symbol: "sparkles", title: "No sessions running", compact: true)
+                ClaudeEmptyPrompt()
             } else {
                 TimelineView(.periodic(from: .now, by: 15)) { context in
                     // Every session, scrolling past what the box holds: the most recently active on top. The list is
@@ -26,10 +29,7 @@ struct ClaudeCard: View {
                             // No gap: each row's hover fill is its own padding, so the fills meet without overlapping.
                             VStack(alignment: .leading, spacing: 0) {
                                 ForEach(Array(content.rows.enumerated()), id: \.element.id) { index, session in
-                                    SessionRow(
-                                        session: session, now: context.date, isHero: index == 0,
-                                        showsAlertsOff: content.showsEnableAlerts, openAlertSettings: module.openAlertSettings
-                                    ) { module.activate(session) }
+                                    SessionRow(session: session, now: context.date, isHero: index == 0) { module.activate(session) }
                                         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { if index == 0 { rowHeight = $0 } }
                                         .transition(.opacity)
                                 }
@@ -53,9 +53,6 @@ private struct SessionRow: View {
     let session: ClaudeSession
     let now: Date
     let isHero: Bool
-    /// Alerts are off: each row says so with a quiet bell on its state line, which opens the alert settings.
-    let showsAlertsOff: Bool
-    let openAlertSettings: () -> Void
     let action: () -> Void
 
     var body: some View {
@@ -82,12 +79,6 @@ private struct SessionRow: View {
         // header. Upwards and downwards the padding stays: it is the room between rows.
         .rowBleed()
         .disabled(session.pid == nil)
-        // Over the row, not inside its button: a click on the bell opens the settings, not the window.
-        .overlay(alignment: .bottomTrailing) {
-            if showsAlertsOff {
-                GlassIconButton("bell.slash", label: "Enable alerts", kind: .plain, size: 16, tint: .secondary, action: openAlertSettings)
-            }
-        }
         .motion(Motion.morph, value: state)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(session.title), \(SessionPresentation.detailLine(for: state))")
@@ -98,6 +89,45 @@ private struct SessionRow: View {
         let status = StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
         if isHero && session.state.needsUser { status.notchHero(.claudeAgents) } else { status }
+    }
+}
+
+/// The card's and the page's header: "Claude windows", how many sessions there are where the list does not show it, how
+/// many wait for you, and while alerts are off one button that opens their settings.
+struct ClaudeHeader: View {
+    /// A figure, "5"; the page's only.
+    let count: String?
+    let waiting: String?
+    let showsTurnOnAlerts: Bool
+    let openAlertSettings: () -> Void
+
+    var body: some View {
+        SectionHeader("Claude windows", symbol: "sparkles", count: count) {
+            HStack(spacing: Tokens.Spacing.xs) {
+                if let waiting {
+                    Text(waiting).notchStyle(.caption).lineLimit(1).fixedSize()
+                        .contentTransition(.numericText())
+                        .transition(.opacity)
+                }
+                if showsTurnOnAlerts {
+                    GlassIconButton("bell.slash", label: "Turn On Alerts\u{2026}", kind: .plain, size: 20, tint: .secondary,
+                                    action: openAlertSettings)
+                        .transition(.opacity)
+                }
+            }
+            .motion(Motion.quick, value: waiting)
+        }
+    }
+}
+
+/// No session yet: the same words in every box and on the page.
+struct ClaudeEmptyPrompt: View {
+    var body: some View {
+        StatePrompt(
+            symbol: "sparkles", title: "No sessions running",
+            message: "Start Claude Code in a terminal or an editor, and each session shows here."
+        )
+        .transition(.opacity)
     }
 }
 

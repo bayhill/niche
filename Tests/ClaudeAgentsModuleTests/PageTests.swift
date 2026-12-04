@@ -16,9 +16,38 @@ import Testing
                       since: now.addingTimeInterval(-ago), lastEvent: now.addingTimeInterval(-ago))
     }
 
-    @Test func panelIsThePageOnlyOnItsOwnTab() {
+    @Test func panelIsThePageOnItsOwnTabAndAtThePagesSize() {
         #expect(ClaudePanelFit(nil) == .page)
-        for size in HomeSize.all { #expect(ClaudePanelFit(size) == .card) }
+        #expect(ClaudePanelFit(.full) == .page, "3×2 is the page's size")
+        for size in HomeSize.all where size != .full { #expect(ClaudePanelFit(size) == .card, "\(size)") }
+    }
+
+    @Test func everyOfferedSizeKeepsTheStartingOne() {
+        let sizes = ClaudeAgentsModule.sample().homeSizes
+        #expect(sizes.contains(.tall), "the starting Home puts Claude at 1×2")
+        #expect(sizes.contains(.tower) && sizes.contains(.full))
+    }
+
+    @Test func aTowerShowsMoreWholeRowsThanATallBox() {
+        let row: CGFloat = 36
+        let tall = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: PanelLayout.boxSize(for: .tall).height, rowHeight: row)
+        let tower = ClaudeAgentsModuleLayout.wholeCardRows(forHeight: PanelLayout.boxSize(for: .tower).height, rowHeight: row)
+        #expect(tower > tall)
+    }
+
+    @Test func theHeaderCountsOnlyTheSessionsThatWait() {
+        let sessions = [
+            Self.session("perm", .needsPermission(detail: "Bash"), ago: 10),
+            Self.session("ask", .needsInput(detail: nil), ago: 20),
+            Self.session("work", .working, ago: 30),
+            Self.session("done", .finished(at: Self.now), ago: 40),
+        ]
+        #expect(SessionPresentation.waiting(in: sessions) == "2 waiting")
+        #expect(SessionPresentation.waiting(in: Array(sessions.suffix(2))) == nil, "none waits: no caption")
+        #expect(SessionCardContent.make(sessions: sessions, alerts: .on, limit: 1).waiting == "2 waiting",
+                "the card counts every session, not only the rows it shows")
+        let page = SessionPageContent.make(sessions: sessions, alerts: .on, home: nil)
+        #expect(page.waiting == "2 waiting" && page.count == "4")
     }
 
     @Test func rowsSayWhereAndInWhichApp() {
@@ -33,7 +62,7 @@ import Testing
         #expect(byID["lanternfly"]?.place == "/Volumes/Work/lanternfly \u{00B7} Claude app")
         #expect(byID["dotfiles"]?.place == "~")
         #expect(byID["odd"]?.place == "zed")
-        #expect(content.count == "4 sessions" && !content.showsEnableAlerts)
+        #expect(!content.showsEnableAlerts)
     }
 
     @Test func folderKeepsPathsOutsideHome() {
@@ -86,6 +115,5 @@ import Testing
         #expect(content.showsEnableAlerts)
         let empty = SessionPageContent.make(sessions: [], alerts: .off, home: nil)
         #expect(empty.rows.isEmpty && empty.count == nil && !empty.showsEnableAlerts)
-        #expect(SessionPageContent.make(sessions: [sessions[0]], alerts: .on, home: nil).count == "1 session")
     }
 }

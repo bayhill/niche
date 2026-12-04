@@ -46,6 +46,12 @@ public enum SessionPresentation {
         Format.age(seconds: now.timeIntervalSince(since))
     }
 
+    /// The header's caption while sessions wait for the user: "2 waiting"; `nil` when none does.
+    public static func waiting(in sessions: [ClaudeSession]) -> String? {
+        let count = sessions.filter(\.state.needsUser).count
+        return count == 0 ? nil : "\(count) waiting"
+    }
+
     /// A title cut to fit a wing: at most six characters, the last an ellipsis when shortened.
     public static func wingTitle(_ title: String) -> String {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -160,18 +166,20 @@ public enum AlertsState: Sendable, Equatable {
     }
 }
 
-/// What the half-height card shows: the most important sessions, how many are left out, and whether the quiet
-/// "Enable alerts" affordance appears (alerts not on and at least one session running).
+/// What the card shows: the most important sessions, how many are left out, how many wait for the user, and whether
+/// the header's "Turn On Alerts" button appears (alerts not on and at least one session running).
 public struct SessionCardContent: Sendable, Equatable {
     public var rows: [ClaudeSession]
     public var hiddenCount: Int
+    /// "2 waiting"; `nil` when no session waits.
+    public var waiting: String?
     public var showsEnableAlerts: Bool
 
     public static func make(sessions: [ClaudeSession], alerts: AlertsState, limit: Int = ClaudeAgentsModuleLayout.visibleRows) -> SessionCardContent {
         let ordered = SessionReducer.latestDoneFirst(sessions)
         let rows = Array(ordered.prefix(max(0, limit)))
         return SessionCardContent(
-            rows: rows, hiddenCount: ordered.count - rows.count,
+            rows: rows, hiddenCount: ordered.count - rows.count, waiting: SessionPresentation.waiting(in: sessions),
             showsEnableAlerts: alerts != .on && !ordered.isEmpty
         )
     }
@@ -219,7 +227,7 @@ public enum ClaudeAgentsModuleLayout {
 }
 
 /// What the Claude page shows: every session in the card's order, each with what it is doing, its folder and the
-/// app it runs in, and whether the quiet "Enable alerts" affordance appears. Pure.
+/// app it runs in, how many there are and how many wait, and whether the header's "Turn On Alerts" button appears. Pure.
 public struct SessionPageContent: Sendable, Equatable {
     public struct Row: Sendable, Equatable, Identifiable {
         public var session: ClaudeSession
@@ -231,8 +239,10 @@ public struct SessionPageContent: Sendable, Equatable {
     }
 
     public var rows: [Row]
-    /// "1 session", "5 sessions"; `nil` when there are none.
+    /// How many sessions there are, as a figure: "5"; `nil` when there are none.
     public var count: String?
+    /// "2 waiting"; `nil` when no session waits.
+    public var waiting: String?
     public var showsEnableAlerts: Bool
 
     /// `home` is the home folder's path, shown as "~". `apps` names the app each session runs in, by session id, where
@@ -249,7 +259,7 @@ public struct SessionPageContent: Sendable, Equatable {
             )
         }
         return SessionPageContent(
-            rows: rows, count: rows.isEmpty ? nil : rows.count == 1 ? "1 session" : "\(rows.count) sessions",
+            rows: rows, count: rows.isEmpty ? nil : "\(rows.count)", waiting: SessionPresentation.waiting(in: sessions),
             showsEnableAlerts: alerts != .on && !rows.isEmpty
         )
     }
@@ -279,9 +289,11 @@ public struct SessionPageContent: Sendable, Equatable {
     }
 }
 
-/// What the module draws in the box it is given: its card in any Home box, its page on its own tab.
+/// What the module draws in the box it is given: its page on its own tab and in a 3×2 box on Home, which is the page's
+/// size; its card in every other box. `HomeFit` cannot say this alone: it calls 2×2 and 3×2 both `.large`.
 enum ClaudePanelFit: Equatable {
     case card, page
 
-    init(_ size: HomeSize?) { self = size == nil ? .page : .card }
+    init(_ size: HomeSize?) { self = HomeFit(size) == .page || size == .full ? .page : .card }
 }
+

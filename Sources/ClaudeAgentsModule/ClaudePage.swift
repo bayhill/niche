@@ -1,7 +1,7 @@
 import NotchCore
 import SwiftUI
 
-/// The card in any Home box, the page on the module's own tab.
+/// The page on the module's own tab and in a 3×2 box on Home, the card in any other box.
 struct ClaudePanel: View {
     let module: ClaudeAgentsModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.
@@ -28,23 +28,12 @@ struct ClaudePage: View {
             sessions: module.sessions, alerts: module.alertsState, home: module.homePath, apps: module.hostApps
         )
         GlassCard {
-            SectionHeader("Claude windows", symbol: "sparkles") {
-                HStack(spacing: Tokens.Spacing.xs) {
-                    if content.showsEnableAlerts {
-                        GlassIconButton("bell.slash", label: "Enable alerts", kind: .plain, size: 16, tint: .secondary,
-                                        action: module.openAlertSettings)
-                    }
-                    if let count = content.count {
-                        Text(count).notchStyle(.caption).lineLimit(1).contentTransition(.numericText())
-                    }
-                }
-            }
+            ClaudeHeader(
+                count: content.count, waiting: content.waiting, showsTurnOnAlerts: content.showsEnableAlerts,
+                openAlertSettings: module.openAlertSettings
+            )
             if content.rows.isEmpty {
-                EmptyState(
-                    symbol: "sparkles", title: "No sessions running",
-                    message: "Start Claude Code in a terminal or an editor, and each session shows here."
-                )
-                .transition(.opacity)
+                ClaudeEmptyPrompt()
             } else {
                 // Ticks so each session's time in its state runs on between readings.
                 TimelineView(.periodic(from: .now, by: 15)) { context in
