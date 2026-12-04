@@ -406,7 +406,7 @@ struct PhonesPageContent: View {
                         Text(count).notchStyle(.caption).lineLimit(1).contentTransition(.numericText())
                     }
                 }
-                PageList(scrolls: scrolls) { phones }
+                phones
             }
             GlassCard {
                 if page.isFirstRun || showsGuide {
@@ -449,19 +449,37 @@ struct PhonesPageContent: View {
     /// state sits in its middle. 120 pt on today's page.
     static func emptyHeight(forPageHeight height: CGFloat) -> CGFloat { max(0, height - 64) }
 
+    /// The height of one phone's slot in the list, and the gap under it, from the rows' own heights: the tallest of
+    /// them, so every row gets the same slot and a list of whole slots never shows a row cut. `nil` until a row has
+    /// been measured.
+    static func phonePitch(rowHeights: [CGFloat]) -> CGFloat? {
+        guard let tallest = rowHeights.max(), tallest > 0 else { return nil }
+        return tallest + Tokens.Spacing.s
+    }
+
+    /// Whole phone slots of `pitch` that fit a list `height` tall, at least one: the list is that many slots tall, so
+    /// no phone is cut at its foot. Two on today's page with a button line in a slot; more on a taller tab.
+    static func wholePhoneRows(forHeight height: CGFloat, pitch: CGFloat) -> Int {
+        guard pitch > 0 else { return 1 }
+        return max(1, Int((height / pitch).rounded(.down)))
+    }
+
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
     @ViewBuilder private var phones: some View {
-        if let empty = page.emptyTitle {
-            StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
-                .frame(maxWidth: .infinity, minHeight: emptyHeight)
-                .notchHero(.phones, if: !heroIsBuild)
-                .transition(.opacity)
-        }
-        ForEach(Array(page.phones.enumerated()), id: \.element.id) { index, row in
-            PagePhoneRow(row: row, isHero: !heroIsBuild && page.emptyTitle == nil && index == 0, perform: perform)
-                .motionAppear(min(index, 6))
+        if page.phones.isEmpty {
+            // The empty state keeps the whole column, so it sits in its middle.
+            PageList(scrolls: scrolls) {
+                if let empty = page.emptyTitle {
+                    StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
+                        .frame(maxWidth: .infinity, minHeight: emptyHeight)
+                        .notchHero(.phones, if: !heroIsBuild)
+                        .transition(.opacity)
+                }
+            }
+        } else {
+            PhoneList(rows: page.phones, heroIsFirst: !heroIsBuild && page.emptyTitle == nil, scrolls: scrolls, perform: perform)
         }
     }
 
@@ -509,6 +527,55 @@ struct PhonesPageContent: View {
     }
 }
 
+/// The phones on the page: every phone in a slot of the same height, the tallest row's, and the list as tall as the
+/// whole slots that fit, scrolling past them. Scrolling settles on a slot, so at rest no phone is cut at the top or the
+/// foot of the list, whatever the tab's or the widget's height.
+private struct PhoneList: View {
+    let rows: [PhonesCardModel.Row]
+    let heroIsFirst: Bool
+    let scrolls: Bool
+    let perform: (CardAction) -> Void
+    /// Each row's own height, by its id, measured before it is put in its slot.
+    @State private var heights: [String: CGFloat] = [:]
+
+    var body: some View {
+        let pitch = PhonesPageContent.phonePitch(rowHeights: rows.compactMap { heights[$0.id] })
+        // No gap between slots: each slot ends in its own, so a list of whole slots ends in one.
+        let list = VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                PagePhoneRow(row: row, isHero: heroIsFirst && index == 0, perform: perform)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { heights[row.id] = $0 }
+                    .frame(height: pitch.map { $0 - Tokens.Spacing.s }, alignment: .top)
+                    .padding(.bottom, Tokens.Spacing.s)
+                    .motionAppear(min(index, 6))
+            }
+        }
+        // Room at the sides for the buttons' glass, given back by the bleed around the list below, so the rows still
+        // line up with the header. A scroll view clips to its bounds: it is the list that bleeds, not each row.
+        .padding(.horizontal, RowButtonStyle.inset)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        if scrolls {
+            GeometryReader { proxy in
+                // A row taller than the whole list is cut rather than pushing out of the card.
+                let height = pitch.map { pitch in
+                    min(CGFloat(PhonesPageContent.wholePhoneRows(forHeight: proxy.size.height, pitch: pitch)) * pitch, proxy.size.height)
+                }
+                ScrollView(.vertical) {
+                    list.scrollTargetLayout()
+                }
+                .scrollIndicators(.never)
+                .scrollTargetBehavior(.viewAligned)
+                .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .rowBleed()
+                .frame(height: height, alignment: .top)
+            }
+        } else {
+            Color.clear.overlay(alignment: .topLeading) { list.fixedSize(horizontal: false, vertical: true).rowBleed() }.clipped()
+        }
+    }
+}
+
 /// One phone (or a failed build) on the page: the mark, the name, two lines for where it stands, and its buttons on a
 /// line of their own, as many as fit.
 private struct PagePhoneRow: View {
@@ -532,20 +599,19 @@ private struct PagePhoneRow: View {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
                 }
-                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
+                // Two lines kept whether the state takes one or two, so a row's height does not change as it ticks.
+                Text(row.detail).notchStyle(.caption).lineLimit(2, reservesSpace: true).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: true)
                 if hasButtonLine {
-                    HStack(spacing: Tokens.Spacing.xs) {
+                    // As many buttons as fit beside the menu and Restart App, and last the first one alone, its title
+                    // cut short ("Run" and a long branch), so the line never runs past the column's edge.
+                    ViewThatFits(in: .horizontal) {
                         if !row.buttons.isEmpty {
-                            ViewThatFits(in: .horizontal) {
-                                ForEach((1...row.buttons.count).reversed(), id: \.self) { count in
-                                    buttons(Array(row.buttons.prefix(count)))
-                                }
+                            ForEach((1...row.buttons.count).reversed(), id: \.self) { count in
+                                buttonLine(Array(row.buttons.prefix(count)), fixed: true)
                             }
                         }
-                        RunMenu(row: row, perform: perform)
-                        // At the end, after what switches the phone elsewhere.
-                        if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform) }
+                        buttonLine(Array(row.buttons.prefix(1)), fixed: false)
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -558,14 +624,18 @@ private struct PagePhoneRow: View {
 
     private var hasButtonLine: Bool { !row.buttons.isEmpty || !row.choices.isEmpty || row.restart != nil }
 
-    private func buttons(_ list: [PhonesCardModel.Button]) -> some View {
+    /// The buttons, the menu of what the phone can run, and Restart App at the end, after what switches the phone
+    /// elsewhere. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
+    private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
                 GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                     .lineLimit(1)
-                    .fixedSize()
+                    .fixedSize(horizontal: fixed, vertical: fixed)
                     .help(button.help ?? "")
             }
+            RunMenu(row: row, perform: perform).layoutPriority(1)
+            if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform).layoutPriority(1) }
         }
     }
 
