@@ -9,12 +9,24 @@ public enum ClipboardStatus: Sendable, Equatable {
     /// Not started: it is off in Settings (the default). The pasteboard is not touched at all.
     case off
     /// Turned on earlier, but reading now could raise the system's paste alert and nobody asked this session.
-    /// Waits for a click on "Resume".
+    /// Waits for a click on "Resume". (Turning it on in Settings skips this: that is the consent to be asked.)
     case paused
     /// Polling the change count and recording copies.
     case monitoring
     /// macOS denies Niche pasteboard access (System Settings). Nothing is read.
     case denied
+
+    /// Where a paused or refused history goes when the panel opens and macOS now answers `access`. Only a silent
+    /// allowance starts reading: anything that would raise the paste alert waits for "Resume", the consent to be asked.
+    /// Off and monitoring are left as they are; a refusal while monitoring is caught by the next poll.
+    func rechecked(access: PasteboardAccess) -> ClipboardStatus {
+        guard self == .paused || self == .denied else { return self }
+        switch access {
+        case .allowed: return .monitoring
+        case .denied: return .denied
+        case .ask, .notDetermined: return .paused
+        }
+    }
 }
 
 /// The app in front when something was copied.
@@ -169,8 +181,17 @@ public final class ClipboardModule: NotchModule {
 
     // MARK: User actions
 
-    /// Resume after a relaunch (`paused`) or retry after a denial.
+    /// Resume after a relaunch (`paused`): the click is the consent for macOS to ask at each read.
     public func resume() { beginMonitoring() }
+
+    /// The panel opened: a paused or refused history follows what System Settings says now. Reads only the access
+    /// setting, never the contents, so it never raises the paste alert; there is no "Try Again" to click.
+    public func recheckAccess() {
+        guard running, !isFixture else { return }
+        let next = status.rechecked(access: pasteboard.access)
+        guard next != status else { return }
+        if next == .monitoring { beginMonitoring() } else { Motion.animate(Motion.morph) { status = next } }
+    }
 
     public func openSettings() { openPrivacySettings() }
 

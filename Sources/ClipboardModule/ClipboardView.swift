@@ -50,33 +50,9 @@ struct ClipboardPage: View {
             }
 
             ZStack {
-                switch module.status {
-                case .off:
-                    EmptyState(symbol: "doc.on.clipboard", title: "Clipboard history", message: ClipboardCopy.offMessage)
-                        .transition(.opacity)
-                case .paused:
-                    StatusMessage(
-                        symbol: "pause.circle", title: "Resume clipboard history",
-                        message: ClipboardCopy.pausedMessage
-                    ) {
-                        GlassButton("Resume", symbol: "play.fill", prominence: .accent) { module.resume() }
-                    }
-                    .transition(.opacity)
-                case .denied:
-                    StatusMessage(
-                        symbol: "hand.raised", title: "Allow clipboard access in System Settings",
-                        message: ClipboardCopy.deniedMessage
-                    ) {
-                        HStack(spacing: Tokens.Spacing.s) {
-                            GlassButton("Open Settings", symbol: "gear") { module.openSettings() }
-                            GlassButton("Try again") { module.resume() }
-                        }
-                    }
-                    .transition(.opacity)
-                case .monitoring where entries.isEmpty:
-                    EmptyState(symbol: "doc.on.clipboard", title: "Copy text or an image", message: ClipboardCopy.emptyMessage)
-                        .transition(.opacity)
-                case .monitoring:
+                if let prompt = ClipboardPrompt(status: module.status, isEmpty: entries.isEmpty) {
+                    prompt.view(module).id(prompt.title).transition(.opacity)
+                } else {
                     CardRow(scrolls: scrolls) {
                         ForEach(Array(entries.enumerated()), id: \.element.id) { index, entry in
                             ClipCard(entry: entry, module: module)
@@ -91,22 +67,7 @@ struct ClipboardPage: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-/// Explanation plus one or two actions, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .onAppear { module.recheckAccess() }
     }
 }
 

@@ -313,10 +313,46 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         h.module.poll()
         #expect(h.pasteboard.contentReads == 0)
 
-        // Allowed again in System Settings: "Try Again" resumes.
+        // Allowed again in System Settings: the next time the panel opens, it reads again without a click.
         h.pasteboard.setAccess(.allowed)
-        h.module.resume()
+        h.module.recheckAccess()
         #expect(h.module.status == .monitoring)
+        #expect(h.pasteboard.contentReads == 0)
+    }
+
+    /// Opening the panel follows System Settings without reading the clipboard, and never starts a read that would
+    /// raise the paste alert: that waits for "Resume".
+    @Test(arguments: [
+        (ClipboardStatus.denied, PasteboardAccess.ask, ClipboardStatus.paused),
+        (.denied, .notDetermined, .paused),
+        (.denied, .denied, .denied),
+        (.denied, .allowed, .monitoring),
+        (.paused, .ask, .paused),
+        (.paused, .denied, .denied),
+        (.paused, .allowed, .monitoring),
+        (.monitoring, .ask, .monitoring),
+        (.off, .allowed, .off),
+    ])
+    func recheckRule(from status: ClipboardStatus, access: PasteboardAccess, to expected: ClipboardStatus) {
+        #expect(status.rechecked(access: access) == expected)
+    }
+
+    @Test func recheckReadsNothingAndNeverPromptsUnasked() async throws {
+        let h = try Harness(access: .denied); defer { h.finish() }
+        await h.start()
+        #expect(h.module.status == .denied)
+        h.pasteboard.copy(text: "x")
+        h.pasteboard.setAccess(.ask)
+        h.module.recheckAccess()
+        #expect(h.module.status == .paused)
+        h.module.poll()
+        #expect(h.pasteboard.contentReads == 0)
+    }
+
+    @Test func recheckDoesNothingBeforeStart() throws {
+        let h = try Harness(access: .denied); defer { h.finish() }
+        h.module.recheckAccess()
+        #expect(h.module.status == .off)
     }
 
     @Test func accessRevokedWhileMonitoring() async throws {

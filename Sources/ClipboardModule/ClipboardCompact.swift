@@ -44,42 +44,68 @@ nonisolated struct ClipboardCompactFit: Equatable, Sendable {
     }
 }
 
-/// The lines of detail the page and the tall box share.
-nonisolated enum ClipboardCopy {
-    static let offMessage = "Recent text and images stay in memory only. Passwords are skipped."
-    static let pausedMessage = "macOS asks before each read. Allowing Niche in Privacy & Security skips this step."
-    static let deniedMessage = "Privacy & Security lists Niche under pasting from other apps."
-    static let emptyMessage = "Recent copies collect here."
-}
-
-/// What a compact box says instead of clips: the page's message in one line, with its first action.
-nonisolated struct ClipboardCompactNotice: Equatable, Sendable {
-    enum Action: Equatable, Sendable { case resume, openSettings }
+/// What the page and every widget say before there are clips: one `StatePrompt`, in the same words at every size.
+nonisolated struct ClipboardPrompt: Equatable, Sendable {
+    enum Action: Equatable, Sendable {
+        /// Start reading again after a relaunch; macOS then asks at each read.
+        case resume
+        /// Clipboard access was refused: the answer is in System Settings.
+        case openSystemSettings
+    }
 
     let symbol: String
     let title: String
-    /// The page's line of detail, which a box two cells tall has room for under the title.
     let message: String
     let action: Action?
 
     /// `nil` while there are clips to show.
     init?(status: ClipboardStatus, isEmpty: Bool) {
         switch status {
-        case .off: (symbol, title, message, action) = ("doc.on.clipboard", "Clipboard history", ClipboardCopy.offMessage, nil)
-        case .paused: (symbol, title, message, action) = ("pause.circle", "Resume clipboard history", ClipboardCopy.pausedMessage, .resume)
-        case .denied: (symbol, title, message, action) = ("hand.raised", "Allow clipboard access", ClipboardCopy.deniedMessage, .openSettings)
+        case .off:
+            (symbol, title, message, action) = (
+                "doc.on.clipboard", "Clipboard is off", "Turn it on in Niche Settings to keep what you copy.", nil
+            )
+        case .paused:
+            (symbol, title, message, action) = (
+                "pause.circle", "Resume clipboard history", "macOS asks each time Niche reads the clipboard.", .resume
+            )
+        case .denied:
+            (symbol, title, message, action) = (
+                "hand.raised", "Allow clipboard access", "Privacy & Security lists Niche under pasting from other apps.",
+                .openSystemSettings
+            )
         case .monitoring where isEmpty:
-            (symbol, title, message, action) = ("doc.on.clipboard", "Copy text or an image", ClipboardCopy.emptyMessage, nil)
-        case .monitoring: return nil
+            (symbol, title, message, action) = (
+                "doc.on.clipboard", "Copy text or an image", "What you copy appears here and stays in memory only.", nil
+            )
+        case .monitoring:
+            return nil
         }
     }
 
     var actionTitle: String? {
         switch action {
         case .resume: "Resume"
-        case .openSettings: "Open Settings"
+        case .openSystemSettings: "Open System Settings"
         case nil: nil
         }
+    }
+}
+
+extension ClipboardPrompt {
+    /// The prompt, with its button wired to `module`. Resuming is the tab's one accent; System Settings stays standard.
+    @MainActor func view(_ module: ClipboardModule) -> StatePrompt {
+        let button = action.flatMap { action in
+            actionTitle.map { title in
+                StateAction(title, prominence: action == .resume ? .accent : .standard) {
+                    switch action {
+                    case .resume: module.resume()
+                    case .openSystemSettings: module.openSettings()
+                    }
+                }
+            }
+        }
+        return StatePrompt(symbol: symbol, title: title, message: message, action: button)
     }
 }
 
@@ -115,14 +141,8 @@ struct ClipboardCompactCard: View {
                         .transition(.opacity)
                 }
             }
-            if let notice = ClipboardCompactNotice(status: module.status, isEmpty: entries.isEmpty) {
-                ClipboardNoticeLine(notice: notice, detailed: fit.rows > 1) { action in
-                    switch action {
-                    case .resume: module.resume()
-                    case .openSettings: module.openSettings()
-                    }
-                }
-                .transition(.opacity)
+            if let prompt = ClipboardPrompt(status: module.status, isEmpty: entries.isEmpty) {
+                prompt.view(module).id(prompt.title).transition(.opacity)
             } else {
                 // Ages are kept fresh, as on the cards.
                 TimelineView(.periodic(from: .now, by: 30)) { context in
@@ -144,33 +164,7 @@ struct ClipboardCompactCard: View {
         }
         .motion(Motion.morph, value: entries.map(\.id))
         .motion(Motion.morph, value: module.status)
-    }
-}
-
-/// The notice: its title over the action's button, which together just fill a one-cell box under the header; or,
-/// with no action, the symbol and title in one line. `detailed` (a box two cells tall) adds the page's line of detail.
-struct ClipboardNoticeLine: View {
-    let notice: ClipboardCompactNotice
-    var detailed = false
-    let perform: (ClipboardCompactNotice.Action) -> Void
-
-    var body: some View {
-        if let action = notice.action, let title = notice.actionTitle {
-            VStack(alignment: .leading, spacing: detailed ? Tokens.Spacing.s : 2) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(notice.title).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                    if detailed {
-                        Text(notice.message).font(NotchTextStyle.caption.font).foregroundStyle(Tokens.Colors.textTertiary)
-                            .lineLimit(3).fixedSize(horizontal: false, vertical: true)
-                    }
-                }
-                GlassButton(title, prominence: action == .openSettings ? .standard : .accent) { perform(action) }
-                    .lineLimit(1).fixedSize()
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-        } else {
-            EmptyState(symbol: notice.symbol, title: notice.title, message: detailed ? notice.message : nil, compact: !detailed)
-        }
+        .onAppear { module.recheckAccess() }
     }
 }
 

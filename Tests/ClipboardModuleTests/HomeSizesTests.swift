@@ -55,11 +55,14 @@ import Testing
         #expect(ClipboardCompactFit.title(colour) == "#409EFF" && ClipboardCompactFit.detail(colour, age: 0) == "now")
     }
 
-    @Test func compactNotices() {
-        #expect(ClipboardCompactNotice(status: .monitoring, isEmpty: false) == nil)
-        #expect(ClipboardCompactNotice(status: .monitoring, isEmpty: true)?.action == nil)
-        #expect(ClipboardCompactNotice(status: .off, isEmpty: true)?.action == nil)
-        #expect(ClipboardCompactNotice(status: .paused, isEmpty: false)?.action == .resume)
-        #expect(ClipboardCompactNotice(status: .denied, isEmpty: true)?.action == .openSettings)
+    /// One prompt per state, the same at every size: refused access has exactly one way out, System Settings;
+    /// off and empty ask for nothing.
+    @Test func prompts() {
+        #expect(ClipboardPrompt(status: .monitoring, isEmpty: false) == nil)
+        #expect(ClipboardPrompt(status: .monitoring, isEmpty: true)?.action == nil)
+        #expect(ClipboardPrompt(status: .off, isEmpty: true)?.action == nil)
+        #expect(ClipboardPrompt(status: .paused, isEmpty: false)?.action == .resume)
+        #expect(ClipboardPrompt(status: .denied, isEmpty: true)?.action == .openSystemSettings)
+        #expect(ClipboardPrompt(status: .denied, isEmpty: false) == ClipboardPrompt(status: .denied, isEmpty: true))
     }
 }
