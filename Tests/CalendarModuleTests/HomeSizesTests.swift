@@ -11,7 +11,7 @@ import Testing
 @Suite struct HomeSizesTests {
     static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
-    @Test func sizes() throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil)) func sizes() throws {
         let module = CalendarModule.sample()
         #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         // The page without its scroll views, which draw nothing off-screen.

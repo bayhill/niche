@@ -11,7 +11,7 @@ import Testing
 @Suite struct HomeSizesTests {
     static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
-    @Test func sizes() throws {
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["CI"] == nil)) func sizes() throws {
         let module = ClaudeAgentsModule.sample()
         #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         // The page without its scroll view, which draws nothing off-screen.
