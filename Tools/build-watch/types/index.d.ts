@@ -74,6 +74,8 @@ declare module 'claude-code' {
       connects: Record<string, Connect>
       /** Niche, the notch app, is running and shows phones and builds: the band steps aside. */
       nicheUp: boolean
+      /** When this window's Ask Claude to start it was pressed, until a server serves it. */
+      askedStart: number | null
     }
   }
 }

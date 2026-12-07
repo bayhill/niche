@@ -29,10 +29,20 @@ test('the pace: never while Niche is up, every second while something is under w
  * A session in an app's folder (or `cwd`, which is none), with Niche installed, running or not. Counts what runs.
  * `logs` are background builds' output, by path.
  */
-function rig(on: On, o: { isNicheUp: boolean; cwd?: string; logs?: Record<string, string>; ownStore?: boolean }) {
+function rig(
+  on: On,
+  o: {
+    isNicheUp: boolean
+    cwd?: string
+    logs?: Record<string, string>
+    ownStore?: boolean
+    state?: Record<string, unknown>
+    answer?: (command: string) => string | undefined
+  },
+) {
   const clock = mock.clock(on, { now: NOW })
   if (o.ownStore !== true) mock.store(on)
-  const state = memoryState(on, {})
+  const state = memoryState(on, o.state ?? {})
   const cwd = o.cwd ?? '/w/notes-app'
   const isApp = o.cwd === undefined
   on('session.cwd', () => ({ value: cwd }))
@@ -56,7 +66,7 @@ function rig(on: On, o: { isNicheUp: boolean; cwd?: string; logs?: Record<string
   on('process.run', (_, e) => {
     const argv = (e as { argv: string[] }).argv
     runs.push(argv.join(' '))
-    let stdout = ''
+    let stdout = o.answer?.(argv.join(' ')) ?? ''
     if (argv[2] === 'echo "$HOME"') stdout = `${HOME}\n`
     // Niche's process is alive only when it is up.
     if (argv[0] === 'ps' && argv[1] === '-p') stdout = o.isNicheUp ? '4242\n' : ''
@@ -119,4 +129,25 @@ test('outside an app folder, a build starts the rounds, and they stop a while af
   await clock.advance(60_000)
   expect(rounds()).toBe(after)
   expect(state.get('devices')).toBeNull()
+})
+
+test('Ask Claude to start it is settled once a server serves the window, and only then', async ($, on) => {
+  let isServing = false
+  const { clock, state } = rig(on, {
+    isNicheUp: false,
+    state: { askedStart: NOW },
+    answer: command => {
+      if (!isServing) return undefined
+      if (command === LISTEN) return 'node    50011 test   23u  IPv6 0x1      0t0  TCP *:8081 (LISTEN)\n'
+      if (command === 'lsof -a -p 50011 -d cwd -Fn') return 'p50011\nfcwd\nn/w/notes-app\n'
+      return undefined
+    },
+  })
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '[]' } }))
+  await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
+  await clock.advance(10_000)
+  expect(state.get('askedStart')).toBe(NOW)
+  isServing = true
+  await clock.advance(10_000)
+  expect(state.get('askedStart')).toBeNull()
 })

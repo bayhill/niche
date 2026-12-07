@@ -96,6 +96,27 @@ test("no app server: Ask Claude to start it, in words of the plugin's own, and n
   await ui.unmount()
 })
 
+test('after Ask Claude to start it, the row says Claude was asked, with no button, for a minute', async ($, on) => {
+  const state = seed(on, { devices: devices({ servers: [{ port: 8081, branch: 'APP-41-review', isMine: false }] }) })
+  on('prompt.submit', (_, e) => ({ text: (e as { text: string }).text }))
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'ask-start' })
+  expect(state.get('askedStart')).toBe(NOW)
+  await ui.unmount()
+  const asked = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await asked.find({ type: 'Text', text: /Asked Claude to start an app server/ })).toBeDefined()
+  expect(await asked.find({ key: 'ask-start' })).toBeUndefined()
+  await asked.unmount()
+})
+
+test('a minute after Ask Claude to start it, with still no server, the button is back', async ($, on) => {
+  seed(on, { devices: devices({ servers: [] }), askedStart: NOW - 61_000 })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect(await ui.find({ type: 'Text', text: /No app server/ })).toBeDefined()
+  expect(await ui.find({ key: 'ask-start' })).toBeDefined()
+  await ui.unmount()
+})
+
 const running = {
   platform: 'iOS', target: 'Work iPhone', phase: 'Compiling', status: 'running',
   startedAt: NOW - 60_000, now: NOW, endedAt: null, estimateMs: 240_000, error: null, explained: null, logPath: null,

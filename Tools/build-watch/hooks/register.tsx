@@ -10,6 +10,7 @@ const builds = atom({ plugin: 'build-watch', key: 'builds' } as const, {})
 const devices = atom({ plugin: 'build-watch', key: 'devices' } as const, null)
 const connects = atom({ plugin: 'build-watch', key: 'connects' } as const, {})
 const nicheUp = atom({ plugin: 'build-watch', key: 'nicheUp' } as const, false)
+const askedStart = atom({ plugin: 'build-watch', key: 'askedStart' } as const, null)
 
 type Platform = Build['platform']
 
@@ -52,6 +53,8 @@ const DONE_SHOWN_MS = 2 * 60_000
 const RECONNECT_GRACE_MS = 15_000
 // After Connect restarts the app, how long it has to reach the app server before we say it failed.
 const CONNECT_WAIT_MS = 30_000
+// After Ask Claude to start it, how long the row says it asked, with no button, unless a server shows first.
+const ASKED_START_MS = 60_000
 const DEFAULT_ESTIMATE_MS = { iOS: 4 * 60_000, Android: 3 * 60_000 }
 const TAIL_BYTES = 256 * 1024
 const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform-tools/adb']
@@ -708,6 +711,8 @@ async function checkDevices($: EngineInterface): Promise<void> {
       // A server this window started comes before one it shares by folder: the first one found is "its" server.
       .sort((a, b) => Number(b.isOwn) - Number(a.isOwn) || a.port - b.port)
       .map(({ isOwn: _, ...server }) => server)
+    // Claude was asked to start a server, and one serves this window now: the next stop offers the button again.
+    if (servers.some(s => s.isMine) && (await read($, askedStart)) !== null) await update($, askedStart, () => null)
     const usbKey = [...usb].sort().join(',')
     if (usbKey !== lastUsb) {
       lastUsb = usbKey
@@ -1624,10 +1629,22 @@ export const register: Register = (on, options) => {
       const my = servers.find(s => s.isMine) ?? null
       const branch = shortBranch(my?.branch ?? ds.myBranch ?? null)
       const reachable = ds.list.filter(d => d.link !== 'off')
-      if (my === null) {
+      const asked = await read($, askedStart)
+      if (my === null && asked !== null && now - asked < ASKED_START_MS) {
+        // Asked less than a minute ago: say so, with no button, so a second press can't ask twice.
+        rows.push(row({ key: 'server', mark: '◌', tone: 'claude', title: 'Asked Claude to start an app server', status: `for ${branch}`, note: seconds(asked) }))
+      } else if (my === null) {
         // The plugin starts nothing itself: Claude does, in this window, from words of the plugin's own.
         const askStart = (
-          <Button key="ask-start" label="Ask Claude to start it" hotkey={hotkey()} onPress={() => $.prompt.submit({ text: askStartText() })} />
+          <Button
+            key="ask-start"
+            label="Ask Claude to start it"
+            hotkey={hotkey()}
+            onPress={async () => {
+              await update($, askedStart, () => now)
+              await $.prompt.submit({ text: askStartText() })
+            }}
+          />
         )
         rows.push(
           row({
