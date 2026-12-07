@@ -159,8 +159,9 @@ public extension ResultRow where Leading == EmptyView, Accessory == EmptyView {
     }
 }
 
-/// Centred placeholder for a card with nothing to show and nothing to do: `ContentUnavailableView`'s anatomy at the
-/// notch's size. With a next step, use `StatePrompt`.
+/// Centred placeholder for one empty part of a view that shows more (a section under its header, a line above rows):
+/// `ContentUnavailableView`'s anatomy at the notch's size, with no button, shrinking to leave the rest its room. A state
+/// that is the whole widget or page, before it has content, is a `StatePrompt`.
 public struct EmptyState: View {
     private let symbol: String
     private let title: String

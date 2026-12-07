@@ -47,7 +47,9 @@ wrong or missing something, change it there, deliberately, rather than working a
    - "Turn on" and "Turn off", not switch, enable or show. "Allow" for permissions, "Remove" for taking away,
      "Copied" to confirm. "Open System Settings" opens macOS's, "Open Niche Settings" ours.
    - Every state before content is a `StatePrompt`: its title names the next action where there is one, else the
-     state; one sentence of message; at most one button, never "Try Again".
+     state; one sentence of message; at most one button, never "Try Again". It is the whole widget or page, and lays
+     itself out for the box. `EmptyState` is only for one empty part of a view that shows more (a section under its
+     header, a line above rows): never a button, and it shrinks to leave the rest its room.
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
 3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets the page for its tab's grid
