@@ -1,0 +1,1 @@
+{ "name": "build-watch", "version": "0.1.0", "description": "Shows an app build's progress above the prompt, and says loudly when it fails", "types": "./types/index.d.ts" }
