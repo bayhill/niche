@@ -865,7 +865,7 @@ struct WelcomeView: View {
 
     /// The tips, in the order they are needed.
     static let tips: [(symbol: String, text: String)] = [
-        ("cursorarrow.click", "Click the notch or press ⌃⌥N to open Niche."),
+        ("cursorarrow.rays", "Hover over the notch or press ⌃⌥N to open Niche."),
         ("photo.on.rectangle.angled", "Drop images on the notch to convert them to WebP."),
         ("rectangle.3.group", "Arrange Home to choose its widgets."),
     ]
