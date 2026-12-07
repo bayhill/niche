@@ -46,13 +46,16 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     @ObservationIgnored private var activityTask: Task<Void, Never>?
     @ObservationIgnored private var recentlyAdded = 0
     @ObservationIgnored private var thumbnailsInFlight: Set<String> = []
+    /// The view that takes the keyboard for Quick Look and gives it back; `nil` in tests and while the shelf is out
+    /// of view.
+    @ObservationIgnored weak var keyAnchor: ShelfKeyView?
 
     /// - Parameters:
     ///   - thumbnails: makes tile pictures (QuickLook in the app).
     ///   - now: clock for `addedAt` and the confirmation activity.
     ///   - reveal: what a click on a tile does (select in Finder in the app).
     ///   - copy: what Copy in an item's menu does (puts the files on the general pasteboard in the app).
-    ///   - preview: what Space shows the item under the pointer in (Quick Look in the app).
+    ///   - preview: what an item's Quick Look shows it in (Quick Look in the app).
     ///   - pruneInterval: how often entries whose file disappeared are dropped while running.
     ///   - confirmationDuration: how long the "+3" confirmation stays beside the notch after a drop.
     ///   - capacity: maximum number of items.
@@ -136,6 +139,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         pruneTask?.cancel(); pruneTask = nil
         activityTask?.cancel(); activityTask = nil
         if preview.shown != nil { previewer.close() }
+        keyAnchor?.releaseKeys()
         preview = ShelfPreview()
         liveActivity = nil
         recentlyAdded = 0
@@ -223,7 +227,17 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     }
 
     /// The shelf went out of view with the pointer still on an item.
-    func endHover() { preview.leave() }
+    func endHover() {
+        preview.leave()
+        keyAnchor?.releaseKeys()
+    }
+
+    /// Quick Look from an item's menu: the shelf takes the keyboard, so Space and Esc reach the panel and the shelf,
+    /// and opens the panel on the item. While it is up, pointing at another item shows that one.
+    public func quickLook(_ item: ShelfItem) {
+        keyAnchor?.claimKeys()
+        apply(preview.open(item.id, visible: previewer.isVisible))
+    }
 
     /// Space: opens Quick Look on the item under the pointer, or closes it. `false` when there was nothing to do.
     @discardableResult
@@ -238,7 +252,9 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         case .show(let id):
             guard let item = list.items.first(where: { $0.id == id }) else { return }
             previewer.show(item.url)
-        case .close: previewer.close()
+        case .close:
+            previewer.close()
+            keyAnchor?.releaseKeys()
         case .none: break
         }
     }

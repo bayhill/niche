@@ -3,8 +3,8 @@ import Foundation
 import QuickLookUI
 import SwiftUI
 
-/// Which item Quick Look shows, and what Space and the pointer do to it. A pure value, so the rules are testable
-/// without the panel.
+/// Which item Quick Look shows, and what its menu item, Space and the pointer do to it. A pure value, so the rules
+/// are testable without the panel.
 nonisolated struct ShelfPreview: Equatable, Sendable {
     /// What the panel has to do after a change.
     enum Effect: Equatable, Sendable {
@@ -13,7 +13,7 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
         case none
     }
 
-    /// The item under the pointer: the one Space opens.
+    /// The item under the pointer: the one Space opens while the shelf has the keyboard.
     private(set) var hovered: ShelfItem.ID?
     /// The item the panel shows, `nil` while it is closed.
     private(set) var shown: ShelfItem.ID?
@@ -32,8 +32,16 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
     /// The pointer is on no item any more, though no item saw it leave: the shelf went out of view.
     mutating func leave() { hovered = nil }
 
-    /// Space: closes the panel when it is up, else opens the item under the pointer. `nil` when there is nothing to
-    /// do, so the key goes on to whatever else wants it.
+    /// Quick Look chosen from an item's menu: opens the panel on it, or moves the open panel there.
+    mutating func open(_ id: ShelfItem.ID, visible: Bool) -> Effect {
+        sync(visible)
+        guard shown != id else { return .none }
+        shown = id
+        return .show(id)
+    }
+
+    /// Space, which reaches the shelf only while it has the keyboard: closes the panel when it is up, else opens the
+    /// item under the pointer. `nil` when there is nothing to do, so the key goes on to whatever else wants it.
     mutating func space(visible: Bool) -> Effect? {
         sync(visible)
         if shown != nil {
@@ -70,8 +78,8 @@ public protocol ShelfPreviewing: AnyObject {
 }
 
 /// The system's Quick Look panel. It takes its items from the controller in the key window's responder chain,
-/// which is `ShelfKeyView` while the pointer is on the shelf; this object is the data source and delegate that view
-/// hands it.
+/// which is `ShelfKeyView` while it holds the keyboard for Quick Look; this object is the data source and delegate
+/// that view hands it.
 @MainActor
 public final class QuickLookPreviewer: NSObject, ShelfPreviewing {
     private var url: URL?
@@ -117,35 +125,84 @@ final class NoPreview: ShelfPreviewing {
     func close() {}
 }
 
-/// Takes the keyboard while the pointer is on one of the shelf's items, so Space reaches the shelf, and is the
-/// controller Quick Look looks for in the responder chain. The panel gives key focus back when it closes.
+/// The controller Quick Look looks for in the responder chain. It takes the keyboard only when Quick Look is chosen
+/// from an item's menu, never on hover, so typing in another app is never caught by the notch; and it gives the
+/// keyboard back when the panel closes, if it was the one that took it.
 struct ShelfKeyAnchor: NSViewRepresentable {
     let module: ShelfModule
-    /// Whether the pointer is on an item.
-    let active: Bool
 
     func makeNSView(context: Context) -> ShelfKeyView {
         let view = ShelfKeyView()
         view.module = module
+        module.keyAnchor = view
         return view
     }
 
     func updateNSView(_ view: ShelfKeyView, context: Context) {
         view.module = module
-        if active { view.claimKeys() }
+        module.keyAnchor = view
     }
 }
 
 final class ShelfKeyView: NSView {
     weak var module: ShelfModule?
+    /// The window this view made key for Quick Look; only that one is given back, and only once. Editing and the
+    /// welcome make it key for themselves and keep it.
+    private weak var heldWindow: NSWindow?
+    private var panelObserver: (any NSObjectProtocol)?
 
     override var acceptsFirstResponder: Bool { true }
 
-    /// Checked each on its own: Quick Look can take key from the panel while this view stays its first responder.
+    /// Becomes the window's first responder, making the window key first if it is not, so Quick Look finds this
+    /// view as its controller and Space reaches it. Each checked on its own: Quick Look can take key from the window
+    /// while this view stays its first responder.
     func claimKeys() {
         guard let window else { return }
-        if !window.isKeyWindow { window.makeKey() }
+        if !window.isKeyWindow {
+            window.makeKey()
+            if window.isKeyWindow {
+                heldWindow = window
+                watchPanel()
+            }
+        }
         if window.firstResponder !== self { window.makeFirstResponder(self) }
+    }
+
+    /// Gives the keyboard back to the app the user was in, if this view took it. The app was never activated, so
+    /// ordering the window out and in again is enough (as the notch does after editing).
+    func releaseKeys() {
+        guard let window = heldWindow else { return }
+        heldWindow = nil
+        guard window.isKeyWindow else { return }
+        window.orderOut(nil)
+        window.orderFrontRegardless()
+    }
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        // Out of view (another tab, or the notch closed) with the keyboard still held: give it back.
+        if window == nil { releaseKeys() }
+    }
+
+    /// Esc, the panel's close button and Space in the panel close Quick Look without the shelf hearing of it, but
+    /// the panel then gives up key. A moment later (the next key window is settled by then) the keyboard is given
+    /// back if the notch has it again, and forgotten if another app has it.
+    private func watchPanel() {
+        guard panelObserver == nil, let panel = QLPreviewPanel.shared() else { return }
+        panelObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.panelGaveUpKey() }
+            }
+        }
+    }
+
+    private func panelGaveUpKey() {
+        guard let window = heldWindow else { return }
+        if !window.isKeyWindow {
+            heldWindow = nil  // another app has the keyboard: nothing to give back
+        } else if !(QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible) {
+            releaseKeys()
+        }
     }
 
     static func isPlainSpace(_ event: NSEvent) -> Bool {

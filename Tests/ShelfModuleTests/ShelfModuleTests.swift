@@ -372,6 +372,28 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.stop()
     }
 
+    /// Hovering opens nothing; Quick Look from an item's menu does, and then follows the pointer.
+    @Test func quickLookOpensFromTheMenuNotOnHover() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt"]), origin: .dropped)
+        let (a, b) = (shelf.items[0], shelf.items[1])
+
+        shelf.hover(a.id, inside: true)
+        #expect(preview.shown.isEmpty && !preview.isVisible)
+        shelf.quickLook(a)
+        #expect(preview.shown == [a.url] && preview.isVisible)
+        shelf.quickLook(a)
+        #expect(preview.shown == [a.url], "choosing the shown item again changes nothing")
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        #expect(preview.shown == [a.url, b.url])
+        #expect(shelf.toggleQuickLook() && !preview.isVisible, "Space closes it")
+        shelf.stop()
+    }
+
     @Test func startIsIdempotentAndLogsReady() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let shelf = makeShelf()
@@ -428,6 +450,17 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         _ = preview.space(visible: false)
         #expect(preview.hover(b, inside: true, visible: false) == .none)
         #expect(preview.space(visible: false) == .show(b))
+    }
+
+    @Test func theMenuOpensAnItemOrMovesThePanelToIt() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.open(a, visible: false) == .show(a))
+        #expect(preview.open(a, visible: true) == .none)
+        #expect(preview.open(b, visible: true) == .show(b))
+        // The panel closed itself: the same item opens again.
+        #expect(preview.open(b, visible: false) == .show(b))
+        #expect(preview.space(visible: true) == .close)
     }
 
     @Test func goneItemsLeaveThePointerAndThePreview() {

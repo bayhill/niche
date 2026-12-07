@@ -84,8 +84,8 @@ struct ShelfPage: View {
     }
 }
 
-/// One file: picture, name, then kind, size and age. Click reveals in Finder, drag takes the file out, Space shows
-/// it in Quick Look; hover offers removal, and its menu copies or removes it.
+/// One file: picture, name, then kind, size and age. Click reveals in Finder, drag takes the file out; hover offers
+/// removal, and its menu shows it in Quick Look, copies or removes it.
 struct ShelfCard: View {
     let item: ShelfItem
     let module: ShelfModule
@@ -156,17 +156,19 @@ struct ShelfCard: View {
 }
 
 
-/// An item's menu, on its card and its row: what a click and the hover button do, and Copy, which only the menu has.
+/// An item's menu, on its card and its row: Quick Look, what a click and the hover button do, and Copy.
 struct ShelfItemMenu: ViewModifier {
     let item: ShelfItem
     let module: ShelfModule
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            Button("Quick Look", systemImage: "eye") { module.quickLook(item) }
             Button("Reveal in Finder", systemImage: "folder") { module.reveal(item) }
             Button("Copy", systemImage: "doc.on.doc") { module.copy(item) }
             Divider()
             Button("Remove", systemImage: "xmark") { module.remove(item.id) }
         }
+        .accessibilityAction(named: "Quick Look") { module.quickLook(item) }
     }
 }
