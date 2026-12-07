@@ -52,6 +52,25 @@ private struct SettingsRoot: View {
     }
 }
 
+/// Niche's name and version beside its icon, as the first-party apps show who they are in Settings.
+private struct AboutRow: View {
+    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(nsImage: NSApp.applicationIconImage)
+                .resizable()
+                .frame(width: 40, height: 40)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text("Niche").font(.headline)
+                Text("Version \(version)").foregroundStyle(.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 private struct GeneralPane: View {
     @Bindable var model: SettingsModel
 
@@ -68,7 +87,7 @@ private struct GeneralPane: View {
                 Section("Notch") { notch }
             }
             Section {
-                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                AboutRow()
                 // Niche has no Dock icon, and its menu bar icon can be hidden or sit behind the notch, so Quit stays here.
             } footer: {
                 Text("Each feature is turned on or off at the top of its own page.")

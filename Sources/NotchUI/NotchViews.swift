@@ -481,12 +481,19 @@ private struct BandView: View {
     /// While the welcome card shows: its title on the leading side, and nothing to choose until it is answered.
     private func welcoming(side: CGFloat) -> some View {
         HStack(spacing: 0) {
-            Text("Welcome to Niche")
-                .notchStyle(.title)
-                .lineLimit(1)
-                .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
-                .frame(width: side, alignment: .leading)
-                .motionAppear(0)
+            HStack(spacing: Tokens.Spacing.s) {
+                // The app's own icon, the one time Niche introduces itself.
+                Image(nsImage: NSApp.applicationIconImage)
+                    .resizable()
+                    .frame(width: 24, height: 24)
+                    .accessibilityHidden(true)
+                Text("Welcome to Niche")
+                    .notchStyle(.title)
+                    .lineLimit(1)
+            }
+            .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
+            .frame(width: side, alignment: .leading)
+            .motionAppear(0)
             Spacer(minLength: 0)
         }
     }
