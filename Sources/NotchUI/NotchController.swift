@@ -9,11 +9,11 @@ import os
 /// Settings owned by NotchUI.
 public enum NotchSettings {
     /// Hovering the notch opens the panel (otherwise hover only swells it and a click opens).
-    public static let openOnHover = SettingsKey("notch.openOnHover", default: false)
+    public static let openOnHover = SettingsKey("notch.openOnHover", default: true)
     /// ⌃⌥N toggles the panel.
     public static let hotkeyEnabled = SettingsKey("notch.hotkeyEnabled", default: true)
     /// The panel opens on the tab that was used last rather than on Home.
-    public static let reopenLastPage = SettingsKey("notch.reopenLastPage", default: true)
+    public static let reopenLastPage = SettingsKey("notch.reopenLastPage", default: false)
     /// The tab used last (a module id), empty for Home. Written by the notch, not shown in Settings.
     public static let lastPage = SettingsKey("notch.lastPage", default: "")
     /// How the user arranged Home; `nil` until it is first edited, which keeps the default Home.

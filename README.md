@@ -54,7 +54,8 @@ with the name above. The app is signed with the hardened runtime either way.
 - **The first time Niche opens**, the notch opens on its own with a welcome card: three tips and Continue. Home
   starts with three widgets side by side, Calendar, Now Playing and Claude; on a Mac without Claude Code (no
   `~/.claude` folder) Convert takes Claude's place. Nothing is turned on that was off.
-- **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General). It
+- **Open the panel** by hovering over the notch, clicking it or pressing ⌃⌥N. It opens on Home; it can open on the
+  tab used last instead, and hovering can be left to swell the notch only (Settings › General). It
   closes a moment after the pointer leaves it, whatever was clicked inside, but stays while Home is arranged, a
   button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
