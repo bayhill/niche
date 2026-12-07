@@ -26,6 +26,7 @@ let modules: [(name: String, deps: [Target.Dependency])] = [
     ("ColourModule", []),
     ("DevServersModule", []),
     ("BuildsModule", ["GitHubSupport"]),
+    ("PullRequestsModule", ["GitHubSupport"]),
     ("PhonesModule", []),
 ]
 

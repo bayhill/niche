@@ -1,0 +1,154 @@
+import Foundation
+import Testing
+@testable import PullRequestsModule
+
+/// The rollup from GitHub's separate facts to one headline.
+@Suite struct StatusTests {
+    /// Each headline has its own mark, from the headline alone, never from the checks.
+    @Test func everyHeadlineHasItsMark() {
+        let marks: [Headline: HeadlineMark] = [
+            .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent),
+            .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning),
+            .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning),
+            .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed),
+            .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed),
+            .checksRunning: HeadlineMark(.dot, .warning),
+            .checksCancelled: HeadlineMark(.symbol("slash.circle"), .secondary),
+            .waitingForReview: HeadlineMark(.symbol("clock"), .secondary),
+            .waitingForReReview: HeadlineMark(.symbol("clock"), .secondary),
+            .readyToMerge: HeadlineMark(.symbol("checkmark.circle"), .success),
+            .draft: HeadlineMark(.symbol("pencil.circle"), .secondary),
+            .merged: HeadlineMark(.symbol("arrow.triangle.merge"), .merged),
+            .open: HeadlineMark(.symbol("circle.dashed"), .secondary),
+        ]
+        #expect(Set(marks.keys) == Set(Headline.allCases), "every headline is pinned here")
+        for headline in Headline.allCases { #expect(headline.mark == marks[headline], "\(headline)") }
+        // No two headlines share a shape but the two waits on reviewers, which are one wait to the author: the mark
+        // alone tells the rest apart.
+        let distinct = Headline.allCases.filter { $0 != .waitingForReReview }
+        #expect(Set(distinct.map { "\($0.mark.shape)" }).count == distinct.count)
+        #expect(Headline.waitingForReReview.mark == Headline.waitingForReview.mark)
+        // Pushed fixes keep the amber of changes requested, in a shape of their own.
+        #expect(Headline.changesPushed.tint == Headline.changesRequested.tint)
+    }
+
+    /// The headline's words and its mark are one tint, for every headline: a green mark never sits by red words.
+    @Test func headlineWordsMatchTheirMark() {
+        for headline in Headline.allCases { #expect(headline.tint == headline.mark.tint, "\(headline)") }
+    }
+
+    /// The mark follows the headline, not the checks: passed checks under changes requested give the amber mark.
+    @Test func theMarkIgnoresTheChecks() {
+        let pr = makePR(checks: .passed, review: .changesRequested)
+        let headline = PullRequestStatus.headline(pr, in: .authored)
+        #expect(headline == .changesRequested)
+        #expect(headline.mark == HeadlineMark(.symbol("exclamationmark.circle"), .warning))
+    }
+
+    @Test func checksRollUpFromTheCounts() {
+        let checks = PullRequestStatus.checks
+        #expect(checks("SUCCESS", ["SUCCESS": 3, "FAILURE": 0], [:]) == .passed)
+        #expect(checks("FAILURE", ["SUCCESS": 2, "FAILURE": 1], nil) == .failed)
+        #expect(checks("FAILURE", ["TIMED_OUT": 1], nil) == .failed)
+        #expect(checks("FAILURE", ["STARTUP_FAILURE": 1], nil) == .failed)
+        #expect(checks("FAILURE", ["ACTION_REQUIRED": 1], nil) == .failed)
+        #expect(checks("ERROR", [:], ["ERROR": 1, "SUCCESS": 2]) == .failed)
+        #expect(checks("PENDING", ["IN_PROGRESS": 1, "SUCCESS": 1], nil) == .running)
+        #expect(checks("PENDING", ["QUEUED": 1], nil) == .running)
+        #expect(checks("EXPECTED", [:], ["EXPECTED": 1]) == .running)
+        // A failure outranks what is still running.
+        #expect(checks("FAILURE", ["IN_PROGRESS": 1, "FAILURE": 1], nil) == .failed)
+        #expect(checks("SUCCESS", ["SKIPPED": 1, "NEUTRAL": 1], nil) == .passed)
+        // No rollup at all is no checks; a rollup with nothing counted is none too.
+        #expect(checks(nil, nil, nil) == ChecksState.none)
+        #expect(checks("SUCCESS", ["SUCCESS": 0], [:]) == ChecksState.none)
+    }
+
+    /// As observed on two pull requests: the only run was cancelled and GitHub said `FAILURE`.
+    @Test func cancelledRunsAreNotAFailure() {
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "FAILURE": 0], contexts: [:]) == .cancelled)
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "SUCCESS": 2], contexts: [:]) == .cancelled)
+        // The same rollup with one real failure among them is a failure.
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "FAILURE": 1], contexts: [:]) == .failed)
+        // Without counts, `FAILURE` cannot be told from cancelled, and stays quiet.
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: nil, contexts: nil) == .cancelled)
+        #expect(PullRequestStatus.checks(state: "PENDING", checkRuns: nil, contexts: nil) == .running)
+    }
+
+    @Test func aMissingDecisionFallsBackToTheReviews() {
+        let review = PullRequestStatus.review
+        #expect(review("CHANGES_REQUESTED", []) == .changesRequested)
+        #expect(review("APPROVED", []) == .approved)
+        #expect(review("REVIEW_REQUIRED", ["APPROVED"]) == .required)
+        #expect(review(nil, ["COMMENTED", "APPROVED"]) == .approved)
+        #expect(review(nil, ["APPROVED", "CHANGES_REQUESTED"]) == .changesRequested)
+        #expect(review(nil, ["COMMENTED"]) == ReviewState.none)
+        #expect(review(nil, []) == ReviewState.none)
+    }
+
+    /// Each headline wins over the ones after it.
+    @Test func theHeadlineIsTheFirstThatApplies() {
+        func headline(_ pr: PullRequest) -> Headline { PullRequestStatus.headline(pr, in: .authored) }
+        #expect(headline(makePR(checks: .failed, review: .changesRequested, mergeable: .conflicting)) == .conflicts)
+        #expect(headline(makePR(checks: .failed, review: .changesRequested)) == .checksFailed)
+        #expect(headline(makePR(checks: .running, review: .changesRequested)) == .changesRequested)
+        #expect(headline(makePR(checks: .running, review: .approved)) == .checksRunning)
+        #expect(headline(makePR(checks: .cancelled, review: .approved)) == .checksCancelled)
+        #expect(headline(makePR(review: .required)) == .waitingForReview)
+        #expect(headline(makePR(review: .approved)) == .readyToMerge)
+        #expect(headline(makePR(checks: .none, review: .none)) == .readyToMerge)
+        #expect(headline(makePR(review: .none, isDraft: true)) == .draft)
+        // Mergeability never known: not ready, only open.
+        #expect(headline(makePR(review: .approved, mergeable: .unknown)) == .open)
+    }
+
+    /// As observed: no review needed on the base, but a request outstanding. It must not read "Ready to merge".
+    @Test func aPendingRequestIsWaitingWhateverTheRules() {
+        #expect(PullRequestStatus.headline(makePR(review: .none, pending: 1), in: .authored) == .waitingForReview)
+        #expect(PullRequestStatus.headline(makePR(review: .approved, pending: 1), in: .authored) == .waitingForReview)
+    }
+
+    /// What the author has done about changes requested, from the reviews, the requests and the head.
+    @Test func changesRequestedFollowUp() {
+        typealias Request = PullRequestStatus.ChangeRequest
+        func followUp(_ requests: [Request], requested: [String], head: String = "new") -> ReviewState {
+            PullRequestStatus.followUp(changeRequests: requests, requestedReviewers: requested, headCommit: head)
+        }
+        let sam = Request(reviewer: "sam", commit: "old"), kim = Request(reviewer: "kim", commit: "old")
+        #expect(followUp([sam], requested: ["SAM"]) == .reReviewRequested, "re-requested: waiting")
+        #expect(followUp([sam], requested: []) == .changesPushed, "pushed, not re-requested")
+        #expect(followUp([sam], requested: [], head: "old") == .changesRequested, "neither")
+        #expect(followUp([sam, kim], requested: ["sam"]) == .changesPushed, "two reviewers, one re-requested")
+        #expect(followUp([sam, kim], requested: ["sam", "kim"], head: "old") == .reReviewRequested, "re-requested without a push")
+        #expect(followUp([Request(reviewer: "sam", commit: nil)], requested: []) == .changesRequested, "the commit unknown")
+        #expect(followUp([sam], requested: [], head: "") == .changesRequested, "the head unknown")
+        #expect(followUp([], requested: ["sam"]) == .changesRequested, "no change request read: as GitHub says")
+    }
+
+    /// The two new states take their places in the rollup; a broken build or conflicts still come first.
+    @Test func reReviewAndPushedFixesRankAmongTheRest() {
+        func headline(_ pr: PullRequest) -> Headline { PullRequestStatus.headline(pr, in: .authored) }
+        #expect(headline(makePR(review: .reReviewRequested, pending: 1)) == .waitingForReReview)
+        #expect(headline(makePR(review: .changesPushed)) == .changesPushed)
+        #expect(headline(makePR(checks: .failed, review: .changesPushed)) == .checksFailed, "failed checks still win")
+        #expect(headline(makePR(checks: .failed, review: .reReviewRequested)) == .checksFailed, "failed checks still win")
+        #expect(headline(makePR(review: .changesPushed, mergeable: .conflicting)) == .conflicts)
+        #expect(headline(makePR(review: .reReviewRequested, mergeable: .conflicting)) == .conflicts)
+        #expect(headline(makePR(checks: .running, review: .changesPushed)) == .changesPushed, "as changes requested")
+        #expect(headline(makePR(checks: .running, review: .reReviewRequested)) == .checksRunning, "as waiting for review")
+        #expect(headline(makePR(checks: .cancelled, review: .reReviewRequested)) == .checksCancelled)
+        #expect(headline(makePR(review: .reReviewRequested, isDraft: true)) == .waitingForReReview)
+    }
+
+    @Test func toReviewIsAlwaysReviewRequested() {
+        #expect(PullRequestStatus.headline(makePR(checks: .failed, mergeable: .conflicting), in: .toReview) == .reviewRequested)
+    }
+
+    /// "Unknown" is replaced by what an earlier answer knew, and only "unknown".
+    @Test func anUnknownMergeableKeepsTheLastKnown() {
+        let known = makePR(mergeable: .conflicting)
+        #expect(makePR(mergeable: .unknown).keepingKnownMergeable(from: known).mergeable == .conflicting)
+        #expect(makePR(mergeable: .unknown).keepingKnownMergeable(from: nil).mergeable == .unknown)
+        #expect(makePR(mergeable: .mergeable).keepingKnownMergeable(from: known).mergeable == .mergeable)
+    }
+}
