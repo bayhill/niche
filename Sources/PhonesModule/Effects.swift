@@ -149,7 +149,8 @@ struct URLSessionMetro: MetroReading {
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         do {
-            let (_, response) = try await session.data(for: request)
+            // Only the status counts: the body is never read.
+            let (_, response) = try await session.bytes(for: request)
             return (response as? HTTPURLResponse)?.statusCode == 200
         } catch {
             return false
