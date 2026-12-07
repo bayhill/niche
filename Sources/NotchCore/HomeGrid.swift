@@ -28,7 +28,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public var description: String { "\(columns)×\(rows)" }
 
     /// At least as many columns and as many rows as `other`.
-    public func covers(_ other: HomeSize) -> Bool { columns >= other.columns && rows >= other.rows }
+    func covers(_ other: HomeSize) -> Bool { columns >= other.columns && rows >= other.rows }
 
     /// Every span from 1×1 up to `limit`, smallest first (`ascending`).
     public static func spans(upTo limit: HomeSize) -> [HomeSize] {
@@ -38,7 +38,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     }
 
     /// Smallest first: by area, then the shorter one.
-    public static func ascending(_ a: HomeSize, _ b: HomeSize) -> Bool { (a.area, a.rows, a.columns) < (b.area, b.rows, b.columns) }
+    static func ascending(_ a: HomeSize, _ b: HomeSize) -> Bool { (a.area, a.rows, a.columns) < (b.area, b.rows, b.columns) }
 }
 
 /// The sizes a widget can have on Home: every span that is at least as large, in both directions, as one of its
@@ -119,21 +119,6 @@ public struct HomeBox: Hashable, Codable, Sendable, CustomStringConvertible {
     public var columns: Range<Int> { column..<(column + size.columns) }
     public var rows: Range<Int> { row..<(row + size.rows) }
 
-    /// The cells it covers, row by row.
-    public var cells: [HomeCell] { rows.flatMap { row in columns.map { HomeCell(column: $0, row: row) } } }
-
-    /// Whether it lies wholly inside a grid of `grid` cells.
-    public func isInBounds(_ grid: HomeSize) -> Bool {
-        column >= 0 && row >= 0 && column + size.columns <= grid.columns && row + size.rows <= grid.rows
-            && size.columns >= 1 && size.rows >= 1
-    }
-
-    public func overlaps(_ other: HomeBox) -> Bool { columns.overlaps(other.columns) && rows.overlaps(other.rows) }
-    public func contains(_ other: HomeBox) -> Bool {
-        other.column >= column && other.row >= row && other.columns.upperBound <= columns.upperBound
-            && other.rows.upperBound <= rows.upperBound
-    }
-
     public var description: String { "\(size) at \(column),\(row)" }
 }
 
@@ -146,18 +131,16 @@ public enum HomeGrid {
     /// ears; a fifth would not (1118 pt). Three rows make it 301 pt tall below the band, under half of that display.
     public static let maximum = HomeSize(columns: 4, rows: 3)
 
-    /// The grid `grid` asks for, kept between `standard` and `maximum`.
-    public static func clamped(_ grid: HomeSize) -> HomeSize {
-        HomeSize(
+    /// The grid a tab's page is sized for while Home's grid is `home` (`nil`: never arranged): Home's own wherever it
+    /// is larger than `standard`, column by column and row by row, never past `maximum`, so a tab is never smaller
+    /// than today's and opening one never resizes a panel Home grew. The same as the expanded panel's grid on Home.
+    public static func tabGrid(forHome home: HomeSize?) -> HomeSize {
+        let grid = home ?? standard
+        return HomeSize(
             columns: min(max(grid.columns, standard.columns), maximum.columns),
             rows: min(max(grid.rows, standard.rows), maximum.rows)
         )
     }
-
-    /// The grid a tab's page is sized for while Home's grid is `home` (`nil`: never arranged): Home's own wherever it
-    /// is larger than `standard`, column by column and row by row, so a tab is never smaller than today's and opening
-    /// one never resizes a panel Home grew. The same as the expanded panel's grid on Home (`clamped`).
-    public static func tabGrid(forHome home: HomeSize?) -> HomeSize { clamped(home ?? standard) }
 
     /// Where the grid's first column starts: the three columns of today's Home are centred, 650 pt in 652, and a
     /// grown page grows by whole cells, so the inset never changes.
@@ -180,8 +163,8 @@ public enum HomeGrid {
     }
 }
 
-public extension DashboardSlot {
-    /// Where this slot's card sits in the grid: today's Home, cell for cell.
+extension DashboardSlot {
+    /// Where this slot's card sits in the grid: today's Home, cell for cell (`PanelPlacement.defaultHomeBox`).
     var homeBox: HomeBox {
         switch self {
         case .leadingTop: HomeBox(column: 0, row: 0, size: .small)

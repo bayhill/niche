@@ -180,7 +180,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
             item.button?.image = MenuBarGlyph.image()
             let menu = NSMenu()
-            menu.addItem(withTitle: "Open Niche", action: #selector(togglePanel), keyEquivalent: "").target = self
+            let open = menu.addItem(withTitle: "Open Niche", action: #selector(togglePanel), keyEquivalent: "")
+            open.target = self
+            // The panel dropping from the top. macOS gives Settings… and Quit their icons itself.
+            open.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: nil)
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit Niche", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
