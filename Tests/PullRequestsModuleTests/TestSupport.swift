@@ -5,11 +5,13 @@ import Synchronization
 import Testing
 @testable import PullRequestsModule
 
-/// Answers gh's two queries from what the test set: the list, and the lookup of those that left it.
+/// Answers gh's two queries from what the test set: the list, and the lookup of those that left it; and the
+/// notifications feed, which fails unless a test sets it, so the loop keeps to its cadence.
 final class FakeGitHub: Sendable {
     private struct Answers {
         var list = CommandResult(status: 0, stdout: Data(GraphQL.list(viewer: "you", authored: [], toReview: []).utf8))
         var lookup = CommandResult(status: 0, stdout: Data(#"{"data":{"nodes":[]}}"#.utf8))
+        var feed = CommandResult(status: 1, stderr: Data("gh: HTTP 500".utf8))
     }
 
     private final class Box: Sendable {
@@ -23,13 +25,21 @@ final class FakeGitHub: Sendable {
         let answers = answers
         runner = ScriptedCommandRunner { call in
             answers.state.withLock {
-                FakeGitHub.isLookup(call.arguments) ? $0.lookup : $0.list
+                FakeGitHub.isFeed(call.arguments) ? $0.feed : FakeGitHub.isLookup(call.arguments) ? $0.lookup : $0.list
             }
         }
     }
 
     func list(_ result: CommandResult) { answers.state.withLock { $0.list = result } }
     func lookup(_ result: CommandResult) { answers.state.withLock { $0.lookup = result } }
+    func feed(_ result: CommandResult) { answers.state.withLock { $0.feed = result } }
+
+    /// The feed answers `200` with this ETag.
+    func feed(etag: String, pollInterval: Int = 60) { feed(CommandResult(status: 0, stdout: Data(Included.ok(etag: etag, pollInterval: pollInterval).utf8))) }
+    /// The feed answers `304`.
+    func feedUnchanged(pollInterval: Int = 60) {
+        feed(CommandResult(status: 1, stdout: Data(Included.notModified(pollInterval: pollInterval).utf8), stderr: Data("gh: HTTP 304".utf8)))
+    }
 
     /// The list answers with these pull requests.
     func list(viewer: String = "you", authored: [PRJSON]? = [], toReview: [PRJSON]? = [], merged: [(number: Int, at: String)] = []) {
@@ -37,10 +47,12 @@ final class FakeGitHub: Sendable {
     }
 
     var calls: [ScriptedCommandRunner.Call] { runner.calls }
-    var listCalls: [ScriptedCommandRunner.Call] { calls.filter { !Self.isLookup($0.arguments) } }
+    var listCalls: [ScriptedCommandRunner.Call] { calls.filter { !Self.isLookup($0.arguments) && !Self.isFeed($0.arguments) } }
     var lookupCalls: [ScriptedCommandRunner.Call] { calls.filter { Self.isLookup($0.arguments) } }
+    var feedCalls: [ScriptedCommandRunner.Call] { calls.filter { Self.isFeed($0.arguments) } }
 
     static func isLookup(_ arguments: [String]) -> Bool { arguments.contains { $0.hasPrefix("ids[]=") } }
+    static func isFeed(_ arguments: [String]) -> Bool { arguments.contains("--include") }
 }
 
 /// Holds every command at the door while closed, as an answer still on its way.

@@ -10,6 +10,8 @@ public protocol PullRequestFetching: Sendable {
     func list(authored: Bool, toReview: Bool, mergedSince: Date) async -> Result<PullRequestSnapshot, FetchProblem>
     /// What became of pull requests that left the lists.
     func lookUp(_ ids: [String]) async -> Result<[LeftPullRequest], FetchProblem>
+    /// GitHub's notifications feed, asked with the ETag it last gave (`PullRequestFeed`): whether anything happened.
+    func notifications(etag: String?) async -> FeedAnswer
 }
 
 /// How the module talks to the user's own GitHub CLI: `gh api graphql`, on github.com only. It never installs gh,
@@ -157,6 +159,17 @@ struct GitHubCLIFetcher: PullRequestFetching {
                 return .failure(.unreadable)
             }
         }
+    }
+
+    /// The feed's status and headers from `gh api --include`; its body is never read or logged.
+    func notifications(etag: String?) async -> FeedAnswer {
+        guard let gh = GitHubCLI.locate(isExecutable: isExecutable) else { return .unavailable }
+        let result = await runner.run(
+            gh, arguments: PullRequestFeed.arguments(etag: etag), environment: GitHubCLI.environment(base: environment),
+            timeout: GitHubCLI.timeout
+        )
+        guard !result.timedOut, let response = PullRequestFeed.parseIncluded(result.stdout) else { return .unavailable }
+        return PullRequestFeed.answer(response)
     }
 
     private func run(_ arguments: [String]) async -> Result<Data, FetchProblem> {

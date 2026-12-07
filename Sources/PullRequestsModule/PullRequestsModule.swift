@@ -11,7 +11,8 @@ import SwiftUI
 /// It runs the GitHub CLI the user already signed in to, never installs it, never signs in with it and never holds a
 /// token. What it learns stays in memory: nothing is written to disk.
 ///
-/// It queries on a cadence: a minute while checks run, else five.
+/// It queries on a cadence (a minute while checks run, else five), and between queries asks GitHub's notifications
+/// feed, which costs nothing while unchanged, so a comment or a review shows within a minute (`PullRequestFeed`).
 @MainActor
 @Observable
 public final class PullRequestsModule: NotchModule {
@@ -158,6 +159,12 @@ public final class PullRequestsModule: NotchModule {
     @ObservationIgnored private var running = false
     @ObservationIgnored private var failures = 0
     @ObservationIgnored private var rateLimit: RateLimit?
+    /// When the query is next due by the usual cadence, whatever the feed says.
+    @ObservationIgnored private var fullDue: Date?
+    /// The notifications feed's ETag from its last `200`; `nil` before one, or after it was unavailable.
+    @ObservationIgnored private var feedETag: String?
+    /// How often the feed may be asked, from its last answer.
+    @ObservationIgnored private var feedInterval = PullRequestFeed.minimumInterval
     /// The Mac woke since the last good answer: whatever changed is folded into one summary.
     @ObservationIgnored private var wokeSinceAnswer = false
     /// Views showing the page or the widget now. Nothing is announced while one is.
@@ -283,6 +290,9 @@ public final class PullRequestsModule: NotchModule {
         commandCopied = false
         announcement = nil
         isFetching = false
+        fullDue = nil
+        feedETag = nil
+        feedInterval = PullRequestFeed.minimumInterval
         rateLimit = nil
         nextAttempt = nil
         wokeSinceAnswer = false
@@ -357,33 +367,89 @@ public final class PullRequestsModule: NotchModule {
         }
     }
 
-    /// Queries (after `first`, if given), then waits as `PullRequestSchedule` says, and again.
+    /// Queries (after `first`, if given), then waits as `PullRequestSchedule` says, and again. Between queries it
+    /// may ask the notifications feed, and queries at once when that changed.
     private func restartLoop(after first: Duration? = nil) {
         loopTask?.cancel()
         let sleep = self.sleep
         loopTask = Task { [weak self] in
             var wait = first
+            var step = PullRequestSchedule.Step.full
             while !Task.isCancelled {
                 if let wait {
                     do { try await RealClock.sleep(wait, using: sleep) } catch { return }
                 }
                 guard let self, !Task.isCancelled else { return }
-                await self.refresh()
+                await self.round(step)
                 guard !Task.isCancelled else { return }
-                wait = self.planNext()
+                (wait, step) = self.plan()
             }
         }
     }
 
-    /// The next wait; `nextAttempt` is when the query is next due, which a failure's line reports.
-    private func planNext() -> Duration {
-        let wait = PullRequestSchedule.wait(
+    /// One turn of the loop. The query's turn asks the feed first, so its ETag covers what the query is about to read
+    /// and a change already read is not read twice.
+    private func round(_ step: PullRequestSchedule.Step) async {
+        switch step {
+        case .full:
+            if usesFeed() { _ = await pollFeed() }
+            // Restarted while the feed answered (the refresh button, the page appearing): the new loop asks instead.
+            guard !Task.isCancelled else { return }
+            await refresh()
+        case .feed:
+            guard await pollFeed(), !Task.isCancelled else { return }
+            log?.info("the notifications feed changed; asking now")
+            await refresh()
+        }
+        fullDue = now().addingTimeInterval(nextWait().timeInterval)
+    }
+
+    /// The next wait and step; `nextAttempt` is when the query is next due, which a failure's line reports.
+    private func plan() -> (Duration, PullRequestSchedule.Step) {
+        let at = now()
+        let due = fullDue ?? at
+        nextAttempt = due
+        let untilFull = Duration.seconds(Int(max(0, due.timeIntervalSince(at)).rounded(.up)))
+        let feed = usesFeed() && feedETag != nil ? feedInterval : nil
+        return PullRequestSchedule.next(untilFull: untilFull, feedInterval: feed)
+    }
+
+    private func nextWait() -> Duration {
+        PullRequestSchedule.wait(
             failures: failures, waitingOnGh: problem == .ghMissing || problem == .signedOut, lowPower: isLowPower(),
             checksRunning: PullRequestBoard.hasRunningChecks(tracker), rateLimit: rateLimit, now: now(),
             active: activeInterval, idle: idleInterval
         )
-        nextAttempt = now().addingTimeInterval(wait.timeInterval)
-        return wait
+    }
+
+    private func usesFeed() -> Bool {
+        PullRequestSchedule.usesFeed(
+            failures: failures, waitingOnGh: problem == .ghMissing || problem == .signedOut, lowPower: isLowPower(),
+            checksRunning: PullRequestBoard.hasRunningChecks(tracker), rateLimit: rateLimit, now: now(),
+            anyList: showsAuthored || showsReviewRequests
+        )
+    }
+
+    /// Asks the notifications feed with its last ETag. True when it changed since then; the first answer only sets
+    /// the ETag. An unavailable feed is forgotten until the next query's turn asks it again. Touches nothing the page
+    /// shows: no `lastFetched`, no `isFetching`, no problem.
+    private func pollFeed() async -> Bool {
+        guard running, !isFixture, let fetcher else { return false }
+        let asked = feedETag
+        let answer = await fetcher.notifications(etag: asked)
+        guard running else { return false }
+        switch answer {
+        case .unchanged(let interval):
+            feedInterval = interval
+            return false
+        case .changed(let etag, let interval):
+            feedInterval = interval
+            feedETag = etag
+            return asked.map { !PullRequestFeed.same($0, etag) } ?? false
+        case .unavailable:
+            feedETag = nil
+            return false
+        }
     }
 
     /// One round: the lists, then a lookup of those that left them, then what changed.

@@ -317,6 +317,74 @@ final class Harness {
         #expect(h.module.liveActivity == nil)
     }
 
+    /// Between queries the loop asks the notifications feed every minute; a `304` costs nothing and asks nothing more,
+    /// a new ETag asks the query at once, and the query still comes when its own cadence is due.
+    @Test func theFeedAsksTheQueryOnlyWhenItChanged() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.feed(etag: #"W/"one""#)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.gh.feedCalls.count == 1, "the query's turn sets the ETag first")
+        #expect(h.gh.listCalls.count == 1)
+        #expect(h.sleeper.requested == [.seconds(60)])
+        #expect(h.module.nextAttempt == h.clock.now.addingTimeInterval(300), "the query is still due in five minutes")
+
+        h.gh.feedUnchanged()
+        await h.nextRound()
+        #expect(h.gh.feedCalls.last?.arguments.contains(#"If-None-Match: W/"one""#) == true)
+        #expect(h.gh.listCalls.count == 1, "a 304 asks nothing more")
+        let fetched = h.module.lastFetched
+        #expect(fetched == h.clock.now.addingTimeInterval(-60), "a feed answer is not a refresh")
+
+        h.gh.feed(etag: #"W/"two""#)
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
+        await h.nextRound()
+        #expect(h.gh.listCalls.count == 2, "a new ETag asks at once")
+        #expect(h.module.rows.map(\.id).contains("PR_2"))
+
+        // Five minutes on, the safety net asks whatever the feed says.
+        h.gh.feedUnchanged()
+        for _ in 0..<4 { await h.nextRound() }
+        #expect(h.gh.listCalls.count == 2)
+        await h.nextRound()
+        #expect(h.gh.listCalls.count == 3)
+        #expect(h.sleeper.requested.allSatisfy { $0 == .seconds(60) })
+    }
+
+    /// GitHub's `X-Poll-Interval` is honoured; an unavailable feed leaves the loop on its cadence.
+    @Test func theFeedKeepsItsIntervalOrStandsAside() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.feed(etag: #"W/"one""#, pollInterval: 120)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.sleeper.requested == [.seconds(120)])
+
+        h.gh.feed(CommandResult(status: 1, stdout: Data(Included.unauthorized.utf8), stderr: Data("gh: Bad credentials (HTTP 401)".utf8)))
+        await h.nextRound(after: 120)
+        #expect(h.sleeper.requested.last == .seconds(180), "straight to the query's own time")
+        #expect(h.module.status == .ready, "the feed's failure is not the page's")
+    }
+
+    @Test func noFeedWhileSavingPowerOrBackingOff() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true
+        h.gh.feed(etag: #"W/"one""#)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.gh.feedCalls.isEmpty)
+        #expect(h.sleeper.requested == [.seconds(300)])
+
+        h.outside.lowPower = false
+        h.gh.list(CommandResult(status: 0, timedOut: true))
+        await h.nextRound(after: 300)
+        #expect(h.sleeper.requested.last == .seconds(60), "backs off with the query alone")
+        await h.nextRound()
+        #expect(h.gh.feedCalls.count == 1, "asked once, before the round that failed, and not while backing off")
+    }
+
     /// After the Mac wakes, whatever changed is one summary.
     @Test func afterWakingOneSummary() async throws {
         let h = try Harness(); defer { h.cleanUp() }
