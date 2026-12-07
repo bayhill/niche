@@ -221,22 +221,25 @@ struct NetworkMark: View {
 /// A QR code of the address a phone on the same network opens a server at, with the address under it.
 private struct NetworkCode: View {
     let url: URL
-    /// Drawn once, when the popover opens.
-    private let code: CGImage?
-
-    init(url: URL) { self.url = url; code = QRCode.image(for: url.absoluteString) }
+    /// Drawn once per address, when the popover opens; SwiftUI may build this view again any number of times.
+    @State private var drawn: (url: URL, code: CGImage?)?
 
     static let side: CGFloat = 132
 
     var body: some View {
         VStack(spacing: Tokens.Spacing.s) {
-            if let code {
-                Image(decorative: code, scale: 1)
-                    .interpolation(.none)
-                    .resizable()
-                    .frame(width: Self.side, height: Self.side)
-                    .clipShape(.rect(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
-                    .accessibilityLabel("QR code of \(url.absoluteString)")
+            if let drawn, drawn.url == url {
+                if let code = drawn.code {
+                    Image(decorative: code, scale: 1)
+                        .interpolation(.none)
+                        .resizable()
+                        .frame(width: Self.side, height: Self.side)
+                        .clipShape(.rect(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
+                        .accessibilityLabel("QR code of \(url.absoluteString)")
+                }
+            } else {
+                // Holds the code's place for the moment before it is drawn, so the popover does not change size.
+                Color.clear.frame(width: Self.side, height: Self.side)
             }
             Text(url.absoluteString).notchStyle(.numeric).textSelection(.enabled)
             Text("Scan with a phone on the same network.").notchStyle(.caption)
@@ -244,6 +247,7 @@ private struct NetworkCode: View {
         .padding(Tokens.Spacing.m)
         // The kit's text styles are made for the dark panel; the popover is a window of its own.
         .preferredColorScheme(.dark)
+        .task(id: url) { drawn = (url, QRCode.image(for: url.absoluteString)) }
     }
 }
 
