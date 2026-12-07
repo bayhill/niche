@@ -39,8 +39,6 @@ export type Device = {
 
 export type Devices = {
   list: Device[]
-  /** The ports app servers listen on, 8081 to 8099, started or still starting. */
-  ports: number[]
   /** The app servers that answer: their port, the branch of the folder each runs in, and
    * whether that folder is this session's. */
   servers: Array<{ port: number; branch: string | null; isMine: boolean }>
@@ -65,9 +63,6 @@ export type Connect = {
   isRelease?: boolean
 }
 
-/** An app server this window's Start it began: on which port, and when; `error` when it was refused at once. */
-export type Starting = { port: number; at: number; error?: string | null }
-
 declare module 'claude-code' {
   interface PluginState {
     'build-watch': {
@@ -77,7 +72,6 @@ declare module 'claude-code' {
       builds: Partial<Record<Build['platform'], Build>>
       devices: Devices | null
       connects: Record<string, Connect>
-      starting: Starting | null
       /** Niche, the notch app, is running and shows phones and builds: the band steps aside. */
       nicheUp: boolean
     }

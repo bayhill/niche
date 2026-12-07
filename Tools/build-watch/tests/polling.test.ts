@@ -11,7 +11,7 @@ const HOME = '/Users/test'
 const NICHE = `${HOME}/Library/Application Support/Niche`
 
 test('the pace: never while Niche is up, every second while something is under way, slower while idle', () => {
-  const at = { isNicheUp: false, isAppFolder: false, now: NOW, builds: [], connects: [], starting: null }
+  const at = { isNicheUp: false, isAppFolder: false, now: NOW, builds: [], connects: [] }
   const running = { status: 'running' as const, endedAt: null }
   expect(pollPace(at)).toBe('off')
   expect(pollPace({ ...at, isAppFolder: true })).toBe('idle')
@@ -23,8 +23,6 @@ test('the pace: never while Niche is up, every second while something is under w
   expect(pollPace({ ...at, builds: [{ status: 'done', endedAt: NOW - 3 * 60_000 }] })).toBe('off')
   expect(pollPace({ ...at, connects: [{ status: 'connecting', at: NOW - 5000 }] })).toBe('fast')
   expect(pollPace({ ...at, connects: [{ status: 'failed', at: NOW - 5000 }] })).toBe('off')
-  expect(pollPace({ ...at, starting: { port: 8082, at: NOW - 5000 } })).toBe('fast')
-  expect(pollPace({ ...at, starting: { port: 8082, at: NOW - 5000, error: 'no packages' } })).toBe('idle')
 })
 
 /**

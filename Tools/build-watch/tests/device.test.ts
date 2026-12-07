@@ -10,7 +10,6 @@ import {
   serverPorts,
   liveTargets,
   learnIds,
-  markerOwner,
   launchedAndroidApp,
   androidPackage,
   adbError,
@@ -18,7 +17,6 @@ import {
   shortBranch,
   explainBuildError,
   rawError,
-  nextPort,
   targetOf,
   appBundleId,
   isAppFolder,
@@ -258,11 +256,6 @@ describe('connecting the phone to this branch', () => {
     expect(explainBuildError('[!] The sandbox is not in sync with the Podfile.lock')).toContain('pod install')
     expect(explainBuildError('error: something new')).toBe('The build stopped with an error. Ask Claude to look at it.')
   })
-  test('Start it takes the first free port from 8081 to 8099', async () => {
-    expect(nextPort([8081, 8082])).toBe(8083)
-    expect(nextPort([8082])).toBe(8081)
-    expect(nextPort(Array.from({ length: 19 }, (_, i) => 8081 + i))).toBe(null)
-  })
   test('finds a build\'s device by its UDID too', async () => {
     const list = [{ name: 'Work iPhone', kind: 'iPhone' as const, udid: 'u1', link: 'wifi' as const, isLive: false, port: null }]
     expect(targetOf({ platform: 'iOS', target: 'u1' }, list)?.name).toBe('Work iPhone')
@@ -310,16 +303,6 @@ describe('which window an app server belongs to', () => {
     // Started in a terminal: the folder decides.
     expect(isMineServer(null, 39236, clone, clone)).toBe(true)
     expect(isMineServer(null, 39236, '/Users/m/other', clone)).toBe(false)
-  })
-  test('a server Start it began is the window\'s its note names, while that window is open', async () => {
-    // Started by Start it from 39236: npm exec 50010, left running under launchd.
-    const started = processTable(`${PS}50010     1 npm exec react-native start --port 8083\n50011 50010 node\n`)
-    expect(markerOwner('50010 39236\n', 50011, started)).toBe(39236)
-    // Another server on that port later, not under the starter: the old note says nothing.
-    expect(markerOwner('50010 39236\n', 50000, started)).toBe(null)
-    // The window has closed.
-    expect(markerOwner('50010 11111\n', 50011, started)).toBe(null)
-    expect(markerOwner(null, 50011, started)).toBe(null)
   })
 })
 

@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { START_SCRIPT } from '../hooks/register'
+import { askStartText } from '../hooks/register'
 import { memoryState } from './state'
 import type { TestBody } from 'claude-code/testing'
 
@@ -31,7 +31,6 @@ function seed(on: On, values: Record<string, unknown>) {
 const phone = { name: 'Work iPhone', kind: 'iPhone', udid: 'u1', link: 'wifi', isLive: false, port: null }
 const devices = (over: Record<string, unknown> = {}) => ({
   list: [phone],
-  ports: [8081, 8082],
   servers: [
     { port: 8081, branch: 'APP-41-review', isMine: false },
     { port: 8082, branch: 'APP-42-smaller-fixes', isMine: true },
@@ -70,14 +69,31 @@ test('a phone off the server says why, in plain words', async ($, on) => {
   }
 })
 
-test('no app server: Start it', async ($, on) => {
+test("no app server: Ask Claude to start it, in words of the plugin's own, and nothing run", async ($, on) => {
   seed(on, { devices: devices({ servers: [{ port: 8081, branch: 'APP-41-review', isMine: false }] }) })
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => {
+    const text = (e as { text: string }).text
+    sent.push(text)
+    return { text }
+  })
+  const runs: string[][] = []
+  on('process.run', (_, e) => {
+    runs.push((e as { argv: string[] }).argv)
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect(await ui.find({ type: 'Text', text: /No app server/ })).toBeDefined()
-    expect(await ui.find({ key: 'start-server' })).toBeDefined()
+    expect((await ui.find({ key: 'ask-start' }))?.props.label).toBe('Ask Claude to start it')
     await ui.unmount()
   }
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  await ui.press({ key: 'ask-start' })
+  expect(sent).toEqual([askStartText()])
+  expect(sent[0]).toContain('ask me before running npm install')
+  expect(runs).toEqual([])
+  await ui.unmount()
 })
 
 const running = {
@@ -176,31 +192,3 @@ test('a release copy on Android offers the debug build back, on key 1', async ($
   await ui.unmount()
 })
 
-test("Start it in a folder whose packages aren't installed says so, and never asks npx to download", async ($, on) => {
-  const clock = mock.clock(on, { now: NOW })
-  mock.store(on)
-  const state = memoryState(on, { devices: devices({ servers: [{ port: 8081, branch: 'APP-41-review', isMine: false }] }) })
-  on('session.cwd', () => ({ value: '/w/notes-app' }))
-  const runs: string[][] = []
-  on('process.run', (_, e) => {
-    const argv = (e as { argv: string[] }).argv
-    runs.push(argv)
-    const isStart = argv[0] === 'sh' && argv[2] === START_SCRIPT
-    return { value: { exitCode: isStart ? 4 : 0, stdout: isStart ? '' : '/Users/test\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
-  })
-  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  await ui.press({ key: 'start-server' })
-  await clock.advance(0)
-  const start = runs.find(argv => argv[2] === START_SCRIPT)
-  expect(start?.slice(3)).toEqual([
-    'sh', '/w/notes-app', '8083', '0',
-    '/Users/test/Library/Application Support/Niche/build-watch/servers/8083.owner',
-    '/Users/test/Library/Application Support/Niche/build-watch/servers/8083.log',
-  ])
-  expect(START_SCRIPT).toContain('npx --no-install react-native start')
-  expect((state.get('starting') as { error?: string }).error).toContain('npm install')
-  await ui.unmount()
-  const again = await $.ui.mount({ ...BAND, surface: 'terminal' })
-  expect(await again.find({ type: 'Text', text: /Ask Claude to run npm install/ })).toBeDefined()
-  await again.unmount()
-})

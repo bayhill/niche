@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Build, Connect, Device, Starting } from '../types'
+import type { Build, Connect, Device } from '../types'
 
 // The build before an iOS and an Android build could run side by side: read once, then moved into `builds`.
 const build = atom({ plugin: 'build-watch', key: 'build' } as const, null)
@@ -9,7 +9,6 @@ const build = atom({ plugin: 'build-watch', key: 'build' } as const, null)
 const builds = atom({ plugin: 'build-watch', key: 'builds' } as const, {})
 const devices = atom({ plugin: 'build-watch', key: 'devices' } as const, null)
 const connects = atom({ plugin: 'build-watch', key: 'connects' } as const, {})
-const starting = atom({ plugin: 'build-watch', key: 'starting' } as const, null)
 const nicheUp = atom({ plugin: 'build-watch', key: 'nicheUp' } as const, false)
 
 type Platform = Build['platform']
@@ -41,9 +40,6 @@ async function setBuild($: EngineInterface, platform: Platform, change: (b: Buil
   const old = await read($, build)
   if (old !== null && old.platform === platform) await update($, build, () => null)
 }
-
-// After Start it, how long the app server has to answer before we say it didn't start.
-const START_WAIT_MS = 60_000
 
 // The device rounds: every second while something is under way, every few seconds while idle in an app's folder.
 const FAST_POLL_MS = 1000
@@ -382,39 +378,6 @@ export function claudeAncestor(pid: number, table: Map<number, { ppid: number; c
   return null
 }
 
-/** Where Start it notes which window began the app server on a port. */
-/**
- * Where an app server's owner note and log go: the user's own folder, shared with Niche, which reads
- * and writes the same ones. `home` is the user's home folder.
- */
-export const serverFile = (home: string, port: number, ext: 'owner' | 'log') =>
-  `${home}/Library/Application Support/Niche/build-watch/servers/${port}.${ext}`
-/** The note's old place, read for servers started before the move. */
-export const oldOwnerMarker = (port: number) => `/tmp/build-watch-metro-${port}.owner`
-
-/**
- * The window that began an app server with Start it, from its note: `<starter pid> <claude pid>`.
- * Start it leaves the server running on its own, outside any window, so the note says whose it
- * is: when the server descends from the starter, and that window is still open.
- */
-export function markerOwner(
-  marker: string | null,
-  pid: number,
-  table: Map<number, { ppid: number; comm: string }>,
-): number | null {
-  const m = /^(\d+)\s+(\d+)/.exec(marker ?? '')
-  if (!m) return null
-  const starter = Number(m[1])
-  const claude = Number(m[2])
-  if (claude <= 1 || !/(^|\/)claude$/.test(table.get(claude)?.comm ?? '')) return null
-  const seen = new Set<number>()
-  for (let at: number | undefined = pid; at !== undefined && at > 1 && !seen.has(at); at = table.get(at)?.ppid) {
-    seen.add(at)
-    if (at === starter) return claude
-  }
-  return null
-}
-
 /**
  * Whether an app server serves this window's code: started under its Claude process, or running in
  * the session's folder (or a folder above it). Two windows in one folder share its code, so a server
@@ -700,20 +663,7 @@ async function checkDevices($: EngineInterface): Promise<void> {
       const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
       const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null
       const branch = cwd === null ? null : ((await run($, ['git', '-C', cwd, 'branch', '--show-current']))?.trim() || null)
-      let owner = table === null ? null : claudeAncestor(pid, table)
-      if (owner === null && table !== null) {
-        let marker: string | null = null
-        const home = await homeDir($)
-        for (const path of [...(home === null ? [] : [serverFile(home, port, 'owner')]), oldOwnerMarker(port)]) {
-          try {
-            marker = String(await $.fs.read(path))
-            break
-          } catch {
-            marker = null
-          }
-        }
-        owner = markerOwner(marker, pid, table)
-      }
+      const owner = table === null ? null : claudeAncestor(pid, table)
       serverInfo.set(pid, { cwd, branch, owner })
     }
     if (macName === null) {
@@ -758,8 +708,6 @@ async function checkDevices($: EngineInterface): Promise<void> {
       // A server this window started comes before one it shares by folder: the first one found is "its" server.
       .sort((a, b) => Number(b.isOwn) - Number(a.isOwn) || a.port - b.port)
       .map(({ isOwn: _, ...server }) => server)
-    // Start it worked: forget it, so a server that stops later reads as none, not as a failed start.
-    if (servers.some(s => s.isMine) && (await read($, starting)) !== null) await update($, starting, () => null)
     const usbKey = [...usb].sort().join(',')
     if (usbKey !== lastUsb) {
       lastUsb = usbKey
@@ -819,7 +767,6 @@ async function checkDevices($: EngineInterface): Promise<void> {
     lastShown = shown
     await update($, devices, () => ({
       list,
-      ports,
       servers,
       macName,
       myBranch,
@@ -840,12 +787,6 @@ export function targetOf(b: Pick<Build, 'platform' | 'target'>, list: Device[]):
 
 /** How a Connect is kept: by the phone's UDID or serial, which two phones never share. */
 const deviceKey = (d: Pick<Device, 'udid' | 'name'>) => d.udid ?? d.name
-
-/** The first port from 8081 to 8099 no app server uses, or none. */
-export function nextPort(taken: number[]): number | null {
-  for (let port = 8081; port <= 8099; port++) if (!taken.includes(port)) return port
-  return null
-}
 
 /** A branch as the band names it: its ticket when it has one (APP-42), else the branch, cut short. */
 export function shortBranch(branch: string | null): string {
@@ -978,59 +919,11 @@ async function connectAndroid($: EngineInterface, d: Device, port: number): Prom
 }
 
 /**
- * Run slow work (adb, devicectl, starting a server) from a timer, not inside a button press: a press
+ * Run slow work (adb, devicectl) from a timer, not inside a button press: a press
  * has ten seconds, and the work can take longer.
  */
 function later($: EngineInterface, work: () => Promise<void>): void {
   $.clock.after(0, () => work())
-}
-
-/**
- * The shell that starts an app server: `$1` folder, `$2` port, `$3` owner pid, `$4` owner note, `$5` log. Exit 3:
- * the folder can't be entered; exit 4: no `react-native` installed for it, here or in a folder above (a workspace).
- * `--no-install`, and the check before it, so npx never downloads the latest react-native from npm and runs it.
- */
-export const START_SCRIPT =
-  'umask 077; mkdir -p "$(dirname "$5")" && chmod 700 "$(dirname "$5")" && cd "$1" 2>/dev/null || exit 3; ' +
-  'd=$PWD; until [ -x "$d/node_modules/.bin/react-native" ]; do [ "$d" = / ] && exit 4; d=$(dirname "$d"); done; ' +
-  'nohup npx --no-install react-native start --port "$2" > "$5" 2>&1 < /dev/null & echo "$! $3" > "$4"'
-
-/** What the band says when the start script refused, by its exit code; null when it went on. */
-export function startRefusal(exitCode: number): string | null {
-  if (exitCode === 0) return null
-  if (exitCode === 4) return "This folder's packages aren't installed, so there's no React Native to run. Ask Claude to run npm install, then try again."
-  if (exitCode === 3) return "The plugin couldn't open this window's folder. Ask Claude to look at it."
-  return "The app server's command failed. Ask Claude to look at it."
-}
-
-/** Start an app server for this window's folder, on the next free port, noting it as this window's. */
-async function startServer($: EngineInterface, ports: number[]): Promise<void> {
-  const cwd = appFolder?.cwd ?? (await $.session.cwd())
-  const port = nextPort(ports)
-  if (port === null) {
-    await update($, starting, () => null)
-    return
-  }
-  const home = await homeDir($)
-  if (home === null) {
-    await update($, starting, () => null)
-    return
-  }
-  const at = await $.clock.now()
-  await update($, starting, () => ({ port, at }))
-  startPolling($)
-  const log = serverFile(home, port, 'log')
-  let exitCode = 1
-  try {
-    exitCode = (await $.process.run(
-      ['sh', '-c', START_SCRIPT, 'sh', cwd, String(port), String(myClaude ?? 0), serverFile(home, port, 'owner'), log],
-      { timeoutMs: 15_000 },
-    )).exitCode
-  } catch {
-    exitCode = 1
-  }
-  const error = startRefusal(exitCode)
-  if (error !== null) await update($, starting, s => (s !== null && s.port === port ? { ...s, error } : s))
 }
 
 /**
@@ -1106,9 +999,8 @@ export type Pace = 'off' | 'fast' | 'idle'
 
 /**
  * How often to read the phones and app servers. Never while Niche is up: it reads them itself, and shows them in
- * place of the band. Every second while something is under way (a build, the 45 s after one, a Connect, a Start
- * it); every few seconds while idle in an app's folder, or while a finished build's or Start it's row still shows;
- * else not at all.
+ * place of the band. Every second while something is under way (a build, the 45 s after one, a Connect);
+ * every few seconds while idle in an app's folder, or while a finished build's row still shows; else not at all.
  */
 export function pollPace(x: {
   isNicheUp: boolean
@@ -1116,17 +1008,14 @@ export function pollPace(x: {
   now: number
   builds: Array<Pick<Build, 'status' | 'endedAt'>>
   connects: Array<Pick<Connect, 'status' | 'at'>>
-  starting: Starting | null
 }): Pace {
   if (x.isNicheUp) return 'off'
   const since = (at: number | null) => (at === null ? Infinity : x.now - at)
   const isBusy =
     x.builds.some(b => b.status === 'running' || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
-    x.connects.some(c => c.status === 'connecting' && since(c.at) < CONNECT_WAIT_MS) ||
-    (x.starting !== null && x.starting.error == null && since(x.starting.at) < START_WAIT_MS)
+    x.connects.some(c => c.status === 'connecting' && since(c.at) < CONNECT_WAIT_MS)
   if (isBusy) return 'fast'
-  const isShown =
-    x.builds.some(b => since(b.endedAt) < DONE_SHOWN_MS) || (x.starting !== null && since(x.starting.at) < DONE_SHOWN_MS)
+  const isShown = x.builds.some(b => since(b.endedAt) < DONE_SHOWN_MS)
   if (x.isAppFolder || isShown) return 'idle'
   return 'off'
 }
@@ -1140,7 +1029,6 @@ async function currentPace($: EngineInterface): Promise<Pace> {
     now,
     builds: await allBuilds($),
     connects: [...Object.values(await read($, connects)), ...pending],
-    starting: await read($, starting),
   })
 }
 
@@ -1184,7 +1072,7 @@ async function pollRound($: EngineInterface): Promise<void> {
 
 /**
  * Watch the phones and app servers now, and from here on at the pace things are at: from the start in an app's
- * folder, else once a build runs; again when a Connect or Start it is pressed, or when Niche goes away.
+ * folder, else once a build runs; again when a Connect is pressed, or when Niche goes away.
  */
 function startPolling($: EngineInterface): void {
   pollTimer?.cancel()
@@ -1332,6 +1220,17 @@ export function askFixText(b: Build): string {
   )
 }
 
+/**
+ * What "Ask Claude to start it" asks, from the band or from Niche: words of the plugin's own, with nothing from a
+ * request in them. The session's Claude starts the server, in its own window, where the person sees it and can stop it.
+ */
+export function askStartText(): string {
+  return (
+    "Start this project's React Native dev server (Metro) in the background, on the first free port from 8081 to 8099, " +
+    "so my phone can get this branch's changes. If its packages aren't installed, ask me before running npm install."
+  )
+}
+
 /** What "Put the debug build back" asks. */
 export function debugBackText(d: Pick<Device, 'name' | 'udid'>, port: number): string {
   return (
@@ -1343,7 +1242,7 @@ export function debugBackText(d: Pick<Device, 'name' | 'udid'>, port: number): s
 }
 
 export type NicheRequest = {
-  kind: 'ask-fix' | 'debug-back' | 'dismiss-build'
+  kind: 'ask-fix' | 'debug-back' | 'dismiss-build' | 'ask-start'
   serial: string | null
   port: number | null
   /** Which build an ask-fix or dismiss-build means; null, the newest. */
@@ -1368,7 +1267,7 @@ export function parseRequest(text: string, now: number): NicheRequest | null {
   if (typeof raw !== 'object' || raw === null) return null
   const r = raw as Record<string, unknown>
   if ((r.version ?? 1) !== CONTRACT_VERSION) return null
-  if (r.kind !== 'ask-fix' && r.kind !== 'debug-back' && r.kind !== 'dismiss-build') return null
+  if (r.kind !== 'ask-fix' && r.kind !== 'debug-back' && r.kind !== 'dismiss-build' && r.kind !== 'ask-start') return null
   if (typeof r.at !== 'number' || now - r.at > 30_000 || r.at - now > 5_000) return null
   const serial = typeof r.serial === 'string' && /^[\w.:-]{1,64}$/.test(r.serial) ? r.serial : null
   const port = typeof r.port === 'number' && Number.isInteger(r.port) && r.port >= 8081 && r.port <= 8099 ? r.port : null
@@ -1537,6 +1436,10 @@ async function answerRequest($: EngineInterface, r: NicheRequest): Promise<void>
     await $.prompt.submit({ text: askFixText(b) })
     return
   }
+  if (r.kind === 'ask-start') {
+    await $.prompt.submit({ text: askStartText() })
+    return
+  }
   const ds = await read($, devices)
   const d = ds?.list.find(x => x.udid === r.serial) ?? { name: 'the Android phone', udid: r.serial }
   await $.prompt.submit({ text: debugBackText(d, r.port ?? 8081) })
@@ -1661,7 +1564,6 @@ export const register: Register = (on, options) => {
 
     const { Box, Button, Text, Progress } = $.ui.resolve(e)
     const cs = await read($, connects)
-    const st = await read($, starting)
     const now = await $.clock.now()
 
     // Key 1 presses the first button drawn, the one that fixes the most; the rest are clicked. A bare
@@ -1722,28 +1624,20 @@ export const register: Register = (on, options) => {
       const my = servers.find(s => s.isMine) ?? null
       const branch = shortBranch(my?.branch ?? ds.myBranch ?? null)
       const reachable = ds.list.filter(d => d.link !== 'off')
-      // Start it, pressed less than a minute ago and no server yet: it is still starting.
-      const isStarting = my === null && st !== null && st.error == null && now - st.at < START_WAIT_MS
-      const startFailed = my === null && st !== null && !isStarting
-      const start = (label: string) => (
-        <Button key="start-server" label={label} hotkey={hotkey()} onPress={() => later($, () => startServer($, [...ds.ports, ...(st === null ? [] : [st.port])]))} />
-      )
-
-      if (isStarting && st !== null) {
-        rows.push(row({ key: 'server', mark: '◌', tone: 'claude', title: 'App server', status: `starting for ${branch}…`, note: seconds(st.at) }))
-      } else if (my === null) {
+      if (my === null) {
+        // The plugin starts nothing itself: Claude does, in this window, from words of the plugin's own.
+        const askStart = (
+          <Button key="ask-start" label="Ask Claude to start it" hotkey={hotkey()} onPress={() => $.prompt.submit({ text: askStartText() })} />
+        )
         rows.push(
           row({
             key: 'server',
             mark: '✕',
-            tone: startFailed ? 'error' : 'warning',
-            title: startFailed ? "The app server didn't start" : 'No app server',
-            status: startFailed ? undefined : `for ${branch}`,
-            actions: [start(startFailed ? 'Try again' : 'Start it')],
-            why: startFailed
-              ? (st?.error ?? "Try again. If it fails twice, ask Claude to look at what it printed.")
-              : "Until one runs, your phone can't get this branch's changes.",
-            detail: startFailed && st !== null && st.error == null && homePath !== null ? `Its log: ${serverFile(homePath, st.port, 'log')}` : null,
+            tone: 'warning',
+            title: 'No app server',
+            status: `for ${branch}`,
+            actions: [askStart],
+            why: "Until one runs, your phone can't get this branch's changes.",
           }),
         )
       }

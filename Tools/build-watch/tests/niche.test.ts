@@ -17,6 +17,8 @@ test('a request is acted on only when recent, known and free of free text', () =
   expect(parseRequest(JSON.stringify({ kind: 'dismiss-build', platform: 'Android', at: NOW }), NOW)?.platform).toBe('Android')
   expect(parseRequest(JSON.stringify({ kind: 'ask-fix', platform: 'Windows', at: NOW }), NOW)?.platform).toBeNull()
   expect(parseRequest(JSON.stringify({ kind: 'debug-back', serial: 'R5', port: 3000, at: NOW }), NOW)).toBeNull()
+  // Ask Claude to start a server: the kind alone; the words are the plugin's own.
+  expect(parseRequest(JSON.stringify({ kind: 'ask-start', at: NOW }), NOW)?.kind).toBe('ask-start')
 })
 
 test("a request of another contract version is ignored; one with none is version 1's", () => {
