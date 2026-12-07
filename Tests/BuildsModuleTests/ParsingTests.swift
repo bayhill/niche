@@ -1,4 +1,5 @@
 import Foundation
+import GitHubSupport
 import NotchCore
 import NotchCoreTesting
 import Testing

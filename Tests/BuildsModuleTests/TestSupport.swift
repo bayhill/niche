@@ -5,49 +5,6 @@ import Synchronization
 import Testing
 @testable import BuildsModule
 
-/// A sleep the test wakes by hand. Records every requested duration; cancellation ends the sleep at once.
-final class ManualSleeper: Sendable {
-    private struct State {
-        var requested: [Duration] = []
-        var waiters: [(id: UUID, continuation: CheckedContinuation<Void, any Error>)] = []
-        var cancelledEarly: Set<UUID> = []
-    }
-
-    private let state = Mutex(State())
-
-    var requested: [Duration] { state.withLock { $0.requested } }
-    var pending: Int { state.withLock { $0.waiters.count } }
-
-    func sleep(_ duration: Duration) async throws {
-        let id = UUID()
-        try await withTaskCancellationHandler {
-            try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, any Error>) in
-                let cancelled = state.withLock { s -> Bool in
-                    if s.cancelledEarly.remove(id) != nil { return true }
-                    s.requested.append(duration)
-                    s.waiters.append((id, continuation))
-                    return false
-                }
-                if cancelled { continuation.resume(throwing: CancellationError()) }
-            }
-        } onCancel: {
-            let continuation = state.withLock { s -> CheckedContinuation<Void, any Error>? in
-                if let index = s.waiters.firstIndex(where: { $0.id == id }) { return s.waiters.remove(at: index).continuation }
-                s.cancelledEarly.insert(id)
-                return nil
-            }
-            continuation?.resume(throwing: CancellationError())
-        }
-    }
-
-    /// Ends the oldest sleep.
-    func wake() {
-        let continuation = state.withLock { s in s.waiters.isEmpty ? nil : s.waiters.removeFirst().continuation }
-        continuation?.resume()
-    }
-}
-
-/// Answers gh's `run list` by `--repo=` and `--branch=`; anything unscripted is an empty list.
 final class FakeGitHub: Sendable {
     private final class Answers: Sendable {
         let state = Mutex<[String: CommandResult]>([:])
@@ -117,13 +74,6 @@ struct RunJSON {
     }
 }
 
-/// A clock the test moves by hand.
-@MainActor
-final class TestClock {
-    var now = Date(timeIntervalSince1970: 1_772_359_200)  // 2026-03-01T10:00:00Z
-    func advance(_ seconds: TimeInterval) { now = now.addingTimeInterval(seconds) }
-}
-
 /// Writes a minimal `.git` folder: `config` with the given remotes, and `HEAD`.
 @discardableResult
 func makeRepository(
@@ -144,27 +94,4 @@ func makeRepository(
 
 func setHead(_ folder: URL, _ head: String) throws {
     try head.write(to: folder.appending(path: ".git/HEAD"), atomically: true, encoding: .utf8)
-}
-
-@MainActor
-func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(15)) async {
-    let clock = ContinuousClock(), end = clock.now + timeout
-    while !condition(), clock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
-}
-
-/// Lets tasks that are ready run to their next suspension.
-@MainActor
-func settle() async {
-    for _ in 0..<20 { await Task.yield() }
-    try? await Task.sleep(for: .milliseconds(20))
-}
-
-/// Flips whether gh "exists".
-final class Installed: Sendable {
-    private let state: Mutex<Bool>
-    init(_ on: Bool) { state = Mutex(on) }
-    var on: Bool {
-        get { state.withLock { $0 } }
-        set { state.withLock { $0 = newValue } }
-    }
 }
