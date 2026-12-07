@@ -26,7 +26,7 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
     }
 
     /// The row's mark for this headline: the one place a headline is given a shape and a tint, so the mark and the
-    /// headline's words (`tint`) never disagree. Red for what is broken, amber for changes asked for and while checks
+    /// headline's words (`tint`) never disagree. Red for what is broken or cancelled, amber for changes asked for and while checks
     /// run, purple once merged, green when ready, the accent for a review asked of you, grey for the rest. Every headline has a shape of
     /// its own but the two waits on reviewers, which share the clock: to the author they are the same wait.
     var mark: HeadlineMark {
@@ -40,7 +40,8 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed)
         case .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed)
         case .checksRunning: HeadlineMark(.dot, .warning)
-        case .checksCancelled: HeadlineMark(.symbol("slash.circle"), .secondary)
+        // Red, as GitHub draws it, but its own shape and words: nothing ran to fail, so it waits rather than asks.
+        case .checksCancelled: HeadlineMark(.symbol("slash.circle"), .failed)
         case .waitingForReview, .waitingForReReview: HeadlineMark(.symbol("clock"), .secondary)
         case .readyToMerge: HeadlineMark(.symbol("checkmark.circle"), .success)
         case .draft: HeadlineMark(.symbol("pencil.circle"), .secondary)
