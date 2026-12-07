@@ -3,7 +3,7 @@ import NotchCore
 /// The one thing a row says about a pull request: the first of these that applies, in this order.
 public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
     case merged
-    case conflicts, checksFailed, changesPushed, changesRequested, checksRunning, checksCancelled
+    case conflicts, checksFailed, newComment, changesPushed, changesRequested, checksRunning, checksCancelled
     case reviewRequested, waitingForReReview, waitingForReview, readyToMerge, draft, open
 
     public var label: String {
@@ -11,6 +11,7 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .merged: "Merged"
         case .conflicts: "Conflicts"
         case .checksFailed: "Checks failed"
+        case .newComment: "New comment"
         case .changesPushed: "Changes pushed · re-request review"
         case .changesRequested: "Changes requested"
         case .checksRunning: "Checks running"
@@ -32,6 +33,8 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         switch self {
         case .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent)
         case .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning)
+        // Someone wrote to you: amber, as what else asks you to act on what a person said.
+        case .newComment: HeadlineMark(.symbol("text.bubble"), .warning)
         // Changes asked for and made: what is left is to ask again.
         case .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning)
         case .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed)
@@ -175,14 +178,18 @@ public enum PullRequestStatus {
     /// The row's headline. In To review it is always "Review requested": the rest is the author's business.
     ///
     /// Conflicts, then failed checks, outrank what reviewers said: a broken build needs work before anyone reviews
-    /// it again. Changes pushed but not re-requested sit with changes requested, above running checks, as both ask
+    /// it again. A comment from a person not yet seen comes next, as GitHub's Inbox puts it among what needs action,
+    /// until the row has been seen. Changes pushed but not re-requested sit with changes requested, above running checks, as both ask
     /// something of you. Waiting for re-review is a wait on reviewers like any other, so it comes after running and
     /// cancelled checks, just before waiting for review.
-    public static func headline(_ pullRequest: PullRequest, in list: PullRequestList) -> Headline {
+    /// - Parameter unreadComment: a person other than you commented or reviewed since the row was last seen
+    ///   (`PullRequestTracker.unreadComments`).
+    public static func headline(_ pullRequest: PullRequest, in list: PullRequestList, unreadComment: Bool = false) -> Headline {
         if list == .toReview { return .reviewRequested }
         let pr = pullRequest
         if pr.mergeable == .conflicting { return .conflicts }
         if pr.checks == .failed { return .checksFailed }
+        if unreadComment { return .newComment }
         if pr.review == .changesPushed { return .changesPushed }
         if pr.review == .changesRequested { return .changesRequested }
         if pr.checks == .running { return .checksRunning }

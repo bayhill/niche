@@ -10,6 +10,7 @@ import Testing
             .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent),
             .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning),
             .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning),
+            .newComment: HeadlineMark(.symbol("text.bubble"), .warning),
             .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed),
             .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed),
             .checksRunning: HeadlineMark(.dot, .warning),
@@ -100,6 +101,21 @@ import Testing
         #expect(headline(makePR(review: .none, isDraft: true)) == .draft)
         // Mergeability never known: not ready, only open.
         #expect(headline(makePR(review: .approved, mergeable: .unknown)) == .open)
+    }
+
+    /// A comment from a person not yet seen puts yours in Needs action as "New comment", under conflicts and failed
+    /// checks, over everything else; To review is unchanged.
+    @Test func anUnreadCommentNeedsAction() {
+        func headline(_ pr: PullRequest, _ list: PullRequestList = .authored) -> Headline {
+            PullRequestStatus.headline(pr, in: list, unreadComment: true)
+        }
+        #expect(headline(makePR(review: .approved)) == .newComment)
+        #expect(headline(makePR(checks: .running, review: .changesRequested)) == .newComment)
+        #expect(headline(makePR(isDraft: true)) == .newComment)
+        #expect(headline(makePR(checks: .failed)) == .checksFailed)
+        #expect(headline(makePR(mergeable: .conflicting)) == .conflicts)
+        #expect(headline(makePR(), .toReview) == .reviewRequested)
+        #expect(PullRequestStatus.headline(makePR(review: .approved), in: .authored) == .readyToMerge)
     }
 
     /// As observed: no review needed on the base, but a request outstanding. It must not read "Ready to merge".

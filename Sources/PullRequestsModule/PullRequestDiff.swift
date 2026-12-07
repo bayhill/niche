@@ -1,0 +1,351 @@
+import Foundation
+import NotchCore
+
+/// One change to one pull request between two answers. Some are said beside the notch; the rest only mark the row.
+public struct PullRequestEvent: Sendable, Equatable {
+    /// Ranked: when several happen to one pull request in one round, the highest speaks for it.
+    public enum Kind: Int, Sendable, Comparable, CaseIterable {
+        // Mark the row only.
+        case botComment, fellBehind, draftChanged, checksStarted, firstSeen
+        // Good news, beside the notch for a few seconds.
+        case comment, closed, merged, checksPassed, approved
+        // Asks something of you, beside the notch for longer.
+        case readyToMerge, reviewRequested, conflicts, checksFailed, changesRequested
+
+        public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
+
+        /// Said beside the notch, not only marked on the row.
+        public var announces: Bool { self >= .comment }
+        public var needsYou: Bool { self >= .readyToMerge }
+
+        /// The headline this event leaves its pull request with, when it names one: the wing's mark for a pull
+        /// request with no row to read it from.
+        var headline: Headline? {
+            switch self {
+            case .merged: .merged
+            case .comment: .newComment
+            case .readyToMerge: .readyToMerge
+            case .reviewRequested: .reviewRequested
+            case .conflicts: .conflicts
+            case .checksFailed: .checksFailed
+            case .changesRequested: .changesRequested
+            default: nil
+            }
+        }
+
+        /// The words beside the notch.
+        public var label: String {
+            switch self {
+            case .botComment, .comment: "New comment"
+            case .fellBehind: "Behind its base"
+            case .draftChanged: "Draft changed"
+            case .checksStarted: "Checks running"
+            case .firstSeen: "New"
+            case .closed: "Closed"
+            case .merged: "Merged"
+            case .checksPassed: "Checks passed"
+            case .approved: "Approved"
+            case .readyToMerge: "Ready to merge"
+            case .reviewRequested: "Review requested"
+            case .conflicts: "Conflicts"
+            case .checksFailed: "Checks failed"
+            case .changesRequested: "Changes requested"
+            }
+        }
+    }
+
+    public var kind: Kind
+    /// The pull request as it is now; for one that left the lists, as it was last seen.
+    public var pullRequest: PullRequest
+
+    public init(_ kind: Kind, _ pullRequest: PullRequest) { self.kind = kind; self.pullRequest = pullRequest }
+}
+
+/// Remembers the last answer for each list and turns the next one into events. A value, so it is tested without a
+/// clock or a process, in the way Builds' `CompletionTracker` is.
+///
+/// The first answer for a list after launch, after its switch is turned on, or after `gh` changes account is a
+/// baseline and says nothing. The tracker is never saved, so what changed while Niche was closed is not news.
+public struct PullRequestTracker: Sendable, Equatable {
+    /// The account the baselines belong to.
+    public private(set) var viewer: String?
+    /// Each list's pull requests as last seen, in the search's order, with those kept for one more round (the lookup
+    /// failed, or the search missed one of yours). A list with no baseline yet is absent.
+    public private(set) var lists: [PullRequestList: [PullRequest]] = [:]
+    /// Each list's `issueCount` from the last answer.
+    public private(set) var totals: [PullRequestList: Int] = [:]
+    /// Yours that were merged, in the order they were seen to merge, until a day has passed (`dropMerged(before:)`).
+    /// One closed without merging is never listed; closed by someone else, it is still announced.
+    public private(set) var merged: [MergedPullRequest] = []
+    /// Per pull request, the time of the newest comment or review already accounted for. A time rather than an id,
+    /// so a deleted comment or one that scrolled past the last ten never reads as new.
+    private var commentsUpTo: [String: Date] = [:]
+    /// Yours with a comment or review from a person other than you that has not been seen: in Needs action, headed
+    /// "New comment", until `markCommentsRead()`. A bot's comment only marks the row.
+    public private(set) var unreadComments: Set<String> = []
+    /// Per pull request, the commit whose failed checks were already said or first seen failed.
+    private var failedCommits: [String: String] = [:]
+    /// The pull requests missing from the last answer and kept for that one round. Missing again, they go quietly: a
+    /// row the search no longer returns (more than 30 open) would otherwise stay forever, frozen as last seen.
+    private var heldOver: Set<String> = []
+
+    public init() {}
+
+    /// The pull requests with a baseline that are not in the new answer's list: these are looked up, to tell
+    /// merged from closed from no longer yours to review.
+    public func missing(in snapshot: PullRequestSnapshot) -> [String] {
+        var ids: [String] = []
+        for list in PullRequestList.allCases {
+            guard snapshot.viewer == viewer, let old = lists[list], let page = snapshot[list] else { continue }
+            let present = Set(page.pullRequests.map(\.id))
+            ids += old.map(\.id).filter { !present.contains($0) && !ids.contains($0) }
+        }
+        return ids
+    }
+
+    /// Takes the new answer as the baseline and returns what changed since the last.
+    /// - Parameter left: the lookup of `missing(in:)`; `nil` when it failed, which keeps those rows one more round
+    ///   rather than guess.
+    /// - Returns: at most one event per pull request, the highest-ranked.
+    public mutating func observe(_ snapshot: PullRequestSnapshot, left: [LeftPullRequest]?) -> [PullRequestEvent] {
+        if viewer != snapshot.viewer {
+            self = PullRequestTracker()
+            viewer = snapshot.viewer
+        }
+        let me = snapshot.viewer
+        let outcomes = Dictionary((left ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let before = lists
+        let stillListed = Set(PullRequestList.allCases.flatMap { snapshot[$0]?.pullRequests.map(\.id) ?? [] })
+        var events: [PullRequestEvent] = []
+        var held: Set<String> = []
+        for list in PullRequestList.allCases {
+            guard let page = snapshot[list] else {
+                lists[list] = nil
+                totals[list] = nil
+                continue
+            }
+            let old = before[list]
+            let oldByID = Dictionary((old ?? []).map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+            let known = before.values.joined()
+            let current = page.pullRequests.map { pr in
+                pr.keepingKnownMergeable(from: oldByID[pr.id] ?? known.first { $0.id == pr.id })
+            }
+            totals[list] = page.total
+            guard let old else {
+                current.forEach { remember($0) }
+                lists[list] = current
+                continue
+            }
+
+            for pr in current {
+                if let previous = oldByID[pr.id] {
+                    if list == .authored, let kind = change(from: previous, to: pr, viewer: me) { events.append(PullRequestEvent(kind, pr)) }
+                } else if list == .toReview {
+                    // Your own pull request is never a review request of yours, whatever the search returns.
+                    if !pr.isAuthored(by: me) { events.append(PullRequestEvent(.reviewRequested, pr)) }
+                } else {
+                    events.append(PullRequestEvent(.firstSeen, pr))
+                }
+                remember(pr)
+            }
+
+            var kept = current
+            let present = Set(current.map(\.id))
+            /// Kept for this round, unless it was kept for the last one too: then it goes quietly.
+            func holdOver(_ pr: PullRequest) {
+                if heldOver.contains(pr.id) {
+                    if !stillListed.contains(pr.id) { forget(pr.id) }
+                } else {
+                    kept.append(pr)
+                    held.insert(pr.id)
+                }
+            }
+            for pr in old where !present.contains(pr.id) {
+                guard left != nil else { holdOver(pr); continue }
+                let found = outcomes[pr.id]
+                switch found?.outcome {
+                case .open where list == .authored:
+                    holdOver(pr)
+                case .merged(let by) where list == .authored:
+                    finish(pr, mergedAt: found?.mergedAt)
+                    if by != me { events.append(PullRequestEvent(.merged, pr)) }
+                case .closed(let by) where list == .authored:
+                    forget(pr.id)
+                    if by != me { events.append(PullRequestEvent(.closed, pr)) }
+                default:
+                    // Left To review, or GitHub no longer resolves it: it just goes.
+                    if !stillListed.contains(pr.id) { forget(pr.id) }
+                }
+            }
+            lists[list] = kept
+        }
+        heldOver = held
+        // Yours merged in the last day, as the search found them: quiet rows, never news. One the lookup already
+        // finished is not added twice.
+        for found in snapshot.merged ?? [] where !merged.contains(where: { $0.id == found.id }) {
+            merged.append(found)
+        }
+        return Self.strongest(events)
+    }
+
+    /// Drops a list's baseline, so its next answer is silent: its switch was turned off or on. Turning yours off
+    /// also empties Recently merged, which is yours.
+    public mutating func reset(_ list: PullRequestList) {
+        lists[list] = nil
+        totals[list] = nil
+        if list == .authored { merged = [] }
+    }
+
+    /// The rows were seen: their comments are read, and each goes back to its own group and headline.
+    public mutating func markCommentsRead() { unreadComments = [] }
+
+    /// Forgets the pull requests merged before `cutoff`: they have left Recently merged.
+    public mutating func dropMerged(before cutoff: Date) {
+        merged.removeAll { $0.mergedAt < cutoff }
+    }
+
+    // MARK: Deciding
+
+    /// The highest-ranked change to one pull request of yours that stayed in the list, or `nil` for none.
+    private mutating func change(from old: PullRequest, to new: PullRequest, viewer: String) -> PullRequestEvent.Kind? {
+        var kinds: [PullRequestEvent.Kind] = []
+        // Once per commit: a re-run that fails again is quiet; a new commit that fails speaks again.
+        if new.checks == .failed, failedCommits[new.id] != new.headCommit { kinds.append(.checksFailed) }
+        if new.checks == .passed, old.checks == .running || old.checks == .failed { kinds.append(.checksPassed) }
+        if new.checks == .running, old.checks != .running { kinds.append(.checksStarted) }
+        if new.review == .changesRequested, old.review != .changesRequested { kinds.append(.changesRequested) }
+        if new.review == .approved, old.review != .approved { kinds.append(.approved) }
+        let (was, now) = (PullRequestStatus.headline(old, in: .authored), PullRequestStatus.headline(new, in: .authored))
+        // Not when GitHub had not yet worked out `mergeable`: the first value it settles on is no news.
+        if now == .readyToMerge, was != .readyToMerge, old.mergeable != .unknown { kinds.append(.readyToMerge) }
+        if old.mergeable == .mergeable, new.mergeable == .conflicting { kinds.append(.conflicts) }
+        if old.isDraft != new.isDraft { kinds.append(.draftChanged) }
+        if new.isBehind, !old.isBehind { kinds.append(.fellBehind) }
+        let since = commentsUpTo[new.id] ?? .distantPast
+        let fresh = new.comments.filter { $0.at > since && $0.author != viewer }
+        if fresh.contains(where: { !$0.isBot }) {
+            kinds.append(.comment)
+            unreadComments.insert(new.id)
+        } else if !fresh.isEmpty {
+            kinds.append(.botComment)
+        }
+        return kinds.max()
+    }
+
+    private mutating func remember(_ pr: PullRequest) {
+        if let newest = pr.comments.map(\.at).max() {
+            commentsUpTo[pr.id] = max(commentsUpTo[pr.id] ?? .distantPast, newest)
+        }
+        if pr.checks == .failed { failedCommits[pr.id] = pr.headCommit }
+    }
+
+    /// - Parameter mergedAt: when GitHub says it was merged; without that, its last update as last seen.
+    private mutating func finish(_ pr: PullRequest, mergedAt: Date?) {
+        merged.removeAll { $0.id == pr.id }
+        merged.append(MergedPullRequest(pullRequest: pr, mergedAt: mergedAt ?? pr.updatedAt))
+        forget(pr.id)
+    }
+
+    private mutating func forget(_ id: String) {
+        unreadComments.remove(id)
+        commentsUpTo[id] = nil
+        failedCommits[id] = nil
+    }
+
+    /// One event per pull request: the highest-ranked. A pull request in both lists speaks once.
+    private static func strongest(_ events: [PullRequestEvent]) -> [PullRequestEvent] {
+        var best: [String: PullRequestEvent] = [:]
+        var order: [String] = []
+        for event in events {
+            let id = event.pullRequest.id
+            if let current = best[id] {
+                if event.kind > current.kind { best[id] = event }
+            } else {
+                best[id] = event
+                order.append(id)
+            }
+        }
+        return order.compactMap { best[$0] }
+    }
+}
+
+/// What is said beside the notch after one round.
+public struct PullRequestAnnouncement: Sendable, Equatable {
+    /// The glyph beside the notch: a row's own mark, which it flies into, or a plain symbol for a summary.
+    enum Glyph: Sendable, Equatable {
+        case mark(HeadlineMark)
+        case symbol(String, TintRole)
+
+        var activityGlyph: ActivityGlyph {
+            switch self {
+            case .mark(let mark):
+                switch mark.shape {
+                case .symbol(let name): .symbol(name, tint: mark.tint.role)
+                case .dot: .symbol("circle.fill", tint: mark.tint.role, pulse: true)
+                }
+            case .symbol(let name, let tint): .symbol(name, tint: tint)
+            }
+        }
+    }
+
+    /// The pull request it is about, whose mark is the hero; `nil` for a summary of several.
+    public var pullRequestID: String?
+    var glyph: Glyph
+    public var leadingText: String?
+    public var trailingText: String
+    /// Something asks something of you: it stays longer.
+    public var needsYou: Bool
+    public var accessibilityLabel: String
+}
+
+/// From a round's events to at most one announcement: rank, fold, word. Pure.
+public enum PullRequestDigest {
+    /// - Parameters:
+    ///   - gap: the last good round is long ago, or the Mac just woke: whatever changed is folded into one summary.
+    ///   - showTitles: off, a count stands where the title would, for a shared screen.
+    ///   - headlines: the rows' headlines by pull request id, so the glyph is the mark of the row it flies into.
+    public static func announcement(
+        for events: [PullRequestEvent], gap: Bool, showTitles: Bool, headlines: [String: Headline] = [:]
+    ) -> PullRequestAnnouncement? {
+        let said = events.filter(\.kind.announces).sorted { a, b in
+            if a.kind.needsYou != b.kind.needsYou { return a.kind.needsYou }
+            if a.kind != b.kind { return a.kind > b.kind }
+            return a.pullRequest.updatedAt > b.pullRequest.updatedAt
+        }
+        guard let top = said.first else { return nil }
+        let needsYou = top.kind.needsYou
+        let count = Self.count(said.count)
+        if gap {
+            return PullRequestAnnouncement(
+                pullRequestID: said.count == 1 ? top.pullRequest.id : nil,
+                glyph: .symbol("arrow.triangle.pull", needsYou ? .warning : .primary), leadingText: count, trailingText: "Updated", needsYou: needsYou,
+                accessibilityLabel: "\(count) updated"
+            )
+        }
+        let pr = top.pullRequest
+        let glyph = Self.glyph(top.kind, headline: headlines[pr.id])
+        if said.count == 1 {
+            return PullRequestAnnouncement(
+                pullRequestID: pr.id, glyph: glyph,
+                leadingText: showTitles ? pr.title : count, trailingText: top.kind.label, needsYou: needsYou,
+                accessibilityLabel: showTitles
+                    ? "\(top.kind.label): \(pr.title), \(pr.reference)" : "\(top.kind.label) on a pull request"
+            )
+        }
+        return PullRequestAnnouncement(
+            pullRequestID: pr.id, glyph: glyph, leadingText: count,
+            trailingText: top.kind.label, needsYou: needsYou,
+            accessibilityLabel: "\(count) changed. \(top.kind.label)" + (showTitles ? ": \(pr.title)" : "")
+        )
+    }
+
+    /// "1 pull request", "3 pull requests".
+    static func count(_ n: Int) -> String { n == 1 ? "1 pull request" : "\(n) pull requests" }
+
+    /// The wing's glyph: the mark of the row it flies into, from the row's headline, else the one the event leaves.
+    /// A pull request closed by someone else has neither, and gets a grey ring with a cross.
+    static func glyph(_ kind: PullRequestEvent.Kind, headline: Headline?) -> PullRequestAnnouncement.Glyph {
+        if let headline = headline ?? kind.headline { return .mark(headline.mark) }
+        return .symbol(kind == .closed ? "xmark.circle" : "arrow.triangle.pull", .secondary)
+    }
+}
