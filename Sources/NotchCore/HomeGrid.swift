@@ -15,7 +15,7 @@ public struct HomeSize: Hashable, Codable, Sendable, CustomStringConvertible {
     public static let tall = HomeSize(columns: 1, rows: 2)
     /// Two columns, one row.
     public static let wide = HomeSize(columns: 2, rows: 1)
-    /// Two columns, both rows: the wide card today.
+    /// Two columns, both rows.
     public static let large = HomeSize(columns: 2, rows: 2)
     /// One column, three rows: only in a grid grown to three rows.
     public static let tower = HomeSize(columns: 1, rows: 3)
@@ -210,7 +210,6 @@ public extension DashboardSlot {
         case .leadingBottom: HomeBox(column: 0, row: 1, size: .small)
         case .center: HomeBox(column: 1, row: 0, size: .tall)
         case .trailing: HomeBox(column: 2, row: 0, size: .tall)
-        case .wide: HomeBox(column: 1, row: 0, size: .large)
         }
     }
 }

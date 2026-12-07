@@ -27,7 +27,7 @@ struct HomeGridTests {
     @Test func sizesAreWholeCellsWithTheGapsBetween() {
         #expect(PanelLayout.boxSize(for: .small) == PanelLayout.cardSize(for: .leadingTop))
         #expect(PanelLayout.boxSize(for: .tall) == PanelLayout.cardSize(for: .center))
-        #expect(PanelLayout.boxSize(for: .large) == PanelLayout.cardSize(for: .wide))
+        #expect(PanelLayout.boxSize(for: .large) == CGSize(width: 430, height: 184))
         #expect(PanelLayout.boxSize(for: .wide) == CGSize(width: 430, height: 87))
         #expect(PanelLayout.boxSize(for: .banner) == CGSize(width: 650, height: 87))
         #expect(PanelLayout.boxSize(for: .full) == CGSize(width: 650, height: 184))
@@ -39,7 +39,6 @@ struct HomeGridTests {
         #expect(DashboardSlot.leadingBottom.homeBox == box(0, 1, .small))
         #expect(DashboardSlot.center.homeBox == box(1, 0, .tall))
         #expect(DashboardSlot.trailing.homeBox == box(2, 0, .tall))
-        #expect(DashboardSlot.wide.homeBox == box(1, 0, .large))
         #expect(PanelPlacement.dashboard(.center).defaultHomeBox == box(1, 0, .tall))
         #expect(PanelPlacement.page(order: 1).defaultHomeBox == nil)
         #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeSizes == from(.small))

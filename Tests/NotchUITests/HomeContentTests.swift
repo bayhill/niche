@@ -36,10 +36,6 @@ struct HomeContentTests {
         #expect(seed.box(.calendar) == box(0, 0, .small) && seed.box(.claudeAgents) == box(0, 1, .small))
         #expect(seed.box(.nowPlaying) == box(1, 0, .tall) && seed.box(.convert) == box(2, 0, .tall))
         #expect(seed.onHome.count == 4 && seed.entries.count == modules.count)
-        // A wide card wins the center and trailing columns, as it does on today's Home.
-        let wide = FakeModule("w", placement: .dashboard(.wide))
-        let withWide = PanelContent.seed(modules + [wide])
-        #expect(withWide.box("w") == box(1, 0, .large) && withWide.box(.convert) == nil && withWide.box(.nowPlaying) == nil)
     }
 
     @Test func homeCardsAreTheBoxesWhereTheyWerePut() {

@@ -189,14 +189,13 @@ public enum PanelLayout {
         switch slot {
         case .leadingTop, .leadingBottom: return CGSize(width: column, height: ((innerHeight - gap) / 2).rounded(.down))
         case .center, .trailing: return CGSize(width: column, height: innerHeight)
-        case .wide: return CGSize(width: 2 * column + gap, height: innerHeight)
         }
     }
 
     /// One cell of Home's grid (`HomeGrid`): the leading column's top card.
     public static var cellSize: CGSize { cardSize(for: .leadingTop) }
 
-    /// Size of a Home box of `size` cells, gaps included: 1×1 is a leading card, 1×2 a center card, 2×2 the wide card.
+    /// Size of a Home box of `size` cells, gaps included: 1×1 is a leading card, 1×2 a center card.
     public static func boxSize(for size: HomeSize) -> CGSize {
         let cell = cellSize
         return CGSize(

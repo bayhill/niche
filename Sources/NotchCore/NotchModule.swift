@@ -19,9 +19,6 @@ public enum PanelPlacement: Sendable, Equatable {
 /// Assignment: Next meeting `leadingTop`, Claude sessions `leadingBottom`, Now Playing `center`, Convert `trailing`.
 public enum DashboardSlot: Sendable, Equatable, CaseIterable {
     case leadingTop, leadingBottom, center, trailing
-    /// The center and trailing columns as one full-height card. While a module claims it, Home draws no `center`
-    /// or `trailing` card; those modules keep running (drops still convert, Now Playing still shows in the wings).
-    case wide
 }
 
 /// The contract every feature implements. One instance per module for the app's lifetime.
