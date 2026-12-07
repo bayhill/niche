@@ -65,8 +65,8 @@ import Testing
         #expect(PullRequestSchedule.next(untilFull: .seconds(300), feedInterval: nil) == (.seconds(300), .full))
     }
 
-    /// Opening the panel: nothing within 30 s, while backing off or short of budget; the query when due or with no
-    /// feed; else the feed, unless it was asked within its interval.
+    /// Opening the panel: nothing within 30 s, while backing off or short of budget; else the query, as the feed misses
+    /// your own pull requests. Only Low Power Mode leans on the feed until the cadence is due.
     @Test func openingThePanelAsksAsLittleAsItCan() {
         let now = Date(timeIntervalSince1970: 1_772_359_200)
         func open(
@@ -78,16 +78,18 @@ import Testing
                 now: now, overdue: overdue, feed: feed
             )
         }
-        #expect(open() == .feed)
+        #expect(open() == .full, "the feed never shows a pull request you opened yourself")
         #expect(open(answer: 30) == nil, "fresh")
         #expect(open(check: 10) == nil, "opened again within 30 s")
-        #expect(open(check: 31) == .feed)
+        #expect(open(check: 31) == .full)
         #expect(open(failures: 1) == nil, "backing off")
         #expect(open(rateLimit: RateLimit(remaining: 10, resetAt: now.addingTimeInterval(600))) == nil)
         #expect(open(overdue: true) == .full)
         #expect(open(answer: nil) == .full, "no answer yet")
-        #expect(open(feed: .recentlyAsked) == nil)
+        #expect(open(feed: .recentlyAsked) == .full)
         #expect(open(feed: .unavailable) == .full)
+        #expect(open(lowPower: true) == .feed, "Low Power Mode asks only the free feed")
+        #expect(open(lowPower: true, feed: .recentlyAsked) == nil)
         #expect(open(lowPower: true, feed: .unavailable) == nil, "Low Power Mode keeps to the cadence")
         #expect(open(lowPower: true, overdue: true, feed: .unavailable) == .full)
     }

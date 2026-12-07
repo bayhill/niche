@@ -339,10 +339,10 @@ public final class PullRequestsModule: NotchModule {
     /// The page or the widget came into view: the panel opened on it, or it was chosen. Nothing is announced while it
     /// shows; a moment later its marks count as seen.
     ///
-    /// With the last answer older than `PullRequestSchedule.freshOnOpen`, it asks the notifications feed, free when
-    /// nothing changed, and the query only when the feed changed or the usual cadence is already due
-    /// (`PullRequestSchedule.onOpen`). Nothing while backing off or waiting out the rate limit, nothing again within
-    /// those 30 seconds, and in Low Power Mode nothing before the cadence is due. While gh is missing or signed out it
+    /// With the last answer older than `PullRequestSchedule.freshOnOpen`, it runs the query, as the notifications feed
+    /// never shows your own pull requests changing (`PullRequestSchedule.onOpen`). Nothing while backing off or waiting
+    /// out the rate limit, nothing again within those 30 seconds, and in Low Power Mode only the feed before the
+    /// cadence is due. While gh is missing or signed out it
     /// asks at once, since there is no "Try Again": opening the panel is the retry.
     public func pageAppeared() {
         viewers += 1

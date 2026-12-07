@@ -146,10 +146,10 @@ extension PullRequestSchedule {
     /// What opening the panel asks for, given how old the last full answer is (`nil` before one):
     /// - nothing within `freshOnOpen` of the last answer or of the last open that asked, while backing off, or while
     ///   the rate limit is low;
-    /// - the query when the usual cadence's wait has already passed (`overdue`);
-    /// - the feed when it may be asked: free while nothing changed, and the query follows only when it did; nothing
-    ///   when it was asked less than its interval ago;
-    /// - with no feed to ask, the query, unless Low Power Mode holds the loop to its cadence.
+    /// - otherwise the query. The feed is not enough here: GitHub notifies no one of their own doings, so a pull
+    ///   request you just opened, pushed to or merged never shows in it, and the page would open on the old list;
+    /// - in Low Power Mode the query only when the usual cadence's wait has already passed (`overdue`), else the feed
+    ///   when it may be asked (free while nothing changed, the query following only when it did), else nothing.
     /// gh missing or signed out is not decided here: opening the panel retries that at once, as it costs nothing on
     /// the network.
     /// - Parameters:
@@ -164,11 +164,7 @@ extension PullRequestSchedule {
         if let sinceOpenCheck, sinceOpenCheck <= freshOnOpen { return nil }
         if failures > 0 { return nil }
         if let rateLimit, rateLimit.remaining < lowBudget, let reset = rateLimit.resetAt, reset > now { return nil }
-        if sinceAnswer == nil || overdue { return .full }
-        switch feed {
-        case .ready: return .feed
-        case .recentlyAsked: return nil
-        case .unavailable: return lowPower ? nil : .full
-        }
+        if sinceAnswer == nil || overdue || !lowPower { return .full }
+        return feed == .ready ? .feed : nil
     }
 }

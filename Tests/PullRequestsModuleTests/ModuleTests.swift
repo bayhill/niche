@@ -363,15 +363,15 @@ final class Harness {
         #expect(h.gh.listCalls.count == 4, "backing off: nothing")
     }
 
-    /// With the feed to ask, opening the panel asks it, and the query only when it changed; never sooner than the
-    /// feed's interval.
-    @Test func openingThePanelAsksTheFeedFirst() async throws {
+    /// Opening the panel runs the query, even with the feed unchanged, since GitHub's feed never shows your own pull
+    /// requests: one you just opened would be missing. Never again within 30 seconds.
+    @Test func openingThePanelRunsTheQueryEvenWhenTheFeedIsUnchanged() async throws {
         let h = try Harness(); defer { h.cleanUp() }
         h.gh.feed(etag: #"W/"one""#)
         h.gh.list(authored: [PRJSON(number: 1)])
         await h.start()
         await h.waitForSleep()
-        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (1, 1))
+        #expect(h.gh.listCalls.count == 1)
         func open(after seconds: TimeInterval) async {
             h.clock.advance(seconds)
             h.module.pageAppeared()
@@ -380,13 +380,14 @@ final class Harness {
             h.module.pageDisappeared()
         }
         h.gh.feedUnchanged()
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
         await open(after: 70)
-        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (2, 1), "unchanged: the feed alone")
+        #expect(h.gh.listCalls.count == 2, "the feed is unchanged, and the query runs anyway")
+        #expect(h.module.sections.flatMap(\.rows).count == 2, "the pull request you opened shows")
+        await open(after: 10)
+        #expect(h.gh.listCalls.count == 2, "opened again within 30 s: nothing")
         await open(after: 40)
-        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (2, 1), "the feed was asked 40 s ago: nothing")
-        h.gh.feed(etag: #"W/"two""#)
-        await open(after: 30)
-        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (3, 2), "changed: the query")
+        #expect(h.gh.listCalls.count == 3)
         #expect(h.module.nextAttempt == h.clock.now.addingTimeInterval(300))
     }
 
