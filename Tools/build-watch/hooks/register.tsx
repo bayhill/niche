@@ -1103,7 +1103,7 @@ export type Pace = 'off' | 'fast' | 'idle'
 
 /**
  * How often to read the phones and app servers. Never while Niche is up: it reads them itself, and shows them in
- * place of the band. Every second while something is under way (a build, the minute after one, a Connect, a Start
+ * place of the band. Every second while something is under way (a build, the 45 s after one, a Connect, a Start
  * it); every few seconds while idle in an app's folder, or while a finished build's or Start it's row still shows;
  * else not at all.
  */

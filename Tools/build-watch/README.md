@@ -26,7 +26,7 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - **Watches the phones and dev servers**, only while Niche isn't running: the dev servers on ports 8081–8099
   (`lsof`), which window's folder and branch each serves (`ps`, `git`), and the iPhones, iPads and Android devices
   (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on. Every second while something is
-  under way (a build, the minute after it, a Connect, a Start it); every five seconds while idle in a folder that
+  under way (a build, the 45 seconds after it, a Connect, a Start it); every five seconds while idle in a folder that
   holds a React Native app, or while a finished build's row still shows; elsewhere not at all. `devicectl` and the
   branches are read at most every ten seconds. Niche counts as running while its heartbeat, `niche.json`, is under
   15 seconds old and its process is alive (checked every two seconds); when it quits, the plugin takes over again.
