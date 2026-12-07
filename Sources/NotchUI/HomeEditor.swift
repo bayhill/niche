@@ -295,17 +295,22 @@ enum ButtonRelease {
     static let interval: Duration = .milliseconds(30)
 
     /// `true` once `isDown` has said no for `grace`; `false` when cancelled first, as when the gesture ends.
-    @MainActor static func wait(isDown: () -> Bool, clock: ContinuousClock = ContinuousClock()) async -> Bool {
-        var upSince: ContinuousClock.Instant?
+    @MainActor static func wait(isDown: () -> Bool) async -> Bool {
+        await wait(isDown: isDown, clock: ContinuousClock())
+    }
+
+    /// `wait(isDown:)` timed by `clock`, which tests step by hand.
+    @MainActor static func wait<C: Clock<Duration>>(isDown: () -> Bool, clock: C) async -> Bool {
+        var upSince: C.Instant?
         while !Task.isCancelled {
             if isDown() {
                 upSince = nil
             } else if let upSince {
-                if clock.now - upSince >= grace { return true }
+                if upSince.duration(to: clock.now) >= grace { return true }
             } else {
                 upSince = clock.now
             }
-            do { try await Task.sleep(for: interval) } catch { return false }
+            do { try await clock.sleep(for: interval) } catch { return false }
         }
         return false
     }
