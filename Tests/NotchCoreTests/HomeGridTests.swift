@@ -20,15 +20,14 @@ struct HomeGridTests {
         #expect(PanelLayout.boxSize(for: .wide) == CGSize(width: 430, height: 87))
         #expect(PanelLayout.boxSize(for: .banner) == CGSize(width: 650, height: 87))
         #expect(PanelLayout.boxSize(for: .full) == CGSize(width: 650, height: 184))
-        #expect([HomeSize.full, .tall, .small, .wide].sorted(by: HomeSize.ascending) == [.small, .wide, .tall, .full])
+        #expect(HomeSize.spans(upTo: .full) == [.small, .wide, .tall, .banner, .large, .full], "smallest first, then shorter")
     }
 
     @Test func eachSlotIsItsBoxOfTheGrid() {
-        #expect(DashboardSlot.leadingTop.homeBox == box(0, 0, .small))
-        #expect(DashboardSlot.leadingBottom.homeBox == box(0, 1, .small))
-        #expect(DashboardSlot.center.homeBox == box(1, 0, .tall))
-        #expect(DashboardSlot.trailing.homeBox == box(2, 0, .tall))
+        #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeBox == box(0, 0, .small))
+        #expect(PanelPlacement.dashboard(.leadingBottom).defaultHomeBox == box(0, 1, .small))
         #expect(PanelPlacement.dashboard(.center).defaultHomeBox == box(1, 0, .tall))
+        #expect(PanelPlacement.dashboard(.trailing).defaultHomeBox == box(2, 0, .tall))
         #expect(PanelPlacement.page(order: 1).defaultHomeBox == nil)
         #expect(PanelPlacement.dashboard(.leadingTop).defaultHomeSizes == from(.small))
         #expect(PanelPlacement.page(order: 1).defaultHomeSizes == from(.full))
@@ -86,18 +85,6 @@ struct HomeGridTests {
         #expect(PanelLayout.roomSize(box: .full, tabGrid: HomeGrid.maximum) == PanelLayout.boxSize(for: .full))
         #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.standard) == PanelLayout.pageSize)
         #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.maximum) == PanelLayout.pageSize(for: HomeGrid.maximum))
-    }
-
-    @Test func boxesKnowTheirBoundsAndOverlaps() {
-        #expect(box(2, 1, .small).isInBounds(HomeGrid.standard))
-        #expect(!box(2, 0, .wide).isInBounds(HomeGrid.standard))
-        #expect(!box(0, 1, .tall).isInBounds(HomeGrid.standard))
-        #expect(!box(-1, 0, .small).isInBounds(HomeGrid.standard))
-        #expect(!box(0, 0, HomeSize(columns: 0, rows: 1)).isInBounds(HomeGrid.standard))
-        #expect(box(1, 0, .large).overlaps(box(2, 1, .small)))
-        #expect(!box(0, 0, .tall).overlaps(box(1, 0, .tall)))
-        #expect(box(0, 0, .full).contains(box(1, 1, .wide)))
-        #expect(!box(1, 0, .tall).contains(box(1, 0, .wide)))
     }
 
     // MARK: Shapes

@@ -364,7 +364,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             let (ta, tb) = (cells(a, clamped), cells(b, clamped))
             if ta != tb { return ta < tb }
             let (oa, ob) = (cells(a, from.size), cells(b, from.size))
-            return oa != ob ? oa < ob : HomeSize.ascending(a, b)
+            return oa != ob ? oa < ob : HomeSize.smallerFirst(a, b)
         }) else { return nil }
         return HomeBox(column: from.column, row: from.row, size: size)
     }
@@ -448,7 +448,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         let candidates = boxes.compactMap { item -> (id: ModuleID, box: HomeBox)? in
             let smaller = (sizes[item.id] ?? .none).spans(upTo: item.box.size)
                 .filter { $0 != item.box.size }
-                .max(by: HomeSize.ascending)
+                .max(by: HomeSize.smallerFirst)
             return smaller.map { (item.id, HomeBox(column: item.box.column, row: item.box.row, size: $0)) }
         }
         guard let pick = candidates.max(by: { a, b in
