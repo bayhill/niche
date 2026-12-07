@@ -41,4 +41,14 @@ struct OpenMenusTests {
         let next = menus.began(other, fromPanel: true)
         #expect(next && menus.any)
     }
+
+    /// A begin whose end never comes is forgotten when the panel collapses, so the next menu counts again.
+    @Test func resetForgetsAMenuWhoseEndNeverCame() {
+        var menus = OpenMenus()
+        _ = menus.began(menu, fromPanel: true)
+        menus.reset()
+        #expect(!menus.any)
+        let next = menus.began(popover, fromPanel: true)
+        #expect(next && menus.any)
+    }
 }

@@ -55,6 +55,11 @@ const RECONNECT_GRACE_MS = 15_000
 const CONNECT_WAIT_MS = 30_000
 // After Ask Claude to start it, how long the row says it asked, with no button, unless a server shows first.
 const ASKED_START_MS = 60_000
+// A build said to be running that has printed nothing for this long (or nothing since it started) no longer keeps
+// the rounds at every second: it may have been killed, or lost in a reload, and never print its exit line. A
+// healthy build can be quiet for minutes (the React Native CLI prints little while Xcode compiles), so it drops to
+// the idle pace, not off, and the rounds go fast again once it ends.
+const QUIET_BUILD_MS = 5 * 60_000
 const DEFAULT_ESTIMATE_MS = { iOS: 4 * 60_000, Android: 3 * 60_000 }
 const TAIL_BYTES = 256 * 1024
 const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform-tools/adb']
@@ -342,6 +347,15 @@ export function androidDevices(list: string): Array<{ serial: string; model: str
 }
 
 /**
+ * Whether adb reaches a device over Wi‑Fi, by its serial (Niche's `isWiFiSerial`): an address and port (`adb
+ * connect`), or the mDNS name adb gives a phone paired by Wireless debugging (`adb-<id>._adb-tls-connect._tcp`, or
+ * `._adb._tcp` for one found the older way). Any other serial is a cable's.
+ */
+export function isWifiSerial(serial: string): boolean {
+  return serial.includes(':') || /\._adb(-tls-connect)?\._tcp\.?$/.test(serial)
+}
+
+/**
  * `lsof -nP -iTCP -sTCP:LISTEN`: the ports an app server (Metro) may be on. Each branch's
  * session can run its own, on 8081 and up, so every node server from 8081 to 8099 counts.
  */
@@ -587,15 +601,59 @@ async function refreshSlow($: EngineInterface): Promise<void> {
   }
 }
 
+/** The most of `/json/list` read: a few kilobytes per app, so far more than any real list (Swift's `maxBody`). */
+export const METRO_MAX_BODY = 512 * 1024
+
+/**
+ * A body read piece by piece, or null as soon as it runs past `limit` bytes: the loop is left there, which cancels
+ * the request, so the rest is never read.
+ */
+export async function readCapped(pieces: AsyncIterable<{ text?: string }>, limit: number): Promise<string | null> {
+  let text = ''
+  let bytes = 0
+  for await (const piece of pieces) {
+    const t = piece.text ?? ''
+    bytes += utf8Length(t)
+    if (bytes > limit) return null
+    text += t
+  }
+  return text
+}
+
+/** How many bytes a string takes in UTF-8. */
+function utf8Length(text: string): number {
+  let n = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    // A surrogate pair is one character of four bytes: two here, two for its other half.
+    else if (c >= 0xd800 && c <= 0xdfff) n += 2
+    else n += 3
+  }
+  return n
+}
+
 async function metroTargets($: EngineInterface, port: number): Promise<Target[] | null> {
+  const url = `http://localhost:${port}/json/list`
   try {
-    // A server that hangs must not hold the round up: past 1.5 s it counts as not answering.
-    const res = await Promise.race([
-      $.http.fetch(`http://localhost:${port}/json/list`),
-      $.clock.sleep(1500).then(() => null),
-    ])
-    // A list past half a megabyte is no app server's: a few kilobytes per app.
-    return res !== null && res.ok && res.text.length <= 512 * 1024 ? liveTargets(res.text) : null
+    let feed: ReturnType<EngineInterface['http']['stream']>
+    try {
+      // A server that hangs must not hold the round up: past 1.5 s it counts as not answering, and the request ends.
+      feed = $.http.stream(url, { timeoutMs: 1500 })
+    } catch {
+      // A Claude Code with no `$.http.stream` (2.1.331 has none): the whole body, then the same cap on what it read.
+      const res = await Promise.race([$.http.fetch(url, { timeoutMs: 1500 }), $.clock.sleep(1500).then(() => null)])
+      return res !== null && res.ok && utf8Length(res.text) <= METRO_MAX_BODY ? liveTargets(res.text) : null
+    }
+    // Rejects when the loop is left early: that is the cap at work, not an error.
+    feed.result.catch(() => undefined)
+    const read = async () => {
+      const text = await readCapped(feed, METRO_MAX_BODY)
+      if (text === null) return null
+      return (await feed.result).ok ? liveTargets(text) : null
+    }
+    return await Promise.race([read().catch(() => null), $.clock.sleep(1500).then(() => null)])
   } catch {
     return null
   }
@@ -650,25 +708,48 @@ async function readIdentity($: EngineInterface): Promise<void> {
   }
 }
 
+/**
+ * The node servers listening on 8081–8099, each one's folder, branch and Claude process read into `serverInfo` the
+ * first time it is seen.
+ */
+async function readListeners($: EngineInterface): Promise<Array<{ port: number; pid: number }>> {
+  const listeners = serverPorts((await run($, ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])) ?? '')
+  const unknown = listeners.some(l => !serverInfo.has(l.pid))
+  const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
+  for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
+  for (const { pid } of listeners) {
+    if (serverInfo.has(pid)) continue
+    const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
+    const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null
+    const branch = cwd === null ? null : ((await run($, ['git', '-C', cwd, 'branch', '--show-current']))?.trim() || null)
+    const owner = table === null ? null : claudeAncestor(pid, table)
+    serverInfo.set(pid, { cwd, branch, owner })
+  }
+  return listeners
+}
+
+/**
+ * Whether an app server serves this window now, read afresh: the device rounds are off while Niche is up, so what
+ * they stored last may be old.
+ */
+async function isServedNow($: EngineInterface): Promise<boolean> {
+  await readIdentity($)
+  for (const l of await readListeners($)) {
+    const info = serverInfo.get(l.pid)
+    if (!isMineServer(info?.owner ?? null, myClaude, info?.cwd ?? null, sessionCwd)) continue
+    if ((await metroTargets($, l.port)) !== null) return true
+  }
+  return false
+}
+
 /** One device round: about 80 ms of work. */
 async function checkDevices($: EngineInterface): Promise<void> {
   if (isChecking) return
   isChecking = true
   try {
     await readIdentity($)
-    const listeners = serverPorts((await run($, ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])) ?? '')
+    const listeners = await readListeners($)
     const ports = listeners.map(l => l.port)
-    const unknown = listeners.some(l => !serverInfo.has(l.pid))
-    const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
-    for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
-    for (const { pid } of listeners) {
-      if (serverInfo.has(pid)) continue
-      const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
-      const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null
-      const branch = cwd === null ? null : ((await run($, ['git', '-C', cwd, 'branch', '--show-current']))?.trim() || null)
-      const owner = table === null ? null : claudeAncestor(pid, table)
-      serverInfo.set(pid, { cwd, branch, owner })
-    }
     if (macName === null) {
       const local = (await run($, ['/usr/sbin/scutil', '--get', 'LocalHostName']))?.trim()
       if (local) macName = `${local.toLowerCase()}.local`
@@ -750,7 +831,7 @@ async function checkDevices($: EngineInterface): Promise<void> {
     for (const a of androidDevices(adb ?? '')) {
       const d = { name: a.model, kind: 'Android' as const, udid: a.serial }
       const port = livePort(d)
-      list.push({ ...d, link: a.serial.includes(':') ? 'wifi' : 'cable', isLive: port !== null, port })
+      list.push({ ...d, link: isWifiSerial(a.serial) ? 'wifi' : 'cable', isLive: port !== null, port })
     }
 
     // A Connect that reached its server is over: forget it, so a later drop reads as one.
@@ -955,8 +1036,22 @@ export const WRITE_SHIM =
   'umask 077; mkdir -p "$1" && tmp=$(/usr/bin/mktemp "$1/.ipconfig.XXXXXX") || exit 1; ' +
   'if /bin/cat > "$tmp" && /bin/chmod 700 "$tmp" && /bin/mv -f "$tmp" "$1/ipconfig"; then exit 0; fi; /bin/rm -f "$tmp"; exit 1'
 
-/** Whether the person turned the stand-in on (`ipconfigStandIn` in the plugin's options); off by default. */
-let standInOn = false
+/** Whether the stand-in was on when the plugin registered (`ipconfigStandIn` in its options); off by default. */
+let standInAtStart = false
+
+/**
+ * Whether the person has the stand-in on now: its `/config` row, read at each iOS build, so turning it off takes
+ * effect at the next build, not at the next start. The value it registered with only when the row can't be read.
+ */
+async function isStandInOn($: EngineInterface): Promise<boolean> {
+  try {
+    const row = (await $.config.list()).find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))
+    if (row !== undefined) return row.value === true
+  } catch {
+    // Read as it registered, below.
+  }
+  return standInAtStart
+}
 
 /** The folder the stand-in lives in, written once per session; null when it can't be. */
 let shimDir: string | null | undefined
@@ -1003,24 +1098,35 @@ export function connectState(
 export type Pace = 'off' | 'fast' | 'idle'
 
 /**
+ * Whether a build said to be running has gone quiet: its output has not grown for QUIET_BUILD_MS, or it has printed
+ * nothing in that long since it started. A build in the foreground, or one a reload lost, has no output read, so it
+ * counts from its start: one whose tool call never comes back must not keep the rounds fast either.
+ */
+export function isQuietBuild(b: Pick<Build, 'status' | 'startedAt' | 'outputAt'>, now: number): boolean {
+  return b.status === 'running' && now - (b.outputAt ?? b.startedAt) >= QUIET_BUILD_MS
+}
+
+/**
  * How often to read the phones and app servers. Never while Niche is up: it reads them itself, and shows them in
- * place of the band. Every second while something is under way (a build, the 45 s after one, a Connect);
- * every few seconds while idle in an app's folder, or while a finished build's row still shows; else not at all.
+ * place of the band. Every second while something is under way (a build that still prints, the 45 s after one, a
+ * Connect); every few seconds while idle in an app's folder, or while a finished build's row still shows, or a
+ * running build has gone quiet (isQuietBuild); else not at all.
  */
 export function pollPace(x: {
   isNicheUp: boolean
   isAppFolder: boolean
   now: number
-  builds: Array<Pick<Build, 'status' | 'endedAt'>>
+  builds: Array<Pick<Build, 'status' | 'endedAt' | 'startedAt' | 'outputAt'>>
   connects: Array<Pick<Connect, 'status' | 'at'>>
 }): Pace {
   if (x.isNicheUp) return 'off'
   const since = (at: number | null) => (at === null ? Infinity : x.now - at)
+  const isQuiet = (b: (typeof x.builds)[number]) => isQuietBuild(b, x.now)
   const isBusy =
-    x.builds.some(b => b.status === 'running' || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
+    x.builds.some(b => (b.status === 'running' && !isQuiet(b)) || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
     x.connects.some(c => c.status === 'connecting' && since(c.at) < CONNECT_WAIT_MS)
   if (isBusy) return 'fast'
-  const isShown = x.builds.some(b => since(b.endedAt) < DONE_SHOWN_MS)
+  const isShown = x.builds.some(b => isQuiet(b) || since(b.endedAt) < DONE_SHOWN_MS)
   if (x.isAppFolder || isShown) return 'idle'
   return 'off'
 }
@@ -1099,11 +1205,12 @@ function stopWatching(platform: Platform): void {
   buildPolls.delete(platform)
 }
 
-async function readTail($: EngineInterface, path: string): Promise<string | null> {
+/** The end of a build's output, and the whole output's length in bytes. */
+async function readTail($: EngineInterface, path: string): Promise<{ text: string; size: number } | null> {
   try {
     const { size } = await $.fs.stat(path)
     const offset = Math.max(0, size - TAIL_BYTES)
-    return size === 0 ? '' : String(await $.fs.read(path, { offset, length: size - offset }))
+    return { text: size === 0 ? '' : String(await $.fs.read(path, { offset, length: size - offset })), size }
   } catch {
     return null
   }
@@ -1116,12 +1223,19 @@ function watchBuild($: EngineInterface, platform: Platform, outputPath: string):
     platform,
     $.clock.every(1000, async () => {
       const now = await $.clock.now()
-      const reading = readOutput((await readTail($, outputPath)) ?? '')
+      const tail = await readTail($, outputPath)
+      const reading = readOutput(tail?.text ?? '')
       if (reading.exitCode !== null) {
         await finishBuild($, platform, reading)
         return
       }
-      await setBuild($, platform, b => (b === null ? b : { ...b, now, phase: reading.phase ?? b.phase }))
+      await setBuild($, platform, b => {
+        if (b === null) return b
+        // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
+        const size = tail?.size ?? b.outputBytes ?? 0
+        const grew = size !== (b.outputBytes ?? 0)
+        return { ...b, now, phase: reading.phase ?? b.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
+      })
     }),
   )
 }
@@ -1134,7 +1248,7 @@ async function findBuildLog($: EngineInterface, platform: Build['platform']): Pr
   const id = await $.session.id()
   const listed = await run($, ['sh', '-c', 'ls -t /private/tmp/claude-"$(id -u)"/*/"$1"/tasks/*.output 2>/dev/null | head -8', 'sh', id])
   for (const path of (listed ?? '').split('\n').filter(Boolean)) {
-    const text = await readTail($, path)
+    const text = (await readTail($, path))?.text ?? null
     if (text === null) continue
     // Lines a build prints at their start: an agent's transcript in the same folder only quotes them.
     const looksLike = platform === 'iOS' ? /^(info Building|- Building the app|info Found Xcode)/m : /^> Task :/m
@@ -1442,6 +1556,14 @@ async function answerRequest($: EngineInterface, r: NicheRequest): Promise<void>
     return
   }
   if (r.kind === 'ask-start') {
+    // The limits the band's button keeps, kept here too: a request file is anything's to write, and this one has
+    // Claude run commands. Once a minute at most, the band's presses and Niche's alike, and never while a server
+    // already serves this window.
+    const now = await $.clock.now()
+    const asked = await read($, askedStart)
+    if (asked !== null && now - asked < ASKED_START_MS) return
+    if (await isServedNow($)) return
+    await update($, askedStart, () => now)
     await $.prompt.submit({ text: askStartText() })
     return
   }
@@ -1457,7 +1579,7 @@ function startNiche($: EngineInterface): void {
 }
 
 export const register: Register = (on, options) => {
-  standInOn = options.ipconfigStandIn === true
+  standInAtStart = options.ipconfigStandIn === true
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     isPolling = false
@@ -1533,7 +1655,7 @@ export const register: Register = (on, options) => {
 
     // Only when the person turned it on: an iOS build writes the Mac's .local name into the app, not an address the
     // network may block. The rewrite happens before Claude Code's permission check, which sees the rewritten command.
-    const shim = found.platform === 'iOS' && standInOn ? await ensureShim($) : null
+    const shim = found.platform === 'iOS' && (await isStandInOn($)) ? await ensureShim($) : null
     const ran = await next(shim === null ? e : { ...e, command: withShim(e.command, shim) })
     if (ran.deny !== undefined) {
       await setBuild($, found.platform, () => null)
@@ -1571,8 +1693,9 @@ export const register: Register = (on, options) => {
     const cs = await read($, connects)
     const now = await $.clock.now()
 
-    // Key 1 presses the first button drawn, the one that fixes the most; the rest are clicked. A bare
-    // digit in an empty prompt presses a band's button, so no second one waits on 2.
+    // Key 1 presses the first button drawn that takes it, the one that fixes the most; the rest are clicked. A bare
+    // digit in an empty prompt presses a band's button, so no second one waits on 2. Ask Claude to start it never
+    // takes it: it has Claude run commands, so it takes a real click, not a prompt that happens to start with 1.
     let hotkeyUsed = false
     const hotkey = () => {
       if (hotkeyUsed) return undefined
@@ -1639,7 +1762,6 @@ export const register: Register = (on, options) => {
           <Button
             key="ask-start"
             label="Ask Claude to start it"
-            hotkey={hotkey()}
             onPress={async () => {
               await update($, askedStart, () => now)
               await $.prompt.submit({ text: askStartText() })

@@ -78,7 +78,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// bounds, of a size the module does not allow, or overlapping one kept for a module earlier in module order is
     /// dropped. A module the arrangement does not name, or whose box was dropped, gets its default box if those cells
     /// are free, else none.
-    public func resolved(for modules: [Module]) -> HomeArrangement {
+    func resolved(for modules: [Module]) -> HomeArrangement {
         var kept: [ModuleID: HomeBox] = [:]
         func fits(_ box: HomeBox, _ module: Module) -> Bool {
             box.isInBounds(grid) && module.sizes.allows(box.size) && !kept.values.contains { $0.overlaps(box) }
@@ -100,7 +100,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// Whether every box is in bounds, of a size its module allows, and clear of every other box.
-    public func isValid(sizes: [ModuleID: HomeSizes]) -> Bool {
+    func isValid(sizes: [ModuleID: HomeSizes]) -> Bool {
         let placed = boxes
         for (index, item) in placed.enumerated() {
             guard item.box.isInBounds(grid), sizes[item.id]?.allows(item.box.size) == true else { return false }
@@ -110,14 +110,14 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// Where each box sits in its page.
-    public func frames() -> [ModuleID: CGRect] {
+    func frames() -> [ModuleID: CGRect] {
         Dictionary(boxes.map { ($0.id, HomeGrid.frame(for: $0.box)) }, uniquingKeysWith: { first, _ in first })
     }
 
     /// For saving an edit of `self` (explicit for the modules that are on): the entries of modules that are not part
     /// of it are carried over from `stored`, moved `columns` to the right first when the edit added that many columns
     /// at the left, and off Home when their box would now overlap one or lie outside the grid.
-    public func keeping(othersFrom stored: HomeArrangement?, movedBy columns: Int = 0) -> HomeArrangement {
+    func keeping(othersFrom stored: HomeArrangement?, movedBy columns: Int = 0) -> HomeArrangement {
         guard let stored else { return self }
         let mine = Set(entries.map(\.id))
         var result = self
@@ -141,7 +141,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     ///
     /// When they cannot, and the box landed on exactly one other, the two swap (`swapping`), so a small box dropped on
     /// a large one does what the large one dropped on the small one does.
-    public func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
+    func moving(_ id: ModuleID, toColumn column: Int, row: Int) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let to = HomeBox(column: column, row: row, size: from.size)
         guard to.isInBounds(grid) else { return nil }
@@ -159,7 +159,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// The arrangement a box dragged `translation` points from its place makes if let go now: moved to the nearest
     /// cell that keeps it in the grid (`HomeGrid.snappedCell`) by `moving(_:toColumn:row:)`. What is shown while
     /// dragging and what a drop does are this one answer.
-    public func moving(_ id: ModuleID, draggedBy translation: CGSize) -> HomeArrangement? {
+    func moving(_ id: ModuleID, draggedBy translation: CGSize) -> HomeArrangement? {
         guard let from = box(id) else { return nil }
         let origin = HomeGrid.frame(for: from).origin
         let cell = HomeGrid.snappedCell(
@@ -222,7 +222,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// With an empty column added at the right; `nil` at `HomeGrid.maximum`'s columns.
-    public func addingColumn() -> HomeArrangement? {
+    func addingColumn() -> HomeArrangement? {
         guard grid.columns < HomeGrid.maximum.columns else { return nil }
         var result = self
         result.grid.columns += 1
@@ -232,7 +232,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// With an empty column added at the left, every box moved one column right; `nil` at `HomeGrid.maximum`'s
     /// columns. An edit holds only the modules that are on: saving it moves the boxes kept for modules that are off
     /// too (`keeping(othersFrom:movedBy:)`), so they keep their places beside the others.
-    public func addingColumnAtLeft() -> HomeArrangement? {
+    func addingColumnAtLeft() -> HomeArrangement? {
         guard var result = addingColumn() else { return nil }
         for index in result.entries.indices where result.entries[index].box != nil {
             result.entries[index].box?.column += 1
@@ -241,7 +241,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// With an empty row added at the bottom; `nil` at `HomeGrid.maximum`'s rows.
-    public func addingRow() -> HomeArrangement? {
+    func addingRow() -> HomeArrangement? {
         guard grid.rows < HomeGrid.maximum.rows else { return nil }
         var result = self
         result.grid.rows += 1
@@ -294,7 +294,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// Resizes a box from its top-left cell toward `target`: clamped to the grid, then to the allowed size nearest
     /// to it (fewest cells away, then nearest the box's own size, then the smaller). Refused when that size would
     /// overlap another box.
-    public func resizing(_ id: ModuleID, toward target: HomeSize, supported: HomeSizes) -> HomeArrangement? {
+    func resizing(_ id: ModuleID, toward target: HomeSize, supported: HomeSizes) -> HomeArrangement? {
         guard let from = box(id), let to = snappedResize(from, toward: target, supported: supported) else { return nil }
         if to == from { return self }
         if collides(id, to) { return nil }
@@ -346,7 +346,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// The largest span a box can have from `box`'s top-left cell: to the grid's right and bottom edges.
-    public func room(_ box: HomeBox) -> HomeSize {
+    func room(_ box: HomeBox) -> HomeSize {
         HomeSize(columns: grid.columns - box.column, rows: grid.rows - box.row)
     }
 
@@ -364,7 +364,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             let (ta, tb) = (cells(a, clamped), cells(b, clamped))
             if ta != tb { return ta < tb }
             let (oa, ob) = (cells(a, from.size), cells(b, from.size))
-            return oa != ob ? oa < ob : HomeSize.ascending(a, b)
+            return oa != ob ? oa < ob : HomeSize.smallerFirst(a, b)
         }) else { return nil }
         return HomeBox(column: from.column, row: from.row, size: size)
     }
@@ -374,7 +374,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// Takes a box off Home; the module keeps the tab it always has.
-    public func removing(_ id: ModuleID) -> HomeArrangement {
+    func removing(_ id: ModuleID) -> HomeArrangement {
         var result = self
         if let index = result.entries.firstIndex(where: { $0.id == id }) {
             result.entries[index].box = nil
@@ -386,7 +386,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     /// Puts a module on Home at the smallest size it allows that fits, in the first free spot (row by row, from the
     /// top left). `nil` when it fits nowhere, or is already on Home.
-    public func adding(_ id: ModuleID, sizes: HomeSizes) -> HomeArrangement? {
+    func adding(_ id: ModuleID, sizes: HomeSizes) -> HomeArrangement? {
         guard box(id) == nil, let spot = firstFreeSpot(for: sizes) else { return nil }
         var result = self
         if let index = result.entries.firstIndex(where: { $0.id == id }) {
@@ -402,7 +402,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// a row added at the bottom; failing that, with the other boxes shrunk toward the smallest sizes they allow
     /// (`others`), the largest first, and moved as little as they can be to clear a spot. `nil` only when even
     /// that leaves no room, or the module is already on Home.
-    public func adding(_ id: ModuleID, sizes: HomeSizes, makingRoomWith others: [ModuleID: HomeSizes]) -> HomeArrangement? {
+    func adding(_ id: ModuleID, sizes: HomeSizes, makingRoomWith others: [ModuleID: HomeSizes]) -> HomeArrangement? {
         guard box(id) == nil, !sizes.isEmpty else { return nil }
         var grown = self
         while true {
@@ -448,7 +448,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         let candidates = boxes.compactMap { item -> (id: ModuleID, box: HomeBox)? in
             let smaller = (sizes[item.id] ?? .none).spans(upTo: item.box.size)
                 .filter { $0 != item.box.size }
-                .max(by: HomeSize.ascending)
+                .max(by: HomeSize.smallerFirst)
             return smaller.map { (item.id, HomeBox(column: item.box.column, row: item.box.row, size: $0)) }
         }
         guard let pick = candidates.max(by: { a, b in
@@ -460,7 +460,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     /// Where `adding` would put a module allowing `sizes`, if anywhere: at one of its smallest sizes, since any larger
     /// one that fits somewhere has a smallest one inside it.
-    public func firstFreeSpot(for sizes: HomeSizes) -> HomeBox? {
+    func firstFreeSpot(for sizes: HomeSizes) -> HomeBox? {
         let taken = boxes.map(\.box)
         for size in sizes.minimums {
             for row in 0..<grid.rows {
@@ -479,7 +479,7 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     ///
     /// - Parameter counted: the modules whose boxes keep a column or row (the ones that are on); `nil`, every one. The
     ///   others' boxes move with the rest, and go off Home where a column or row they cover is removed.
-    public func trimmed(counting counted: Set<ModuleID>? = nil) -> HomeArrangement {
+    func trimmed(counting counted: Set<ModuleID>? = nil) -> HomeArrangement {
         var result = self
         func counts(_ id: ModuleID) -> Bool { counted?.contains(id) ?? true }
         // An empty column at either edge goes first, the right before the left, so a column added at the left and left
