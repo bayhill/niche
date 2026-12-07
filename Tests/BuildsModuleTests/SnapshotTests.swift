@@ -7,7 +7,9 @@ import Testing
 /// Writes the page in each state to $TMPDIR/niche-snapshots for visual review.
 @MainActor
 @Suite struct SnapshotTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    /// $TMPDIR as set, which Foundation's `temporaryDirectory` no longer follows on macOS 26.
+    static let dir = URL(fileURLWithPath: ProcessInfo.processInfo.environment["TMPDIR"] ?? NSTemporaryDirectory(), isDirectory: true)
+        .appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
     private func write(_ module: BuildsModule, _ name: String) throws {
         let url = try ViewSnapshot.write(
@@ -25,7 +27,7 @@ import Testing
         let sleeper = ManualSleeper()
         let module = BuildsModule(
             runner: gh.runner, isExecutable: { _ in installed }, environment: [:],
-            sleep: { try await sleeper.sleep($0) }, openURL: { _ in }, chooseFolder: { nil }
+            sleep: { try await sleeper.sleep($0) }, openURL: { _ in }, copy: { _ in }, chooseFolder: { nil }
         )
         await module.start(env.context(for: .builds))
         for name in repositories {

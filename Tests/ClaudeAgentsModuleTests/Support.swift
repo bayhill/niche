@@ -5,8 +5,10 @@ import Foundation
 struct FakeInspector: ProcessInspecting {
     var starts: [Int32: Date] = [:]
     var parents: [Int32: Int32] = [:]
+    var ttys: [Int32: String] = [:]
     func startTime(of pid: Int32) -> Date? { starts[pid] }
     func parent(of pid: Int32) -> Int32? { parents[pid] }
+    func tty(of pid: Int32) -> String? { ttys[pid] }
 }
 
 /// Records every command and plays the part of the `claude` CLI against a fixture settings.json.

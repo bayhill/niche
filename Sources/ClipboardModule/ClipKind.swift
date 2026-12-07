@@ -13,6 +13,66 @@ public struct ClipColour: Sendable, Equatable {
     public var hex: String { String(format: "#%02X%02X%02X", red, green, blue) }
 }
 
+/// Which clips the page shows: every kind, or one. Kept in memory while Niche runs.
+public enum ClipFilter: CaseIterable, Sendable, Hashable {
+    case all, text, links, colours, images
+
+    /// The menu item.
+    public var title: String {
+        switch self {
+        case .all: "All Clips"
+        case .text: "Text"
+        case .links: "Links"
+        case .colours: "Colours"
+        case .images: "Images"
+        }
+    }
+
+    public func matches(_ kind: ClipKind) -> Bool {
+        switch (self, kind) {
+        case (.all, _), (.text, .text), (.links, .link), (.colours, .colour), (.images, .image): true
+        default: false
+        }
+    }
+
+    /// The clips of `entries` it shows, in their order.
+    func apply(_ entries: [ClipboardEntry]) -> [ClipboardEntry] {
+        self == .all ? entries : entries.filter { matches($0.kind) }
+    }
+
+    /// The prompt's title and message while the history holds none of this kind.
+    var emptyTitle: String {
+        switch self {
+        case .all: "Copy text or an image"
+        case .text: "No text"
+        case .links: "No links"
+        case .colours: "No colours"
+        case .images: "No images"
+        }
+    }
+
+    var emptyMessage: String {
+        switch self {
+        case .all: "What you copy appears here and stays in memory only."
+        case .text: "Text you copy appears here."
+        case .links: "Links you copy appear here."
+        case .colours: "Colour values you copy, such as #409EFF, appear here."
+        case .images: "Images you copy appear here."
+        }
+    }
+
+    /// The empty prompt's symbol: the feature's, or the kind's, as on its cards.
+    var symbol: String {
+        switch self {
+        case .all: "doc.on.clipboard"
+        case .text: "text.alignleft"
+        case .links: "link"
+        case .colours: "drop"
+        case .images: "photo"
+        }
+    }
+}
+
 /// What a clip is, for its card's label and preview.
 public enum ClipKind: Sendable, Equatable {
     case text

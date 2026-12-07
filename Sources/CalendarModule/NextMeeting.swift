@@ -19,11 +19,15 @@ public enum NextMeetingSelector {
     /// Timed, not cancelled, not declined, not over, starting within the horizon, in an included calendar;
     /// sorted by start (then joinable first, then shorter first, then title).
     public static func candidates(_ events: [CalendarEvent], now: Date, excludedCalendars: Set<String> = []) -> [CalendarEvent] {
+        ordered(events.filter {
+            !$0.isAllDay && !$0.isCancelled && !$0.isDeclined && !excludedCalendars.contains($0.calendarID)
+                && $0.end > now && $0.start < now.addingTimeInterval(horizon) && $0.end > $0.start
+        })
+    }
+
+    /// By start, then joinable first, then shorter first, then title.
+    public static func ordered(_ events: [CalendarEvent]) -> [CalendarEvent] {
         events
-            .filter {
-                !$0.isAllDay && !$0.isCancelled && !$0.isDeclined && !excludedCalendars.contains($0.calendarID)
-                    && $0.end > now && $0.start < now.addingTimeInterval(horizon) && $0.end > $0.start
-            }
             .map { ($0, $0.link != nil) }
             .sorted { a, b in
                 if a.0.start != b.0.start { return a.0.start < b.0.start }
@@ -80,7 +84,7 @@ public enum MeetingActivity {
     }
 }
 
-/// The nudge that makes the notch grow shortly before a meeting ("Hey buddy, time to head over"). Pure.
+/// The nudge that makes the notch grow shortly before a meeting ("Time to head over"). Pure.
 ///
 /// What is drawn is equal across refreshes within a phase (before the start, after the start). Only the accessibility
 /// label changes in between, with the minutes actually left, so it is right whenever VoiceOver reads it.
@@ -143,15 +147,15 @@ public enum MeetingNudge: Sendable {
             let minutes = max(1, Int((event.start.timeIntervalSince(now) / 60).rounded(.up)))
             let starts = "\(title) starts in \(minutes) minute\(minutes == 1 ? "" : "s")."
             if let current = running(before: event, among: candidates, now: now) {
-                message = "Hey buddy, time to wrap up"
+                message = "Time to wrap up"
                 label = "\(starts) Time to wrap up\(name(current).map { " \($0)" } ?? "")."
             } else {
                 let place = self.place(event.location, provider: link?.provider)
-                message = "Hey buddy, time to head " + (place.map { "to \($0)" } ?? "over")
+                message = "Time to head " + (place.map { "to \($0)" } ?? "over")
                 label = "\(starts) Time to head \(place.map { "to \($0)" } ?? "over")."
             }
         } else {
-            message = "Hey buddy, it has started"
+            message = "It has started"
             label = "\(title) has started."
         }
         return Nudge(

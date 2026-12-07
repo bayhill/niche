@@ -3,16 +3,32 @@ import NotchCore
 import Observation
 import os
 import SwiftUI
+import UniformTypeIdentifiers
 
-/// Recent screenshots, ready to drag out, convert or shelve.
+/// What copying a screenshot puts on the pasteboard: the file, so Finder pastes the file, and the picture itself,
+/// so Slack, Figma and the like paste the image.
+public struct ScreenshotClip: Sendable, Equatable {
+    public var fileURL: URL
+    /// The pasteboard type the picture's data goes under: the file's own image type ("public.png").
+    public var imageType: String
+
+    public init(_ shot: Screenshot) {
+        fileURL = shot.url
+        let type = UTType(filenameExtension: shot.url.pathExtension)
+        imageType = type.flatMap { $0.conforms(to: .image) ? $0.identifier : nil } ?? UTType.png.identifier
+    }
+}
+
+/// Recent screenshots, ready to drag out, copy, convert or shelve, or to copy the text in them.
 ///
-/// Dormant until the user asks for it (`enabledKey`): until then no folder and no file is touched. Once on, the
-/// folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file. Nothing is
-/// persisted, and no screenshot is ever moved, renamed, copied or deleted.
+/// Off until it is turned on in Settings, the one switch it has: until then it is not started, and no folder and no
+/// file is touched. Once started, the folder macOS saves screenshots in is watched; a thumbnail and the size in pixels read a file,
+/// and so does Copy Text, on the device and only when chosen. Nothing is persisted, and no screenshot is ever moved,
+/// renamed, copied or deleted.
 @MainActor
 @Observable
 public final class ScreenshotsModule: NotchModule {
-    /// The user's consent to look for screenshots. Off by default.
+    /// The switch the tab once had. Settings' own switch replaced it; `CoreSettings.migrateTabSwitch` reads it once.
     public static let enabledKey = SettingsKey<Bool>("screenshots.enabled", default: false)
     /// Show a new screenshot beside the notch for a few seconds.
     public static let showBesideNotchKey = SettingsKey<Bool>("screenshots.showBesideNotch", default: true)
@@ -24,9 +40,12 @@ public final class ScreenshotsModule: NotchModule {
     public let title = "Screenshots"
     public let symbol = "camera.viewfinder"
     public let placement: PanelPlacement = .page(order: 30)
+    /// Any span: the newest few screenshots as rows in a box one cell wide or high, as many as it holds; from 2×2 up
+    /// the page, with as many whole tiles across as the width holds (the strip scrolls sideways).
+    public let homeSizes = HomeSizes(minimum: .small)
 
     public enum Status: Sendable, Equatable {
-        /// Not asked for yet (or switched off): no folder and no file access. The page offers "Show screenshots".
+        /// Not started (switched off in Settings): no folder and no file access.
         case off
         /// The screenshot folder is being watched.
         case watching
@@ -37,13 +56,14 @@ public final class ScreenshotsModule: NotchModule {
     public var screenshots: [Screenshot] { list.items }
     /// The most screenshots listed.
     public var capacity: Int { list.capacity }
-    /// What touching the screenshot folder found on the last click this session; `nil` before one.
+    /// What touching the screenshot folder found as the switch was turned on, or as the panel last opened on an empty
+    /// page; `nil` before either.
     public private(set) var folderAccess: FolderAccess?
     /// True when a converter is available (the Convert module is enabled). Looked up at use time.
     public var canConvert: Bool { context?.services.converter != nil }
     /// True when the Shelf is available.
     public var canShelve: Bool { context?.services.shelf != nil }
-    /// A listed screenshot could not be read: the page explains how to allow access.
+    /// A listed screenshot could not be read: the page says how to allow access.
     public var needsAccess: Bool {
         list.items.contains { thumbnails[ThumbnailKey($0)] == .unreadable }
     }
@@ -67,12 +87,23 @@ public final class ScreenshotsModule: NotchModule {
     private var thumbnails: [ThumbnailKey: ThumbnailResult] = [:]
     private var announcement: Announcement?
     private var context: ModuleContext?
+    /// The screenshot just copied, which shows a tick for `copiedDuration`.
+    private var copied: String?
+    /// Copy Text on one screenshot: under way, then its outcome for `copiedDuration`.
+    private var textNote: (key: String, outcome: TextOutcome)?
 
     @ObservationIgnored let source: any ScreenshotSource
     @ObservationIgnored private let thumbnailer: any ScreenshotThumbnailing
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
     @ObservationIgnored private let openPrivacyPane: @MainActor () -> Void
+    @ObservationIgnored private let writeClip: @MainActor (ScreenshotClip) -> Void
+    @ObservationIgnored private let textRecognizer: any ScreenshotTextRecognizing
+    @ObservationIgnored private let writeString: @MainActor (String) -> Void
+    @ObservationIgnored private var textTask: Task<Void, Never>?
+    @ObservationIgnored private var rechecking = false
+    @ObservationIgnored private let copiedDuration: Duration
+    @ObservationIgnored private var copiedTask: Task<Void, Never>?
     @ObservationIgnored private let activityDuration: Duration
     @ObservationIgnored private let pruneInterval: Duration
     @ObservationIgnored private let newWindow: TimeInterval
@@ -96,6 +127,10 @@ public final class ScreenshotsModule: NotchModule {
     ///   - now: clock for the 24-hour window and the live activity.
     ///   - reveal: selects files in Finder.
     ///   - openPrivacySettings: opens System Settings › Privacy & Security › Files and Folders.
+    ///   - copy: puts a screenshot on the pasteboard (the general pasteboard in the app).
+    ///   - text: reads the text in a screenshot for Copy Text (Vision in the app).
+    ///   - copyString: puts that text on the pasteboard (the general pasteboard in the app).
+    ///   - copiedDuration: how long a copied screenshot's button shows a tick, and Copy Text its outcome.
     ///   - activityDuration: how long a new screenshot stays beside the notch.
     ///   - pruneInterval: how often screenshots that aged out of the window are dropped while running.
     ///   - newWindow: a file first reported later than this after it was taken (moved or copied in) is listed, not announced.
@@ -106,6 +141,10 @@ public final class ScreenshotsModule: NotchModule {
         now: @escaping @MainActor () -> Date = { Date() },
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
         openPrivacySettings: @escaping @MainActor () -> Void = ScreenshotsModule.openFilesAndFoldersSettings,
+        copy: @escaping @MainActor (ScreenshotClip) -> Void = ScreenshotsModule.writeToPasteboard,
+        text: any ScreenshotTextRecognizing = VisionTextRecognizer(),
+        copyString: @escaping @MainActor (String) -> Void = ScreenshotsModule.writeToPasteboard,
+        copiedDuration: Duration = .milliseconds(1500),
         activityDuration: Duration = .seconds(6),
         pruneInterval: Duration = .seconds(60),
         newWindow: TimeInterval = 120,
@@ -116,6 +155,10 @@ public final class ScreenshotsModule: NotchModule {
         self.now = now
         self.revealInFinder = reveal
         self.openPrivacyPane = openPrivacySettings
+        self.writeClip = copy
+        self.textRecognizer = text
+        self.writeString = copyString
+        self.copiedDuration = copiedDuration
         self.activityDuration = activityDuration
         self.pruneInterval = pruneInterval
         self.newWindow = newWindow
@@ -123,12 +166,17 @@ public final class ScreenshotsModule: NotchModule {
         self.isFixture = false
     }
 
-    private init(fixture screenshots: [Screenshot], thumbnails: [String: SendableImage], now: Date) {
+    /// Fixture mode: `screenshots` as given, already watching, with pictures keyed by path. Touches no files.
+    init(fixture screenshots: [Screenshot], thumbnails: [String: SendableImage], now: Date) {
         source = NoScreenshotSource()
         thumbnailer = PreparedThumbnails(images: thumbnails)
         self.now = { Date() }
         revealInFinder = { _ in }
         openPrivacyPane = {}
+        writeClip = { _ in }
+        textRecognizer = NoTextRecognizer()
+        writeString = { _ in }
+        copiedDuration = .milliseconds(1500)
         activityDuration = .seconds(6)
         pruneInterval = .seconds(3600)
         newWindow = 120
@@ -143,7 +191,7 @@ public final class ScreenshotsModule: NotchModule {
         status = .watching
     }
 
-    /// The module the app runs: the screenshot folder and ImageIO. Dormant until the user asks for screenshots.
+    /// The module the app runs: the screenshot folder, ImageIO and Vision. Dormant until turned on in Settings.
     public static func live() -> ScreenshotsModule { ScreenshotsModule() }
 
     /// Invented screenshots with generated pictures, already showing. Touches no files and no folder.
@@ -167,14 +215,10 @@ public final class ScreenshotsModule: NotchModule {
         self.context = context
         log = context.log
         if !isFixture {
-            // `mayPrompt` means the user asked for this module's feature in onboarding or Settings: that is the
-            // consent the "Show screenshots" button would otherwise collect.
-            if context.mayPrompt, !context.settings.get(Self.enabledKey) { context.settings.set(Self.enabledKey, true) }
-            if context.settings.get(Self.enabledKey) {
-                // The click that set `enabledKey` is when macOS asked for the folder. Reading it here asks again
-                // only if macOS has forgotten that answer (an ad-hoc rebuild is a new app to it).
-                beginWatching(requestingAccess: context.mayPrompt)
-            }
+            // Being started is the consent: the module runs only while it is turned on in Settings. `mayPrompt` means
+            // that switch was just turned on, so macOS may ask for the folder now; at launch, reading it asks again
+            // only if macOS has forgotten the answer (an ad-hoc rebuild is a new app to it).
+            beginWatching(requestingAccess: context.mayPrompt)
             schedulePruning()
         }
         context.log.notice("started")
@@ -189,28 +233,108 @@ public final class ScreenshotsModule: NotchModule {
 
     // MARK: User actions
 
-    /// The click on "Show screenshots" (or the Settings switch): the consent to search and to read the files.
-    public func enable() {
-        guard let context, !isFixture else { return }
-        context.settings.set(Self.enabledKey, true)
-        beginWatching(requestingAccess: true)
-    }
-
-    /// Stops looking and forgets everything listed. No file is touched.
-    public func disable() {
-        guard !isFixture else { return }
-        context?.settings.set(Self.enabledKey, false)
-        stopWatching()
-    }
-
-    /// "Try again" after macOS refused access: asks again and reads the folder again.
-    public func retry() {
-        guard !isFixture, context?.settings.get(Self.enabledKey) == true else { return }
-        stopWatching()
-        beginWatching(requestingAccess: true)
+    /// Reads the folder once more while the page is empty and its access was refused or not yet known, as the panel
+    /// opens: access may have been allowed in System Settings since. Never asks macOS anything it has not been
+    /// asked: macOS does not ask again once refused, and at launch the first scan has already read the folder. When
+    /// access has come, the folder is read again in place; the page keeps its state meanwhile.
+    public func recheckAccess() async {
+        guard !isFixture, running, status == .watching, list.isEmpty, folderAccess != .granted,
+              accessTask == nil, !rechecking
+        else { return }
+        rechecking = true
+        defer { rechecking = false }
+        let access = await source.requestFolderAccess()
+        guard running, status == .watching, list.isEmpty, access != folderAccess else { return }
+        Motion.animate(Motion.quick) { folderAccess = access }
+        guard access == .granted else { return }
+        log?.notice("folder access allowed")
+        source.stop()
+        gathered = false
+        startSource()
     }
 
     public func reveal(_ shot: Screenshot) { revealInFinder([shot.url]) }
+
+    /// Puts the screenshot on the pasteboard, as its file and its picture, and shows a tick on its button for a moment.
+    public func copy(_ shot: Screenshot) {
+        writeClip(ScreenshotClip(shot))
+        copied = shot.dedupeKey
+        copiedTask?.cancel()
+        let duration = copiedDuration
+        copiedTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            self?.copied = nil
+        }
+    }
+
+    /// Whether `shot` was copied a moment ago. Observed.
+    public func isCopied(_ shot: Screenshot) -> Bool { copied == shot.dedupeKey }
+
+    /// How Copy Text on a screenshot is going.
+    public enum TextOutcome: Sendable, Equatable {
+        case reading
+        /// The text is on the pasteboard.
+        case copied
+        /// The picture holds no text; the pasteboard is left as it was.
+        case noText
+        /// The file could not be read.
+        case unreadable
+    }
+
+    /// Reads the text in `shot` on the device, off the main actor, and puts it on the pasteboard as plain text.
+    /// Only on the user's choice. Choosing it again while it reads changes nothing; choosing another screenshot
+    /// drops the first. A result that arrives after the module stopped is dropped. The text is never logged.
+    public func copyText(_ shot: Screenshot) {
+        guard status == .watching else { return }
+        let key = shot.dedupeKey
+        if let textNote, textNote.key == key, textNote.outcome == .reading { return }
+        textTask?.cancel()
+        textNote = (key, .reading)
+        let recognizer = textRecognizer, url = shot.url, duration = copiedDuration
+        textTask = Task { [weak self] in
+            let result = await recognizer.text(in: url)
+            guard !Task.isCancelled, let self, self.status == .watching else { return }
+            let outcome: TextOutcome
+            switch result {
+            case .text(let text):
+                self.writeString(text)
+                outcome = .copied
+            case .noText: outcome = .noText
+            case .unreadable: outcome = .unreadable
+            }
+            self.log?.info("copy text: \(String(describing: outcome), privacy: .public)")
+            Motion.animate(Motion.quick) { self.textNote = (key, outcome) }
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled else { return }
+            Motion.animate(Motion.quick) { self.textNote = nil }
+        }
+    }
+
+    /// Copy Text's progress or outcome on `shot`, while it shows. Observed.
+    public func textOutcome(for shot: Screenshot) -> TextOutcome? {
+        textNote.flatMap { $0.key == shot.dedupeKey ? $0.outcome : nil }
+    }
+
+    /// Copy Text's copy: the general pasteboard gets the text alone.
+    public static func writeToPasteboard(_ text: String) {
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(text, forType: .string)
+    }
+
+    /// The app's copy: the general pasteboard gets one item holding the file's URL and, when the file can be read,
+    /// its bytes under its image type.
+    public static func writeToPasteboard(_ clip: ScreenshotClip) {
+        let item = NSPasteboardItem()
+        item.setString(clip.fileURL.absoluteString, forType: .fileURL)
+        if let data = try? Data(contentsOf: clip.fileURL) {
+            item.setData(data, forType: NSPasteboard.PasteboardType(clip.imageType))
+        }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.writeObjects([item])
+    }
 
     /// The WebP lands next to the screenshot (the converter's rule for files).
     public func convert(_ shot: Screenshot) {
@@ -243,11 +367,12 @@ public final class ScreenshotsModule: NotchModule {
         accessTask?.cancel()
         accessTask = Task { [weak self] in
             guard let self else { return }
-            // Touch the folder first, so the page can say so when macOS refuses it.
+            // Touch the folder first, so the page can say so when macOS refuses it; `recheckAccess` touches it again.
             let access = await self.source.requestFolderAccess()
             guard !Task.isCancelled, self.status == .watching else { return }
             self.folderAccess = access
             self.startSource()
+            self.accessTask = nil
         }
     }
 
@@ -258,6 +383,8 @@ public final class ScreenshotsModule: NotchModule {
     private func stopWatching() {
         accessTask?.cancel(); accessTask = nil
         announceTask?.cancel(); announceTask = nil
+        textTask?.cancel(); textTask = nil
+        textNote = nil
         source.stop()
         guard !isFixture else { announcement = nil; return }
         Motion.animate(Motion.morph) {
@@ -349,7 +476,7 @@ public final class ScreenshotsModule: NotchModule {
     func thumbnail(for shot: Screenshot) -> ThumbnailResult? { thumbnails[ThumbnailKey(shot)] }
 
     /// Reads the file for its picture, off the main actor, once per file and modification date.
-    /// The only place the module opens a screenshot; never before the user asked for screenshots.
+    /// With Copy Text, the only places the module opens a screenshot; never before it is turned on.
     /// - Parameter retrying: read again a file that could not be read before; the old result stays until this one is better.
     func loadThumbnail(for shot: Screenshot, retrying: Bool = false) async {
         guard status == .watching else { return }
@@ -389,7 +516,7 @@ public final class ScreenshotsModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ScreenshotsPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ScreenshotsPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings = context?.settings else { return nil }

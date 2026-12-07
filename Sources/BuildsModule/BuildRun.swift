@@ -14,19 +14,28 @@ public struct BuildRun: Sendable, Equatable, Identifiable {
     public var conclusion: String
     public var event: String
     public var createdAt: Date
+    /// When the current attempt started; `nil` when gh did not report it. A re-run starts again, keeping `createdAt`.
+    public var startedAt: Date?
     public var updatedAt: Date
     public var url: URL?
 
     public init(
         id: Int, title: String = "", workflow: String, branch: String, commit: String = "", status: String,
-        conclusion: String = "", event: String = "push", createdAt: Date, updatedAt: Date? = nil, url: URL? = nil
+        conclusion: String = "", event: String = "push", createdAt: Date, startedAt: Date? = nil, updatedAt: Date? = nil,
+        url: URL? = nil
     ) {
         self.id = id; self.title = title; self.workflow = workflow; self.branch = branch; self.commit = commit
         self.status = status; self.conclusion = conclusion; self.event = event
-        self.createdAt = createdAt; self.updatedAt = updatedAt ?? createdAt; self.url = url
+        self.createdAt = createdAt; self.startedAt = startedAt; self.updatedAt = updatedAt ?? createdAt; self.url = url
     }
 
     public var state: BuildState { BuildState(status: status, conclusion: conclusion) }
+
+    /// What a running build's elapsed time counts from: its attempt's start, else its creation. `nil` unless it
+    /// is running; queued and waiting runs show how long ago they were created instead.
+    public var runningSince: Date? {
+        state == .running ? startedAt ?? createdAt : nil
+    }
 }
 
 /// What a run's status and conclusion mean on the page.
@@ -106,7 +115,8 @@ public enum RunListDecoder {
             return BuildRun(
                 id: id, title: item.displayTitle ?? "", workflow: item.workflowName ?? "", branch: item.headBranch ?? "",
                 commit: item.headSha ?? "", status: item.status ?? "", conclusion: item.conclusion ?? "",
-                event: item.event ?? "", createdAt: start, updatedAt: max(updated ?? start, start),
+                event: item.event ?? "", createdAt: start, startedAt: item.startedAt.flatMap(parseDate),
+                updatedAt: max(updated ?? start, start),
                 url: item.url.flatMap(webURL)
             )
         }
@@ -122,6 +132,7 @@ public enum RunListDecoder {
         var conclusion: String?
         var event: String?
         var createdAt: String?
+        var startedAt: String?
         var updatedAt: String?
         var url: String?
     }

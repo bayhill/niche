@@ -1,14 +1,28 @@
 import NotchCore
 import SwiftUI
 
-/// The Dev servers page: a header, then the servers by port, two to a row. Six fit the page; more scroll.
+/// The Dev servers page: a header, then the servers by port, two to a row on today's page, where six fit, and three
+/// on one four columns wide; a taller page shows more rows, and the rest scroll.
 struct DevServersPage: View {
     let module: DevServersModule
     /// `false` lays the rows out without a scroll view; only for off-screen snapshots, which cannot draw one.
     var scrolls = true
+    @Environment(\.homeBoxSize) private var size
+    @Environment(\.tabGrid) private var tabGrid
+
+    /// The narrowest a row gets before one fewer fits across: the port, a project's name and the actions.
+    static let rowMinimumWidth: CGFloat = 260
+
+    /// Rows side by side across a page `width` wide, at least one: two on today's page and in a 3×2 box, three on a
+    /// page or in a box four columns wide.
+    static func columns(forWidth width: CGFloat) -> Int {
+        let room = width - 2 * CardRow<EmptyView>.margin
+        return max(1, Int((room + Tokens.Spacing.s) / (rowMinimumWidth + Tokens.Spacing.s)))
+    }
 
     var body: some View {
         let servers = module.servers
+        let columns = Self.columns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Dev servers", symbol: "server.rack") {
                 if module.phase == .listed, !servers.isEmpty {
@@ -16,26 +30,22 @@ struct DevServersPage: View {
                         .notchStyle(.caption)
                         .contentTransition(.numericText(value: Double(servers.count)))
                         .transition(.opacity)
+                } else if DevServersMessage.isStale(phase: module.phase, isEmpty: servers.isEmpty) {
+                    Image(systemName: "exclamationmark.triangle")
+                        .font(NotchTextStyle.caption.font)
+                        .foregroundStyle(TintRole.warning.color)
+                        .accessibilityLabel(DevServersMessage.staleText)
+                        .transition(.opacity)
                 }
             }
 
             ZStack {
-                switch module.phase {
-                case .waiting:
-                    Color.clear
-                case .failed where servers.isEmpty:
-                    StatusMessage(
-                        symbol: "exclamationmark.triangle", title: "Listening processes could not be read",
-                        message: "Another try follows in a few seconds while this page is open."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { Task { await module.refresh() } }
-                    }
-                    .transition(.opacity)
-                case .listed where servers.isEmpty:
-                    EmptyState(symbol: "server.rack", title: "Start a dev server in a project folder", message: emptyMessage)
-                        .transition(.opacity)
-                case .listed, .failed:
-                    ServerGrid(module: module, servers: servers, scrolls: scrolls)
+                if module.phase == .waiting {
+                    SpinnerRing().accessibilityLabel("Reading servers").transition(.opacity)
+                } else if let message = DevServersMessage(phase: module.phase, isEmpty: servers.isEmpty) {
+                    message.prompt(showsAll: module.showsAll).transition(.opacity)
+                } else {
+                    ServerGrid(module: module, servers: servers, columns: columns, scrolls: scrolls)
                         .transition(.opacity)
                 }
             }
@@ -45,38 +55,17 @@ struct DevServersPage: View {
         .onAppear { module.pageAppeared() }
         .onDisappear { module.pageDisappeared() }
     }
-
-    private var emptyMessage: String {
-        module.showsAll
-            ? "Every process listening on a TCP port shows here."
-            : "Servers started from a folder in the home folder show here, by port."
-    }
 }
 
-/// Explanation plus an action, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Two columns of rows that scroll when they overflow.
+/// `columns` columns of rows that scroll when they overflow.
 private struct ServerGrid: View {
     let module: DevServersModule
     let servers: [DevServer]
+    let columns: Int
     let scrolls: Bool
 
     var body: some View {
-        let columns = [GridItem(.flexible(), spacing: Tokens.Spacing.s), GridItem(.flexible(), spacing: Tokens.Spacing.s)]
+        let columns = Array(repeating: GridItem(.flexible(), spacing: Tokens.Spacing.s), count: columns)
         let grid = LazyVGrid(columns: columns, alignment: .leading, spacing: Tokens.Spacing.s) {
             ForEach(Array(servers.enumerated()), id: \.element.id) { index, server in
                 ServerRow(server: server, module: module)
@@ -84,12 +73,13 @@ private struct ServerGrid: View {
                     .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.8).combined(with: .opacity)))
             }
         }
-        .padding(.horizontal, 1)
+        // Room so the rows' outlines are not cut by the scroll bounds.
+        .padding(CardRow<EmptyView>.margin)
         if scrolls {
+            // To the panel's edges, which cut the rows.
             ScrollView(.vertical, showsIndicators: false) { grid }
-                // One point of room so the first and last rows' outlines are not cut by the scroll bounds.
-                .contentMargins(.vertical, 1, for: .scrollContent)
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
         } else {
             Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
@@ -97,13 +87,14 @@ private struct ServerGrid: View {
 }
 
 /// One server: the port, the project and the process, a mark when other devices can reach it, and its actions.
-/// A click on the row opens it in the browser.
+/// A click on the row opens it in the browser; its context menu also offers a QR code for a phone, when one can reach it.
 struct ServerRow: View {
     let server: DevServer
     let module: DevServersModule
+    @State private var showsCode = false
 
-    static let actionSize: CGFloat = 22
-    static let portWidth: CGFloat = 68
+    static let actionSize: CGFloat = 20
+    static let portWidth: CGFloat = 44
 
     var body: some View {
         let note = module.note?.server == server.id ? module.note?.kind : nil
@@ -111,9 +102,8 @@ struct ServerRow: View {
             GlassCard(padding: Tokens.Spacing.s, spacing: 0, highlighted: note == .copied, hoverable: true) {
                 HStack(spacing: Tokens.Spacing.s) {
                     Text(server.portText)
-                        .notchStyle(.display)
+                        .notchStyle(.numeric)
                         .lineLimit(1)
-                        .minimumScaleFactor(0.8)
                         .frame(width: Self.portWidth, alignment: .leading)
                         .contentTransition(.numericText(value: Double(server.port)))
                     VStack(alignment: .leading, spacing: 1) {
@@ -129,8 +119,12 @@ struct ServerRow: View {
                 }
             }
         }
-        .buttonStyle(RowPressStyle())
+        .buttonStyle(CardPressStyle())
         .overlay(alignment: .trailing) { actions(note).padding(.trailing, Tokens.Spacing.s - 2) }
+        .contextMenu { menu }
+        .popover(isPresented: $showsCode, arrowEdge: .bottom) {
+            if let url = module.networkURL(for: server) { NetworkCode(url: url) }
+        }
         .motion(Motion.quick, value: note)
         .help("Open \(server.address)")
         .accessibilityElement(children: .contain)
@@ -162,12 +156,21 @@ struct ServerRow: View {
         .transition(.opacity)
     }
 
+    @ViewBuilder private var menu: some View {
+        Button("Open in Browser", systemImage: "arrow.up.right") { module.open(server) }
+        Button("Copy Address", systemImage: "doc.on.doc") { module.copy(server) }
+        if module.networkURL(for: server) != nil {
+            Divider()
+            Button("Show QR Code", systemImage: "qrcode") { showsCode = true }
+        }
+    }
+
     private func actions(_ note: DevServersModule.RowNote?) -> some View {
         HStack(spacing: 0) {
-            GlassIconButton("arrow.up.right", label: "Open in browser", kind: .plain, size: Self.actionSize, tint: .secondary) {
+            GlassIconButton("arrow.up.right", label: "Open in Browser", kind: .plain, size: Self.actionSize, tint: .secondary) {
                 module.open(server)
             }
-            GlassIconButton("doc.on.doc", label: "Copy \(server.address)", kind: .plain, size: Self.actionSize, tint: .secondary) {
+            GlassIconButton("doc.on.doc", label: "Copy Address", kind: .plain, size: Self.actionSize, tint: .secondary) {
                 module.copy(server)
             }
             Group {
@@ -176,7 +179,7 @@ struct ServerRow: View {
                 } else {
                     let armed = note == .confirmStop
                     GlassIconButton(
-                        armed ? "stop.circle.fill" : "stop.circle", label: armed ? "Click again to stop" : "Stop",
+                        armed ? "stop.circle.fill" : "stop.circle", label: armed ? "Click Again to Stop" : "Stop",
                         kind: .plain, size: Self.actionSize, tint: armed ? .warning : .secondary
                     ) { module.requestStop(server) }
                     .contentTransition(.symbolEffect(.replace))
@@ -195,7 +198,7 @@ struct ServerRow: View {
 }
 
 /// "Network" in the warning tint: the port accepts connections from other devices, not just this Mac.
-private struct NetworkMark: View {
+struct NetworkMark: View {
     let server: DevServer
 
     var body: some View {
@@ -215,12 +218,32 @@ private struct NetworkMark: View {
     }
 }
 
-/// Press feedback for a whole row (the row scale from the design kit).
-private struct RowPressStyle: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label
-            .scaleEffect(configuration.isPressed ? 0.98 : 1)
-            .motion(Motion.press, value: configuration.isPressed)
+/// A QR code of the address a phone on the same network opens a server at, with the address under it.
+private struct NetworkCode: View {
+    let url: URL
+    /// Drawn once, when the popover opens.
+    private let code: CGImage?
+
+    init(url: URL) { self.url = url; code = QRCode.image(for: url.absoluteString) }
+
+    static let side: CGFloat = 132
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.s) {
+            if let code {
+                Image(decorative: code, scale: 1)
+                    .interpolation(.none)
+                    .resizable()
+                    .frame(width: Self.side, height: Self.side)
+                    .clipShape(.rect(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
+                    .accessibilityLabel("QR code of \(url.absoluteString)")
+            }
+            Text(url.absoluteString).notchStyle(.numeric).textSelection(.enabled)
+            Text("Scan with a phone on the same network.").notchStyle(.caption)
+        }
+        .padding(Tokens.Spacing.m)
+        // The kit's text styles are made for the dark panel; the popover is a window of its own.
+        .preferredColorScheme(.dark)
     }
 }
 
@@ -236,7 +259,7 @@ struct DevServersSettings: View {
                 Text(
                     "Off: only servers started from a folder inside the home folder, leaving out apps and macOS "
                         + "services. On: every process of this user that listens on a TCP port. The list is read "
-                        + "only while the page shows. Stop asks the process to quit and never forces it."
+                        + "only while its tab or its widget shows. Stop asks the process to quit and never forces it."
                 )
             }
         }

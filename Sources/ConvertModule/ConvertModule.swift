@@ -45,6 +45,7 @@ public struct ConvertRow: Identifiable, Equatable, Sendable {
         case .done, .failed: false
         }
     }
+    public var isConverting: Bool { if case .converting = state { true } else { false } }
     /// `1 - output/input` for a finished row.
     public var savedFraction: Double? {
         guard case .done(_, let input, let output) = state, input > 0 else { return nil }
@@ -85,6 +86,25 @@ public struct BatchProgress: Equatable, Sendable {
     public var savedFraction: Double? { inputBytes > 0 && succeeded > 0 ? 1 - Double(outputBytes) / Double(inputBytes) : nil }
 }
 
+/// Which rows a list of `limit` rows shows. While working, the window follows the work: the last finished file,
+/// then the files converting, then those waiting. At rest it shows the end of the newest batch.
+public enum ConvertRowWindow {
+    public static func rows(_ rows: [ConvertRow], limit: Int) -> [ConvertRow] {
+        guard limit > 0 else { return [] }
+        guard rows.count > limit else { return rows }
+        var start: Int
+        if let firstActive = rows.firstIndex(where: \.isActive) {
+            start = max(0, firstActive - 1)
+        } else {
+            let newest = rows[0].batch
+            let end = rows.firstIndex { $0.batch != newest } ?? rows.count
+            start = max(0, end - limit)
+        }
+        start = min(start, rows.count - limit)
+        return Array(rows[start..<start + limit])
+    }
+}
+
 /// Drop images on the notch, get WebPs next to them with the last-used settings.
 @MainActor
 @Observable
@@ -93,9 +113,14 @@ public final class ConvertModule: NotchModule, ImageConverting {
     public let title = "Convert"
     public let symbol = "photo"
     public let placement: PanelPlacement = .dashboard(.trailing)
+    /// After Screenshots (30): both are about files of images.
+    public let tabOrder = 35
+    /// Any span: one row high, the latest file; taller, the card with as many rows as the height holds, in two columns
+    /// from two cells wide. `.tall` is the starting Home's right-hand column when Claude Code is not set up.
+    public let homeSizes = HomeSizes(minimum: .small)
 
     public private(set) var liveActivity: LiveActivity?
-    /// Newest batch first, files in drop order within a batch. Older batches keep at most `visibleLimit` rows.
+    /// Newest batch first, files in drop order within a batch. Older batches keep at most `pageLimit` rows.
     public private(set) var rows: [ConvertRow] = []
     public private(set) var batch: BatchProgress?
     /// The card is showing its inline options.
@@ -103,6 +128,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
 
     /// Rows that fit the card.
     public static let visibleLimit = 3
+    /// Rows that fit the largest page's list (`ConvertLayout.pageRows`), at the largest grid a tab can have. History
+    /// keeps as many older rows, so the page stays full after a small drop.
+    public static let pageLimit = ConvertLayout.pageRows(HomeGrid.maximum)
     /// How long the finished summary stays beside the notch.
     public static let summaryDuration: TimeInterval = 4
     static let activityID = "convert.batch"
@@ -121,6 +149,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var nextBatchID = 0
+    /// What each row was converted from, by row id, for Convert Again; pruned with the rows.
+    @ObservationIgnored private var sources: [UUID: ConversionSource] = [:]
     @ObservationIgnored private lazy var detachedSettings = SettingsStore.ephemeral()
 
     /// - Parameters:
@@ -131,7 +161,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     ///   - sleep: waits before clearing the finished summary.
     ///   - thumbnailer: makes a row thumbnail from an output file.
     ///   - reveal: shows a file in Finder.
-    ///   - fileExists: whether an output is still on disk when the finished activity offers it for dragging.
+    ///   - fileExists: whether a file is still on disk: an output, when the finished activity offers it for dragging;
+    ///     an original, when Convert Again is offered.
     public init(
         runner: any ConversionRunning,
         settings: SettingsStore? = nil,
@@ -166,13 +197,6 @@ public final class ConvertModule: NotchModule, ImageConverting {
         let snapped = steps > 0 ? (current / step + steps) * step : ((current + step - 1) / step + steps) * step
         setQuality(snapped)
     }
-    public func toggleLossless() { settings.set(ConvertSettings.lossless, !options.lossless) }
-    public func toggleStripMetadata() { settings.set(ConvertSettings.stripMetadata, !options.stripMetadata) }
-    public func cycleMaxEdge() {
-        let choices = ConvertSettings.maxEdgeChoices
-        let i = choices.firstIndex(of: options.maxPixelEdge) ?? 0
-        settings.set(ConvertSettings.maxPixelEdge, choices[(i + 1) % choices.count])
-    }
 
     // MARK: - Card state
 
@@ -182,26 +206,18 @@ public final class ConvertModule: NotchModule, ImageConverting {
         return ConvertSettings.formatLabel(options)
     }
 
-    /// The rows that fit the card. While working, the window follows the work: the last finished file, then
-    /// the files converting, then those waiting. At rest it shows the end of the newest batch.
-    public var visibleRows: [ConvertRow] {
-        let limit = Self.visibleLimit
-        guard rows.count > limit else { return rows }
-        var start: Int
-        if let firstActive = rows.firstIndex(where: \.isActive) {
-            start = max(0, firstActive - 1)
-        } else {
-            let newest = rows[0].batch
-            let end = rows.firstIndex { $0.batch != newest } ?? rows.count
-            start = max(0, end - limit)
-        }
-        start = min(start, rows.count - limit)
-        return Array(rows[start..<start + limit])
+    /// The rows that fit the card (`ConvertRowWindow`).
+    public var visibleRows: [ConvertRow] { ConvertRowWindow.rows(rows, limit: Self.visibleLimit) }
+
+    /// The one row the 1×1 widget shows: the file converting now, so the wing's ring has its row to fly into; else
+    /// what a one-row window shows, the last result; `nil` before anything was dropped.
+    public var latestRow: ConvertRow? {
+        rows.first(where: \.isConverting) ?? ConvertRowWindow.rows(rows, limit: 1).first
     }
 
     /// The row whose ring the wing's progress ring flies into.
     public var heroRowID: UUID? {
-        rows.first { if case .converting = $0.state { true } else { false } }?.id
+        rows.first(where: \.isConverting)?.id
     }
 
     /// Batch progress including the files part-way through.
@@ -229,6 +245,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
         expiryTask?.cancel()
         expiryTask = nil
         rows.removeAll(where: \.isActive)
+        pruneSources()
         batch = nil
         liveActivity = nil
         context = nil
@@ -237,7 +254,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
     /// Conversions whose events are still being received.
     public var inFlightSubmissions: Int { tasks.count }
 
-    public func panelView() -> AnyView { AnyView(ConvertCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(ConvertPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(ConvertSettingsForm(settings: settings)) }
 
@@ -283,6 +300,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
             case .imageData(let data, let name): ConversionJob(source: .data(data, name: name), fallbackDirectory: fallback)
             }
         }
+        for (job, source) in zip(jobs, sources) { self.sources[job.id] = source }
         enqueue(jobs)
         let stream = runner.submit(jobs, options: options)
         let token = UUID()
@@ -323,11 +341,17 @@ public final class ConvertModule: NotchModule, ImageConverting {
         updateActivity()
     }
 
-    /// Keeps every row of the current batch and at most `visibleLimit` older ones.
+    /// Keeps every row of the current batch and at most `pageLimit` older ones.
     private func trimHistory(keeping batchID: Int) {
         let current = rows.filter { $0.batch == batchID }
-        let older = rows.filter { $0.batch != batchID }.prefix(Self.visibleLimit)
+        let older = rows.filter { $0.batch != batchID }.prefix(Self.pageLimit)
         rows = current + older
+        pruneSources()
+    }
+
+    private func pruneSources() {
+        let kept = Set(rows.map(\.id))
+        sources = sources.filter { kept.contains($0.key) }
     }
 
     func handle(_ event: ConversionEvent) {
@@ -444,6 +468,20 @@ public final class ConvertModule: NotchModule, ImageConverting {
     func open(_ row: ConvertRow) {
         guard let url = row.output else { return }
         reveal(url)
+    }
+
+    /// Whether a finished row can be converted again: its source is known and, for a file, still on disk.
+    public func canConvertAgain(_ row: ConvertRow) -> Bool {
+        guard row.output != nil, let source = sources[row.id] else { return false }
+        if case .file(let url) = source { return fileExists(url) }
+        return true
+    }
+
+    /// Converts a finished row's source again with the current options, as a new drop would. The first output
+    /// stays; the new one is named beside it (`name-1.webp`).
+    public func convertAgain(_ row: ConvertRow) {
+        guard canConvertAgain(row), let source = sources[row.id] else { return }
+        convert([source])
     }
 
     @concurrent

@@ -44,8 +44,11 @@ final class Gate: Sendable {
     }
 }
 
+/// Waits for `condition`. The timeout is only a safety net for a broken test: with the whole suite running in
+/// parallel on a loaded machine, the main actor can be held off for many seconds, and 10 s was reached by tests that
+/// pass.
 @MainActor
-func eventually(_ what: String = "condition", timeout: Duration = .seconds(10), _ condition: () -> Bool) async {
+func eventually(_ what: String = "condition", timeout: Duration = .seconds(60), _ condition: () -> Bool) async {
     let clock = ContinuousClock(), deadline = clock.now + timeout
     while !condition() {
         if clock.now > deadline { Issue.record("timed out waiting for \(what)"); return }
@@ -134,7 +137,7 @@ extension ImageSource {
         let m = r.module
         #expect(m.dropHint(for: [png]) == DropHint(title: "Convert to WebP", subtitle: "1 image \u{00B7} \u{2325} to shelve", symbol: "photo"))
         #expect(m.dropHint(for: [png, png, png])?.subtitle == "3 images \u{00B7} \u{2325} to shelve")
-        m.toggleLossless()
+        m.settings.set(ConvertSettings.lossless, true)
         #expect(m.dropHint(for: [png])?.title == "Convert to WebP")  // settings are not repeated
         // Through the router, the count is what Convert would receive.
         let routed = DropRouter.hint(for: DropPayload(items: [png, .text("x"), png]), among: [m])
@@ -147,13 +150,13 @@ extension ImageSource {
         #expect(m.headerTrailing == "WebP")
         m.setQuality(60)
         #expect(m.headerTrailing == "WebP 60")
-        m.cycleMaxEdge(); m.cycleMaxEdge()
+        m.settings.set(ConvertSettings.maxPixelEdge, 2560)
         #expect(m.headerTrailing == "WebP 60 \u{00B7} 2560")
-        m.toggleLossless()
+        m.settings.set(ConvertSettings.lossless, true)
         #expect(m.headerTrailing == "Lossless \u{00B7} 2560")
-        m.cycleMaxEdge(); m.cycleMaxEdge()
+        m.settings.set(ConvertSettings.maxPixelEdge, nil)
         #expect(m.headerTrailing == "Lossless")
-        m.toggleLossless(); m.setQuality(80); m.toggleStripMetadata()
+        m.settings.set(ConvertSettings.lossless, false); m.setQuality(80); m.settings.set(ConvertSettings.stripMetadata, false)
         #expect(m.headerTrailing == "WebP")  // metadata is not shown on the card
 
         m.convert((1...5).map { .file(URL(fileURLWithPath: "/tmp/\($0).png")) })
@@ -168,6 +171,55 @@ extension ImageSource {
         #expect(m.headerTrailing == "WebP")
     }
 
+    @Test func convertAgainResubmitsAFinishedRowsSourceWithTheCurrentOptions() async throws {
+        let r = try await rig(); defer { r.env.cleanUp() }
+        let m = r.module
+        let photo = URL(fileURLWithPath: "/tmp/photo.png")
+        let clip = ConversionSource.imageData(Data([1, 2, 3]), name: "pasted.png")
+        m.convert([.file(photo), clip])
+        let sub = try #require(r.runner.submissions.first)
+        #expect(m.rows.allSatisfy { !m.canConvertAgain($0) }, "not before it has finished")
+        sub.events.yield(.succeeded(sub.jobs[0], result(sub.jobs[0], input: 10, output: 5)))
+        sub.events.yield(.failed(sub.jobs[1], .decodeFailed))
+        await eventually { m.batch?.isRunning == false }
+        let done = try #require(m.rows.first { $0.name == "photo.png" })
+        #expect(m.canConvertAgain(done))
+        #expect(!m.canConvertAgain(try #require(m.rows.first { $0.name == "pasted.png" })), "a failure has no result")
+
+        m.setQuality(40)
+        m.convertAgain(done)
+        let again = try #require(r.runner.submissions.last)
+        #expect(r.runner.submissions.count == 2)
+        #expect(again.jobs.map(\.source.fileURLForTests) == [photo])
+        #expect(again.options.quality == 40)
+
+        r.disk.missing = ["photo.png"]
+        #expect(!m.canConvertAgain(done), "not once the original is gone")
+        m.convertAgain(done)
+        #expect(r.runner.submissions.count == 2)
+    }
+
+    @Test func convertAgainKeepsDroppedImageDataAndForgetsTrimmedRows() async throws {
+        let r = try await rig(); defer { r.env.cleanUp() }
+        let m = r.module
+        m.convert([.imageData(Data([1]), name: "first.png")])
+        let first = try #require(r.runner.submissions.first)
+        first.events.yield(.succeeded(first.jobs[0], result(first.jobs[0], input: 10, output: 5)))
+        await eventually { m.batch?.isRunning == false }
+        let row = try #require(m.rows.first)
+        #expect(m.canConvertAgain(row))
+
+        // Enough newer drops push the first out of the history; its source goes with it.
+        for i in 0...ConvertModule.pageLimit {
+            m.convert([.file(URL(fileURLWithPath: "/tmp/\(i).png"))])
+            let sub = try #require(r.runner.submissions.last)
+            sub.events.yield(.succeeded(sub.jobs[0], result(sub.jobs[0], input: 10, output: 5)))
+            await eventually { m.batch?.isRunning == false }
+        }
+        #expect(!m.rows.contains { $0.id == row.id })
+        #expect(!m.canConvertAgain(row))
+    }
+
     @Test func settingsPersistUnderConvertKeys() async throws {
         let r = try await rig(); defer { r.env.cleanUp() }
         let m = r.module, s = r.env.settings
@@ -175,13 +227,10 @@ extension ImageSource {
             #expect(key.hasPrefix("convert."))
         }
         #expect(m.options == EncodeOptions())
-        m.setQuality(55); m.toggleLossless(); m.cycleMaxEdge(); m.toggleStripMetadata()
+        m.setQuality(55)
         #expect(s.get(ConvertSettings.quality) == 55)
-        #expect(s.get(ConvertSettings.lossless))
-        #expect(s.get(ConvertSettings.maxPixelEdge) == 1920)
-        #expect(!s.get(ConvertSettings.stripMetadata))
-        m.cycleMaxEdge(); m.cycleMaxEdge(); m.cycleMaxEdge()
-        #expect(s.get(ConvertSettings.maxPixelEdge) == nil)
+        s.set(ConvertSettings.lossless, true); s.set(ConvertSettings.maxPixelEdge, 1920); s.set(ConvertSettings.stripMetadata, false)
+        #expect(m.options == EncodeOptions(quality: 55, lossless: true, maxPixelEdge: 1920, stripMetadata: false))
         m.setQuality(140)
         #expect(m.options.quality == 100)
         m.stepQuality(by: 1)
@@ -284,10 +333,18 @@ extension ImageSource {
         await eventually { m.batch?.isRunning == false }
         #expect(m.visibleRows.map(\.name) == ["f4.png", "f5.png", "f6.png"])
 
-        // A new batch goes on top; older history is trimmed to what fits.
+        // A new batch goes on top; the older history stays, as it is less than the largest page holds.
         m.convert([.file(URL(fileURLWithPath: "/tmp/new.png"))])
-        #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png"])
+        #expect(m.rows.map(\.name) == ["new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
         #expect(m.visibleRows.map(\.name) == ["new.png", "f1.png", "f2.png"])
+
+        // Another batch once that one is done: the seven older rows are still within `pageLimit`.
+        let second = try #require(r.runner.submissions.last)
+        second.events.yield(.succeeded(second.jobs[0], result(second.jobs[0], input: 10, output: 5)))
+        await eventually { m.batch?.isRunning == false }
+        m.convert([.file(URL(fileURLWithPath: "/tmp/newer.png"))])
+        #expect(m.rows.map(\.name) == ["newer.png", "new.png", "f1.png", "f2.png", "f3.png", "f4.png", "f5.png", "f6.png"])
+        #expect(m.visibleRows.map(\.name) == ["newer.png", "new.png", "f1.png"])
     }
 
     @Test func activityProgressesThenSummarisesAndExpires() async throws {
