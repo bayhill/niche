@@ -67,30 +67,6 @@ public enum PlayerScriptOutput {
     public static func isNotAuthorized(stderr: String) -> Bool { stderr.contains("-1743") }
 }
 
-/// Runs AppleScript source and returns stdout, or the error text.
-public protocol ScriptRunning: Sendable {
-    func run(_ source: String) async -> Result<String, ScriptError>
-}
-
-public struct ScriptError: Error, Sendable, Equatable {
-    public var message: String
-    public init(_ message: String) { self.message = message }
-}
-
-/// `osascript` as a child process: off the main thread, with a timeout, and the Automation prompt is attributed to
-/// Niche (the responsible process).
-public struct OsascriptRunner: ScriptRunning {
-    private let launcher: any ProcessLaunching
-    public init(launcher: any ProcessLaunching = FoundationProcessLauncher()) { self.launcher = launcher }
-
-    public func run(_ source: String) async -> Result<String, ScriptError> {
-        let result = await launcher.run(URL(filePath: "/usr/bin/osascript"), arguments: ["-e", source], timeout: .seconds(4))
-        let out = String(decoding: result.stdout, as: UTF8.self)
-        if result.status == 0 { return .success(out) }
-        return .failure(ScriptError(result.timedOut ? "timed out" : String(decoding: result.stderr, as: UTF8.self)))
-    }
-}
-
 /// Fallback for Spotify and Music through Apple Events. Polls only while one of them is running.
 /// Needs the Automation permission: construct freely, but only `start()` it after the user opted in.
 @MainActor

@@ -112,10 +112,11 @@ public final class HostAppActivator: SessionActivating {
             return true
         }
         if let terminal = TerminalApp(bundleID: system.bundleIdentifier(of: host)),
-           let tty = inspector.tty(of: pid), let script = TerminalScript.select(tty: tty, in: terminal) {
+           let tty = inspector.tty(of: pid), TerminalScript.isValidTTY(tty) {
             let automation = self.automation
             pending = Task {
-                let selected = await Task.detached { automation.permission(for: terminal) == .granted && automation.run(script) }.value
+                let allowed = await Task.detached { automation.permission(for: terminal) == .granted }.value
+                let selected = allowed && !Task.isCancelled ? await automation.select(tty: tty, in: terminal) : false
                 guard !selected, !Task.isCancelled else { return }
                 await self.raiseOrActivate(host, cwd: cwd, link: nil)
             }
