@@ -47,7 +47,7 @@ nonisolated struct ShelfCompactFit: Equatable, Sendable {
 }
 
 /// The view in a Home box: the compact card in a box one cell wide or tall, the page anywhere bigger and on its tab.
-/// Quick Look, chosen from an item's menu, takes the keyboard until it closes.
+/// Quick Look, opened by a click on an item or from its menu, takes the keyboard until it closes.
 struct ShelfPanel: View {
     let module: ShelfModule
     /// `false` for snapshots: a scroll view draws nothing off-screen.

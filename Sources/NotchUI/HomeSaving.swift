@@ -19,7 +19,7 @@ struct HomeSaving: Equatable {
     }
 
     /// Arranging starts: the panel is under the notch's centre, or `offset` from it when that keeps the boxes where Home
-    /// drew them (`PanelContent.seedOffset`).
+    /// drew them (`PanelContent.homeOffset`).
     mutating func begin(offset: CGFloat = 0) { self.offset = offset }
 
     /// An edit of Home (`edit`, explicit for the modules that are on), to be stored over `stored`. Modules that are

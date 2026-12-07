@@ -54,7 +54,9 @@ private struct SettingsRoot: View {
 
 /// Niche's name and version beside its icon, as the first-party apps show who they are in Settings.
 private struct AboutRow: View {
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    /// `nil` where the bundle has none (`swift run`): the line is left out rather than reading "Version".
+    private let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
 
     var body: some View {
         HStack(spacing: 12) {
@@ -64,7 +66,9 @@ private struct AboutRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Niche").font(.headline)
-                Text("Version \(version)").foregroundStyle(.secondary)
+                if let version {
+                    Text("Version \(version)").foregroundStyle(.secondary)
+                }
             }
         }
         .accessibilityElement(children: .combine)

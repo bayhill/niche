@@ -15,6 +15,10 @@ struct OpenMenus: Equatable {
         return was != any
     }
 
+    /// The panel collapsed: no menu of its own holds it any more, whether or not its end came. An end that never
+    /// arrives (a begin AppKit posted with no end) would otherwise hold every later opening of the panel for good.
+    mutating func reset() { open.removeAll() }
+
     /// A menu or popover (`id`) ended. Whether `any` changed.
     mutating func ended(_ id: ObjectIdentifier) -> Bool {
         let was = any

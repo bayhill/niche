@@ -13,7 +13,8 @@ Glass.
   Originals are never modified and existing files are never overwritten. Convert Again, in a finished file's menu,
   converts the original file once more with the current options.
 - **Shelf** — hold file references in the notch and drag them out later. A click shows an item in Quick Look
-  (a second click, Space or Esc closes it); on hover it offers Reveal in Finder and Remove, and its menu also copies it.
+  (a second click, Space or Esc closes it). On hover, a card offers Reveal in Finder and Remove; in a widget one cell
+  wide or tall, where items are rows, a row offers Reveal in Finder alone. Each item's menu also copies or removes it.
 - **Clipboard** — recent text, links, images and colours. Filter by kind from the header's menu, and pin a clip to
   keep it first while Niche runs. Off until turned on in Settings; kept in memory only.
 - **Now Playing** — title, artist, artwork and transport, also beside the closed notch.
