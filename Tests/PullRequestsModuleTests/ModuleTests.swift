@@ -317,6 +317,97 @@ final class Harness {
         #expect(h.module.liveActivity == nil)
     }
 
+    @Test func showingThePageRefreshesOnlyWhenStale() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        await h.start()
+        await h.waitForSleep()
+        let calls = h.gh.listCalls.count
+        h.clock.advance(20)
+        h.module.pageAppeared()
+        await settle()
+        #expect(h.gh.listCalls.count == calls)
+        h.module.pageDisappeared()
+
+        h.clock.advance(15)
+        h.module.pageAppeared()
+        await waitUntil { h.gh.listCalls.count > calls && h.sleeper.pending == 1 }
+        #expect(h.gh.listCalls.count == calls + 1)
+    }
+
+    /// Opening the panel refreshes an answer older than 30 s, once: opened again within 30 s, or while backing off,
+    /// it asks nothing. Here GitHub's feed is unavailable, so the open asks the query.
+    @Test func openingThePanelRefreshesOnceInThirtySeconds() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.gh.listCalls.count == 1)
+        func open(after seconds: TimeInterval) async {
+            h.clock.advance(seconds)
+            h.module.pageAppeared()
+            await settle()
+            await waitUntil { h.sleeper.pending == 1 && !h.module.isFetching }
+            h.module.pageDisappeared()
+        }
+        await open(after: 40)
+        #expect(h.gh.listCalls.count == 2, "open: refreshed")
+        await open(after: 10)
+        #expect(h.gh.listCalls.count == 2, "again at 10 s: nothing")
+        await open(after: 30)
+        #expect(h.gh.listCalls.count == 3, "at 40 s: refreshed")
+
+        h.gh.list(CommandResult(status: 0, timedOut: true))
+        await open(after: 40)
+        #expect(h.gh.listCalls.count == 4, "refreshed, and failed")
+        await open(after: 40)
+        #expect(h.gh.listCalls.count == 4, "backing off: nothing")
+    }
+
+    /// With the feed to ask, opening the panel asks it, and the query only when it changed; never sooner than the
+    /// feed's interval.
+    @Test func openingThePanelAsksTheFeedFirst() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.feed(etag: #"W/"one""#)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (1, 1))
+        func open(after seconds: TimeInterval) async {
+            h.clock.advance(seconds)
+            h.module.pageAppeared()
+            await settle()
+            await waitUntil { h.sleeper.pending == 1 && !h.module.isFetching }
+            h.module.pageDisappeared()
+        }
+        h.gh.feedUnchanged()
+        await open(after: 70)
+        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (2, 1), "unchanged: the feed alone")
+        await open(after: 40)
+        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (2, 1), "the feed was asked 40 s ago: nothing")
+        h.gh.feed(etag: #"W/"two""#)
+        await open(after: 30)
+        #expect((h.gh.feedCalls.count, h.gh.listCalls.count) == (3, 2), "changed: the query")
+        #expect(h.module.nextAttempt == h.clock.now.addingTimeInterval(300))
+    }
+
+    /// In Low Power Mode, opening the panel asks nothing before the usual cadence is due.
+    @Test func openingThePanelInLowPowerWaitsForTheCadence() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        h.clock.advance(60)
+        h.module.pageAppeared()
+        await settle()
+        #expect(h.gh.calls.count == 1)
+        h.module.pageDisappeared()
+        h.clock.advance(300)
+        h.module.pageAppeared()
+        await waitUntil { h.gh.listCalls.count == 2 && h.sleeper.pending == 1 }
+        #expect(h.gh.listCalls.count == 2, "due: asked")
+    }
+
     /// Between queries the loop asks the notifications feed every minute; a `304` costs nothing and asks nothing more,
     /// a new ETag asks the query at once, and the query still comes when its own cadence is due.
     @Test func theFeedAsksTheQueryOnlyWhenItChanged() async throws {

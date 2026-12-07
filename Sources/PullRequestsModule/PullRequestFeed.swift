@@ -95,7 +95,7 @@ public enum PullRequestFeed {
     }
 }
 
-/// The loop's use of the feed: when it is asked between queries. Pure.
+/// The loop's use of the feed: when it is asked between queries, and what opening the panel asks for. Pure.
 extension PullRequestSchedule {
     /// What the loop does when its wait ends.
     public enum Step: Sendable, Equatable {
@@ -126,5 +126,49 @@ extension PullRequestSchedule {
     public static func next(untilFull: Duration, feedInterval: Duration?) -> (wait: Duration, step: Step) {
         if let feedInterval, feedInterval < untilFull { return (feedInterval, .feed) }
         return (max(.zero, untilFull), .full)
+    }
+
+    /// The longest an answer may be before opening the panel asks again: an answer older than this is refreshed
+    /// when the page or the widget appears.
+    static let freshOnOpen: TimeInterval = 30
+
+    /// Whether opening the panel may ask the feed.
+    enum FeedOnOpen: Sendable, Equatable {
+        /// It may: the loop uses it, there is an ETag to ask with, and its interval has passed since it was last asked.
+        case ready
+        /// The loop uses it, but asked it less than its interval ago, which GitHub asks not to shorten: nothing
+        /// changed then that the loop has not acted on.
+        case recentlyAsked
+        /// It is not asked now: no ETag yet, GitHub's feed unavailable, or the loop holds it back (`usesFeed`).
+        case unavailable
+    }
+
+    /// What opening the panel asks for, given how old the last full answer is (`nil` before one):
+    /// - nothing within `freshOnOpen` of the last answer or of the last open that asked, while backing off, or while
+    ///   the rate limit is low;
+    /// - the query when the usual cadence's wait has already passed (`overdue`);
+    /// - the feed when it may be asked: free while nothing changed, and the query follows only when it did; nothing
+    ///   when it was asked less than its interval ago;
+    /// - with no feed to ask, the query, unless Low Power Mode holds the loop to its cadence.
+    /// gh missing or signed out is not decided here: opening the panel retries that at once, as it costs nothing on
+    /// the network.
+    /// - Parameters:
+    ///   - sinceAnswer: seconds since the last full answer.
+    ///   - sinceOpenCheck: seconds since the last open that asked anything.
+    ///   - overdue: the query is due by the usual cadence.
+    static func onOpen(
+        sinceAnswer: TimeInterval?, sinceOpenCheck: TimeInterval?, failures: Int, lowPower: Bool,
+        rateLimit: RateLimit?, now: Date, overdue: Bool, feed: FeedOnOpen
+    ) -> Step? {
+        if let sinceAnswer, sinceAnswer <= freshOnOpen { return nil }
+        if let sinceOpenCheck, sinceOpenCheck <= freshOnOpen { return nil }
+        if failures > 0 { return nil }
+        if let rateLimit, rateLimit.remaining < lowBudget, let reset = rateLimit.resetAt, reset > now { return nil }
+        if sinceAnswer == nil || overdue { return .full }
+        switch feed {
+        case .ready: return .feed
+        case .recentlyAsked: return nil
+        case .unavailable: return lowPower ? nil : .full
+        }
     }
 }

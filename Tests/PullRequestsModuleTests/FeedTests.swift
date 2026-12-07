@@ -65,6 +65,33 @@ import Testing
         #expect(PullRequestSchedule.next(untilFull: .seconds(300), feedInterval: nil) == (.seconds(300), .full))
     }
 
+    /// Opening the panel: nothing within 30 s, while backing off or short of budget; the query when due or with no
+    /// feed; else the feed, unless it was asked within its interval.
+    @Test func openingThePanelAsksAsLittleAsItCan() {
+        let now = Date(timeIntervalSince1970: 1_772_359_200)
+        func open(
+            answer: TimeInterval? = 40, check: TimeInterval? = nil, failures: Int = 0, lowPower: Bool = false,
+            rateLimit: RateLimit? = nil, overdue: Bool = false, feed: PullRequestSchedule.FeedOnOpen = .ready
+        ) -> PullRequestSchedule.Step? {
+            PullRequestSchedule.onOpen(
+                sinceAnswer: answer, sinceOpenCheck: check, failures: failures, lowPower: lowPower, rateLimit: rateLimit,
+                now: now, overdue: overdue, feed: feed
+            )
+        }
+        #expect(open() == .feed)
+        #expect(open(answer: 30) == nil, "fresh")
+        #expect(open(check: 10) == nil, "opened again within 30 s")
+        #expect(open(check: 31) == .feed)
+        #expect(open(failures: 1) == nil, "backing off")
+        #expect(open(rateLimit: RateLimit(remaining: 10, resetAt: now.addingTimeInterval(600))) == nil)
+        #expect(open(overdue: true) == .full)
+        #expect(open(answer: nil) == .full, "no answer yet")
+        #expect(open(feed: .recentlyAsked) == nil)
+        #expect(open(feed: .unavailable) == .full)
+        #expect(open(lowPower: true, feed: .unavailable) == nil, "Low Power Mode keeps to the cadence")
+        #expect(open(lowPower: true, overdue: true, feed: .unavailable) == .full)
+    }
+
     @Test func theFeedWaitsWhenTheLoopHoldsBack() {
         let now = Date(timeIntervalSince1970: 1_772_359_200)
         func uses(
