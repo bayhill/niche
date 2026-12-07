@@ -283,16 +283,19 @@ public final class PhonesModule: NotchModule {
     /// What the card shows now.
     var card: PhonesCardModel {
         PhonesCardModel(
-            snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
             windowNames: windowNames(), reloads: reloads
         )
     }
 
-    /// What the page shows now.
-    var page: PhonesPageModel {
+    /// What the page shows now, on its own tab.
+    var page: PhonesPageModel { page(onHome: false) }
+
+    /// What the page shows now; in a Home box (`onHome`) without the lines for sessions with no server.
+    func page(onHome: Bool) -> PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), reloads: reloads
+            windowNames: windowNames(), reloads: reloads, onHome: onHome
         )
     }
 

@@ -343,7 +343,7 @@ struct TwoBuildsCardTests {
 
     private func card(_ snapshot: Snapshot, at offset: TimeInterval) -> PhonesCardModel {
         PhonesCardModel(
-            snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
+            snapshot: snapshot, connects: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
         )
     }
 

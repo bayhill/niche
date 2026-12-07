@@ -379,7 +379,8 @@ struct PhonesPage: View {
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             PhonesPageContent(
-                page: module.page, perform: module.perform, emptyHeight: PhonesPageContent.emptyHeight(forPageHeight: height),
+                // In a Home box (`size` set), without the sessions that have no server: only the tab offers to start one.
+                page: module.page(onHome: size != nil), perform: module.perform, emptyHeight: PhonesPageContent.emptyHeight(forPageHeight: height),
                 scrolls: scrolls
             )
         }

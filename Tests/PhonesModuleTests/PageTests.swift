@@ -84,7 +84,7 @@ struct PhonesPageTests {
         // A release copy: only a session's plugin can put the debug build back, so no button offers it.
         #expect(page.phones[1].detail == PhonesCopy.releaseCopy && page.phones[1].buttons.isEmpty)
         let card = PhonesCardModel(
-            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, asked: [:], dismissed: [],
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, dismissed: [],
             now: now, rules: .standard
         )
         #expect(card.rows[1].buttons.isEmpty)

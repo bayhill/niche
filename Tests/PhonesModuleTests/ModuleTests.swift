@@ -470,7 +470,7 @@ struct PhonesModuleTests {
         let request = try BuildWatchJSON.decodeRequest(Data(contentsOf: folder.appending(path: try #require(names.first))))
         #expect(request == BuildWatchRequest(kind: .askStart, at: now.milliseconds))
         #expect(rig.module.askedToStart["s1"] == now)
-        #expect(rig.module.card.servers?.text.hasPrefix("Asked Claude to start a dev server") == true)
+        #expect(rig.module.page.noServer.first?.text.hasPrefix("Asked Claude to start a dev server") == true)
 
         // Pressed again within the minute: nothing more is sent.
         rig.module.perform(.askStart(sessionID: "s1"))

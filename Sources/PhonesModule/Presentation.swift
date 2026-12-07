@@ -654,18 +654,20 @@ struct PhonesReading {
 }
 
 extension PhonesCardModel {
+    /// The card is Home's alone, and leaves out the page's line for a session with no server (and its Ask Claude to
+    /// Start It): it never helped there, so it needs no record of what was asked.
+    ///
     /// - Parameters:
     ///   - connects: the last Connect per phone id.
-    ///   - asked: when Ask Claude to Start It was sent, per session id.
     ///   - dismissed: build keys dismissed on the card.
     ///   - sentTo: the last server each phone was sent to.
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
         reloads: [Int: ReloadRecord] = [:]
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, asked: [:], dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
         let reachable = snapshot.phones.filter { $0.link != .off }
@@ -686,13 +688,10 @@ extension PhonesCardModel {
         emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: snapshot.phones, missing: snapshot.missingTools) : nil
         emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
 
-        // The servers line, only when there is room under the rows.
+        // The servers line, only when there is room under the rows, and only for servers there are: a session with
+        // none is the page's to show.
         let roomForServers = rows.count + (reachable.isEmpty ? 1 : 0) < Self.maxRows
-        if !roomForServers {
-            self.servers = nil
-        } else if let s = reading.unserved.first {
-            self.servers = reading.noServerLine(s)
-        } else if !reading.servers.isEmpty {
+        if roomForServers, !reading.servers.isEmpty {
             // By name alone: a port says nothing on a card, and the pointer gives it.
             let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
             // Reload on All Devices is the tab's: on a card each phone has its own Restart App. A reload sent from the
@@ -710,8 +709,8 @@ extension PhonesCardModel {
 }
 
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
-/// with its branch and its session, and Ask Claude to Start It for each session without one. The columns scroll; nothing is cut
-/// for room.
+/// with its branch and its session, and on its own tab Ask Claude to Start It for each session without one. The columns
+/// scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
     /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
     struct Server: Sendable, Equatable, Identifiable {
@@ -735,8 +734,8 @@ struct PhonesPageModel: Sendable, Equatable {
     var phones: [PhonesCardModel.Row]
     var builds: [Build]
     var servers: [Server]
-    /// Sessions with no app server: Ask Claude to Start It, or that it was asked.
-    /// A line per app-folder session no server serves.
+    /// Sessions with no app server: Ask Claude to Start It, or that it was asked. A line per app-folder session no server
+    /// serves, on the page's own tab only: Home leaves them out.
     var noServer: [PhonesCardModel.ServerLine]
     /// Shown when no phone is known at all, with what a phone gets once it is there.
     var emptyTitle: String?
@@ -750,10 +749,11 @@ struct PhonesPageModel: Sendable, Equatable {
     /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
     var isFirstRun: Bool
 
+    /// `onHome` for the page in a Home box, which leaves out `noServer`; whether it is a first run does not change.
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:]
+        reloads: [Int: ReloadRecord] = [:], onHome: Bool = false
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
@@ -784,7 +784,8 @@ struct PhonesPageModel: Sendable, Equatable {
                 tone: failed ? .problem : live.isEmpty ? .off : .live, reload: reading.reloadButton(for: server)
             )
         }
-        noServer = reading.unserved.map(reading.noServerLine)
+        let unserved = reading.unserved
+        noServer = onHome ? [] : unserved.map(reading.noServerLine)
         let empty = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title
         emptyMessage = empty?.message
@@ -792,7 +793,7 @@ struct PhonesPageModel: Sendable, Equatable {
         let phones = snapshot.phones.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
-        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && noServer.isEmpty
+        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
     }
 }
 

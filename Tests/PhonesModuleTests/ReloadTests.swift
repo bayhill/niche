@@ -40,7 +40,7 @@ struct ReloadTests {
         let live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
         #expect(page(apps: 0, phones: [live]).servers[0].reload?.action == .reload(port: 8081))
         // The tab's alone: on a card each phone has its own Restart App.
-        let one = PhonesCardModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], asked: [:], dismissed: [],
+        let one = PhonesCardModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], dismissed: [],
                                   now: now, rules: .standard)
         #expect(one.servers != nil && one.servers?.button == nil)
     }

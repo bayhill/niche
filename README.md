@@ -31,7 +31,7 @@ Glass.
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
   build-watch plugin for Claude Code (in `Tools/build-watch`, loaded separately), also each session's build
-  progress, Ask Claude to fix it, and Ask Claude to start it for a session with no dev server. Niche never starts
+  progress, Ask Claude to fix it, and on its tab Ask Claude to start it for a session with no dev server. Niche never starts
   a dev server itself. A tab of its own, or a widget on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
@@ -87,7 +87,7 @@ with the name above. The app is signed with the hardened runtime either way.
 
 - **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
-  and Ask Claude to start it appear too.
+  and, on its tab only, Ask Claude to start it appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
 
 ## What macOS asks for, and why

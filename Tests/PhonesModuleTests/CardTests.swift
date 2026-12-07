@@ -57,14 +57,14 @@ struct PhonesCardTests {
     @Test func whatTheColumnLists() {
         let sample = PhonesModule.sample().card
         let (snapshot, connects) = failedState()
-        let failed = PhonesCardModel(snapshot: snapshot, connects: connects, asked: [:], dismissed: [], now: now, rules: .standard)
+        let failed = PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard)
         #expect(PhonesColumnContent.rows(sample).map(\.title) == ["Test iPhone", "Pixel 8"])
         #expect(PhonesColumnContent.rows(failed).map(\.id) == ["U1", "build"])
     }
 
     @Test func aFailedBuildTakesTheLastRow() throws {
         let (snapshot, connects) = failedState()
-        let card = PhonesCardModel(snapshot: snapshot, connects: connects, asked: [:], dismissed: [], now: now, rules: .standard)
+        let card = PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard)
         #expect(card.build?.state == .failed && card.build?.text == "iOS build failed after 2:11")
         #expect(card.rows.count == PhonesCardModel.maxRows)
         #expect(card.rows.map(\.id) == ["U1", "P1", "build"])
@@ -79,34 +79,51 @@ struct PhonesCardTests {
         // The longest reason, with the longest phone name.
         var long = snapshot
         long.sessions[0].build?.errorKind = .oldCopy
-        let longCard = PhonesCardModel(snapshot: long, connects: connects, asked: [:], dismissed: [], now: now, rules: .standard)
+        let longCard = PhonesCardModel(snapshot: long, connects: connects, dismissed: [], now: now, rules: .standard)
         #expect(longCard.rows.last?.detail == PhonesCopy.naming(PhonesCopy.buildError(.oldCopy), for: .iPhone))
 
         // Dismissed: the phones get the room back, the release copy shows, and the servers line still waits.
         let dismissed = PhonesCardModel(
-            snapshot: snapshot, connects: connects, asked: [:], dismissed: [snapshot.sessions[0].buildKey(try #require(snapshot.sessions[0].build))],
+            snapshot: snapshot, connects: connects, dismissed: [snapshot.sessions[0].buildKey(try #require(snapshot.sessions[0].build))],
             now: now, rules: .standard
         )
         #expect(dismissed.build == nil)
         #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
     }
 
-    @Test func aSessionWithNoServerOffersToAskClaudeToStartOne() throws {
+    @Test func onItsTabASessionWithNoServerOffersToAskClaudeToStartOne() throws {
         let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
         let snapshot = Snapshot(sessions: sessions, checkedAt: now)
-        let card = PhonesCardModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        #expect(card.servers?.text == "No dev server for HB-1205" && card.servers?.button?.title == "Ask Claude to Start It")
-        #expect(card.servers?.button?.action == .askStart(sessionID: "s1"))
+        func page(asked: [String: Date]) -> PhonesPageModel {
+            PhonesPageModel(snapshot: snapshot, connects: [:], asked: asked, dismissed: [], now: now, rules: .standard)
+        }
+        let line = try #require(page(asked: [:]).noServer.first)
+        #expect(line.text == "No dev server for HB-1205" && line.button?.title == "Ask Claude to Start It")
+        #expect(line.button?.action == .askStart(sessionID: "s1"))
 
         // For a minute after it was asked, the line says so, with no button to ask again.
-        let asked = PhonesCardModel(
-            snapshot: snapshot, connects: [:], asked: ["s1": now.addingTimeInterval(-12)], dismissed: [], now: now, rules: .standard
-        )
-        #expect(asked.servers?.text == "Asked Claude to start a dev server for HB-1205" && asked.servers?.button == nil)
-        let later = PhonesCardModel(
-            snapshot: snapshot, connects: [:], asked: ["s1": now.addingTimeInterval(-61)], dismissed: [], now: now, rules: .standard
-        )
-        #expect(later.servers?.button?.title == "Ask Claude to Start It")
+        let asked = try #require(page(asked: ["s1": now.addingTimeInterval(-12)]).noServer.first)
+        #expect(asked.text == "Asked Claude to start a dev server for HB-1205" && asked.button == nil)
+        #expect(page(asked: ["s1": now.addingTimeInterval(-61)]).noServer.first?.button?.title == "Ask Claude to Start It")
+    }
+
+    /// Home leaves the line out at every size: the card has no line for it, and the page in a big box lists none.
+    @Test func onHomeASessionWithNoServerShowsNoLine() {
+        let unserved = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))
+        let alone = Snapshot(sessions: [unserved], checkedAt: now)
+        #expect(PhonesCardModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard).servers == nil)
+        let home = PhonesPageModel(snapshot: alone, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
+        #expect(home.noServer.isEmpty)
+        // Still not a first run: the servers column says there is none to run, as on the tab, not the guide.
+        #expect(!home.isFirstRun && home.servers.isEmpty)
+
+        // Beside a server elsewhere, the card names the server it has, where it used to name the session without one.
+        let other = AppServer(port: 8081, pid: 1, folder: "/w/b", branch: "main")
+        let both = Snapshot(servers: [other], sessions: [unserved], checkedAt: now)
+        let card = PhonesCardModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
+        #expect(card.servers?.text == "Ready to run: main" && card.servers?.button == nil)
+        let homePage = PhonesPageModel(snapshot: both, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
+        #expect(homePage.noServer.isEmpty && homePage.servers.map(\.port) == [8081])
     }
 
     @Test func aSessionInTheFolderOfAServerIsServedByIt() {
@@ -118,13 +135,13 @@ struct PhonesCardTests {
         ]
         let server = AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "HB-1-x", ownerSessionID: "s1")
         let card = PhonesCardModel(snapshot: Snapshot(servers: [server], sessions: sessions, checkedAt: now), connects: [:],
-                                   asked: [:], dismissed: [], now: now, rules: .standard)
+                                   dismissed: [], now: now, rules: .standard)
         #expect(card.servers?.button == nil && card.servers?.text == "Ready to run: HB-1")
         // A session beside it, not under it, is not.
         let beside = SessionFile(sessionID: "s4", cwd: "/w/ab", branch: "HB-4-x", isAppFolder: true, updatedAt: ms(now))
-        let other = PhonesCardModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
+        let other = PhonesPageModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
                                     connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        #expect(other.servers?.text == "No dev server for HB-4" && other.servers?.button?.title == "Ask Claude to Start It")
+        #expect(other.noServer.map(\.text) == ["No dev server for HB-4"])
         #expect(PhonesLogic.servingPort(for: sessions[2], servers: [server]) == 8081)
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }
@@ -143,7 +160,7 @@ struct PhonesCardTests {
         func row(livePort: Int?, sentTo: [String: SentRecord] = [:]) -> PhonesCardModel.Row? {
             let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: livePort)
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
-                                   connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, sentTo: sentTo).rows.first
+                                   connects: [:], dismissed: [], now: now, rules: .standard, sentTo: sentTo).rows.first
         }
         // Built from s1, live on s2's server: the other branch.
         #expect(row(livePort: 8081)?.mark == .dot(.other, pulsing: false))
@@ -156,7 +173,7 @@ struct PhonesCardTests {
         let named = PhonesCardModel(
             snapshot: Snapshot(phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8082)],
                                servers: servers, sessions: sessions, checkedAt: now),
-            connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, windowNames: ["s1": "Login colours", "s2": " "]
+            connects: [:], dismissed: [], now: now, rules: .standard, windowNames: ["s1": "Login colours", "s2": " "]
         ).rows.first
         #expect(named?.detail == "Live from Login colours")
         // A window with no name yet keeps the branch.
@@ -206,15 +223,13 @@ struct PhonesCardTests {
         let (snapshot, connects) = failedState()
         let s1 = snapshot.sessions[0].sessionID
         let lone = Snapshot(sessions: [snapshot.sessions[2]], checkedAt: now)
-        let s3 = snapshot.sessions[2].sessionID
         var cards = [
             PhonesModule.sample().card,
-            PhonesCardModel(snapshot: snapshot, connects: connects, asked: [:], dismissed: [], now: now, rules: .standard),
-            PhonesCardModel(snapshot: snapshot, connects: connects, asked: [:], dismissed: [snapshot.sessions[0].build.map(snapshot.sessions[0].buildKey) ?? s1],
+            PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard),
+            PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [snapshot.sessions[0].build.map(snapshot.sessions[0].buildKey) ?? s1],
                             now: now, rules: .standard),
-            PhonesCardModel(snapshot: lone, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard),
+            PhonesCardModel(snapshot: lone, connects: [:], dismissed: [], now: now, rules: .standard),
         ]
-        cards.append(PhonesCardModel(snapshot: lone, connects: [:], asked: [s3: now], dismissed: [], now: now, rules: .standard))
         let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U9", link: .wifi)
         for record in [
             ConnectRecord(phoneID: "U9", status: .connecting, port: 8081, at: now, isLaunching: true),
@@ -222,7 +237,7 @@ struct PhonesCardTests {
             ConnectRecord(phoneID: "U9", status: .failed, port: 8081, at: now),
         ] {
             let one = Snapshot(phones: [phone], servers: snapshot.servers, sessions: snapshot.sessions, checkedAt: now)
-            cards.append(PhonesCardModel(snapshot: one, connects: ["U9": record], asked: [:], dismissed: [], now: now, rules: .standard))
+            cards.append(PhonesCardModel(snapshot: one, connects: ["U9": record], dismissed: [], now: now, rules: .standard))
         }
         for build in [
             SessionFile.Build(platform: .android, target: "Pixel 8", phase: "Installing", status: .running, startedAt: ms(now) - 30_000,
@@ -233,7 +248,7 @@ struct PhonesCardTests {
         ] {
             var withBuild = snapshot
             withBuild.sessions[0].build = build
-            cards.append(PhonesCardModel(snapshot: withBuild, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard))
+            cards.append(PhonesCardModel(snapshot: withBuild, connects: [:], dismissed: [], now: now, rules: .standard))
         }
         for card in cards {
             texts += card.rows.flatMap { [$0.title, $0.detail] + $0.buttons.map(\.title) }

@@ -18,7 +18,7 @@ struct PhonesStateSheetTests {
 
     @Test func theEmptyCardSaysWhatToDoOrWhichPhoneIsOutOfReach() {
         func card(_ phones: [Phone]) -> PhonesCardModel {
-            PhonesCardModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+            PhonesCardModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard)
         }
         let none = card([])
         #expect(none.emptyTitle != nil && none.emptyMessage != nil)
@@ -65,8 +65,7 @@ struct PhonesStateSheetTests {
     @Test func whatAPhoneInReachOffersFollowsWhatThereIsToRun() {
         let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
         func row(_ phone: Phone, _ servers: [AppServer]) -> PhonesCardModel.Row? {
-            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], asked: [:],
-                            dismissed: [], now: now, rules: .standard).rows.first
+            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
         let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         // Nothing to run: no control. One project: a button for it. Two: one menu.
@@ -100,8 +99,7 @@ struct PhonesStateSheetTests {
     @Test func aLiveOrStalePhoneHasOneRestartAppThatStandsOutWhileFlagged() {
         let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
         func row(_ phone: Phone, _ servers: [AppServer] = [one, two]) -> PhonesCardModel.Row? {
-            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], asked: [:],
-                            dismissed: [], now: now, rules: .standard).rows.first
+            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
         var live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         live.livePort = 8081
