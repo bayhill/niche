@@ -31,8 +31,8 @@ Glass.
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
   build-watch plugin for Claude Code (in `Tools/build-watch`, loaded separately), also each session's build
-  progress, Ask Claude to fix it, and starting a dev server for a session. A tab of its own, or a
-  widget on Home. Off until turned on in Settings.
+  progress, Ask Claude to fix it, and Ask Claude to start it for a session with no dev server. Niche never starts
+  a dev server itself. A tab of its own, or a widget on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -87,7 +87,7 @@ with the name above. The app is signed with the hardened runtime either way.
 
 - **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
-  and Start one appear too.
+  and Ask Claude to start it appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
 
 ## What macOS asks for, and why
@@ -159,7 +159,7 @@ What it reads:
   connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
   `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
   name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
-  login shell's `PATH` once to find `adb`, `npx` and `git`. With the build-watch plugin, it also reads the status files
+  login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
@@ -169,12 +169,12 @@ What it changes on the Mac:
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
 - With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
-  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and on request starts an app server
-  for a session (`npx --no-install react-native start`, only where the folder's packages are installed, its output in
-  `build-watch/servers/` under the Application Support folder). It writes a heartbeat and request files there for the
-  build-watch plugin (Ask Claude to fix it, Put the debug build back), removes what the two leave over there once a
-  day old, and keeps the app ids it has learned per phone under `phones/`. Nothing is installed on a phone, and an app
-  server is never stopped.
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and reloads an app when asked. It
+  starts nothing itself: no dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
+  Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
+  build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
+  over there once a day old, and keeps the app ids it has learned per phone under `phones/`. Nothing is installed on
+  a phone, and an app server is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS

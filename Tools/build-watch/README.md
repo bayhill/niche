@@ -26,25 +26,24 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - **Watches the phones and dev servers**, only while Niche isn't running: the dev servers on ports 8081–8099
   (`lsof`), which window's folder and branch each serves (`ps`, `git`), and the iPhones, iPads and Android devices
   (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on. Every second while something is
-  under way (a build, the 45 seconds after it, a Connect, a Start it); every five seconds while idle in a folder that
+  under way (a build, the 45 seconds after it, a Connect); every five seconds while idle in a folder that
   holds a React Native app, or while a finished build's row still shows; elsewhere not at all. `devicectl` and the
   branches are read at most every ten seconds. Niche counts as running while its heartbeat, `niche.json`, is under
   15 seconds old and its process is alive (checked every two seconds); when it quits, the plugin takes over again.
 - **Connects a phone.** Restarts the app on a phone pointed at this window's dev server (`devicectl … process launch`,
   or `adb` `reverse`, `force-stop` and a launch).
-- **Starts a dev server** for the window, on the next free port (`npx --no-install react-native start`), and leaves
-  it running. Only where the folder's packages are installed (`node_modules/.bin/react-native` there or in a folder
-  above): elsewhere it says to run `npm install` first, so npx never downloads React Native from npm and runs it.
-- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Put the Debug Build Back, Dismiss)
-  and acts on those that are recent, of a known kind and carry no free text; the first two become a prompt in the
-  session.
+- **Asks Claude to start a dev server.** Where the window has none, its row offers Ask Claude to start it: a prompt
+  of the plugin's own words, for this window's Claude to start one in the background on the first free port, and to
+  ask before `npm install`. The plugin itself starts nothing.
+- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Ask Claude to Start It, Put the
+  Debug Build Back, Dismiss) and acts on those that are recent, of a known kind and carry no free text; all but
+  Dismiss become a prompt in the session, in the plugin's own words.
 
 ## What it changes on the Mac
 
 - Only with the `ipconfig` stand-in turned on (below): `~/.claude/build-watch/bin/ipconfig`.
-- Under `~/Library/Application Support/Niche/build-watch/`: a status file per session, and for a dev server it
-  started, an owner note and its output in `servers/`. Niche removes what is left over: a session's file a day after
-  it was last written, and a server's note and output once the server has stopped and they are a day old.
+- Under `~/Library/Application Support/Niche/build-watch/`: a status file per session. Niche removes what is left
+  over: a session's file a day after it was last written.
 - Its own state in Claude Code's plugin store: the last build's time per platform, which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 
