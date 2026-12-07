@@ -32,8 +32,9 @@ nonisolated struct ScreenshotsTileFit: Equatable, Sendable {
 
     /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`). A tab's tiles are never
     /// too narrow for the file size, which today's tab shows, so a larger tab never shows less of each.
-    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) {
-        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
+    /// `drawn` is the box as Home draws it (`\.homeBoxRoom`), wider than its cells where Home fills its width.
+    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard, drawn: CGSize? = nil) {
+        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawn)
         self.init(width: room.width, height: room.height, floor: size == nil ? Self.fileSizeWidth : Self.minimumWidth)
     }
 }
@@ -47,10 +48,12 @@ struct ScreenshotsPage: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     var body: some View {
         let shots = module.screenshots
-        let fit = ScreenshotsTileFit(size, tabGrid: tabGrid)
+        let fit = ScreenshotsTileFit(size, tabGrid: tabGrid, drawn: drawnRoom)
         let state = ScreenshotsState(module)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Screenshots", symbol: "camera.viewfinder") {
