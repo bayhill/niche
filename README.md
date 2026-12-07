@@ -43,6 +43,13 @@ The panel opens on the tab that was used last; a setting in General makes it alw
 `scripts/bundle.sh` quits a running Niche and replaces the copy in `~/Applications`; `INSTALL=0 scripts/bundle.sh`
 only builds `build/Niche.app`.
 
+There are no releases: an update is a pull request merged into `main` since your copy was built. Niche checks for
+them (see Privacy) and says so beside the notch, once per update, and in Settings › General. **Update** there pulls
+`main` in the clone your copy was built from, builds it and, if the build succeeds, reopens Niche on the new copy;
+nothing is replaced when it fails, and Settings shows the log. It is offered only when updating loses nothing: your
+copy was built from a commit on `main` with nothing uncommitted, and the clone is on `main` and clean. A copy built
+from a branch is told about new merges but updated by hand.
+
 `scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`) and
 falls back to ad-hoc signing when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
 rebuild as a new app and asks again for Calendar, Automation and folder access. To avoid that, create a self-signed
@@ -77,6 +84,8 @@ with the name above. The app is signed with the hardened runtime either way.
   to three rows. A bigger widget shows more of the same, never more kinds of thing: a list shows more whole rows.
   Three rows need a third row on Home, four columns a fourth column.
 - **Launch at login** is off until it is turned on in Settings › General.
+- **Updates** are described under the version in Settings › General, and "Update Niche…" in the menu bar icon's
+  menu opens them while one click can install them.
 
 ## What macOS asks for, and why
 
@@ -110,6 +119,7 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 | `Sources/ImageEngine`, `Sources/webpify` | Decode, normalise and encode to WebP; the command-line tool |
 | `Sources/*Module` | One target per module; each depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`) |
 | `Sources/NicheApp` | The app: wires modules together, Settings, launch at login |
+| `Sources/Updates` | Whether `main` has pull requests the installed copy lacks, and starting `scripts/update.sh` |
 | `Sources/NotchCoreTesting`, `Sources/NotchPlayground` | Fakes and off-screen rendering for tests; the notch layer as a stand-alone program |
 | `Tests` | One test target per source target (Swift Testing) |
 | `Resources`, `scripts` | `Info.plist`, entitlements and icon; build, run and smoke-test scripts |
@@ -120,10 +130,13 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 
 ## Privacy
 
-Niche has no telemetry and no accounts. It makes two kinds of network request, both optional: when Now Playing
+Niche has no telemetry and no accounts. It makes three kinds of network request, all optional: when Now Playing
 falls back to AppleScript for Spotify, it downloads the album artwork from the address Spotify reports (over https,
 without keeping a copy on disk); and when
-Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings.
+Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
+"Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
+`main` (`git ls-remote`) a little after launch and every four hours, and fetches `main` only when that has moved. An
+Nothing is pulled or built until **Update** is clicked.
 
 What it reads:
 
@@ -147,7 +160,9 @@ What it changes on the Mac:
 - Settings in macOS preferences (`dev.bayhill.niche`).
 - `~/Library/Application Support/Niche`: the Shelf's list of file references, colour picks, and, with Claude Code
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
-- `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
+- `~/Library/Caches/Niche`: things that can be rebuilt; today only the log and status of the last update.
+- The clone Niche was built from: its `origin/main` when an update check finds `main` has moved, and, when **Update**
+  is clicked, its `main` (pulled), its `build` folder and the installed app.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS
