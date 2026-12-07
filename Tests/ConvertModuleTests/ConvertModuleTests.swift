@@ -511,12 +511,12 @@ extension ImageSource {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let src = try TestImage.write(EncodeHold.noise(side: 128), to: folder.appending(path: "noise.png"))
         module.convert([.file(src)])
-        await eventually("job shown") { if case .converting = module.rows.first?.state { true } else { false } }
+        await eventually("job shown", timeout: .seconds(30)) { if case .converting = module.rows.first?.state { true } else { false } }
         show.yield()
-        await eventually("encode held and released") { hold.outcome.isSettled }
+        await eventually("encode held and released", timeout: .seconds(30)) { hold.outcome.isSettled }
         #expect(hold.outcome == .cancelledWhileHeld)
         let clock = ContinuousClock(), stoppedAt = clock.now
-        while await queue.runningCount > 0, clock.now - stoppedAt < .seconds(5) { try await Task.sleep(for: .milliseconds(10)) }
+        while await queue.runningCount > 0, clock.now - stoppedAt < .seconds(30) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await queue.runningCount == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["noise.png"])
         #expect(env.shelf.added.isEmpty)
@@ -580,7 +580,7 @@ extension ImageSource {
 }
 
 /// Runs an action from inside libwebp's first progress report and holds that report until the encode's cancellation
-/// lands (or ten seconds pass), recording which came first.
+/// lands (or thirty seconds pass), recording which came first.
 final class EncodeHold: Sendable {
     enum Outcome: Equatable, Sendable {
         case notReached, holding, cancelledWhileHeld, timedOut
@@ -604,7 +604,7 @@ final class EncodeHold: Sendable {
             guard first else { return }
             action.withLock { $0 }?()
             let clock = ContinuousClock(), started = clock.now
-            while !flag.isCancelled, clock.now - started < .seconds(10) { usleep(200) }
+            while !flag.isCancelled, clock.now - started < .seconds(30) { usleep(200) }
             state.withLock { $0 = flag.isCancelled ? .cancelledWhileHeld : .timedOut }
         }
     }

@@ -176,7 +176,7 @@ import UniformTypeIdentifiers
             guard first else { return }
             consumer.withLock { $0 }?.cancel()
             let clock = ContinuousClock(), started = clock.now
-            while !flag.isCancelled, clock.now - started < .seconds(10) { usleep(200) }
+            while !flag.isCancelled, clock.now - started < .seconds(30) { usleep(200) }
             landed.withLock { $0 = flag.isCancelled }
         }))
         let job = fx.job("noise.png")
@@ -192,8 +192,9 @@ import UniformTypeIdentifiers
         let seen = await task.value
         #expect(seen.contains { if case .fileProgress = $0 { true } else { false } })
         #expect(!seen.contains { if case .succeeded = $0 { true } else { false } })
+        // The waits here and in the hold are generous, because a shared CI machine can stall for seconds.
         let clock = ContinuousClock(), cancelledAt = clock.now
-        while await queue.runningCount > 0, clock.now - cancelledAt < .seconds(5) { try await Task.sleep(for: .milliseconds(10)) }
+        while await queue.runningCount > 0, clock.now - cancelledAt < .seconds(30) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await queue.runningCount == 0, "encode kept running after cancellation")
         #expect(landed.withLock { $0 } == true, "the cancellation did not reach the held encode")  // read once it ended
         let files = try FileManager.default.contentsOfDirectory(atPath: fx.dir.path)
