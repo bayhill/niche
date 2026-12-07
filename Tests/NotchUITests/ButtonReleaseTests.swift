@@ -50,24 +50,30 @@ struct ButtonReleaseTests {
     /// While the button is down the wait goes on; cancelled (the gesture ended on its own), it ends without landing.
     @Test func aCancelledWaitDoesNotEndTheGesture() async {
         let clock = SteppingClock()
-        var checks = 0
-        let released = await ButtonRelease.wait(isDown: {
-            checks += 1
-            if checks == 20 { withUnsafeCurrentTask { $0?.cancel() } }
-            return true
-        }, clock: clock)
+        // In a task of its own, which cancels itself: not the test's.
+        let (released, checks) = await Task { @MainActor in
+            var checks = 0
+            let released = await ButtonRelease.wait(isDown: {
+                checks += 1
+                if checks == 20 { withUnsafeCurrentTask { $0?.cancel() } }
+                return true
+            }, clock: clock)
+            return (released, checks)
+        }.value
         #expect(!released)
         #expect(checks == 20)
     }
 
     @Test func aWaitCancelledWhileTheButtonIsUpDoesNotEndTheGestureEither() async {
         let clock = SteppingClock()
-        var checks = 0
-        let released = await ButtonRelease.wait(isDown: {
-            checks += 1
-            if checks == 3 { withUnsafeCurrentTask { $0?.cancel() } }
-            return false
-        }, clock: clock)
+        let released = await Task { @MainActor in
+            var checks = 0
+            return await ButtonRelease.wait(isDown: {
+                checks += 1
+                if checks == 3 { withUnsafeCurrentTask { $0?.cancel() } }
+                return false
+            }, clock: clock)
+        }.value
         #expect(!released && clock.elapsed < ButtonRelease.grace)
     }
 }
