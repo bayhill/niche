@@ -277,7 +277,9 @@ public final class NotchController: NotchControlling {
         if before.rememberedPage != machine.rememberedPage {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
         }
-        if !before.editing, machine.editing { arranging.begin() }
+        if !before.editing, machine.editing {
+            arranging.begin(offset: model.arrangement == nil ? PanelContent.seedOffset(model.modules) : 0)
+        }
         if before.editing, !machine.editing { trimArrangement() }
         if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
             welcomeAnswered = nil
