@@ -251,9 +251,11 @@ extension PhonesModule {
 
     // MARK: Start one
 
-    /// Starts `npx react-native start` in the session's folder on the next free port, detached, its output in
-    /// `servers/<port>.log`, and notes the session as its owner in `servers/<port>.owner` (both private to the user).
-    /// The ports in use are read afresh; when they cannot be, no port is guessed.
+    /// Starts `npx --no-install react-native start` in the session's folder on the next free port, detached, its output
+    /// in `servers/<port>.log`, and notes the session as its owner in `servers/<port>.owner` (both private to the user).
+    /// The ports in use are read afresh; when they cannot be, no port is guessed. A folder whose React Native is not
+    /// installed (no `node_modules/.bin/react-native` there or in a folder above) is refused at once: npx would
+    /// otherwise fetch the latest `react-native` from npm and run it, unasked.
     func startServer(for session: SessionFile) async {
         let id = session.sessionID
         func fail(_ reason: String, port: Int? = nil) {
@@ -274,8 +276,7 @@ extension PhonesModule {
         let logFile = paths.serverLog(port: port)
         do { try PrivateFiles.makeFolder(paths.servers) } catch { return fail(PhonesCopy.StartError.failed, port: port) }
         starts[id] = StartRecord(port: port, at: now())
-        // Exit 3: the folder could not be entered (and no log was made). umask: the log and the marker are the user's.
-        let script = #"umask 077; cd "$1" 2>/dev/null || exit 3; nohup "$5" react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#
+        let script = Self.startScript
         let result = await runner.run(
             ToolPaths.shell,
             arguments: ["-c", script, "sh", session.cwd, String(port), String(session.pid ?? 0), marker.path, npx.path, logFile.path],
@@ -286,7 +287,21 @@ extension PhonesModule {
             starts[id]?.log = logFile.path
         } else {
             log?.error("starting an app server on \(port, privacy: .public) failed: \(String(decoding: result.stderr, as: UTF8.self), privacy: .public)")
-            fail(result.status == 3 ? PhonesCopy.StartError.folder : PhonesCopy.StartError.failed, port: port)
+            fail(Self.startError(status: result.status), port: port)
+        }
+    }
+
+    /// The shell that starts a server: `$1` folder, `$2` port, `$3` owner pid, `$4` marker, `$5` npx, `$6` log. Exit 3:
+    /// the folder could not be entered; exit 4: no `react-native` installed for it. Neither makes a log. umask: the log
+    /// and the marker are the user's. `--no-install`, so npx never downloads a package.
+    nonisolated static let startScript = #"umask 077; cd "$1" 2>/dev/null || exit 3; d=$PWD; until [ -x "$d/node_modules/.bin/react-native" ]; do [ "$d" = / ] && exit 4; d=$(dirname "$d"); done; nohup "$5" --no-install react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#
+
+    /// The card's words for the start script's exit status.
+    nonisolated static func startError(status: Int32) -> String {
+        switch status {
+        case 3: PhonesCopy.StartError.folder
+        case 4: PhonesCopy.StartError.notInstalled
+        default: PhonesCopy.StartError.failed
         }
     }
 

@@ -26,7 +26,9 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   Android devices (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on.
 - **Connects a phone.** Restarts the app on a phone pointed at this window's dev server (`devicectl … process launch`,
   or `adb` `reverse`, `force-stop` and a launch).
-- **Starts a dev server** for the window, on the next free port (`npx react-native start`), and leaves it running.
+- **Starts a dev server** for the window, on the next free port (`npx --no-install react-native start`), and leaves
+  it running. Only where the folder's packages are installed (`node_modules/.bin/react-native` there or in a folder
+  above): elsewhere it says to run `npm install` first, so npx never downloads React Native from npm and runs it.
 - **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Put the Debug Build Back, Dismiss)
   and acts on those that are recent, of a known kind and carry no free text; the first two become a prompt in the
   session.

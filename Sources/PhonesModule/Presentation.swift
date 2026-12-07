@@ -276,6 +276,8 @@ enum PhonesCopy {
         static let ports = "the ports in use couldn't be read"
         static let noPort = "no free port from 8081 to 8099"
         static let noNpx = "npx wasn't found"
+        /// The folder's packages are not installed: npx would otherwise download React Native.
+        static let notInstalled = "run npm install in its folder first"
         static let failed = "the command failed"
         /// Nothing listens after the minute: the reason is in the server's output.
         static let seeLog = "see its log"

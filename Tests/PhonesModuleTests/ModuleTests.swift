@@ -270,13 +270,48 @@ struct PhonesModuleTests {
         #expect(call.executable.path == "/bin/sh")
         #expect(Array(call.arguments.dropFirst(2)) == ["sh", folderA, "8083", "7367", marker, "/fake/bin/npx", log])
         #expect(call.arguments[1].hasPrefix("umask 077; "))
-        #expect(call.arguments[1].contains(#"nohup "$5" react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#))
+        #expect(call.arguments[1].contains(#"nohup "$5" --no-install react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#))
         #expect(call.environment?["PATH"] == "/fake/bin:/usr/bin")
         #expect(rig.module.starts["s1"]?.port == 8083)
 
         // A second press for the other session takes the next port.
         await rig.module.startServer(for: rig.module.snapshot.sessions[1])
         #expect(rig.module.starts["s2"]?.port == 8084)
+    }
+
+    /// The start script itself, run by the real shell in a temporary folder, with `/usr/bin/true` standing in for npx:
+    /// a folder without React Native installed is refused before npx runs (so npx can never download it), one with it
+    /// installed in a folder above (a workspace) starts.
+    @Test func startScriptRefusesAFolderWithoutReactNativeInstalled() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let fm = FileManager.default
+        let workspace = env.root.appending(path: "workspace", directoryHint: .isDirectory)
+        let app = workspace.appending(path: "packages/app", directoryHint: .isDirectory)
+        try fm.createDirectory(at: app, withIntermediateDirectories: true)
+        let marker = env.root.appending(path: "8083.owner"), log = env.root.appending(path: "8083.log")
+        func start() async -> CommandResult {
+            await ProcessCommandRunner().run(
+                URL(filePath: "/bin/sh"),
+                arguments: ["-c", PhonesModule.startScript, "sh", app.path, "8083", "7367", marker.path, "/usr/bin/true", log.path],
+                timeout: .seconds(10)
+            )
+        }
+
+        let refused = await start()
+        #expect(refused.status == 4)
+        #expect(PhonesModule.startError(status: refused.status) == PhonesCopy.StartError.notInstalled)
+        #expect(!fm.fileExists(atPath: log.path) && !fm.fileExists(atPath: marker.path))
+
+        let bin = workspace.appending(path: "node_modules/.bin", directoryHint: .isDirectory)
+        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
+        let cli = bin.appending(path: "react-native")
+        try Data("#!/bin/sh\n".utf8).write(to: cli)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
+        let started = await start()
+        #expect(started.succeeded)
+        await waitFor { fm.fileExists(atPath: marker.path) }
+        #expect((try? String(contentsOf: marker, encoding: .utf8))?.hasSuffix(" 7367\n") == true)
+        #expect(PhonesModule.startError(status: 3) == PhonesCopy.StartError.folder)
     }
 
     // MARK: Connect

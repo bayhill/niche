@@ -194,7 +194,7 @@ struct PhonesCardTests {
                   PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         texts += [PhonesCopy.StartError.folder, PhonesCopy.StartError.ports, PhonesCopy.StartError.noPort,
-                  PhonesCopy.StartError.noNpx, PhonesCopy.StartError.failed, PhonesCopy.StartError.seeLog]
+                  PhonesCopy.StartError.noNpx, PhonesCopy.StartError.notInstalled, PhonesCopy.StartError.failed, PhonesCopy.StartError.seeLog]
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]
         for line in ["locked", "not found", "not installed", "timed out", "something else", Fixtures.launchErrorOther] {

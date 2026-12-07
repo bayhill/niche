@@ -958,6 +958,24 @@ function later($: EngineInterface, work: () => Promise<void>): void {
   $.clock.after(0, () => work())
 }
 
+/**
+ * The shell that starts an app server: `$1` folder, `$2` port, `$3` owner pid, `$4` owner note, `$5` log. Exit 3:
+ * the folder can't be entered; exit 4: no `react-native` installed for it, here or in a folder above (a workspace).
+ * `--no-install`, and the check before it, so npx never downloads the latest react-native from npm and runs it.
+ */
+export const START_SCRIPT =
+  'umask 077; mkdir -p "$(dirname "$5")" && chmod 700 "$(dirname "$5")" && cd "$1" 2>/dev/null || exit 3; ' +
+  'd=$PWD; until [ -x "$d/node_modules/.bin/react-native" ]; do [ "$d" = / ] && exit 4; d=$(dirname "$d"); done; ' +
+  'nohup npx --no-install react-native start --port "$2" > "$5" 2>&1 < /dev/null & echo "$! $3" > "$4"'
+
+/** What the band says when the start script refused, by its exit code; null when it went on. */
+export function startRefusal(exitCode: number): string | null {
+  if (exitCode === 0) return null
+  if (exitCode === 4) return "This folder's packages aren't installed, so there's no React Native to run. Ask Claude to run npm install, then try again."
+  if (exitCode === 3) return "The plugin couldn't open this window's folder. Ask Claude to look at it."
+  return "The app server's command failed. Ask Claude to look at it."
+}
+
 /** Start an app server for this window's folder, on the next free port, noting it as this window's. */
 async function startServer($: EngineInterface, ports: number[]): Promise<void> {
   const cwd = appFolder?.cwd ?? (await $.session.cwd())
@@ -974,11 +992,17 @@ async function startServer($: EngineInterface, ports: number[]): Promise<void> {
   const at = await $.clock.now()
   await update($, starting, () => ({ port, at }))
   const log = serverFile(home, port, 'log')
-  await run($, [
-    'sh', '-c',
-    'mkdir -p "$(dirname "$5")" && chmod 700 "$(dirname "$5")" && cd "$1" || exit 1; nohup npx react-native start --port "$2" > "$5" 2>&1 < /dev/null & echo "$! $3" > "$4"',
-    'sh', cwd, String(port), String(myClaude ?? 0), serverFile(home, port, 'owner'), log,
-  ])
+  let exitCode = 1
+  try {
+    exitCode = (await $.process.run(
+      ['sh', '-c', START_SCRIPT, 'sh', cwd, String(port), String(myClaude ?? 0), serverFile(home, port, 'owner'), log],
+      { timeoutMs: 15_000 },
+    )).exitCode
+  } catch {
+    exitCode = 1
+  }
+  const error = startRefusal(exitCode)
+  if (error !== null) await update($, starting, s => (s !== null && s.port === port ? { ...s, error } : s))
 }
 
 /**
@@ -1544,7 +1568,7 @@ export const register: Register = on => {
       const branch = shortBranch(my?.branch ?? ds.myBranch ?? null)
       const reachable = ds.list.filter(d => d.link !== 'off')
       // Start it, pressed less than a minute ago and no server yet: it is still starting.
-      const isStarting = my === null && st !== null && now - st.at < START_WAIT_MS
+      const isStarting = my === null && st !== null && st.error == null && now - st.at < START_WAIT_MS
       const startFailed = my === null && st !== null && !isStarting
       const start = (label: string) => (
         <Button key="start-server" label={label} hotkey={hotkey()} onPress={() => later($, () => startServer($, [...ds.ports, ...(st === null ? [] : [st.port])]))} />
@@ -1562,9 +1586,9 @@ export const register: Register = on => {
             status: startFailed ? undefined : `for ${branch}`,
             actions: [start(startFailed ? 'Try again' : 'Start it')],
             why: startFailed
-              ? "Try again. If it fails twice, ask Claude to look at what it printed."
+              ? (st?.error ?? "Try again. If it fails twice, ask Claude to look at what it printed.")
               : "Until one runs, your phone can't get this branch's changes.",
-            detail: startFailed && st !== null && homePath !== null ? `Its log: ${serverFile(homePath, st.port, 'log')}` : null,
+            detail: startFailed && st !== null && st.error == null && homePath !== null ? `Its log: ${serverFile(homePath, st.port, 'log')}` : null,
           }),
         )
       }

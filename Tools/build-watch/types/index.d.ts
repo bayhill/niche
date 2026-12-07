@@ -65,8 +65,8 @@ export type Connect = {
   isRelease?: boolean
 }
 
-/** An app server this window's Start it began: on which port, and when. */
-export type Starting = { port: number; at: number }
+/** An app server this window's Start it began: on which port, and when; `error` when it was refused at once. */
+export type Starting = { port: number; at: number; error?: string | null }
 
 declare module 'claude-code' {
   interface PluginState {
