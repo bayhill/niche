@@ -14,7 +14,7 @@ public enum PanelPlacement: Sendable, Equatable {
 }
 
 /// Home's default layout: three columns; the leading column is split in two. Each slot is a box of `HomeGrid`
-/// (`homeBox`); the user's own arrangement of Home (`HomeArrangement`) starts from these.
+/// (`homeBox`); the user's own arrangement of Home, which NotchUI keeps, starts from these.
 /// Approximate card sizes at the default panel size are in `PanelLayout`.
 /// Assignment: Next meeting `leadingTop`, Claude sessions `leadingBottom`, Now Playing `center`, Convert `trailing`.
 public enum DashboardSlot: Sendable, Equatable, CaseIterable {

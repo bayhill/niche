@@ -19,7 +19,7 @@ place it is defined), or the two copies share preferences and permissions.
 
 ## Layout
 
-`Sources/NotchCore` is the contract and the design kit. `Sources/NotchUI` is the notch window. Each `Sources/*Module`
+`Sources/NotchCore` is the contract and the design kit. `Sources/NotchUI` is the notch window, and keeps how Home is arranged. Each `Sources/*Module`
 target is one feature and depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`); modules never import
 each other and talk through the service protocols in `NotchCore`. `Sources/NicheApp` wires everything together. The README has the full table.
 
@@ -54,7 +54,7 @@ wrong or missing something, change it there, deliberately, rather than working a
    (`PanelLayout.roomSize(box:tabGrid:)` with `\.tabGrid`): today's `PanelLayout.pageSize`, larger, like the panel,
    wherever Home grew past 3 × 2 (`HomeGrid.tabGrid(forHome:)`), up to 4 × 3.
    Never assume more room; truncate text instead of growing. Home is a grid the user arranges, 3 × 2 unless columns
-   or rows were added (`HomeArrangement.grid`): a module declares its smallest sizes in `homeSizes`
+   or rows were added: a module declares its smallest sizes in `homeSizes`
    (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that large, up to the
    grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
    out by its shape (`HomeFit`) given the room, showing more whole rows rather than more kinds of thing, and returns

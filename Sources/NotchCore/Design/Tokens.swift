@@ -45,46 +45,6 @@ public enum Tokens {
         public static let notchOpenBottom: CGFloat = 28
     }
 
-    /// Home while it is arranged (`HomeEditView`): how a box rests, lifts and shows its controls.
-    public enum Arranging {
-        /// Every box, a little smaller than on Home, so the gaps read and the controls on its corners have room.
-        public static let restScale: CGFloat = 0.97
-        /// The box under the pointer while it is moved.
-        public static let liftScale: CGFloat = 1.03
-        /// How much of a box's content shows while it rests: the layout reads, not the data.
-        public static let hush = 0.70
-        /// The outline of a lifted box. The surface is near black, so a brighter rim carries the lift a shadow cannot.
-        public static let liftRim = Color.white.opacity(0.34)
-        /// Under a lifted box, so the boxes it passes over do not show through its glass.
-        public static let liftBacking = Color.black.opacity(0.60)
-        public static let liftShadow = Color.black.opacity(0.50)
-        public static let liftShadowRadius: CGFloat = 12
-        public static let liftShadowDrop: CGFloat = 6
-        /// A cell no box covers.
-        public static let placeholderFill = Color.white.opacity(0.035)
-        /// Where the box being moved lands.
-        public static let slotFill = Color.white.opacity(0.10)
-        /// The outline of a target in the accent or the warning colour: the size a resize snaps to, and with Reduce
-        /// Motion where a moved box lands.
-        public static let targetLine: CGFloat = 1.5
-        /// The dashes of a refused target: a resize that would overlap another box.
-        public static let refusedDash: [CGFloat] = [5, 4]
-        /// The "–" on a box's top leading corner, and how far past the corner it sits.
-        public static let badgeSize: CGFloat = 20
-        public static let badgeOverhang: CGFloat = 5
-        /// The scale the "–" grows from as it arrives.
-        public static let badgeArrival: CGFloat = 0.5
-        /// The resize grip (`ResizeGrip`): its hit area, how far outside the box's corner its arc runs, the arc's
-        /// width, and how far it reaches along each straight edge.
-        public static let gripSize: CGFloat = 30
-        public static let gripOverhang: CGFloat = 5
-        public static let gripOutset: CGFloat = 2.5
-        public static let gripLine: CGFloat = 3.5
-        public static let gripReach: CGFloat = 5
-        /// A control that waits quietly until the pointer nears it: the "+" past the grid's edges.
-        public static let quiet = 0.40
-    }
-
     public enum Spacing {
         public static let xs: CGFloat = 4
         public static let s: CGFloat = 8
@@ -212,7 +172,7 @@ public enum PanelLayout {
         )
     }
 
-    /// Expanded panel content for Home with a grid of `grid` cells (`HomeArrangement.grid`): `expandedSize`, one cell
+    /// Expanded panel content for Home with a grid of `grid` cells: `expandedSize`, one cell
     /// and one gap more for each column or row past 3 × 2.
     public static func expandedSize(for grid: HomeSize) -> CGSize {
         let page = pageSize(for: grid)
@@ -228,24 +188,6 @@ public enum PanelLayout {
     public static func cardInsets(for size: HomeSize?) -> EdgeInsets {
         let side = size == nil ? Tokens.Spacing.m : Tokens.Spacing.widget
         return EdgeInsets(top: Tokens.Spacing.m, leading: side, bottom: Tokens.Spacing.m, trailing: side)
-    }
-
-    /// The "+" past an edge of Home's grid while it is arranged.
-    public static let addButtonSize: CGFloat = 24
-
-    /// Room around Home's grid while it is arranged, the same on each side and below: just the "+" that adds a column
-    /// or a row, with `Tokens.Spacing.xs` around it (28 pt). The same at every grid size, so the grid does not move when
-    /// the last column or row is added and its "+" goes. None above: there is no "+" there, and room would move every
-    /// box down as arranging starts; the band keeps its own gap.
-    public static let arrangingMargins = CGSize(
-        width: addButtonSize + Tokens.Spacing.xs, height: addButtonSize + Tokens.Spacing.xs
-    )
-
-    /// Expanded panel content for Home with a grid of `grid` cells, with `arrangingMargins` while it is arranged.
-    public static func expandedSize(for grid: HomeSize, arranging: Bool) -> CGSize {
-        let size = expandedSize(for: grid)
-        guard arranging else { return size }
-        return CGSize(width: size.width + 2 * arrangingMargins.width, height: size.height + arrangingMargins.height)
     }
 
     /// The page Home draws its grid of `grid` cells in: `pageSize`, grown by whole cells.
