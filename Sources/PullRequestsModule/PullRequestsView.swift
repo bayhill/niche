@@ -205,9 +205,12 @@ struct PullRequestMark: View {
     }
 }
 
-/// Settings pane: which lists, what is said beside the notch, and the account.
+/// Settings pane: which lists, what is said beside the notch, the account, and a token for when gh is not installed.
 struct PullRequestsSettings: View {
     let module: PullRequestsModule
+    /// The token as it is typed; never kept anywhere but the Keychain once saved.
+    @State private var draft = ""
+    @State private var refused = false
 
     var body: some View {
         Form {
@@ -243,23 +246,57 @@ struct PullRequestsSettings: View {
             } footer: {
                 Text(accountFooter)
             }
+            Section {
+                if module.hasToken {
+                    LabeledContent("Token", value: "Saved in the Keychain")
+                    Button("Remove Token") { Task { await module.removeToken() } }
+                } else {
+                    SecureField("Token", text: $draft)
+                        .onSubmit(save)
+                    Button("Save Token", action: save)
+                        .disabled(draft.isEmpty)
+                }
+            } header: {
+                Text("GitHub token")
+            } footer: {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    Text(
+                        refused
+                            ? "That does not look like a GitHub token, or the Keychain did not keep it."
+                            : "Only used when the GitHub CLI is not installed. Create a fine-grained token with read-only "
+                                + "access to pull requests, then paste it here. It is kept in the Keychain."
+                    )
+                    Link("Create a Token on GitHub", destination: PullRequestsAuth.newTokenURL)
+                }
+            }
         }
         .formStyle(.grouped)
     }
 
-    /// How it reads, and what it keeps.
+    private func save() {
+        let pasted = draft
+        Task {
+            let saved = await module.saveToken(pasted)
+            refused = !saved
+            if saved { draft = "" }
+        }
+    }
+
+    /// Which way it reads, in the order it tries them (`PullRequestsSource`), and what it keeps.
     private var accountFooter: String {
-        "Read with the GitHub CLI (gh) and its own sign-in, from github.com only. "
+        "Read with the GitHub CLI (gh) and its own sign-in when it is installed, from github.com. "
+            + "Without it, with the token below, from api.github.com. "
             + "To say what changed while Niche was closed, it keeps each pull request's number, repository and status "
             + "on this Mac, never its title."
     }
 
     private var accountLine: String {
         if let viewer = module.viewer {
-            return "Signed in as \(viewer) through the GitHub CLI"
+            return module.usesToken ? "Signed in as \(viewer) with a GitHub token" : "Signed in as \(viewer) through the GitHub CLI"
         }
         switch module.status {
-        case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal."
+        case .signedOut where module.usesToken: return "GitHub refused the saved token. Paste a new one below."
+        case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal, or paste a token below."
         case .signedOut: return "Not signed in. Run \(PullRequestsCLI.signInCommand) in Terminal."
         default: return "Not checked yet"
         }

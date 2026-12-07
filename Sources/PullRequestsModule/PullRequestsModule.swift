@@ -8,8 +8,8 @@ import SwiftUI
 /// The open pull requests you opened and those waiting for your review, through the user's own `gh` login, and a
 /// word beside the notch when one changes in a way that matters.
 ///
-/// It runs the GitHub CLI the user already signed in to, never installs it, never signs in with it and never holds a
-/// token. What it learns stays in memory, apart from a minimal memory on disk (`PullRequestMemory`: ids,
+/// It runs the GitHub CLI the user already signed in to, never installs it and never signs in with it. Only when gh is
+/// not installed does it use a token: one pasted in Settings, kept in the Keychain (`PullRequestsSource`). What it learns stays in memory, apart from a minimal memory on disk (`PullRequestMemory`: ids,
 /// numbers, repositories, states and headlines, no titles or names), so the first answer after a launch can say in one
 /// note what changed while Niche was closed.
 ///
@@ -65,7 +65,7 @@ public final class PullRequestsModule: NotchModule {
 
     /// What the page and the widget say in place of rows; `nil` when they list them.
     var prompt: PullRequestsPrompt? {
-        PullRequestsPrompt(status, isEmpty: sections.isEmpty, retry: retryText)
+        PullRequestsPrompt(status, isEmpty: sections.isEmpty, retry: retryText, viaToken: usesToken)
     }
 
     /// The page's groups, most urgent first (`PullRequestBoard.sections`).
@@ -82,7 +82,7 @@ public final class PullRequestsModule: NotchModule {
 
     /// What the widget says in place of rows: with only merged ones, "No open pull requests".
     var homePrompt: PullRequestsPrompt? {
-        PullRequestsPrompt(status, isEmpty: homeSections.isEmpty, retry: retryText)
+        PullRequestsPrompt(status, isEmpty: homeSections.isEmpty, retry: retryText, viaToken: usesToken)
     }
 
     /// "Showing 30 of 42 of yours" when a search was cut short; `nil` when every one is shown.
@@ -103,6 +103,10 @@ public final class PullRequestsModule: NotchModule {
     public private(set) var nextAttempt: Date?
     /// True for a moment after "Copy Command", while its button says "Copied".
     public private(set) var commandCopied = false
+    /// A pasted token is saved in the Keychain, as far as can be told without reading it.
+    public private(set) var hasToken = false
+    /// A token is the way in: one is saved and gh is not installed.
+    public var usesToken: Bool { hasToken && !ghInstalled() }
     /// True when the app can open Settings on this module's pane.
     public var canOpenSettings: Bool { context?.services.openSettings != nil }
 
@@ -144,6 +148,9 @@ public final class PullRequestsModule: NotchModule {
     private var context: ModuleContext?
 
     @ObservationIgnored private let fetcher: (any PullRequestFetching)?
+    /// Where a pasted token is kept; `nil` in the sample.
+    @ObservationIgnored private let tokens: (any GitHubTokenStoring)?
+    @ObservationIgnored private let ghInstalled: @Sendable () -> Bool
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: (@Sendable (Duration) async throws -> Void)?
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
@@ -210,6 +217,9 @@ public final class PullRequestsModule: NotchModule {
     ///   - seenDelay: how long the page or the widget is on screen before its marks count as seen.
     ///   - newsDuration: how long good news stays beside the notch.
     ///   - needsYouDuration: how long something that needs you stays beside the notch.
+    ///   - tokens: where a pasted token is kept, used only while gh is not installed. None by default, so a test never
+    ///     reaches the Keychain; `live()` hands in the Keychain.
+    ///   - transport: sends the requests made with that token.
     public convenience init(
         runner: any CommandRunning = ProcessCommandRunner(),
         isExecutable: @escaping @Sendable (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
@@ -225,17 +235,21 @@ public final class PullRequestsModule: NotchModule {
         wakeDelay: Duration = .seconds(5),
         seenDelay: Duration = .milliseconds(1500),
         newsDuration: Duration = .seconds(8),
-        needsYouDuration: Duration = .seconds(30)
+        needsYouDuration: Duration = .seconds(30),
+        tokens: any GitHubTokenStoring = NoTokenStore(),
+        transport: any HTTPTransport = URLSessionTransport()
     ) {
         let log = Log.logger(for: .pullRequests)
         let cli = GitHubCLIFetcher(runner: runner, isExecutable: isExecutable, environment: environment) { message in
             log.info("GitHub answered with an error: \(message, privacy: .private)")
         }
+        let store = CachedTokenStore(tokens)
         self.init(
-            fetcher: cli, now: now, sleep: sleep,
+            fetcher: PullRequestsSource(cli: cli, tokens: store, transport: transport), now: now, sleep: sleep,
             openURL: openURL, copy: copy, isLowPower: isLowPower,
             activeInterval: activeInterval, idleInterval: idleInterval, gapAfter: gapAfter,
-            wakeDelay: wakeDelay, seenDelay: seenDelay, newsDuration: newsDuration, needsYouDuration: needsYouDuration
+            wakeDelay: wakeDelay, seenDelay: seenDelay, newsDuration: newsDuration, needsYouDuration: needsYouDuration,
+            tokens: store, ghInstalled: { GitHubCLI.locate(isExecutable: isExecutable) != nil }
         )
     }
 
@@ -246,9 +260,10 @@ public final class PullRequestsModule: NotchModule {
         copy: @escaping @MainActor (String) -> Void, isLowPower: @escaping @MainActor () -> Bool,
         activeInterval: Duration, idleInterval: Duration, gapAfter: TimeInterval,
         wakeDelay: Duration, seenDelay: Duration, newsDuration: Duration, needsYouDuration: Duration,
+        tokens: (any GitHubTokenStoring)? = nil, ghInstalled: @escaping @Sendable () -> Bool = { true },
         fixture: PullRequestTracker? = nil
     ) {
-        self.fetcher = fetcher; self.now = now
+        self.fetcher = fetcher; self.tokens = tokens; self.ghInstalled = ghInstalled; self.now = now
         self.sleep = sleep; self.openURL = openURL; self.copyText = copy
         self.isLowPower = isLowPower; self.activeInterval = activeInterval; self.idleInterval = idleInterval
         self.gapAfter = gapAfter; self.wakeDelay = wakeDelay; self.seenDelay = seenDelay
@@ -260,9 +275,10 @@ public final class PullRequestsModule: NotchModule {
         }
     }
 
-    /// The module the app runs: the user's gh, the browser, the general pasteboard and Low Power Mode.
+    /// The module the app runs: the user's gh, the browser, the general pasteboard, Low Power Mode, and the Keychain
+    /// for a pasted token.
     public static func live() -> PullRequestsModule {
-        PullRequestsModule(copy: GeneralPasteboard.copy)
+        PullRequestsModule(copy: GeneralPasteboard.copy, tokens: KeychainTokenStore())
     }
 
     /// Invented pull requests in every state, already showing. Runs no command.
@@ -287,6 +303,7 @@ public final class PullRequestsModule: NotchModule {
         settings = context.settings
         log = context.log
         if !isFixture {
+            hasToken = tokens?.hasToken() ?? false
             let url = PullRequestFiles.storeURL(in: context.directories)
             memoryURL = url
             savedMemory = PullRequestFiles.load(from: url, now: now())
@@ -704,6 +721,37 @@ public final class PullRequestsModule: NotchModule {
         settings.set(list == .authored ? Self.showAuthoredKey : Self.showReviewRequestsKey, on)
         Motion.animate(Motion.morph) { tracker.reset(list) }
         if running { restartLoop() }
+    }
+
+    /// Saves a pasted token in the Keychain and asks again with it. `false`, and nothing stored, when it does not look
+    /// like a GitHub token or the Keychain refused it. Off the main actor, as the Keychain may ask macOS first.
+    @discardableResult
+    public func saveToken(_ pasted: String) async -> Bool {
+        guard !isFixture, let tokens, let token = PullRequestsAuth.cleaned(pasted) else { return false }
+        let saved = await Task.detached { (try? tokens.save(token)) != nil }.value
+        if !saved { log?.error("the Keychain did not keep the token") }
+        hasToken = tokens.hasToken()
+        if saved, running { restartLoop() }
+        return saved
+    }
+
+    /// "Remove Token": deletes it from the Keychain, and the memory on disk when the token was the way in.
+    public func removeToken() async {
+        guard !isFixture, let tokens else { return }
+        let wayIn = usesToken
+        let removed = await Task.detached { (try? tokens.remove()) != nil }.value
+        if !removed { log?.error("the Keychain did not remove the token") }
+        hasToken = tokens.hasToken()
+        if wayIn { forgetMemory() }
+        if running { restartLoop() }
+    }
+
+    /// Deletes the memory on disk, and what was read from it: the account it belongs to is no longer the one in use.
+    private func forgetMemory() {
+        guard let memoryURL else { return }
+        PullRequestFiles.remove(at: memoryURL)
+        savedMemory = nil
+        recalled = nil
     }
 
     public func setShowsBesideNotch(_ on: Bool) { settings?.set(Self.showBesideNotchKey, on) }

@@ -15,6 +15,8 @@ final class Harness {
     let installed = Installed(true)
     let gate = Gate()
     let outside = Outside()
+    let tokens = FakeTokenStore()
+    let web = FakeTransport()
     let module: PullRequestsModule
 
     @MainActor final class Outside {
@@ -35,7 +37,9 @@ final class Harness {
             openURL: { outside.opened.append($0) },
             copy: { outside.copied.append($0) },
             isLowPower: { outside.lowPower },
-            seenDelay: seenDelay
+            seenDelay: seenDelay,
+            tokens: tokens,
+            transport: web
         )
     }
 

@@ -59,7 +59,8 @@ struct PullRequestsPrompt: Equatable, Sendable {
     /// - Parameters:
     ///   - isEmpty: no rows to show.
     ///   - retry: when it asks again, "Tries again in 2 min.", for a first answer that failed.
-    init?(_ status: PullRequestsModule.Status, isEmpty: Bool, retry: String?) {
+    ///   - viaToken: gh is not installed and a pasted token is the way in, so signed out means GitHub refused it.
+    init?(_ status: PullRequestsModule.Status, isEmpty: Bool, retry: String?, viaToken: Bool = false) {
         switch status {
         case .nothingChosen:
             symbol = "arrow.triangle.pull"
@@ -69,8 +70,13 @@ struct PullRequestsPrompt: Equatable, Sendable {
         case .ghMissing:
             symbol = "terminal"
             title = "Install the GitHub CLI"
-            message = "Paste the Homebrew command in Terminal."
+            message = "Paste the Homebrew command in Terminal, or add a GitHub token in Niche Settings."
             action = .copy(command: GitHubCLI.installCommand)
+        case .signedOut where viaToken:
+            symbol = "key"
+            title = "Paste a new token"
+            message = "GitHub refused the saved token, so paste a new one in Niche Settings."
+            action = .openNicheSettings
         case .signedOut:
             symbol = "person.crop.circle.badge.questionmark"
             title = "Sign in to GitHub"

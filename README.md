@@ -33,7 +33,8 @@ Glass.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
 - **Pull requests** — your open pull requests on GitHub and those waiting for your review, each with one status
-  ("Checks failed", "Ready to merge"), through the GitHub CLI that is already signed in. They are grouped as
+  ("Checks failed", "Ready to merge"), through the GitHub CLI that is already signed in, or, without it, a
+  read-only token you paste in Settings. They are grouped as
   GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
   review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
   the tab. When one changes in a way that matters it says so beside the notch, never with a banner or a sound. Off
@@ -153,7 +154,8 @@ without keeping a copy on disk); when
 Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and when
 Pull requests is turned on, it runs `gh api graphql` against github.com for your open pull requests and those waiting
 for your review, and between those asks `gh api notifications` whether anything changed, reading only the answer's
-headers; `gh` makes those calls itself, with its own sign-in.
+headers; `gh` makes those calls itself, with its own sign-in. Without `gh`, Niche sends the same requests to
+api.github.com itself, with a token pasted in its Settings.
 
 What it reads:
 
@@ -170,13 +172,15 @@ What it reads:
 - **Builds** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
   Enterprise tokens and `GH_HOST` in the environment are not passed on to `gh`, and a repository whose remote is on a
   host other than github.com is added only after that host is confirmed in Settings.
-- **Pull requests** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
-  To say what changed while Niche was closed, it keeps a small file,
+- **Pull requests** holds a token only if you paste one, kept in the Keychain (service
+  `dev.bayhill.niche.pull-requests`), sent only to api.github.com, and used only while `gh` is not installed; Remove
+  Token in its Settings deletes it. To say what changed while Niche was closed, it keeps a small file,
   `~/Library/Application Support/Niche/PullRequests/memory.json`: for each pull request its id, number, repository, the
   list it is in, its state and status and when it last changed, and a hash of your login (SHA-256, unsalted: it tells
   one account from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older
-  than a week is deleted when read, and one of another account is replaced by the first answer. Turning Pull requests
-  off deletes it, and leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show
+  than a week is deleted when read, one of another account is replaced by the first answer, and removing the token that
+  was in use deletes it. Turning Pull requests off deletes it too, so with `gh` it leaves nothing behind; a saved token
+  stays in the Keychain until Remove Token. A pull request's title shows beside the notch when it changes, unless Show
   titles beside the notch is turned off in its Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
