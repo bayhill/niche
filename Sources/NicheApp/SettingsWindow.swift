@@ -118,17 +118,9 @@ private struct ModulePane: View {
                 if let view = module.settingsView() {
                     view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .disabled(!on)
-                } else if !on {
-                    // A feature that is off may not have started, and so has nothing to show yet.
-                    Spacer()
                 } else {
-                    ContentUnavailableView(
-                        "No settings", systemImage: module.symbol,
-                        description: Text("\(module.title) works without any setup.")
-                    )
-                    // In the middle of the page below the header: in a leading-aligned stack it would size to its text
-                    // and sit against the leading edge.
-                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    // A feature with nothing to set up shows its header alone; the page says no more than that.
+                    Spacer()
                 }
             }
         }
