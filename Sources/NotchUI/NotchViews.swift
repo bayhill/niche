@@ -646,6 +646,13 @@ private struct PageContainer: View {
     var margins: CGSize = .zero
     /// Home is back from being arranged: its boxes are already in view, so they do not arrive again one by one.
     @State private var settlesFromArranging = false
+    /// The arranging view is up. It follows `model.editing` a step behind: on the way in Home's boxes first glide
+    /// from filling the width to their cells, then arranging fades in over them; on the way out it fades, then they
+    /// glide back. Two steps, each on a view that stays put, because a box going between two views as they
+    /// cross-fade would only jump.
+    @State private var showsEditor = false
+    /// Home's boxes fill its width, rather than sit in their cells (`homeFilled`).
+    @State private var filled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -670,7 +677,7 @@ private struct PageContainer: View {
                 // the arranging view has the same room on both sides, so the two grids coincide whichever sets the
                 // width.
                 ZStack(alignment: .top) {
-                    if model.editing {
+                    if showsEditor {
                         HomeEditView(model: model, grid: grid, margins: margins)
                             .transition(ArrangeTransition())
                     } else {
@@ -679,14 +686,38 @@ private struct PageContainer: View {
                             arrives: !settlesFromArranging, onOpen: model.onSelectPage,
                             onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
                         )
-                        .transition(HomeFillTransition())
+                        .environment(\.homeFilled, filled)
+                        .transition(.opacity)
                     }
                 }
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
-        .onChange(of: model.editing) { _, editing in if editing { settlesFromArranging = true } }
+        .onAppear { showsEditor = model.editing; filled = !model.editing }
+        .onChange(of: model.editing) { _, editing in
+            if editing { settlesFromArranging = true }
+            arrange(editing)
+        }
         .onChange(of: model.page) { settlesFromArranging = false }
+    }
+
+    /// The two steps to arranging and back (`showsEditor`). A step's end is checked against `model.editing`, so a
+    /// quick second press turns back from wherever the first had got to.
+    private func arrange(_ editing: Bool) {
+        let morph = Motion.resolve(Motion.morph, reduceMotion: reduceMotion)
+        let fade = Motion.resolve(Motion.quick, reduceMotion: reduceMotion)
+        if editing {
+            withAnimation(morph, completionCriteria: .logicallyComplete) { filled = false } completion: {
+                guard model.editing else { return }
+                withAnimation(fade) { showsEditor = true }
+            }
+        } else {
+            filled = false
+            withAnimation(fade, completionCriteria: .logicallyComplete) { showsEditor = false } completion: {
+                guard !model.editing else { return }
+                withAnimation(morph) { filled = true }
+            }
+        }
     }
 }
 
