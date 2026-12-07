@@ -36,6 +36,23 @@ struct LogicReadersTests {
         #expect(PhonesLogic.androidDevices(adbList: "List of devices attached\nemulator-5554 device product:sdk model:sdk_gphone64 device:emu64a\n").isEmpty)
     }
 
+    @Test func readsAPhonePairedByWirelessDebuggingAsOnWiFi() {
+        // Made-up serials: adb lists a phone it found by mDNS by its service name, with no colon in it.
+        let list = "List of devices attached\n"
+            + "adb-TEST0001-AbCdEf._adb-tls-connect._tcp device product:x model:Pixel_8 device:y transport_id:3\n"
+            + "adb-TEST0002-GhIjKl._adb._tcp device model:Pixel_7\n"
+            + "TEST0003 device usb:1-1 model:Galaxy_Tab\n"
+            + "192.0.2.10:5555 device model:Pixel_6\n\n"
+        #expect(PhonesLogic.androidDevices(adbList: list).map { "\($0.model) \($0.isUSB ? "cable" : "wifi")" } == [
+            "Pixel 8 wifi", "Pixel 7 wifi", "Galaxy Tab cable", "Pixel 6 wifi",
+        ])
+        #expect(PhonesLogic.isWiFiSerial("adb-TEST0001-AbCdEf._adb-tls-connect._tcp"))
+        #expect(PhonesLogic.isWiFiSerial("adb-TEST0001-AbCdEf._adb-tls-connect._tcp."))
+        // A cable's serial that merely mentions adb is still a cable's.
+        #expect(!PhonesLogic.isWiFiSerial("TEST0003"))
+        #expect(!PhonesLogic.isWiFiSerial("adb-TEST0004"))
+    }
+
     @Test func seesAPluggedInIPhoneOnUSB() {
         #expect(PhonesLogic.usbKinds(ioreg: Fixtures.ioregUSB) == [.iPhone])
         #expect(PhonesLogic.usbKinds(ioreg: #""USB Product Name" = "4-Port USB 3.0 Hub""#).isEmpty)

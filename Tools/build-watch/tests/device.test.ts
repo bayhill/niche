@@ -2,6 +2,7 @@ import { describe, expect, test } from 'claude-code/testing'
 
 import {
   androidDevices,
+  isWifiSerial,
   cableInterfaces,
   iosDevices,
   isDeviceLive,
@@ -74,6 +75,15 @@ describe('device checks', () => {
       { serial: 'R5CT1', model: 'SM S911B' },
       { serial: '192.168.1.5:5555', model: '192.168.1.5:5555' },
     ])
+  })
+  test('a phone adb found by mDNS, by its service name, is on Wi-Fi like one by address', async () => {
+    // Made-up serials.
+    expect(isWifiSerial('adb-TEST0001-AbCdEf._adb-tls-connect._tcp')).toBe(true)
+    expect(isWifiSerial('adb-TEST0002-GhIjKl._adb._tcp')).toBe(true)
+    expect(isWifiSerial('adb-TEST0001-AbCdEf._adb-tls-connect._tcp.')).toBe(true)
+    expect(isWifiSerial('192.0.2.10:5555')).toBe(true)
+    expect(isWifiSerial('TEST0003')).toBe(false)
+    expect(isWifiSerial('adb-TEST0004')).toBe(false)
   })
   test('a real iPhone reports itself as iPhone to the app server', async () => {
     const targets = liveTargets(

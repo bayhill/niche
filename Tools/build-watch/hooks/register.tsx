@@ -347,6 +347,15 @@ export function androidDevices(list: string): Array<{ serial: string; model: str
 }
 
 /**
+ * Whether adb reaches a device over Wi‑Fi, by its serial (Niche's `isWiFiSerial`): an address and port (`adb
+ * connect`), or the mDNS name adb gives a phone paired by Wireless debugging (`adb-<id>._adb-tls-connect._tcp`, or
+ * `._adb._tcp` for one found the older way). Any other serial is a cable's.
+ */
+export function isWifiSerial(serial: string): boolean {
+  return serial.includes(':') || /\._adb(-tls-connect)?\._tcp\.?$/.test(serial)
+}
+
+/**
  * `lsof -nP -iTCP -sTCP:LISTEN`: the ports an app server (Metro) may be on. Each branch's
  * session can run its own, on 8081 and up, so every node server from 8081 to 8099 counts.
  */
@@ -814,7 +823,7 @@ async function checkDevices($: EngineInterface): Promise<void> {
     for (const a of androidDevices(adb ?? '')) {
       const d = { name: a.model, kind: 'Android' as const, udid: a.serial }
       const port = livePort(d)
-      list.push({ ...d, link: a.serial.includes(':') ? 'wifi' : 'cable', isLive: port !== null, port })
+      list.push({ ...d, link: isWifiSerial(a.serial) ? 'wifi' : 'cable', isLive: port !== null, port })
     }
 
     // A Connect that reached its server is over: forget it, so a later drop reads as one.
