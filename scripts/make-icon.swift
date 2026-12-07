@@ -1,5 +1,8 @@
 // Draws the Niche app icon and writes a 1024×1024 PNG.  Usage: swift scripts/make-icon.swift <out.png>
 //
+// It is the flat fallback: bundle.sh prefers Resources/AppIcon.icon, the same icon made in Icon Composer with macOS 26's
+// glass, and uses the .icns this writes only without it. Keep the two in step.
+//
 // The mark is a lowercase n whose arch is a niche, with a small amber light standing in it. It is drawn on a 100-unit
 // tile, the whole icon body, then placed on the macOS icon grid.
 import AppKit
@@ -35,6 +38,10 @@ ctx.restoreGState()
 ctx.saveGState()
 ctx.addPath(bodyPath); ctx.clip()
 
+// Background: the near-black, a shade lighter at the top, as the system's own gradient fill does.
+let bg = CGGradient(colorsSpace: space, colors: [hex(0x202020), hex(0x161616), hex(0x111111)] as CFArray, locations: [0, 0.5, 1])!
+ctx.drawLinearGradient(bg, start: CGPoint(x: 512, y: body.maxY), end: CGPoint(x: 512, y: body.minY), options: [])
+
 // The glyph's box runs from the arch's top (26.5) to the baseline (78); this centres it on the tile.
 let dy: CGFloat = 50 - (26.5 + 78) / 2
 
@@ -47,9 +54,10 @@ n.addLine(to: p(69, 78 + dy))
 ctx.addPath(n); ctx.setStrokeColor(stone); ctx.setLineWidth(13 * unit); ctx.setLineCap(.butt); ctx.strokePath()
 
 // The light: a soft glow, then the lamp itself, resting on the baseline between the stems.
-let glowCentre = p(50, 70 + dy)
-let glow = CGGradient(colorsSpace: space, colors: [hex(amber, 0.45), hex(amber, 0)] as CFArray, locations: [0, 1])!
-ctx.drawRadialGradient(glow, startCenter: glowCentre, startRadius: 0, endCenter: glowCentre, endRadius: 13 * unit, options: [])
+let glowCentre = p(50, 70.6 + dy)
+let glow = CGGradient(colorsSpace: space, colors: [hex(amber, 0.4), hex(amber, 0.12), hex(amber, 0)] as CFArray,
+                      locations: [0, 0.5, 1])!
+ctx.drawRadialGradient(glow, startCenter: glowCentre, startRadius: 0, endCenter: glowCentre, endRadius: 12.7 * unit, options: [])
 let lamp = p(50, 71.5 + dy), r = 6.5 * unit
 ctx.setFillColor(hex(amber)); ctx.fillEllipse(in: CGRect(x: lamp.x - r, y: lamp.y - r, width: 2 * r, height: 2 * r))
 
