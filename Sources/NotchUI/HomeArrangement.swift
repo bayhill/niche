@@ -115,14 +115,16 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// For saving an edit of `self` (explicit for the modules that are on): the entries of modules that are not part
-    /// of it are carried over from `stored`, off Home when their box would now overlap one or lie outside the grid.
-    public func keeping(othersFrom stored: HomeArrangement?) -> HomeArrangement {
+    /// of it are carried over from `stored`, moved `columns` to the right first when the edit added that many columns
+    /// at the left, and off Home when their box would now overlap one or lie outside the grid.
+    public func keeping(othersFrom stored: HomeArrangement?, movedBy columns: Int = 0) -> HomeArrangement {
         guard let stored else { return self }
         let mine = Set(entries.map(\.id))
         var result = self
         for entry in stored.entries where !mine.contains(entry.id) && !result.entries.contains(where: { $0.id == entry.id }) {
             var carried = entry
-            if let box = entry.box, !box.isInBounds(grid) || result.boxes.contains(where: { $0.box.overlaps(box) }) {
+            carried.box?.column += columns
+            if let box = carried.box, !box.isInBounds(grid) || result.boxes.contains(where: { $0.box.overlaps(box) }) {
                 carried.box = nil
             }
             result.entries.append(carried)
@@ -228,7 +230,8 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     }
 
     /// With an empty column added at the left, every box moved one column right; `nil` at `HomeGrid.maximum`'s
-    /// columns. Boxes kept for modules that are off move too, so they keep their places beside the others.
+    /// columns. An edit holds only the modules that are on: saving it moves the boxes kept for modules that are off
+    /// too (`keeping(othersFrom:movedBy:)`), so they keep their places beside the others.
     public func addingColumnAtLeft() -> HomeArrangement? {
         guard var result = addingColumn() else { return nil }
         for index in result.entries.indices where result.entries[index].box != nil {
@@ -473,30 +476,48 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
     /// Without the columns and rows that no box covers, while the grid is larger than `HomeGrid.standard`: the boxes
     /// past an empty one move back by one to close it up, the last empty one first. Done when arranging ends, so the
     /// grid never keeps blank space it was given.
-    public func trimmed() -> HomeArrangement {
+    ///
+    /// - Parameter counted: the modules whose boxes keep a column or row (the ones that are on); `nil`, every one. The
+    ///   others' boxes move with the rest, and go off Home where a column or row they cover is removed.
+    public func trimmed(counting counted: Set<ModuleID>? = nil) -> HomeArrangement {
         var result = self
+        func counts(_ id: ModuleID) -> Bool { counted?.contains(id) ?? true }
         // An empty column at either edge goes first, the right before the left, so a column added at the left and left
         // empty takes its shift with it; then the last empty one between boxes.
         while result.grid.columns > HomeGrid.standard.columns,
-              let empty = Self.emptyColumnToTrim(in: result) {
+              let empty = Self.emptyColumnToTrim(in: result, counting: counts) {
             for index in result.entries.indices {
-                if let box = result.entries[index].box, box.column > empty { result.entries[index].box?.column -= 1 }
+                guard let box = result.entries[index].box else { continue }
+                if box.column > empty {
+                    result.entries[index].box?.column -= 1
+                } else if box.columns.contains(empty) {
+                    result.entries[index].box = nil
+                }
             }
             result.grid.columns -= 1
         }
         while result.grid.rows > HomeGrid.standard.rows,
-              let empty = (0..<result.grid.rows).last(where: { row in !result.boxes.contains { $0.box.rows.contains(row) } }) {
+              let empty = (0..<result.grid.rows).last(where: { row in
+                  !result.boxes.contains { counts($0.id) && $0.box.rows.contains(row) }
+              }) {
             for index in result.entries.indices {
-                if let box = result.entries[index].box, box.row > empty { result.entries[index].box?.row -= 1 }
+                guard let box = result.entries[index].box else { continue }
+                if box.row > empty {
+                    result.entries[index].box?.row -= 1
+                } else if box.rows.contains(empty) {
+                    result.entries[index].box = nil
+                }
             }
             result.grid.rows -= 1
         }
         return result
     }
 
-    private static func emptyColumnToTrim(in arrangement: HomeArrangement) -> Int? {
+    private static func emptyColumnToTrim(in arrangement: HomeArrangement, counting counts: (ModuleID) -> Bool) -> Int? {
         let columns = arrangement.grid.columns
-        let empty = (0..<columns).filter { column in !arrangement.boxes.contains { $0.box.columns.contains(column) } }
+        let empty = (0..<columns).filter { column in
+            !arrangement.boxes.contains { counts($0.id) && $0.box.columns.contains(column) }
+        }
         if empty.contains(columns - 1) { return columns - 1 }
         if empty.contains(0) { return 0 }
         return empty.last

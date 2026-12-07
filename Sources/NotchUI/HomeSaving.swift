@@ -22,14 +22,16 @@ struct HomeSaving: Equatable {
     mutating func begin() { offset = 0 }
 
     /// An edit of Home (`edit`, explicit for the modules that are on), to be stored over `stored`. Modules that are
-    /// switched off keep their entries, off Home where their box would now overlap one or lie outside the grid.
-    /// While `editing`, columns the edit added move the panel to their side, `leading` or the trailing one, so the
-    /// boxes already there stay where they are on screen.
+    /// switched off keep their entries, moved with the others by columns added at the left (`leading`), and off Home
+    /// where their box would now overlap one or lie outside the grid. While `editing`, columns the edit added move
+    /// the panel to their side, `leading` or the trailing one, so the boxes already there stay where they are on
+    /// screen.
     /// - Parameter shown: the arrangement drawn now (`nil`: the default Home).
     mutating func save(
         _ edit: HomeArrangement, over stored: HomeArrangement?, shown: HomeArrangement?, editing: Bool, leading: Bool = false
     ) -> Save {
-        let result = edit.keeping(othersFrom: stored)
+        let added = edit.grid.columns - (stored?.grid.columns ?? HomeGrid.standard.columns)
+        let result = edit.keeping(othersFrom: stored, movedBy: leading ? added : 0)
         if editing {
             let before = shown?.grid.columns ?? HomeGrid.standard.columns
             offset += NotchGeometry.arrangingOffset(addingColumns: result.grid.columns - before, leading: leading)
@@ -38,13 +40,14 @@ struct HomeSaving: Equatable {
     }
 
     /// Arranging ends: the panel goes back under the notch's centre, and the columns and rows left empty by the boxes
-    /// drawn for `modules` (the ones that are on) are removed, so Home never keeps blank space it grew for. The
-    /// arrangement to store instead of `stored`, or `nil` when nothing changes.
+    /// drawn for `modules` (the ones that are on) are removed, so Home never keeps blank space it grew for. The boxes
+    /// kept for modules that are off move with the others. The arrangement to store instead of `stored`, or `nil`
+    /// when nothing changes.
     mutating func end(stored: HomeArrangement?, modules: [HomeArrangement.Module]) -> HomeArrangement? {
         offset = 0
         guard let stored else { return nil }
-        let shown = stored.resolved(for: modules)
-        let trimmed = shown.trimmed()
-        return trimmed == shown ? nil : trimmed
+        let all = stored.resolved(for: modules).keeping(othersFrom: stored)
+        let trimmed = all.trimmed(counting: Set(modules.map(\.id)))
+        return trimmed == all ? nil : trimmed
     }
 }

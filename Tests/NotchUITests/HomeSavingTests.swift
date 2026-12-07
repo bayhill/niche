@@ -93,4 +93,38 @@ struct HomeSavingTests {
         #expect(saving.end(stored: today, modules: on) == nil)
         #expect(saving.end(stored: nil, modules: on) == nil)
     }
+
+    /// A column added at the left moves the boxes of modules that are off with the others, and trimming it away as
+    /// arranging ends moves them back: Shelf, off, is where it was beside Next meeting and Now Playing.
+    @Test func boxesOfModulesThatAreOffMoveWithTheOthers() throws {
+        let stored = HomeArrangement(boxes: [
+            ("shelf", box(0, 0, .tall)), ("calendar", box(1, 0, .small)), ("nowPlaying", box(2, 0, .tall)),
+        ])
+        let on: [HomeArrangement.Module] = ["calendar", "nowPlaying"].map {
+            HomeArrangement.Module(id: $0, sizes: HomeSizes(minimum: .small))
+        }
+        let shown = stored.resolved(for: on)
+        var saving = HomeSaving()
+        saving.begin()
+        let left = try #require(shown.addingColumnAtLeft())
+        let grown = saving.save(left, over: stored, shown: shown, editing: true, leading: true).stored
+        #expect(grown.box("shelf") == box(1, 0, .tall) && grown.box("calendar") == box(2, 0, .small))
+        let end = saving.end(stored: grown, modules: on)
+        let trimmed = try #require(end)
+        #expect(trimmed.grid == stored.grid)
+        #expect(stored.entries.allSatisfy { trimmed.box($0.id) == $0.box })
+    }
+
+    /// A box of a module that is off goes off Home when trimming removes a column it covers, and is never what keeps
+    /// a column.
+    @Test func trimmingCountsOnlyTheModulesThatAreOn() throws {
+        let grown = HomeArrangement(
+            boxes: [("calendar", box(0, 0, .small)), ("nowPlaying", box(1, 0, .tall)), ("shelf", box(2, 0, .large))],
+            grid: HomeSize(columns: 4, rows: 2)
+        )
+        let trimmed = grown.trimmed(counting: ["calendar", "nowPlaying"])
+        #expect(trimmed.grid == HomeGrid.standard)
+        #expect(trimmed.box("shelf") == nil && trimmed.entry("shelf") != nil)
+        #expect(grown.trimmed() == grown, "counting every box, nothing is empty")
+    }
 }
