@@ -646,11 +646,15 @@ private struct PageContainer: View {
     var margins: CGSize = .zero
     /// Home is back from being arranged: its boxes are already in view, so they do not arrive again one by one.
     @State private var settlesFromArranging = false
-    /// The arranging view is up. It follows `model.editing` a step behind: on the way in Home's boxes first glide
-    /// from filling the width to their cells, then arranging fades in over them; on the way out it fades, then they
-    /// glide back. Two steps, each on a view that stays put, because a box going between two views as they
-    /// cross-fade would only jump.
+    /// The arranging view is up. A box going between two views as they cross-fade would only jump, so Home's own
+    /// boxes do the moving, on a view that stays put. On the way in arranging fades in under them as they glide from
+    /// filling the width to their cells, its own boxes hidden, and Home hands over once they are there. On the way
+    /// out Home fades back in over arranging, its boxes in their cells, then they glide out to fill the width.
     @State private var showsEditor = false
+    /// Home is drawn: alone, or over arranging while handing over in either direction.
+    @State private var showsHome = true
+    /// Arranging's boxes wait under Home's while those glide in (`homeArrangingBoxesHidden`).
+    @State private var editorBoxesHidden = false
     /// Home's boxes fill its width, rather than sit in their cells (`homeFilled`).
     @State private var filled = true
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
@@ -679,8 +683,10 @@ private struct PageContainer: View {
                 ZStack(alignment: .top) {
                     if showsEditor {
                         HomeEditView(model: model, grid: grid, margins: margins)
+                            .environment(\.homeArrangingBoxesHidden, editorBoxesHidden)
                             .transition(ArrangeTransition())
-                    } else {
+                    }
+                    if showsHome {
                         HomeView(
                             modules: model.modules, arrangement: model.arrangement, grid: grid,
                             arrives: !settlesFromArranging, onOpen: model.onSelectPage,
@@ -693,7 +699,7 @@ private struct PageContainer: View {
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
-        .onAppear { showsEditor = model.editing; filled = !model.editing }
+        .onAppear { showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing }
         .onChange(of: model.editing) { _, editing in
             if editing { settlesFromArranging = true }
             arrange(editing)
@@ -701,19 +707,24 @@ private struct PageContainer: View {
         .onChange(of: model.page) { settlesFromArranging = false }
     }
 
-    /// The two steps to arranging and back (`showsEditor`). A step's end is checked against `model.editing`, so a
-    /// quick second press turns back from wherever the first had got to.
+    /// To arranging and back (`showsEditor`). A step's end is checked against `model.editing`, so a quick second
+    /// press turns back from wherever the first had got to.
     private func arrange(_ editing: Bool) {
         let morph = Motion.resolve(Motion.morph, reduceMotion: reduceMotion)
         let fade = Motion.resolve(Motion.quick, reduceMotion: reduceMotion)
         if editing {
+            // One movement: the boxes glide to their cells as the grid and its controls fade in around them.
+            editorBoxesHidden = true
+            withAnimation(fade) { showsEditor = true }
             withAnimation(morph, completionCriteria: .logicallyComplete) { filled = false } completion: {
                 guard model.editing else { return }
-                withAnimation(fade) { showsEditor = true }
+                // The boxes are in their cells, where arranging draws its own: they take over as Home fades.
+                withAnimation(fade) { editorBoxesHidden = false; showsHome = false }
             }
         } else {
+            editorBoxesHidden = false
             filled = false
-            withAnimation(fade, completionCriteria: .logicallyComplete) { showsEditor = false } completion: {
+            withAnimation(fade, completionCriteria: .logicallyComplete) { showsHome = true; showsEditor = false } completion: {
                 guard !model.editing else { return }
                 withAnimation(morph) { filled = true }
             }
