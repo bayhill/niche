@@ -765,6 +765,21 @@ struct ShotFolder {
 struct CopyTests {
     /// Records what would have gone on the pasteboard; the real one is never touched.
     final class Clips { var written: [ScreenshotClip] = [] }
+    final class Counter { var value = 0 }
+
+    /// Holds a read until it is opened; each opening lets the waiting reads go.
+    actor Gate {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async { await withCheckedContinuation { waiting.append($0) } }
+        func open() {
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+        /// Returns once `count` reads are held here.
+        func reached(_ count: Int) async {
+            for _ in 0..<400 where waiting.count < count { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+    }
 
     func shot(_ name: String) -> Screenshot {
         Screenshot(url: URL(fileURLWithPath: "/Users/Shared/Niche Tests/\(name)"), createdAt: Date())
@@ -774,21 +789,53 @@ struct CopyTests {
         let clips = Clips()
         let module = ScreenshotsModule(
             source: NoScreenshotSource(), openPrivacySettings: {}, copy: { clips.written.append($0) },
-            copiedDuration: .milliseconds(50)
+            readImage: { _ in Data([1, 2, 3]) }, pasteboardChangeCount: { 0 }, copiedDuration: .milliseconds(50)
         )
         let png = shot("Screenshot 1.png")
         module.copy(png)
-        #expect(clips.written == [ScreenshotClip(png)])
-        #expect(clips.written.first?.fileURL == png.url && clips.written.first?.imageType == "public.png")
-        // The button shows a tick for this one only, then goes back.
+        // The button shows a tick for this one only, at once.
         #expect(module.isCopied(png) && !module.isCopied(shot("Screenshot 2.png")))
+        for _ in 0..<200 where clips.written.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(clips.written == [ScreenshotClip(png, imageData: Data([1, 2, 3]))])
+        #expect(clips.written.first?.fileURL == png.url && clips.written.first?.imageType == "public.png")
         // Waits for the tick to go, however busy the machine is.
         for _ in 0..<200 where module.isCopied(png) { try await Task.sleep(for: .milliseconds(25)) }
         #expect(!module.isCopied(png))
     }
 
+    /// The file is read before the pasteboard is written. A read that ends after something else was copied, or
+    /// after another screenshot was, writes nothing.
+    @Test func aSlowReadNeverOverwritesANewerCopy() async throws {
+        let clips = Clips()
+        let count = Counter()
+        let gate = Gate()
+        let module = ScreenshotsModule(
+            source: NoScreenshotSource(), openPrivacySettings: {}, copy: { clips.written.append($0) },
+            readImage: { url in
+                if url.lastPathComponent == "slow.png" { await gate.wait() }
+                return nil
+            },
+            pasteboardChangeCount: { count.value }
+        )
+        module.copy(shot("slow.png"))
+        await gate.reached(1)
+        count.value += 1  // something else was copied meanwhile
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(clips.written.isEmpty)
+
+        module.copy(shot("slow.png"))
+        await gate.reached(1)
+        module.copy(shot("fast.png"))
+        await gate.open()
+        for _ in 0..<200 where clips.written.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(clips.written.map(\.fileURL.lastPathComponent) == ["fast.png"])
+        #expect(clips.written.first?.imageData == nil, "a file that cannot be read goes as its URL alone")
+    }
+
     @Test func aSecondCopyMovesTheTick() {
-        let module = ScreenshotsModule(source: NoScreenshotSource(), openPrivacySettings: {}, copy: { _ in })
+        let module = ScreenshotsModule(source: NoScreenshotSource(), openPrivacySettings: {}, copy: { _ in }, pasteboardChangeCount: { 0 })
         let a = shot("a.png"), b = shot("b.png")
         module.copy(a)
         module.copy(b)
