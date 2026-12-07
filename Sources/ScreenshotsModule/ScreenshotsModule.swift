@@ -361,6 +361,14 @@ public final class ScreenshotsModule: NotchModule {
     }
 
     /// The file's bytes, read on a background thread; `nil` when it cannot be read.
+    ///
+    /// A stored closure, not a `static func`, to work around a compiler bug, not a rule of ours. With `readImage` as a
+    /// static async function, passed by name as the init's default argument, the test process aborts with "freed
+    /// pointer was not the last allocation" (signal 6) in `aSecondCopyMovesTheTick`, where the second copy cancels the
+    /// first's task while it awaits the reader; checked with Swift 6.2.3. The message is the concurrency runtime's task
+    /// allocator, which is freed last-in first-out, finding a free out of order: code the compiler generated is wrong,
+    /// not ours. A stored closure as the default works. `RealClock` works around a related miscompile, where the
+    /// default is a closure literal. Once a compiler fixes these, the static function is fine again.
     public static let readImage: @Sendable (URL) async -> Data? = { url in
         await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
     }
