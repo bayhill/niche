@@ -32,8 +32,8 @@ public final class NotchController: NotchControlling {
 
     let model: NotchViewModel
     private var machine = NotchStateMachine()
-    /// How far right of centre the panel sits while Home is arranged (`NotchGeometry.extents`); 0 when not arranging.
-    private var arrangingOffset: CGFloat = 0
+    /// What arranging Home has stored and how far the panel has moved for it.
+    private var arranging = HomeSaving()
     /// An arrangement with a new grid (`nil` inside: none stored), not yet in the model: the next render sizes the panel
     /// for it and gives it to the model in the same transaction.
     private var pendingArrangement: HomeArrangement??
@@ -231,16 +231,13 @@ public final class NotchController: NotchControlling {
     /// While arranging, columns it added (by a "+" past an edge, or by "+" in the band making room) grow the panel to
     /// their side, `leading` or the trailing one, so the boxes already there stay where they are on screen.
     private func saveArrangement(_ arrangement: HomeArrangement, leading: Bool = false, render shouldRender: Bool = true) {
-        settings.set(NotchSettings.homeArrangement, arrangement.keeping(othersFrom: settings.get(NotchSettings.homeArrangement)))
+        let save = arranging.save(
+            arrangement, over: settings.get(NotchSettings.homeArrangement), shown: model.arrangement,
+            editing: machine.editing, leading: leading
+        )
+        settings.set(NotchSettings.homeArrangement, save.stored)
         let stored = settings.get(NotchSettings.homeArrangement)
-        if machine.editing {
-            let before = model.arrangement?.grid.columns ?? HomeGrid.standard.columns
-            arrangingOffset += NotchGeometry.arrangingOffset(
-                addingColumns: (stored?.grid.columns ?? before) - before, leading: leading
-            )
-        }
-        let regridded = stored?.grid != model.arrangement?.grid
-        if regridded {
+        if save.regridded {
             // Given to the model by the render that sizes the panel for it: this one, or the caller's next (arranging
             // ending).
             pendingArrangement = stored
@@ -258,11 +255,10 @@ public final class NotchController: NotchControlling {
     /// When arranging ends (Done, Escape or the panel closing): the columns and rows left empty are removed, so Home
     /// never keeps blank space it grew for, and the panel goes back under the notch's centre, in the same render.
     private func trimArrangement() {
-        arrangingOffset = 0
-        guard let stored = settings.get(NotchSettings.homeArrangement) else { return }
-        let shown = PanelContent.resolved(stored, model.modules)
-        let trimmed = shown.trimmed()
-        if trimmed != shown { saveArrangement(trimmed, render: false) }
+        let stored = settings.get(NotchSettings.homeArrangement)
+        if let trimmed = arranging.end(stored: stored, modules: PanelContent.homeModules(model.modules)) {
+            saveArrangement(trimmed, render: false)
+        }
     }
 
     /// The grid the expanded panel is sized for: Home's on Home, and on a tab the same wherever Home's is larger than
@@ -281,7 +277,7 @@ public final class NotchController: NotchControlling {
         if before.rememberedPage != machine.rememberedPage {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
         }
-        if !before.editing, machine.editing { arrangingOffset = 0 }
+        if !before.editing, machine.editing { arranging.begin() }
         if before.editing, !machine.editing { trimArrangement() }
         if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
             welcomeAnswered = nil
@@ -375,7 +371,7 @@ public final class NotchController: NotchControlling {
         NotchGeometry.layout(
             metrics: metrics, state: machine.state, hasActivity: machine.hasActivity, wings: wingRequest,
             statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid,
-            arranging: machine.editing, offset: machine.editing ? arrangingOffset : 0
+            arranging: machine.editing, offset: machine.editing ? arranging.offset : 0
         )
     }
 
