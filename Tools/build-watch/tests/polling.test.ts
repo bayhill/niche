@@ -90,7 +90,7 @@ function rig(
   on('fs.write', () => ({ value: undefined }))
   on('fs.list', (_, e) => {
     const path = (e as { path: string }).path
-    return { value: path === INBOX ? [...(o.requests?.keys() ?? [])].map(name => ({ name, kind: 'file', size: 64, mtimeMs: NOW })) : [] }
+    return { value: path === INBOX ? [...(o.requests?.keys() ?? [])].map(name => ({ name, kind: 'file' as const, size: 64, mtimeMs: NOW, isLink: false })) : [] }
   })
   on('fs.remove', (_, e) => {
     const path = (e as { path: string }).path
