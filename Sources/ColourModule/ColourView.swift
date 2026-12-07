@@ -9,6 +9,8 @@ struct ColourPage: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     static let controlsWidth: CGFloat = 124
     static let contrastWidth: CGFloat = 168
@@ -24,7 +26,7 @@ struct ColourPage: View {
 
     var body: some View {
         let picks = module.picks
-        let columns = Self.swatchColumns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
+        let columns = Self.swatchColumns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawnRoom).width)
         HStack(alignment: .top, spacing: PanelLayout.gap) {
             Controls(module: module).frame(width: Self.controlsWidth)
             ZStack {
