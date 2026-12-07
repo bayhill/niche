@@ -59,7 +59,8 @@ wrong or missing something, change it there, deliberately, rather than working a
    or rows were added: a module declares its smallest sizes in `homeSizes`
    (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that large, up to the
    grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
-   out by its shape (`HomeFit`) given the room, showing more whole rows rather than more kinds of thing, and returns
+   out by its shape (`HomeFit`) given the room, which can be wider than the size: where columns are empty Home fills
+   its width, and `\.homeBoxRoom` (`PanelLayout.roomSize(box:tabGrid:drawn:)`) is the room the box is drawn in, showing more whole rows rather than more kinds of thing, and returns
    `hasHomeContent` false to leave its cells empty while it has nothing to show. Lower a minimum only after its
    snapshot (`ViewSnapshot.writeSizes`, run with `NICHE_SNAPSHOTS=1`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
    (`PanelLayout.cardInsets(for:)`); a tile among others passes its padding. Every module's smallest size is small

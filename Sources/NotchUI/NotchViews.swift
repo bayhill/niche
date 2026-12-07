@@ -665,9 +665,10 @@ private struct PageContainer: View {
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                // Home and its arranging cross-fade inside one container, around boxes that stay put; the container
-                // is what arrives and leaves with a tab. Centred on each other: the arranging view has the same room
-                // on both sides, so the two grids coincide whichever sets the width.
+                // Home and its arranging cross-fade inside one container, while the boxes go between filling Home's
+                // width and their cells; the container is what arrives and leaves with a tab. Centred on each other:
+                // the arranging view has the same room on both sides, so the two grids coincide whichever sets the
+                // width.
                 ZStack(alignment: .top) {
                     if model.editing {
                         HomeEditView(model: model, grid: grid, margins: margins)
@@ -678,7 +679,7 @@ private struct PageContainer: View {
                             arrives: !settlesFromArranging, onOpen: model.onSelectPage,
                             onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
                         )
-                        .transition(.opacity)
+                        .transition(HomeFillTransition())
                     }
                 }
                 .transition(.notchContent(reduceMotion: reduceMotion))
@@ -702,43 +703,26 @@ struct HomeView: View {
     /// The empty Home's buttons.
     var onArrange: () -> Void = {}
     var onOpenSettings: () -> Void = {}
+    /// False while Home arrives from arranging or leaves for it (`HomeFillTransition`): the boxes are in their cells.
+    @Environment(\.homeFilled) private var filled
 
     var body: some View {
         ZStack(alignment: .topLeading) {
-            if let arrangement {
-                arranged(
-                    PanelContent.homeCards(modules, arrangement: arrangement),
-                    anyBox: !PanelContent.homeCards(modules, arrangement: arrangement, all: true).isEmpty
-                )
-            } else {
-                standard(PanelContent.dashboard(modules))
+            let cards = PanelContent.drawnHome(modules, arrangement: arrangement, filled: filled)
+            let anyBox = arrangement.map { !PanelContent.homeCards(modules, arrangement: $0, all: true).isEmpty } ?? !cards.isEmpty
+            if !anyBox { empty }
+            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+                box(card.module, size: card.box.size, frame: card.frame, index: index)
             }
         }
         .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
     }
 
-    /// Today's Home: the cards in their slots, missing columns closed up and centred.
-    @ViewBuilder private func standard(_ cards: [DashboardCard]) -> some View {
-        let frames = DashboardLayout.frames(for: Set(cards.map(\.slot)))
-        if cards.isEmpty { empty }
-        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-            if let frame = frames[card.slot] {
-                box(card.module, size: card.slot.homeBox.size, frame: frame, index: index)
-            }
-        }
-    }
-
-    /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
-    @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
-        if !anyBox { empty }
-        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-            box(card.module, size: card.box.size, frame: card.frame, index: index)
-        }
-    }
-
     private func box(_ module: any NotchModule, size: HomeSize, frame: CGRect, index: Int) -> some View {
         module.panelView()
+            // Its size in cells, which picks its layout, and the room it is drawn in, wider where Home fills its width.
             .environment(\.homeBoxSize, size)
+            .environment(\.homeBoxRoom, frame.size)
             .frame(width: frame.width, height: frame.height)
             // Only a double click: a single one is the card's own, and is not held back waiting for a second.
             .contentShape(.rect)

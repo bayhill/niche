@@ -22,8 +22,9 @@ nonisolated struct ShelfCardFit: Equatable, Sendable {
     }
 
     /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`).
-    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) {
-        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
+    /// `drawn` is the box as Home draws it (`\.homeBoxRoom`), wider than its cells where Home fills its width.
+    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard, drawn: CGSize? = nil) {
+        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawn)
         self.init(width: room.width, height: room.height)
     }
 }
@@ -49,10 +50,12 @@ struct ShelfPage: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     var body: some View {
         let items = module.items
-        let fit = ShelfCardFit(size, tabGrid: tabGrid)
+        let fit = ShelfCardFit(size, tabGrid: tabGrid, drawn: drawnRoom)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Shelf", symbol: "tray.full", count: items.isEmpty ? nil : "\(items.count)") {
                 if !items.isEmpty {
