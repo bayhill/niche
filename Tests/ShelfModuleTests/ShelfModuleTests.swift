@@ -12,18 +12,33 @@ private final class Revealed { var urls: [[URL]] = [] }
 private final class FakePreview: ShelfPreviewing {
     var isVisible = false
     var shown: [URL] = []
+    var closedItself: (@MainActor () -> Void)?
     func show(_ url: URL) { shown.append(url); isVisible = true }
     func close() { isVisible = false }
+    /// Esc, the panel's close button, Space in the panel or a click in another app.
+    func closeByItself() {
+        isVisible = false
+        closedItself?()
+    }
+}
+
+/// Stands in for giving the keyboard back: counts the calls, and activates no app.
+@MainActor
+private final class FakeFocus: ShelfFocusReturning {
+    var remembered = 0
+    var givenBack = 0
+    func remember() { remembered += 1 }
+    func giveBack() { givenBack += 1 }
 }
 
 @MainActor
 private func makeShelf(
     capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed(),
-    preview: FakePreview = FakePreview()
+    preview: FakePreview = FakePreview(), focus: FakeFocus = FakeFocus()
 ) -> ShelfModule {
     ShelfModule(
         thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) }, preview: preview,
-        pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
+        focus: focus, pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
     )
 }
 
@@ -334,7 +349,7 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(labels.isSuperset(of: ["Converted", "PDF", "Image", "Folder", "Code", "Movie"]))
     }
 
-    @Test func clickRevealsInFinder() {
+    @Test func revealShowsTheFileInFinder() {
         let revealed = Revealed()
         let shelf = makeShelf(revealed: revealed)
         let item = ShelfItem(path: "/tmp/r.txt", origin: .dropped, addedAt: .now)
@@ -412,6 +427,56 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.clickQuickLook(b)
         #expect(!preview.isVisible, "a second click closes it")
         shelf.stop()
+    }
+
+    /// However Quick Look closes, the app that had the keyboard before it opened gets it back; moving the panel to
+    /// another item is not opening it.
+    @Test func everyWayQuickLookClosesGivesTheKeyboardBack() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let (preview, focus) = (FakePreview(), FakeFocus())
+        let shelf = makeShelf(preview: preview, focus: focus)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt", "c.txt"]), origin: .dropped)
+        let (a, b, c) = (shelf.items[0], shelf.items[1], shelf.items[2])
+
+        // A second click on the item.
+        shelf.clickQuickLook(a)
+        shelf.clickQuickLook(b)
+        #expect(focus.remembered == 1 && focus.givenBack == 0)
+        shelf.clickQuickLook(b)
+        #expect(!preview.isVisible && focus.givenBack == 1)
+
+        // Space at the notch.
+        shelf.hover(a.id, inside: true)
+        #expect(shelf.toggleQuickLook() && preview.isVisible && focus.remembered == 2)
+        #expect(shelf.toggleQuickLook() && !preview.isVisible && focus.givenBack == 2)
+
+        // Esc, the close button, Space in the panel, a click in another app: the shelf hears of it and closes too.
+        shelf.clickQuickLook(a)
+        preview.closeByItself()
+        #expect(focus.givenBack == 3 && shelf.preview.shown == nil && shelf.preview.chosen == nil)
+        shelf.clickQuickLook(a)
+        #expect(preview.isVisible, "the next click opens it again")
+
+        // Its item removed.
+        shelf.remove(a.id)
+        #expect(!preview.isVisible && focus.givenBack == 4)
+
+        // The shelf going out of view while it holds the keyboard.
+        shelf.quickLook(b)
+        shelf.closeQuickLook()
+        #expect(!preview.isVisible && focus.givenBack == 5)
+
+        // Quick Look ending its control of the panel, as it does when the notch closes.
+        shelf.clickQuickLook(c)
+        preview.isVisible = false
+        shelf.quickLookEnded()
+        #expect(focus.givenBack == 6 && focus.remembered == 6)
+
+        // Turning the shelf off closes it but leaves the keyboard where the user went to do that.
+        shelf.clickQuickLook(c)
+        shelf.stop()
+        #expect(!preview.isVisible && focus.givenBack == 6)
     }
 
     @Test func startIsIdempotentAndLogsReady() async throws {

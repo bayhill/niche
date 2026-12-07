@@ -35,6 +35,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
     @ObservationIgnored private let copyFiles: @MainActor ([URL]) -> Void
     @ObservationIgnored private let previewer: any ShelfPreviewing
+    @ObservationIgnored private let focus: any ShelfFocusReturning
     @ObservationIgnored private let pruneInterval: Duration
     @ObservationIgnored private let confirmationDuration: Duration
     /// Fixture mode: no loading, saving or pruning.
@@ -57,9 +58,11 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     /// - Parameters:
     ///   - thumbnails: makes tile pictures (QuickLook in the app).
     ///   - now: clock for `addedAt` and the confirmation activity.
-    ///   - reveal: what a click on a tile does (select in Finder in the app).
+    ///   - reveal: what Reveal in Finder does, on hover and in an item's menu (selects the file in Finder in the app).
     ///   - copy: what Copy in an item's menu does (puts the files on the general pasteboard in the app).
     ///   - preview: what an item's Quick Look shows it in (Quick Look in the app).
+    ///   - focus: gives the keyboard back to the app that had it when Quick Look closes (the frontmost app before it
+    ///     opened, in the app).
     ///   - pruneInterval: how often entries whose file disappeared are dropped while running.
     ///   - confirmationDuration: how long the "+3" confirmation stays beside the notch after a drop.
     ///   - capacity: maximum number of items.
@@ -69,6 +72,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
         copy: @escaping @MainActor ([URL]) -> Void = ShelfModule.copyToGeneralPasteboard,
         preview: any ShelfPreviewing = QuickLookPreviewer(),
+        focus: any ShelfFocusReturning = PreviousAppFocus(),
         pruneInterval: Duration = .seconds(60),
         confirmationDuration: Duration = .seconds(2),
         capacity: Int = ShelfList.defaultCapacity
@@ -78,10 +82,12 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.revealInFinder = reveal
         self.copyFiles = copy
         self.previewer = preview
+        self.focus = focus
         self.pruneInterval = pruneInterval
         self.confirmationDuration = confirmationDuration
         self.list = ShelfList(capacity: capacity)
         self.isFixture = false
+        preview.closedItself = { [weak self] in self?.quickLookEnded() }
     }
 
     /// Fixture mode: `items` as given, with prepared thumbnails keyed as `thumbnail(for:)` looks them up. Touches no files.
@@ -91,6 +97,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.revealInFinder = { _ in }
         self.copyFiles = { _ in }
         self.previewer = NoPreview()
+        self.focus = NoFocusReturn()
         self.pruneInterval = .seconds(3600)
         self.confirmationDuration = .seconds(2)
         self.list = ShelfList(fixtureItems)
@@ -142,6 +149,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         running = false
         pruneTask?.cancel(); pruneTask = nil
         activityTask?.cancel(); activityTask = nil
+        // Turned off, from Settings or as the app quits: Quick Look closes, but the keyboard stays where the user
+        // went to do that, so the app Quick Look was opened over is not brought back.
         if preview.shown != nil { previewer.close() }
         keyAnchors.allObjects.forEach { $0.releaseKeys() }
         preview = ShelfPreview()
@@ -230,14 +239,16 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         apply(preview.hover(id, inside: inside, visible: previewer.isVisible))
     }
 
-    /// The shelf went out of view with the pointer still on an item.
+    /// The shelf went out of view with the pointer still on an item. Quick Look stays up; the anchor leaving its
+    /// window closes it if the anchor took the keyboard.
     func endHover() {
         preview.leave()
         keyAnchors.allObjects.forEach { $0.releaseKeys() }
     }
 
     /// Quick Look from an item's menu: the shelf takes the keyboard, so Space and Esc reach the panel and the shelf,
-    /// and opens the panel on the item. While it is up, pointing at another item shows that one.
+    /// and opens the panel on the item. While it is up, pointing at another item shows that one. Closing it gives the
+    /// keyboard back to the app that had it.
     public func quickLook(_ item: ShelfItem) {
         // Already up, the panel has the keyboard and only moves to the item.
         if !previewer.isVisible { keyAnchor?.claimKeys() }
@@ -259,14 +270,31 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         return true
     }
 
+    /// Closes Quick Look, whatever the shelf thought it showed: the shelf is going out of view.
+    func closeQuickLook() {
+        previewer.close()
+        quickLookEnded()
+    }
+
+    /// Quick Look closed, whichever way: the shelf closed it, or it closed itself (Esc, its close button, Space while
+    /// it has the keyboard, a click in another app) or with the shelf. The notch and then the app the user was in get
+    /// the keyboard back. Safe to call more than once.
+    func quickLookEnded() {
+        preview.close()
+        keyAnchors.allObjects.forEach { $0.releaseKeys() }
+        focus.giveBack()
+    }
+
     private func apply(_ effect: ShelfPreview.Effect) {
         switch effect {
         case .show(let id):
             guard let item = list.items.first(where: { $0.id == id }) else { return }
+            // Opening it, Quick Look makes Niche the active app; note who to give the keyboard back to.
+            if !previewer.isVisible { focus.remember() }
             previewer.show(item.url)
         case .close:
             previewer.close()
-            keyAnchors.allObjects.forEach { $0.releaseKeys() }
+            quickLookEnded()
         case .none: break
         }
     }

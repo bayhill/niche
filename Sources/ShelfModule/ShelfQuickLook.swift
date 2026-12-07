@@ -97,6 +97,9 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
 public protocol ShelfPreviewing: AnyObject {
     /// Whether the panel is on screen.
     var isVisible: Bool { get }
+    /// Called when the panel closed without `close()`: Esc, its close button, Space while it has the keyboard, or a
+    /// click in another app.
+    var closedItself: (@MainActor () -> Void)? { get set }
     /// Opens the panel on `url`, or moves it there when it is already up.
     func show(_ url: URL)
     func close()
@@ -107,21 +110,60 @@ public protocol ShelfPreviewing: AnyObject {
 /// that view hands it.
 @MainActor
 public final class QuickLookPreviewer: NSObject, ShelfPreviewing {
+    public var closedItself: (@MainActor () -> Void)?
     private var url: URL?
+    /// Whether this object opened the panel and has not yet seen it close.
+    private var isOpen = false
+    /// Watches the panel give up the keyboard while it is open, as it does whenever it closes itself; removed when
+    /// it closes.
+    private var resignObserver: (any NSObjectProtocol)?
 
     override public init() { super.init() }
+
+    isolated deinit { stopWatching() }
 
     public var isVisible: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
 
     public func show(_ url: URL) {
         self.url = url
         guard let panel = QLPreviewPanel.shared() else { return }
-        if panel.isVisible { panel.reloadData() } else { panel.makeKeyAndOrderFront(nil) }
+        if panel.isVisible {
+            panel.reloadData()
+        } else {
+            isOpen = true
+            watch(panel)
+            panel.makeKeyAndOrderFront(nil)
+        }
     }
 
     public func close() {
+        isOpen = false
+        stopWatching()
         guard isVisible else { return }
         QLPreviewPanel.shared().orderOut(nil)
+    }
+
+    /// Esc, the close button and a click in another app close the panel without telling anyone, but it gives up the
+    /// keyboard each time. A moment later (the panel is off screen by then) a panel that is gone is reported.
+    private func watch(_ panel: QLPreviewPanel) {
+        guard resignObserver == nil else { return }
+        resignObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
+            Task { @MainActor in
+                guard let self, self.isOpen, !self.isVisible else { return }
+                self.reportClosed()
+            }
+        }
+    }
+
+    private func stopWatching() {
+        if let resignObserver { NotificationCenter.default.removeObserver(resignObserver) }
+        resignObserver = nil
+    }
+
+    private func reportClosed() {
+        isOpen = false
+        stopWatching()
+        closedItself?()
     }
 }
 
@@ -137,7 +179,10 @@ extension QuickLookPreviewer: @preconcurrency QLPreviewPanelDelegate {
     /// Space closes the panel when the panel itself has the keyboard, as it does when the shelf has it.
     public func previewPanel(_ panel: QLPreviewPanel!, handle event: NSEvent!) -> Bool {
         guard event.type == .keyDown, ShelfKeyView.isPlainSpace(event) else { return false }
-        if !event.isARepeat { close() }
+        if !event.isARepeat {
+            panel.orderOut(nil)
+            reportClosed()
+        }
         return true
     }
 }
@@ -146,13 +191,80 @@ extension QuickLookPreviewer: @preconcurrency QLPreviewPanelDelegate {
 @MainActor
 final class NoPreview: ShelfPreviewing {
     var isVisible: Bool { false }
+    var closedItself: (@MainActor () -> Void)?
     func show(_ url: URL) {}
     func close() {}
 }
 
-/// The controller Quick Look looks for in the responder chain. It takes the keyboard only when Quick Look is chosen
-/// from an item's menu, never on hover, so typing in another app is never caught by the notch; and it gives the
-/// keyboard back when the panel closes, if it was the one that took it.
+/// Gives the keyboard back, when Quick Look closes, to the app that had it before. The rest of the panel never takes
+/// the keyboard, but Quick Look's panel is an ordinary one: showing it, or a click on it, makes Niche the active app,
+/// and Niche stays active after the panel goes. Injected so tests never activate an app.
+@MainActor
+public protocol ShelfFocusReturning: AnyObject {
+    /// Quick Look is about to open: notes the app in front, unless it is Niche.
+    func remember()
+    /// Quick Look closed, whichever way: brings the noted app forward if Niche still has the keyboard, and forgets
+    /// it. Safe to call more than once.
+    func giveBack()
+}
+
+/// The app's: the app that was frontmost before Quick Look opened.
+@MainActor
+public final class PreviousAppFocus: ShelfFocusReturning {
+    private var previous: NSRunningApplication?
+    /// Watches for another app coming forward while Quick Look is up; removed once there is nothing to give back.
+    private var activationObserver: (any NSObjectProtocol)?
+
+    public init() {}
+
+    isolated deinit { forget() }
+
+    public func remember() {
+        let front = NSWorkspace.shared.frontmostApplication
+        guard let front, front != NSRunningApplication.current else { return forget() }
+        previous = front
+        guard activationObserver == nil else { return }
+        let center = NSWorkspace.shared.notificationCenter
+        activationObserver = center.addObserver(forName: NSWorkspace.didActivateApplicationNotification, object: nil, queue: .main) { [weak self] note in
+            let pid = (note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication)?.processIdentifier
+            MainActor.assumeIsolated { self?.activated(pid) }
+        }
+    }
+
+    public func giveBack() {
+        guard let app = previous else { return }
+        forget()
+        // A moment later, once the panel's own close has settled which window is key.
+        Task { @MainActor in
+            // A click in another app ended Quick Look, or the user went there: that app keeps the keyboard.
+            guard NSRunningApplication.current.isActive, !app.isTerminated else { return }
+            app.activate()
+        }
+    }
+
+    /// The user brought another app forward while Quick Look was up: closing it later must not take them back.
+    private func activated(_ pid: pid_t?) {
+        guard let pid, pid != NSRunningApplication.current.processIdentifier else { return }
+        forget()
+    }
+
+    private func forget() {
+        previous = nil
+        if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
+        activationObserver = nil
+    }
+}
+
+/// Gives nothing back: for fixtures, which never open Quick Look.
+@MainActor
+final class NoFocusReturn: ShelfFocusReturning {
+    func remember() {}
+    func giveBack() {}
+}
+
+/// The controller Quick Look looks for in the responder chain. It takes the keyboard only when Quick Look is opened
+/// by a click on an item or from its menu, never on hover, so typing in another app is never caught by the notch;
+/// and it gives the notch's keyboard back when the panel closes, if it was the one that took it.
 struct ShelfKeyAnchor: NSViewRepresentable {
     let module: ShelfModule
 
@@ -174,7 +286,6 @@ final class ShelfKeyView: NSView {
     /// The window this view made key for Quick Look; only that one is given back, and only once. Editing and the
     /// welcome make it key for themselves and keep it.
     private weak var heldWindow: NSWindow?
-    private var panelObserver: (any NSObjectProtocol)?
 
     override var acceptsFirstResponder: Bool { true }
 
@@ -185,17 +296,15 @@ final class ShelfKeyView: NSView {
         guard let window else { return }
         if !window.isKeyWindow {
             window.makeKey()
-            if window.isKeyWindow {
-                heldWindow = window
-                watchPanel()
-            }
+            if window.isKeyWindow { heldWindow = window }
         }
         if window.firstResponder !== self { window.makeFirstResponder(self) }
     }
 
-    /// Gives the keyboard back to the app the user was in, if this view took it. The app was never activated, so
-    /// ordering the window out and in again is enough (as the notch does after editing).
-    /// While Quick Look itself has the keyboard this waits: the panel giving it up settles it (`panelGaveUpKey`).
+    /// Lets the notch's window give up the keyboard, if this view took it, by ordering it out and in again (as the
+    /// notch does after editing). The window is non-activating, so that alone gives the keyboard back when Quick
+    /// Look never made Niche active; when it did, the module's `ShelfFocusReturning` brings the previous app back.
+    /// While Quick Look itself has the keyboard this waits: its closing calls this again (`quickLookEnded`).
     func releaseKeys() {
         guard let window = heldWindow else { return }
         if !window.isKeyWindow, Self.quickLookIsUp { return }
@@ -210,33 +319,12 @@ final class ShelfKeyView: NSView {
         // Out of view (another tab, or the notch closed) with the keyboard still held: the preview closes, and the
         // keyboard goes back now, as nothing will be left to give it back later.
         guard window == nil, heldWindow != nil else { return }
-        if Self.quickLookIsUp { QLPreviewPanel.shared().orderOut(nil) }
+        module?.closeQuickLook()
         releaseKeys()
         heldWindow = nil
     }
 
     static var quickLookIsUp: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
-
-    /// Esc, the panel's close button and Space in the panel close Quick Look without the shelf hearing of it, but
-    /// the panel then gives up key. A moment later (the next key window is settled by then) the keyboard is given
-    /// back if the notch has it again, and forgotten if another app has it.
-    private func watchPanel() {
-        guard panelObserver == nil, let panel = QLPreviewPanel.shared() else { return }
-        panelObserver = NotificationCenter.default.addObserver(forName: NSWindow.didResignKeyNotification, object: panel, queue: .main) { [weak self] _ in
-            DispatchQueue.main.async {
-                MainActor.assumeIsolated { self?.panelGaveUpKey() }
-            }
-        }
-    }
-
-    private func panelGaveUpKey() {
-        guard let window = heldWindow else { return }
-        if !window.isKeyWindow {
-            heldWindow = nil  // another app has the keyboard: nothing to give back
-        } else if !Self.quickLookIsUp {
-            releaseKeys()
-        }
-    }
 
     static func isPlainSpace(_ event: NSEvent) -> Bool {
         event.modifierFlags.intersection([.command, .option, .control]).isEmpty && event.charactersIgnoringModifiers == " "
@@ -270,6 +358,8 @@ final class ShelfKeyView: NSView {
             panel.dataSource = nil
             panel.delegate = nil
             panel.orderOut(nil)
+            // After the responder chain has settled, as this is called while it changes.
+            Task { @MainActor [weak module] in module?.quickLookEnded() }
         }
     }
 }
