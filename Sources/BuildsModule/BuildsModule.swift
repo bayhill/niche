@@ -350,7 +350,8 @@ public final class BuildsModule: NotchModule {
     static func finishedGlyph(_ state: BuildState) -> (symbol: String, tint: TintRole) {
         switch state {
         case .passed: ("checkmark.circle.fill", .success)
-        case .failed, .needsApproval: ("xmark.circle.fill", .warning)
+        case .failed: ("xmark.circle.fill", .failed)
+        case .needsApproval: ("xmark.circle.fill", .warning)
         default: ("xmark.circle", .secondary)
         }
     }

@@ -281,7 +281,7 @@ private final class Harness {
         await waitUntil { h.module.rows.first?.state == .running && h.sleeper.pending == 1 }
         h.gh.runs("acme/widget", branch: "main", [RunJSON(id: 5, conclusion: "failure")])
         await h.nextRefresh()
-        #expect(h.module.liveActivity?.leading == .symbol("xmark.circle.fill", tint: .warning))
+        #expect(h.module.liveActivity?.leading == .symbol("xmark.circle.fill", tint: .failed))
         #expect(h.module.liveActivity?.trailingText == "Failed")
     }
 

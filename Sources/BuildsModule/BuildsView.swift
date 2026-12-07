@@ -163,7 +163,8 @@ struct BuildRowView: View {
         switch state {
         case .running: .accent
         case .passed: .success
-        case .failed, .needsApproval, .waiting: .warning
+        case .failed: .failed
+        case .needsApproval, .waiting: .warning
         case .queued, .cancelled, .skipped, .finished: .secondary
         }
     }
@@ -214,7 +215,7 @@ struct StatusMark: View {
         case .queued: StatusDot(.secondary, pulsing: true)
         case .waiting: StatusDot(.warning, pulsing: true)
         case .passed: symbol("checkmark.circle.fill", .success)
-        case .failed: symbol("xmark.circle.fill", .warning)
+        case .failed: symbol("xmark.circle.fill", .failed)
         case .needsApproval: symbol("exclamationmark.circle.fill", .warning)
         case .cancelled: symbol("slash.circle", .secondary)
         case .skipped, .finished: symbol("circle.dashed", .secondary)

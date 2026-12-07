@@ -1,3 +1,4 @@
+import AppKit
 import SwiftUI
 
 /// The only source of colours, radii, spacing and type sizes for anything drawn in the notch.
@@ -20,6 +21,9 @@ public enum Tokens {
         public static let warning = Color(red: 1.0, green: 0.66, blue: 0.20)
         /// Behind something refused: a resize that would overlap another box.
         public static let warningWash = warning.opacity(0.10)
+        /// What broke: a failed run or check, a conflict. The system's red, which follows the panel's appearance;
+        /// `warning`'s amber stays for what waits or asks for something.
+        public static let failed = Color(nsColor: .systemRed)
         /// Tint mixed into the panel's Liquid Glass.
         public static let glassTint = Color.black.opacity(0.55)
         /// How dark the surface stays below the black cap (0 = pure glass, 1 = black).
@@ -63,6 +67,7 @@ public extension TintRole {
         case .accent: Tokens.Colors.accent
         case .success: Tokens.Colors.success
         case .warning: Tokens.Colors.warning
+        case .failed: Tokens.Colors.failed
         }
     }
 }
