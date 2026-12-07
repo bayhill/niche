@@ -38,6 +38,10 @@ import Testing
 
     @Test func slugMatchesClaudeCode() {
         #expect(TranscriptTitleReader.slug("/Users/dev/Development/Acme.HarbourApp") == "-Users-dev-Development-Acme-HarbourApp")
+        // Every character outside ASCII letters and digits, one "-" per UTF-16 unit, as JavaScript counts them.
+        #expect(TranscriptTitleReader.slug("/Users/dev/My Projects/harbour_app-2") == "-Users-dev-My-Projects-harbour-app-2")
+        #expect(TranscriptTitleReader.slug("/Users/dev/Café (old)") == "-Users-dev-Caf---old-")
+        #expect(TranscriptTitleReader.slug("/Users/dev/🚢") == "-Users-dev---")
     }
 
     @Test func lastTitleInTheTailWins() throws {
