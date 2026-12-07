@@ -24,6 +24,12 @@ import Testing
         #expect(LANAddresses.pick([entry("lo0", "127.0.0.1", loopback: true)]).isEmpty)
     }
 
+    @Test func interfacesGoByNumberNotAsText() {
+        let all = [entry("en10", "10.0.0.10"), entry("en2", "10.0.0.2"), entry("en0", "10.0.0.1"), entry("en2", "10.0.0.3")]
+        // Two addresses on one interface keep the order the system listed them in.
+        #expect(LANAddresses.pick(all) == ["10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.10"])
+    }
+
     @Test func onlyAServerOtherDevicesCanReachGetsANetworkAddress() {
         let lan = ["192.168.1.24", "10.0.0.12"]
         let local = DevServer(pid: 1, port: 5173, command: "node", hosts: ["127.0.0.1", "[::1]"])
