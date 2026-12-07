@@ -14,7 +14,7 @@ import Testing
             .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed),
             .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed),
             .checksRunning: HeadlineMark(.dot, .warning),
-            .checksCancelled: HeadlineMark(.symbol("slash.circle"), .secondary),
+            .checksCancelled: HeadlineMark(.symbol("slash.circle"), .failed),
             .waitingForReview: HeadlineMark(.symbol("clock"), .secondary),
             .waitingForReReview: HeadlineMark(.symbol("clock"), .secondary),
             .readyToMerge: HeadlineMark(.symbol("checkmark.circle"), .success),
