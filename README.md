@@ -7,8 +7,8 @@ Glass.
 - **Convert** — PNG, JPEG, HEIC and more to WebP (libwebp), with quality, lossless, max-edge and metadata options.
   Originals are never modified and existing files are never overwritten. Convert Again, in a finished file's menu,
   converts the original file once more with the current options.
-- **Shelf** — hold file references in the notch and drag them out later. An item's menu shows it in Quick Look
-  (Space or Esc closes it), reveals, copies or removes it.
+- **Shelf** — hold file references in the notch and drag them out later. A click shows an item in Quick Look
+  (a second click, Space or Esc closes it); on hover it offers Reveal in Finder and Remove, and its menu also copies it.
 - **Clipboard** — recent text, links, images and colours. Filter by kind from the header's menu, and pin a clip to
   keep it first while Niche runs. Off until turned on in Settings; kept in memory only.
 - **Now Playing** — title, artist, artwork and transport, also beside the closed notch.

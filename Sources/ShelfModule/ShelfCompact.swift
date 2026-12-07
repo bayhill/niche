@@ -67,8 +67,8 @@ struct ShelfPanel: View {
     }
 }
 
-/// The newest few items as rows: click reveals in Finder, drag takes the file out, and its menu shows it in Quick
-/// Look, copies or removes it. Clearing the shelf is on the tab.
+/// The newest few items as rows: click shows it in Quick Look, drag takes the file out, hover offers Reveal in Finder,
+/// and its menu also copies or removes it. Clearing the shelf is on the tab.
 struct ShelfCompactCard: View {
     let module: ShelfModule
     let fit: ShelfCompactFit
@@ -112,10 +112,11 @@ private struct ShelfCompactRow: View {
     let now: Date
     /// The newest item's picture is where the "+3" beside the notch flies to.
     let isHero: Bool
+    @State private var hovering = false
 
     var body: some View {
         let kind = ShelfItemKind.of(item)
-        Button { module.reveal(item) } label: {
+        Button { module.clickQuickLook(item) } label: {
             ResultRow(
                 thumbnail: module.thumbnail(for: item), symbol: kind.symbol, title: item.name,
                 detail: ShelfCompactFit.detail(size: item.size, kind: kind.label, age: now.timeIntervalSince(item.addedAt))
@@ -128,11 +129,23 @@ private struct ShelfCompactRow: View {
         .buttonStyle(RowButtonStyle())
         .fileDragSource([item.url])  // exactly this row's file
         .modifier(ShelfItemMenu(item: item, module: module))
-        .onHover { module.hover(item.id, inside: $0) }
+        .overlay(alignment: .trailing) {
+            if hovering {
+                GlassIconButton("folder", label: "Reveal in Finder", kind: .plain, size: 20) { module.reveal(item) }
+                    .padding(.trailing, Tokens.Spacing.xs)
+                    .transition(.opacity)
+            }
+        }
+        .onHover { inside in
+            hovering = inside
+            module.hover(item.id, inside: inside)
+        }
+        .motion(Motion.quick, value: hovering)
         .task(id: item.path) { await module.loadThumbnail(for: item) }
         .help(ShelfCopy.itemHelp)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(kind.label), \(item.name)\(item.size.map { ", " + Format.bytes($0) } ?? "")")
-        .accessibilityHint("Reveals the file in Finder. Drag to move it elsewhere.")
+        .accessibilityHint("Shows the file in Quick Look. Drag to move it elsewhere.")
+        .accessibilityAction(named: "Reveal in Finder") { module.reveal(item) }
     }
 }

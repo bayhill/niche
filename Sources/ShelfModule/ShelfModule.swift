@@ -244,6 +244,13 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         apply(preview.open(item.id, visible: previewer.isVisible))
     }
 
+    /// A click on an item: Quick Look on it, or closed when it already shows that item. A click is a choice to use the
+    /// shelf, so like the menu's Quick Look it may take the keyboard, which Space and Esc then need.
+    public func clickQuickLook(_ item: ShelfItem) {
+        if !previewer.isVisible { keyAnchor?.claimKeys() }
+        apply(preview.click(item.id, visible: previewer.isVisible))
+    }
+
     /// Space: opens Quick Look on the item under the pointer, or closes it. `false` when there was nothing to do.
     @discardableResult
     func toggleQuickLook() -> Bool {

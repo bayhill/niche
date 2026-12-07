@@ -463,6 +463,18 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(preview.space(visible: true) == .close)
     }
 
+    @Test func aClickOpensAnItemMovesThePanelOrClosesIt() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.click(a, visible: false) == .show(a))
+        #expect(preview.click(b, visible: true) == .show(b))
+        // A second click on the item it shows closes it.
+        #expect(preview.click(b, visible: true) == .close)
+        #expect(preview.click(b, visible: false) == .show(b))
+        // The panel closed itself (Esc): the next click opens it again rather than closing it.
+        #expect(preview.click(b, visible: false) == .show(b))
+    }
+
     @Test func goneItemsLeaveThePointerAndThePreview() {
         let (a, b) = (UUID(), UUID())
         var preview = ShelfPreview()

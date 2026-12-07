@@ -40,6 +40,17 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
         return .show(id)
     }
 
+    /// A click on an item: opens the panel on it, moves the open panel there, or, on the item it shows, closes it.
+    mutating func click(_ id: ShelfItem.ID, visible: Bool) -> Effect {
+        sync(visible)
+        if shown == id {
+            shown = nil
+            return .close
+        }
+        shown = id
+        return .show(id)
+    }
+
     /// Space, which reaches the shelf only while it has the keyboard: closes the panel when it is up, else opens the
     /// item under the pointer. `nil` when there is nothing to do, so the key goes on to whatever else wants it.
     mutating func space(visible: Bool) -> Effect? {
