@@ -103,7 +103,7 @@ public enum CoreSettings {
     public static let enabledModules = SettingsKey<[String]>("core.enabledModules", default: [])
     /// Modules that are off until turned on in Settings: tools that only some people have a use for, and the two that
     /// read what is private (the clipboard, the screenshot folder), for which turning them on is the consent.
-    public static let optInModules: Set<ModuleID> = [.clipboard, .screenshots, .devServers, .builds, .phones]
+    public static let optInModules: Set<ModuleID> = [.clipboard, .screenshots, .devServers, .builds, .pullRequests, .phones]
 
     /// Whether a module runs and shows in the notch.
     /// - Parameter fixtures: a `--fixtures` run, which shows every module with its sample data.

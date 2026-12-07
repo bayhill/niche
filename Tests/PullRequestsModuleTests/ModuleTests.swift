@@ -1,0 +1,434 @@
+import Foundation
+import NotchCore
+import NotchCoreTesting
+import Synchronization
+import Testing
+@testable import PullRequestsModule
+
+/// A module wired to fakes: scripted gh, a hand-driven sleep and clock, a recording browser and clipboard.
+@MainActor
+final class Harness {
+    let env: TestEnvironment
+    let gh = FakeGitHub()
+    let sleeper = ManualSleeper()
+    let clock = TestClock()
+    let installed = Installed(true)
+    let gate = Gate()
+    let outside = Outside()
+    let module: PullRequestsModule
+
+    @MainActor final class Outside {
+        var opened: [URL] = []
+        var copied: [String] = []
+        var lowPower = false
+    }
+
+    init(seenDelay: Duration = .seconds(60), environment: [String: String] = ["HOME": "/Users/example"]) throws {
+        env = try TestEnvironment()
+        let sleeper = sleeper, clock = clock, installed = installed, outside = outside
+        module = PullRequestsModule(
+            runner: GatedRunner(gate: gate, inner: gh.runner),
+            isExecutable: { $0 == "/opt/homebrew/bin/gh" && installed.on },
+            environment: environment,
+            now: { clock.now },
+            sleep: { try await sleeper.sleep($0) },
+            openURL: { outside.opened.append($0) },
+            copy: { outside.copied.append($0) },
+            isLowPower: { outside.lowPower },
+            seenDelay: seenDelay
+        )
+    }
+
+    func start() async { await module.start(env.context(for: .pullRequests)) }
+
+    /// Waits for the loop to finish a round and go to sleep.
+    func waitForSleep(_ count: Int = 1) async {
+        await waitUntil { sleeper.pending == 1 && sleeper.requested.count >= count && !module.isFetching }
+    }
+
+    /// Ends the current wait, a minute later on the clock; the loop asks again and goes back to sleep.
+    func nextRound(after seconds: TimeInterval = 60) async {
+        clock.advance(seconds)
+        let before = sleeper.requested.count
+        sleeper.wake()
+        await waitForSleep(before + 1)
+    }
+
+    func cleanUp() { module.stop(); env.cleanUp() }
+}
+
+@MainActor @Suite struct ModuleTests {
+    @Test func isAnOptInPageAfterBuilds() {
+        let module = PullRequestsModule.sample()
+        #expect(module.id == .pullRequests)
+        #expect(module.title == "Pull requests")
+        #expect(module.symbol == "arrow.triangle.pull")
+        #expect(module.placement == .page(order: 65))
+        #expect(CoreSettings.optInModules.contains(.pullRequests))
+        #expect(PullRequestsModule.showAuthoredKey.name == "pullRequests.showAuthored")
+        #expect(PullRequestsModule.showReviewRequestsKey.name == "pullRequests.showReviewRequests")
+        #expect(PullRequestsModule.showBesideNotchKey.name == "pullRequests.showBesideNotch")
+        #expect(PullRequestsModule.showTitlesInNotchKey.name == "pullRequests.showTitlesInNotch")
+    }
+
+    @Test func sampleShowsInventedRowsAndRunsNothing() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let module = PullRequestsModule.sample()
+        await module.start(env.context(for: .pullRequests))
+        #expect(module.status == .ready)
+        #expect(module.sections.map(\.group) == PullRequestGroup.allCases, "the sample fills every group")
+        let headlines = Set(module.rows.map(\.headline))
+        #expect(headlines.isSuperset(of: [.reviewRequested, .checksFailed, .checksRunning, .changesRequested, .readyToMerge, .waitingForReview, .draft, .merged]))
+        #expect(module.rows.allSatisfy { $0.pullRequest.repository.hasPrefix("acme/") })
+        #expect(module.rows.contains { $0.isUnseen })
+        #expect(module.liveActivity == nil)
+        module.refreshNow()
+        #expect(!module.isFetching)
+        module.stop()
+    }
+
+    @Test func asksGhWithAQuietEnvironmentAndShowsTheRows() async throws {
+        let h = try Harness(environment: ["HOME": "/Users/example", "GH_ENTERPRISE_TOKEN": "invented", "GH_HOST": "git.example.org"])
+        defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2, rollup: "PENDING", runs: ["IN_PROGRESS": 1])], toReview: [PRJSON(number: 5, author: "sam")])
+        #expect(h.module.status == .loading)
+        await h.start()
+        await h.waitForSleep()
+        let call = try #require(h.gh.listCalls.first)
+        #expect(call.executable.path == "/opt/homebrew/bin/gh")
+        #expect(call.environment == ["HOME": "/Users/example", "GH_PROMPT_DISABLED": "1", "NO_COLOR": "1", "GH_NO_UPDATE_NOTIFIER": "1"])
+        #expect(call.arguments == PullRequestsCLI.listArguments(authored: true, toReview: true, mergedSince: h.clock.now.addingTimeInterval(-86_400)))
+        #expect(h.module.status == .ready)
+        #expect(h.module.viewer == "you")
+        #expect(h.module.rows.map(\.id) == ["PR_5", "PR_2", "PR_1"])
+        #expect(h.module.lastFetched == h.clock.now)
+        // Checks running: the loop asks again in a minute.
+        #expect(h.sleeper.requested == [.seconds(60)])
+        #expect(h.module.liveActivity == nil, "the first answer is a baseline")
+    }
+
+    @Test func ghMissingAndSignedOutAreStatesOpeningThePanelRetries() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.installed.on = false
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.status == .ghMissing)
+        #expect(h.module.prompt?.action == .copy(command: "brew install gh"))
+        #expect(h.gh.calls.isEmpty)
+        #expect(h.sleeper.requested == [.seconds(300)])
+
+        h.installed.on = true
+        h.gh.list(CommandResult(status: 4, stderr: Data("To get started with GitHub CLI, please run:  gh auth login".utf8)))
+        h.module.pageAppeared()
+        await waitUntil { h.module.status == .signedOut }
+        #expect(h.module.status == .signedOut)
+        #expect(h.module.prompt?.action == .copy(command: "gh auth login"))
+        h.module.copyCommand("gh auth login")
+        #expect(h.outside.copied == ["gh auth login"])
+
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.module.pageDisappeared()
+        h.module.pageAppeared()
+        await waitUntil { h.module.status == .ready }
+        #expect(h.module.rows.map(\.id) == ["PR_1"])
+    }
+
+    @Test func aFailedRoundKeepsTheRowsAndBacksOff() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(CommandResult(status: 1, stdout: Data(Recorded.errorsOnly.utf8)))
+        await h.nextRound()
+        await h.nextRound()
+        #expect(h.sleeper.requested == [.seconds(300), .seconds(60), .seconds(120)])
+        #expect(h.module.status == .ready)
+        #expect(h.module.rows.map(\.id) == ["PR_1"])
+        #expect(h.module.problemLine == "GitHub did not answer. Tries again in 2 min.")
+
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.nextRound()
+        #expect(h.sleeper.requested.last == .seconds(300))
+        #expect(h.module.problemLine == nil)
+    }
+
+    @Test func aFirstAnswerThatFailsSaysSo() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(CommandResult(status: 0, timedOut: true))
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.status == .failed)
+        #expect(h.module.prompt?.title == "GitHub did not answer")
+        #expect(h.module.prompt?.message == "Tries again in 1 min.")
+    }
+
+    @Test func lowPowerHoldsTheLongWait() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "PENDING", runs: ["QUEUED": 1])])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.sleeper.requested == [.seconds(300)])
+    }
+
+    @Test func aChangeIsAnnouncedForItsTime() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1, title: "Fix the login", rollup: "PENDING", runs: ["IN_PROGRESS": 1])])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.liveActivity == nil)
+
+        h.gh.list(authored: [PRJSON(number: 1, title: "Fix the login", rollup: "FAILURE", runs: ["FAILURE": 1])])
+        await h.nextRound()
+        let activity = try #require(h.module.liveActivity)
+        #expect(activity.id == "pullRequests.changed")
+        #expect(activity.module == .pullRequests)
+        #expect(activity.priority == .passive)
+        #expect(activity.leading == .symbol("xmark.circle", tint: .failed), "the row's mark")
+        #expect(activity.leadingText == "Fix the login")
+        #expect(activity.trailingText == "Checks failed")
+        #expect(activity.expiresAt == h.clock.now.addingTimeInterval(30), "needs you: 30 s")
+        #expect(h.module.announcedID == "PR_1")
+        #expect(h.module.rows.first?.isUnseen == true)
+
+        // Titles turned off hide the one already showing.
+        h.env.settings.set(PullRequestsModule.showTitlesInNotchKey, false)
+        #expect(h.module.liveActivity?.leadingText == "1 pull request")
+        #expect(h.module.liveActivity?.trailingText == "Checks failed")
+
+        h.gh.list(authored: [PRJSON(number: 1, title: "Fix the login", head: "new", rollup: "SUCCESS")])
+        await h.nextRound()
+        let good = try #require(h.module.liveActivity)
+        #expect(good.trailingText == "Checks passed")
+        #expect(good.leadingText == "1 pull request")
+        #expect(good.expiresAt == h.clock.now.addingTimeInterval(8), "good news: 8 s")
+        h.env.settings.set(PullRequestsModule.showTitlesInNotchKey, true)
+        #expect(h.module.liveActivity?.leadingText == "Fix the login")
+
+        h.env.settings.set(PullRequestsModule.showBesideNotchKey, false)
+        #expect(h.module.liveActivity == nil)
+    }
+
+    @Test func nothingIsAnnouncedWhileThePageShows() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "PENDING", runs: ["IN_PROGRESS": 1])])
+        await h.start()
+        await h.waitForSleep()
+        h.module.pageAppeared()
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1])])
+        await h.nextRound()
+        #expect(h.module.liveActivity == nil)
+        #expect(h.module.rows.first?.headline == .checksFailed)
+
+        // Put away, the next change speaks.
+        h.module.pageDisappeared()
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1], comments: [("c1", "sam", 5, false)])])
+        await h.nextRound()
+        #expect(h.module.liveActivity?.trailingText == "New comment")
+    }
+
+    @Test func marksClearOnceThePageHasBeenSeen() async throws {
+        let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [PRJSON(number: 1, comments: [("c1", "sam", 5, false)])])
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_2", "MERGED", "sam")]).utf8)))
+        await h.nextRound()
+        #expect(h.gh.lookupCalls.last?.arguments.last == "ids[]=PR_2")
+        #expect(h.module.rows.map(\.headline) == [.newComment, .merged])
+        #expect(h.module.rows.allSatisfy { $0.isUnseen })
+
+        h.module.pageAppeared()
+        await waitUntil { !h.module.rows.contains { $0.isUnseen } }
+        #expect(!h.module.rows.contains { $0.isUnseen })
+        #expect(h.module.rows.count == 2, "the merged row stays while the page shows")
+        h.module.pageDisappeared()
+        #expect(h.module.rows.map(\.id) == ["PR_1", "PR_2"], "and after: it is kept by time, not by being seen")
+    }
+
+    /// A person's comment moves the row to Needs action as "New comment" until the page has been seen; a bot's only
+    /// marks it, and failed checks still outrank it.
+    @Test func aCommentNeedsActionUntilSeen() async throws {
+        let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2), PRJSON(number: 3)])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [
+            PRJSON(number: 1, comments: [("c1", "sam", 5, false)]),
+            PRJSON(number: 2, comments: [("c2", "preview-bot", 5, true)]),
+            PRJSON(number: 3, rollup: "FAILURE", runs: ["FAILURE": 1], comments: [("c3", "sam", 5, false)]),
+        ])
+        await h.nextRound()
+        func row(_ id: String) -> PullRequestRow? { h.module.rows.first { $0.id == id } }
+        #expect(row("PR_1")?.headline == .newComment)
+        #expect(row("PR_1")?.group == .needsAction)
+        #expect(row("PR_2")?.headline == .waitingForReview, "a bot's comment moves nothing")
+        #expect(row("PR_2")?.isUnseen == true, "but marks the row")
+        #expect(row("PR_3")?.headline == .checksFailed)
+
+        h.module.pageAppeared()
+        await waitUntil { h.module.rows.first { $0.id == "PR_1" }?.headline == .waitingForReview }
+        #expect(row("PR_1")?.headline == .waitingForReview, "seen: back where it was")
+        #expect(row("PR_1")?.group == .waiting)
+        h.module.pageDisappeared()
+    }
+
+    /// Recently merged holds a merge for a rolling day from GitHub's `mergedAt`, on the module's clock.
+    @Test func aMergeLeavesRecentlyMergedAfterADay() async throws {
+        let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
+        await h.start()
+        await h.waitForSleep()
+        h.module.pageAppeared()
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_2", "MERGED", "sam")], mergedAt: "2026-03-01T10:00:00Z").utf8)))
+        await h.nextRound()
+        #expect(h.module.sections.last?.group == .recentlyMerged, "merged while the page is open: shown")
+        #expect(h.module.sections.last?.rows.map(\.id) == ["PR_2"])
+        h.module.pageDisappeared()
+
+        await h.nextRound(after: 23 * 3600 - 60)
+        #expect(h.module.rows.map(\.id) == ["PR_1", "PR_2"], "23 hours after it merged")
+        await h.nextRound(after: 2 * 3600)
+        #expect(h.module.rows.map(\.id) == ["PR_1"], "25 hours after: gone by itself")
+    }
+
+    /// Shown for less than the moment it takes, nothing counts as seen, and the note beside the notch stays.
+    @Test func aGlanceIsNotSeeing() async throws {
+        let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [PRJSON(number: 1, comments: [("c1", "sam", 5, false)])])
+        await h.nextRound()
+        #expect(h.module.announcedID == "PR_1")
+        h.module.pageAppeared()
+        #expect(h.module.announcedID == "PR_1", "its mark is still the hero while the panel opens")
+        h.module.pageDisappeared()
+        try await Task.sleep(for: .milliseconds(120))
+        #expect(h.module.rows.first?.isUnseen == true)
+        #expect(h.module.liveActivity != nil)
+
+        // Looked at for longer, it is seen, and has no more to say beside the notch.
+        h.module.pageAppeared()
+        await waitUntil { h.module.liveActivity == nil }
+        #expect(h.module.rows.first?.isUnseen == false)
+        #expect(h.module.liveActivity == nil)
+    }
+
+    /// After the Mac wakes, whatever changed is one summary.
+    @Test func afterWakingOneSummary() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "PENDING", runs: ["IN_PROGRESS": 1]), PRJSON(number: 2)])
+        await h.start()
+        await h.waitForSleep()
+        h.module.macWoke()
+        await h.waitForSleep(2)
+        #expect(h.sleeper.requested.last == .seconds(5), "asks a moment after waking")
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1]), PRJSON(number: 2, reviewDecision: "CHANGES_REQUESTED")])
+        await h.nextRound(after: 5)
+        #expect(h.module.liveActivity?.leadingText == "2 pull requests")
+        #expect(h.module.liveActivity?.trailingText == "Updated")
+    }
+
+    @Test func aLongGapIsOneSummaryToo() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "PENDING", runs: ["IN_PROGRESS": 1])])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1])])
+        await h.nextRound(after: 601)
+        #expect(h.module.liveActivity?.trailingText == "Updated")
+    }
+
+    /// Turning a list on starts it from a fresh baseline: nothing in it is news.
+    @Test func turningAListOnIsSilent() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1)], toReview: [])
+        await h.start()
+        await h.waitForSleep()
+        h.module.setShows(.toReview, false)
+        await h.waitForSleep(2)
+        #expect(h.gh.listCalls.last?.arguments.suffix(1) == ["withToReview=false"])
+        h.gh.list(authored: [PRJSON(number: 1)], toReview: [PRJSON(number: 7, author: "sam")])
+        h.module.setShows(.toReview, true)
+        await waitUntil { h.module.rows.contains { $0.id == "PR_7" } && h.sleeper.pending == 1 }
+        #expect(h.module.liveActivity == nil)
+        #expect(!h.module.rows.contains { $0.isUnseen })
+
+        // Both off: nothing is asked, and the page says how to choose.
+        let calls = h.gh.calls.count
+        h.module.setShows(.authored, false)
+        h.module.setShows(.toReview, false)
+        await h.waitForSleep(4)
+        #expect(h.module.status == .nothingChosen)
+        #expect(h.gh.calls.count == calls)
+    }
+
+    @Test func aReviewRequestIsAnnounced() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [], toReview: [])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [], toReview: [PRJSON(number: 9, title: "Add retries", author: "sam")])
+        await h.nextRound()
+        #expect(h.module.liveActivity?.trailingText == "Review requested")
+        #expect(h.module.liveActivity?.leadingText == "Add retries")
+    }
+
+    @Test func anAnswerArrivingAfterStopIsDropped() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        await h.start()
+        await h.waitForSleep()
+        h.gate.close()
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.module.refreshNow()
+        await waitUntil { h.gate.waiting == 1 }
+        h.module.stop()
+        h.gate.open()
+        await settle()
+        #expect(h.module.rows.isEmpty)
+        #expect(h.module.lastFetched == nil)
+        #expect(!h.module.isFetching)
+    }
+
+    /// The same answer, not stopped, is used: the test above can fail.
+    @Test func anAnswerArrivingLateIsUsedWhileRunning() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        await h.start()
+        await h.waitForSleep()
+        h.gate.close()
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.module.refreshNow()
+        await waitUntil { h.gate.waiting == 1 }
+        h.gate.open()
+        await waitUntil { !h.module.rows.isEmpty }
+        #expect(h.module.rows.map(\.id) == ["PR_1"])
+    }
+
+    @Test func stopDropsALateAnswer() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        await h.start()
+        await h.waitForSleep()
+        h.module.stop()
+        #expect(h.sleeper.pending == 0)
+        #expect(h.module.nextAttempt == nil, "a stopped loop tries nothing")
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.module.refresh()
+        #expect(h.module.rows.isEmpty)
+        #expect(h.module.lastFetched == nil)
+    }
+
+    @Test func rowsOpenAndCopyTheirAddress() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 3)])
+        await h.start()
+        await h.waitForSleep()
+        let row = try #require(h.module.rows.first)
+        h.module.open(row)
+        h.module.copyLink(row)
+        #expect(h.outside.opened == [URL(string: "https://github.com/acme/widget/pull/3")!])
+        #expect(h.outside.copied == ["https://github.com/acme/widget/pull/3"])
+    }
+}

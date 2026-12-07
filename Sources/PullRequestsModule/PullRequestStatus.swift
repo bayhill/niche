@@ -92,6 +92,40 @@ enum MarkTint: Sendable, Equatable {
     }
 }
 
+/// The page's groups, by what a pull request needs, in the page's order, named and ordered as GitHub's own pull
+/// request Inbox (github.com/pulls) has them, with Recently merged, which it lacks, last.
+public enum PullRequestGroup: Sendable, Equatable, Hashable, CaseIterable {
+    /// Review requested from you by name, or in a way that cannot be told from that.
+    case needsYourReview
+    /// Review requested only from a team you are on.
+    case needsYourTeamsReview
+    /// Yours with conflicts, failed checks, a comment from a person not yet seen, or changes requested and not yet
+    /// asked to be reviewed again, a draft included.
+    case needsAction
+    /// Yours, approved or needing no review, checks passed or none, mergeable. Never a draft.
+    case readyToMerge
+    /// Yours, waiting on reviewers (re-review after changes included), on running or cancelled checks, or on GitHub to
+    /// work out mergeability.
+    case waiting
+    /// Yours in draft, unless it needs action.
+    case drafts
+    /// Yours merged in the last 24 hours (`PullRequestBoard.recentlyMergedWindow`).
+    case recentlyMerged
+
+    /// The group's heading on the page: GitHub's words exactly, as its Inbox shows them, apart from Recently merged.
+    public var title: String {
+        switch self {
+        case .needsYourReview: "Needs your review"
+        case .needsYourTeamsReview: "Needs your teams' review"
+        case .needsAction: "Needs action"
+        case .readyToMerge: "Ready to merge"
+        case .waiting: "Waiting for review or checks"
+        case .drafts: "Your drafts"
+        case .recentlyMerged: "Recently merged"
+        }
+    }
+}
+
 /// The rollup from GitHub's separate facts (checks, review, mergeability, draft) to one headline. Pure.
 public enum PullRequestStatus {
     /// Check run counts that mean a failure. A cancelled run is not one: GitHub rolls a commit whose only run was
@@ -200,5 +234,23 @@ public enum PullRequestStatus {
         if pr.isDraft { return .draft }
         if pr.review == .approved || pr.review == .none, pr.mergeable == .mergeable { return .readyToMerge }
         return .open
+    }
+
+    /// The row's group, from its headline: the headline already ranks what a pull request needs, so the group follows
+    /// it rather than read GitHub's facts a second time. A draft that needs action (failed checks, conflicts, changes
+    /// requested or pushed but not re-requested) stays in Needs action; any other draft is in Drafts, whatever its
+    /// review or checks say.
+    /// - Parameter isTeamReviewRequest: the review request reached you only through a team; read for "Review
+    ///   requested" alone.
+    public static func group(_ headline: Headline, isDraft: Bool, isTeamReviewRequest: Bool = false) -> PullRequestGroup {
+        switch headline {
+        case .merged: return .recentlyMerged
+        case .reviewRequested: return isTeamReviewRequest ? .needsYourTeamsReview : .needsYourReview
+        case .conflicts, .checksFailed, .newComment, .changesPushed, .changesRequested: return .needsAction
+        default: break
+        }
+        if isDraft { return .drafts }
+        // Running or cancelled checks, a review still to come, or mergeability not yet known (`.open`).
+        return headline == .readyToMerge ? .readyToMerge : .waiting
     }
 }

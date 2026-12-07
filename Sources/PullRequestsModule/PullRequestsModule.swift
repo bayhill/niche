@@ -1,0 +1,560 @@
+import AppKit
+import GitHubSupport
+import NotchCore
+import Observation
+import os
+import SwiftUI
+
+/// The open pull requests you opened and those waiting for your review, through the user's own `gh` login, and a
+/// word beside the notch when one changes in a way that matters.
+///
+/// It runs the GitHub CLI the user already signed in to, never installs it, never signs in with it and never holds a
+/// token. What it learns stays in memory: nothing is written to disk.
+///
+/// It queries on a cadence: a minute while checks run, else five.
+@MainActor
+@Observable
+public final class PullRequestsModule: NotchModule {
+    /// List the pull requests you opened.
+    public static let showAuthoredKey = SettingsKey<Bool>("pullRequests.showAuthored", default: true)
+    /// List the pull requests waiting for your review, yours or your team's.
+    public static let showReviewRequestsKey = SettingsKey<Bool>("pullRequests.showReviewRequests", default: true)
+    /// Say beside the notch when one changes.
+    public static let showBesideNotchKey = SettingsKey<Bool>("pullRequests.showBesideNotch", default: true)
+    /// Name the pull request beside the notch. Off shows a glyph and a count, for people who share their screen:
+    /// a private repository's title is as private as a Claude session's name.
+    public static let showTitlesInNotchKey = SettingsKey<Bool>("pullRequests.showTitlesInNotch", default: true)
+    static let activityID = "pullRequests.changed"
+
+    public let id: ModuleID = .pullRequests
+    public let title = "Pull requests"
+    public let symbol = "arrow.triangle.pull"
+    /// After Builds.
+    public let placement: PanelPlacement = .page(order: 65)
+    /// Any span: every row, scrolling, most urgent first, in a box smaller than 3×2; the page in one at least 3×2.
+    public let homeSizes = HomeSizes(minimum: .small)
+
+    public enum Status: Sendable, Equatable {
+        /// Both lists are turned off in Settings.
+        case nothingChosen
+        /// gh is in none of the places it is looked for.
+        case ghMissing
+        /// gh has no sign-in for github.com.
+        case signedOut
+        /// Before the first answer.
+        case loading
+        /// No answer yet, and the last try failed.
+        case failed
+        /// Rows, or none open.
+        case ready
+    }
+
+    public var status: Status {
+        if !showsAuthored && !showsReviewRequests { return .nothingChosen }
+        switch problem {
+        case .ghMissing: return .ghMissing
+        case .signedOut: return .signedOut
+        default: break
+        }
+        if lastFetched == nil { return problem == nil ? .loading : .failed }
+        return .ready
+    }
+
+    /// What the page and the widget say in place of rows; `nil` when they list them.
+    var prompt: PullRequestsPrompt? {
+        PullRequestsPrompt(status, isEmpty: sections.isEmpty, retry: retryText)
+    }
+
+    /// The page's groups, most urgent first (`PullRequestBoard.sections`).
+    public var sections: [PullRequestSection] { PullRequestBoard.sections(tracker, unseen: unseen, now: now()) }
+
+    /// Every row, in the page's order.
+    public var rows: [PullRequestRow] { sections.flatMap(\.rows) }
+
+    /// The groups the Home widget shows, at every size: all but Recently merged, which only the tab keeps.
+    public var homeSections: [PullRequestSection] { PullRequestBoard.homeSections(sections) }
+
+    /// The Home widget's rows: open pull requests only.
+    public var homeRows: [PullRequestRow] { homeSections.flatMap(\.rows) }
+
+    /// What the widget says in place of rows: with only merged ones, "No open pull requests".
+    var homePrompt: PullRequestsPrompt? {
+        PullRequestsPrompt(status, isEmpty: homeSections.isEmpty, retry: retryText)
+    }
+
+    /// "Showing 30 of 42 of yours" when a search was cut short; `nil` when every one is shown.
+    public var cutText: String? { PullRequestBoard.cutText(tracker) }
+
+    /// The account gh is signed in to, from the last answer.
+    public var viewer: String? { tracker.viewer }
+
+    public var showsAuthored: Bool { setting(Self.showAuthoredKey) }
+    public var showsReviewRequests: Bool { setting(Self.showReviewRequestsKey) }
+
+    /// When the last answer came; `nil` before one.
+    public private(set) var lastFetched: Date?
+    public private(set) var isFetching = false
+    /// Why the last refresh failed; `nil` after a success.
+    public private(set) var problem: FetchProblem?
+    /// When the loop asks again, for the quiet line a failed refresh leaves under the header.
+    public private(set) var nextAttempt: Date?
+    /// True for a moment after "Copy Command", while its button says "Copied".
+    public private(set) var commandCopied = false
+    /// True when the app can open Settings on this module's pane.
+    public var canOpenSettings: Bool { context?.services.openSettings != nil }
+
+    public var liveActivity: LiveActivity? {
+        guard let announcement, setting(Self.showBesideNotchKey), let words = words(for: announcement) else { return nil }
+        return LiveActivity(
+            id: Self.activityID, module: .pullRequests, priority: .passive,
+            leading: words.glyph.activityGlyph,
+            leadingText: words.leadingText, trailingText: words.trailingText,
+            expiresAt: announcement.at.addingTimeInterval((words.needsYou ? needsYouDuration : newsDuration).timeInterval),
+            updatedAt: announcement.at,
+            accessibilityLabel: words.accessibilityLabel
+        )
+    }
+
+    /// The pull request beside the notch, if one; its status mark is the hero.
+    var announcedID: String? { announcement.flatMap(words)?.pullRequestID }
+
+    /// Worded when it is read, so turning titles off hides one already showing.
+    private func words(for announcement: Announcement) -> PullRequestAnnouncement? {
+        PullRequestDigest.announcement(
+            for: announcement.events, gap: announcement.gap, showTitles: setting(Self.showTitlesInNotchKey),
+            headlines: Dictionary(rows.map { ($0.id, $0.headline) }, uniquingKeysWith: { first, _ in first })
+        )
+    }
+
+    /// A failed refresh with rows still shown: "GitHub did not answer. Tries again in 2 min."
+    var problemLine: String? {
+        guard status == .ready, let problem, problem != .ghMissing, problem != .signedOut else { return nil }
+        let reason = problem == .unreadable ? "The gh answer was not understood." : "GitHub did not answer."
+        return [reason, retryText].compactMap { $0 }.joined(separator: " ")
+    }
+
+    private var tracker = PullRequestTracker()
+    private var unseen: Set<String> = []
+    private var announcement: Announcement?
+    private var settings: SettingsStore?
+    private var context: ModuleContext?
+
+    @ObservationIgnored private let fetcher: (any PullRequestFetching)?
+    @ObservationIgnored private let now: @MainActor () -> Date
+    @ObservationIgnored private let sleep: (@Sendable (Duration) async throws -> Void)?
+    @ObservationIgnored private let openURL: @MainActor (URL) -> Void
+    @ObservationIgnored private let copyText: @MainActor (String) -> Void
+    @ObservationIgnored private let isLowPower: @MainActor () -> Bool
+    @ObservationIgnored private let activeInterval: Duration
+    @ObservationIgnored private let idleInterval: Duration
+    @ObservationIgnored private let gapAfter: TimeInterval
+    @ObservationIgnored private let wakeDelay: Duration
+    @ObservationIgnored private let seenDelay: Duration
+    @ObservationIgnored private let newsDuration: Duration
+    @ObservationIgnored private let needsYouDuration: Duration
+    /// Fixture mode: sample rows, no commands, no settings writes.
+    @ObservationIgnored private let isFixture: Bool
+    @ObservationIgnored private var log: Logger?
+    @ObservationIgnored private var running = false
+    @ObservationIgnored private var failures = 0
+    @ObservationIgnored private var rateLimit: RateLimit?
+    /// The Mac woke since the last good answer: whatever changed is folded into one summary.
+    @ObservationIgnored private var wokeSinceAnswer = false
+    /// Views showing the page or the widget now. Nothing is announced while one is.
+    @ObservationIgnored private var viewers = 0
+    /// Bumped by every refresh and by `stop`; a refresh whose number is no longer current drops its results.
+    @ObservationIgnored private var generation = 0
+    @ObservationIgnored private var loopTask: Task<Void, Never>?
+    @ObservationIgnored private var announceTask: Task<Void, Never>?
+    @ObservationIgnored private var seenTask: Task<Void, Never>?
+    @ObservationIgnored private var copiedTask: Task<Void, Never>?
+    @ObservationIgnored private var wakeObserver: (any NSObjectProtocol)?
+
+    /// - Parameters:
+    ///   - runner: runs gh (`ProcessCommandRunner` in the app).
+    ///   - isExecutable: whether a candidate path for gh exists and can be run.
+    ///   - environment: the app's environment, handed to gh without enterprise tokens and with its quiet flags added.
+    ///   - now: clock for staleness, gaps and the live activity.
+    ///   - sleep: waits between refreshes; tests hand in one they control.
+    ///   - openURL: opens a pull request in the browser.
+    ///   - copy: puts a command or a link on the clipboard. Nothing by default, so a test never reaches the
+    ///     pasteboard; `live()` hands in the general pasteboard.
+    ///   - isLowPower: Low Power Mode, which holds the loop at `idleInterval`.
+    ///   - activeInterval: time between refreshes while checks run.
+    ///   - idleInterval: time between refreshes otherwise.
+    ///   - gapAfter: seconds without a good answer after which what changed is folded into one summary.
+    ///   - wakeDelay: how long after the Mac wakes it asks, once the network is back.
+    ///   - seenDelay: how long the page or the widget is on screen before its marks count as seen.
+    ///   - newsDuration: how long good news stays beside the notch.
+    ///   - needsYouDuration: how long something that needs you stays beside the notch.
+    public convenience init(
+        runner: any CommandRunning = ProcessCommandRunner(),
+        isExecutable: @escaping @Sendable (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
+        environment: [String: String] = ProcessInfo.processInfo.environment,
+        now: @escaping @MainActor () -> Date = { Date() },
+        sleep: (@Sendable (Duration) async throws -> Void)? = nil,
+        openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        copy: @escaping @MainActor (String) -> Void = { _ in },
+        isLowPower: @escaping @MainActor () -> Bool = { ProcessInfo.processInfo.isLowPowerModeEnabled },
+        activeInterval: Duration = .seconds(60),
+        idleInterval: Duration = .seconds(300),
+        gapAfter: TimeInterval = 600,
+        wakeDelay: Duration = .seconds(5),
+        seenDelay: Duration = .milliseconds(1500),
+        newsDuration: Duration = .seconds(8),
+        needsYouDuration: Duration = .seconds(30)
+    ) {
+        let log = Log.logger(for: .pullRequests)
+        let cli = GitHubCLIFetcher(runner: runner, isExecutable: isExecutable, environment: environment) { message in
+            log.info("GitHub answered with an error: \(message, privacy: .private)")
+        }
+        self.init(
+            fetcher: cli, now: now, sleep: sleep,
+            openURL: openURL, copy: copy, isLowPower: isLowPower,
+            activeInterval: activeInterval, idleInterval: idleInterval, gapAfter: gapAfter,
+            wakeDelay: wakeDelay, seenDelay: seenDelay, newsDuration: newsDuration, needsYouDuration: needsYouDuration
+        )
+    }
+
+    /// The same, with the fetcher itself handed in.
+    init(
+        fetcher: (any PullRequestFetching)?, now: @escaping @MainActor () -> Date,
+        sleep: (@Sendable (Duration) async throws -> Void)?, openURL: @escaping @MainActor (URL) -> Void,
+        copy: @escaping @MainActor (String) -> Void, isLowPower: @escaping @MainActor () -> Bool,
+        activeInterval: Duration, idleInterval: Duration, gapAfter: TimeInterval,
+        wakeDelay: Duration, seenDelay: Duration, newsDuration: Duration, needsYouDuration: Duration,
+        fixture: PullRequestTracker? = nil
+    ) {
+        self.fetcher = fetcher; self.now = now
+        self.sleep = sleep; self.openURL = openURL; self.copyText = copy
+        self.isLowPower = isLowPower; self.activeInterval = activeInterval; self.idleInterval = idleInterval
+        self.gapAfter = gapAfter; self.wakeDelay = wakeDelay; self.seenDelay = seenDelay
+        self.newsDuration = newsDuration; self.needsYouDuration = needsYouDuration
+        isFixture = fixture != nil
+        if let fixture {
+            tracker = fixture
+            lastFetched = now()
+        }
+    }
+
+    /// The module the app runs: the user's gh, the browser, the general pasteboard and Low Power Mode.
+    public static func live() -> PullRequestsModule {
+        PullRequestsModule(copy: GeneralPasteboard.copy)
+    }
+
+    /// Invented pull requests in every state, already showing. Runs no command.
+    public static func sample() -> PullRequestsModule {
+        let (tracker, unseen) = PullRequestsSamples.make(now: Date())
+        let module = PullRequestsModule(
+            fetcher: nil, now: { Date() }, sleep: nil, openURL: { _ in }, copy: { _ in }, isLowPower: { false },
+            activeInterval: .seconds(60), idleInterval: .seconds(300), gapAfter: 600,
+            wakeDelay: .seconds(5), seenDelay: .milliseconds(1500), newsDuration: .seconds(8), needsYouDuration: .seconds(30),
+            fixture: tracker
+        )
+        module.unseen = unseen
+        return module
+    }
+
+    // MARK: Lifecycle
+
+    public func start(_ context: ModuleContext) async {
+        guard !running else { return }
+        running = true
+        self.context = context
+        settings = context.settings
+        log = context.log
+        if !isFixture {
+            restartLoop()
+            observeWake()
+        }
+        context.log.notice("started")
+    }
+
+    /// Cancels the loop and the note beside the notch, and forgets every baseline: the next start is silent.
+    public func stop() {
+        running = false
+        generation += 1
+        loopTask?.cancel(); loopTask = nil
+        announceTask?.cancel(); announceTask = nil
+        seenTask?.cancel(); seenTask = nil
+        copiedTask?.cancel(); copiedTask = nil
+        if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
+        wakeObserver = nil
+        commandCopied = false
+        announcement = nil
+        isFetching = false
+        rateLimit = nil
+        nextAttempt = nil
+        wokeSinceAnswer = false
+        if !isFixture {
+            tracker = PullRequestTracker()
+            unseen = []
+            lastFetched = nil
+            problem = nil
+            failures = 0
+        }
+    }
+
+    // MARK: Being looked at
+
+    /// The page or the widget came into view. Nothing is announced while it shows; a moment later its marks count
+    /// as seen. While gh is missing or signed out it asks at once, since there is no "Try Again": opening the panel is
+    /// the retry.
+    public func pageAppeared() {
+        viewers += 1
+        if viewers == 1 { scheduleSeen() }
+        guard running, !isFixture, !isFetching, problem == .ghMissing || problem == .signedOut else { return }
+        restartLoop()
+    }
+
+    /// The page or the widget left the screen.
+    public func pageDisappeared() {
+        viewers = max(0, viewers - 1)
+        guard viewers == 0 else { return }
+        seenTask?.cancel(); seenTask = nil
+    }
+
+    /// Whether the page or the widget is on screen.
+    public var isOnScreen: Bool { viewers > 0 }
+
+    private func scheduleSeen() {
+        seenTask?.cancel()
+        let delay = seenDelay
+        seenTask = Task { [weak self] in
+            try? await Task.sleep(for: delay)
+            guard !Task.isCancelled, let self, self.viewers > 0 else { return }
+            Motion.animate(Motion.quick) {
+                self.unseen = []
+                self.tracker.markCommentsRead()
+            }
+            // Seen on the page, it has no more to say beside the notch.
+            self.announceTask?.cancel()
+            self.announcement = nil
+        }
+    }
+
+    // MARK: Refreshing
+
+    /// Refresh now, then carry on with the usual rhythm.
+    public func refreshNow() {
+        guard running, !isFixture else { return }
+        restartLoop()
+    }
+
+    /// The Mac woke: what changed while it slept is folded into one summary, asked for once the network is back.
+    func macWoke() {
+        guard running, !isFixture else { return }
+        wokeSinceAnswer = true
+        restartLoop(after: wakeDelay)
+    }
+
+    private func observeWake() {
+        guard wakeObserver == nil else { return }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification, object: nil, queue: .main
+        ) { [weak self] _ in
+            MainActor.assumeIsolated { self?.macWoke() }
+        }
+    }
+
+    /// Queries (after `first`, if given), then waits as `PullRequestSchedule` says, and again.
+    private func restartLoop(after first: Duration? = nil) {
+        loopTask?.cancel()
+        let sleep = self.sleep
+        loopTask = Task { [weak self] in
+            var wait = first
+            while !Task.isCancelled {
+                if let wait {
+                    do { try await RealClock.sleep(wait, using: sleep) } catch { return }
+                }
+                guard let self, !Task.isCancelled else { return }
+                await self.refresh()
+                guard !Task.isCancelled else { return }
+                wait = self.planNext()
+            }
+        }
+    }
+
+    /// The next wait; `nextAttempt` is when the query is next due, which a failure's line reports.
+    private func planNext() -> Duration {
+        let wait = PullRequestSchedule.wait(
+            failures: failures, waitingOnGh: problem == .ghMissing || problem == .signedOut, lowPower: isLowPower(),
+            checksRunning: PullRequestBoard.hasRunningChecks(tracker), rateLimit: rateLimit, now: now(),
+            active: activeInterval, idle: idleInterval
+        )
+        nextAttempt = now().addingTimeInterval(wait.timeInterval)
+        return wait
+    }
+
+    /// One round: the lists, then a lookup of those that left them, then what changed.
+    func refresh() async {
+        guard running, !isFixture, let fetcher, settings != nil else { return }
+        generation += 1
+        let current = generation
+        // Only the newest refresh speaks for `isFetching`; an older one finishing late leaves it alone.
+        isFetching = true
+        defer { if current == generation { isFetching = false } }
+        let (authored, toReview) = (showsAuthored, showsReviewRequests)
+        guard authored || toReview else {
+            Motion.animate(Motion.morph) {
+                tracker = PullRequestTracker()
+                unseen = []
+                problem = nil
+            }
+            return
+        }
+
+        let listed = await fetcher.list(
+            authored: authored, toReview: toReview,
+            mergedSince: now().addingTimeInterval(-PullRequestBoard.recentlyMergedWindow)
+        )
+        guard current == generation else { return }
+        let snapshot: PullRequestSnapshot
+        switch listed {
+        case .success(let value):
+            snapshot = value
+        case .failure(let failure):
+            fail(failure)
+            return
+        }
+        let missing = tracker.missing(in: snapshot)
+        var left: [LeftPullRequest]? = []
+        if !missing.isEmpty {
+            switch await fetcher.lookUp(missing) {
+            case .success(let found): left = found
+            case .failure(let failure):
+                log?.info("lookup failed: \(String(describing: failure), privacy: .public); rows kept a round")
+                left = nil
+            }
+            guard current == generation else { return }
+        }
+        // A switch flipped while the answer was on its way: that list's answer is not this round's.
+        guard authored == showsAuthored, toReview == showsReviewRequests else { return }
+
+        let at = now()
+        let gap = wokeSinceAnswer || lastFetched.map { at.timeIntervalSince($0) > gapAfter } ?? false
+        if let viewer = tracker.viewer, viewer != snapshot.viewer {
+            log?.notice("GitHub answered for another account; starting again silently")
+            unseen = []
+        }
+        let showing = isOnScreen
+        var next = tracker
+        let events = next.observe(snapshot, left: left)
+        next.dropMerged(before: at.addingTimeInterval(-PullRequestBoard.recentlyMergedWindow))
+        let ids = Set(next.lists.values.joined().map(\.id) + next.merged.map(\.id))
+        Motion.animate(Motion.morph) {
+            tracker = next
+            unseen = unseen.intersection(ids).union(events.map(\.pullRequest.id))
+            problem = nil
+        }
+        failures = 0
+        rateLimit = snapshot.rateLimit
+        wokeSinceAnswer = false
+        lastFetched = at
+        for event in events {
+            log?.info("\(event.kind.label, privacy: .public): \(event.pullRequest.reference, privacy: .private)")
+        }
+        if showing {
+            if !events.isEmpty { scheduleSeen() }
+        } else {
+            announce(events, gap: gap, at: at)
+        }
+    }
+
+    private func fail(_ failure: FetchProblem) {
+        if problem != failure { log?.notice("refresh failed: \(String(describing: failure), privacy: .public)") }
+        // gh missing or signed out has its own rhythm; only a failure of GitHub or gh backs off.
+        failures = failure == .ghMissing || failure == .signedOut ? 0 : failures + 1
+        Motion.animate(Motion.morph) { problem = failure }
+    }
+
+    /// "Tries again in 2 min.", from when the loop asks next.
+    private var retryText: String? {
+        guard let nextAttempt else { return nil }
+        let minutes = max(1, Int((nextAttempt.timeIntervalSince(now()) / 60).rounded(.up)))
+        return "Tries again in \(minutes) min."
+    }
+
+    // MARK: Live activity
+
+    /// A round's events, kept rather than their words, which follow the titles setting.
+    private struct Announcement: Equatable {
+        var events: [PullRequestEvent]
+        var gap: Bool
+        let at: Date
+    }
+
+    /// Says the round's events beside the notch, when any of them is worth a word.
+    private func announce(_ events: [PullRequestEvent], gap: Bool, at: Date) {
+        guard PullRequestDigest.announcement(for: events, gap: gap, showTitles: true) != nil else { return }
+        show(Announcement(events: events, gap: gap, at: at))
+    }
+
+    private func show(_ next: Announcement) {
+        guard let words = words(for: next) else { return }
+        announcement = next
+        announceTask?.cancel()
+        let duration = words.needsYou ? needsYouDuration : newsDuration
+        announceTask = Task { [weak self] in
+            try? await Task.sleep(for: duration)
+            guard !Task.isCancelled, let self else { return }
+            self.announcement = nil
+        }
+    }
+
+    // MARK: User actions
+
+    /// Opens a pull request in the browser.
+    public func open(_ row: PullRequestRow) {
+        guard let url = row.pullRequest.url else { return }
+        openURL(url)
+    }
+
+    /// "Copy Link": the pull request's address.
+    public func copyLink(_ row: PullRequestRow) {
+        guard let url = row.pullRequest.url else { return }
+        copyText(url.absoluteString)
+        Haptics.tick()
+    }
+
+    public func openSettings() { context?.services.openSettings?(.pullRequests) }
+
+    /// "Copy Command": copies the command, and the button says "Copied" for a moment.
+    public func copyCommand(_ command: String) {
+        copyText(command)
+        Haptics.tick()
+        Motion.animate(Motion.quick) { commandCopied = true }
+        copiedTask?.cancel()
+        copiedTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(1200))
+            guard !Task.isCancelled, let self else { return }
+            Motion.animate(Motion.quick) { self.commandCopied = false }
+        }
+    }
+
+    /// Turns a list on or off. Its next answer is a fresh baseline, so turning it on announces nothing.
+    public func setShows(_ list: PullRequestList, _ on: Bool) {
+        guard !isFixture, let settings else { return }
+        settings.set(list == .authored ? Self.showAuthoredKey : Self.showReviewRequestsKey, on)
+        Motion.animate(Motion.morph) { tracker.reset(list) }
+        if running { restartLoop() }
+    }
+
+    public func setShowsBesideNotch(_ on: Bool) { settings?.set(Self.showBesideNotchKey, on) }
+
+    public func setShowsTitlesInNotch(_ on: Bool) { settings?.set(Self.showTitlesInNotchKey, on) }
+
+    public var showsBesideNotch: Bool { setting(Self.showBesideNotchKey) }
+    public var showsTitlesInNotch: Bool { setting(Self.showTitlesInNotchKey) }
+
+    private func setting(_ key: SettingsKey<Bool>) -> Bool { settings?.get(key) ?? key.defaultValue }
+
+    // MARK: UI
+
+    public func panelView() -> AnyView { AnyView(PullRequestsPanel(module: self)) }
+
+    public func settingsView() -> AnyView? {
+        guard settings != nil else { return nil }
+        return AnyView(PullRequestsSettings(module: self))
+    }
+}

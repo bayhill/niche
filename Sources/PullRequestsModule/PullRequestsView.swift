@@ -1,0 +1,276 @@
+import GitHubSupport
+import NotchCore
+import SwiftUI
+
+/// The Pull requests page: a header with when it was updated and a refresh button, as Builds has, then the groups by
+/// what each pull request needs, as GitHub's Inbox has them (`PullRequestGroup`), each a list of rows. More than fit
+/// scroll. The same on its tab and in a Home box of 3×2 or more, but for Recently merged, which only the tab shows.
+struct PullRequestsPage: View {
+    let module: PullRequestsModule
+    /// `false` lays the rows out without a scroll view; only for off-screen snapshots, which cannot draw one.
+    var scrolls = true
+    /// In a Home box of 3×2 or more rather than on its own tab: Recently merged is left out.
+    var onHome = false
+
+    var body: some View {
+        let status = module.status
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            SectionHeader(module.title, symbol: module.symbol) {
+                if status == .ready { updated.transition(.opacity) }
+            }
+            if let line = module.problemLine {
+                Text(line).notchStyle(.footnote).lineLimit(1).transition(.opacity)
+            }
+
+            ZStack {
+                if let prompt = onHome ? module.homePrompt : module.prompt {
+                    PullRequestsStatePrompt(prompt: prompt, module: module).transition(.opacity)
+                } else {
+                    SectionList(module: module, scrolls: scrolls, onHome: onHome).transition(.opacity)
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .motion(Motion.morph, value: status)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+        .motion(Motion.quick, value: module.problemLine)
+        .motion(Motion.morph, value: status == .ready)
+    }
+
+    /// When it was updated, and the refresh button.
+    private var updated: some View {
+        HStack(spacing: Tokens.Spacing.xs) {
+            UpdatedText(lastFetched: module.lastFetched, fetching: module.isFetching)
+            GlassIconButton("arrow.clockwise", label: "Refresh", kind: .plain, size: 20) { module.refreshNow() }
+                .disabled(module.isFetching)
+        }
+    }
+}
+
+private struct UpdatedText: View {
+    let lastFetched: Date?
+    let fetching: Bool
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 30)) { context in
+            Text(text(at: context.date))
+                .notchStyle(.caption)
+                .lineLimit(1)
+                .contentTransition(.numericText())
+        }
+    }
+
+    private func text(at date: Date) -> String {
+        if fetching || lastFetched == nil { return "Checking" }
+        let age = Format.age(seconds: date.timeIntervalSince(lastFetched ?? date))
+        return age == "now" ? "Updated just now" : "Updated \(age) ago"
+    }
+}
+
+private struct SectionList: View {
+    let module: PullRequestsModule
+    let scrolls: Bool
+    let onHome: Bool
+
+    var body: some View {
+        let sections = onHome ? module.homeSections : module.sections
+        // The announced row, unless it has none (closed without merging): then the first, so the glyph lands.
+        let ids = sections.flatMap { $0.rows.map(\.id) }
+        let hero = module.announcedID.flatMap { ids.contains($0) ? $0 : nil } ?? ids.first
+        let list = VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
+            ForEach(sections) { section in
+                VStack(alignment: .leading, spacing: 2) {
+                    // The count at the heading's size, quieter, as Mail and Reminders show theirs.
+                    HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.xs) {
+                        Text(section.group.title).notchStyle(.title).lineLimit(1)
+                        Text(section.countText)
+                            .font(NotchTextStyle.title.font)
+                            .foregroundStyle(Tokens.Colors.textSecondary)
+                            .monospacedDigit()
+                            .contentTransition(.numericText())
+                    }
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(section.accessibilityLabel)
+                    .accessibilityAddTraits(.isHeader)
+                    // A little air under the heading, so it reads as the group's title and not as its first row.
+                    .padding(.bottom, Tokens.Spacing.xs)
+                    ForEach(Array(section.rows.enumerated()), id: \.element.id) { index, row in
+                        PullRequestRowView(row: row, isHero: row.id == hero, compact: false, module: module)
+                            .motionAppear(min(index, 6))
+                            .transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    }
+                }
+            }
+            if let cut = module.cutText { Text(cut).notchStyle(.footnote).lineLimit(1) }
+        }
+        .motion(Motion.morph, value: sections.flatMap { $0.rows.map(\.id) })
+        if scrolls {
+            // To the panel's edges, which cut the rows.
+            ScrollView(.vertical, showsIndicators: false) { list }
+                .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
+        } else {
+            Color.clear.overlay(alignment: .top) { list.fixedSize(horizontal: false, vertical: true) }.clipped()
+        }
+    }
+}
+
+/// One pull request: its headline as a mark, the title over the headline (and, with room, where it is), a dot while it
+/// has a change not yet seen, and how long ago it changed. A click opens it in the browser.
+struct PullRequestRowView: View {
+    let row: PullRequestRow
+    let isHero: Bool
+    /// Narrow: the headline alone under the title, and no age.
+    let compact: Bool
+    let module: PullRequestsModule
+
+    var body: some View {
+        Button { module.open(row) } label: {
+            HStack(spacing: Tokens.Spacing.s) {
+                PullRequestMark(row: row)
+                    .frame(width: 18, height: 18)
+                    .notchHero(.pullRequests, if: isHero)
+                VStack(alignment: .leading, spacing: 1) {
+                    Text(row.pullRequest.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                    HStack(spacing: Tokens.Spacing.xs) {
+                        Text(row.headline.label)
+                            .font(NotchTextStyle.caption.font)
+                            .foregroundStyle(row.headline.tint.color)
+                            .lineLimit(1)
+                            .contentTransition(.opacity)
+                            .layoutPriority(1)
+                        if !compact {
+                            Text(row.pullRequest.reference).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
+                        }
+                    }
+                    .motion(Motion.quick, value: row.headline)
+                }
+                .frame(minHeight: 30)
+                Spacer(minLength: 0)
+                if row.isUnseen {
+                    StatusDot(.accent).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
+                }
+                if !compact { AgeText(since: row.pullRequest.updatedAt) }
+            }
+            .motion(Motion.quick, value: row.isUnseen)
+            .contentShape(.rect)
+        }
+        .buttonStyle(RowButtonStyle())
+        .disabled(row.pullRequest.url == nil)
+        .contextMenu {
+            Button("Open") { module.open(row) }
+            Button("Copy Link") { module.copyLink(row) }
+        }
+        .help(row.pullRequest.reference)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(accessibilityText)
+        .accessibilityHint(row.pullRequest.url == nil ? "" : "Opens the pull request in the browser")
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private var accessibilityText: String {
+        let changed = row.isUnseen ? ", changed" : ""
+        return "\(row.pullRequest.title), \(row.pullRequest.reference), \(row.headline.label)\(changed)"
+    }
+}
+
+/// A row's headline at a glance: its shape and tint are `Headline.mark`'s, which the headline's words take too, so
+/// the two always say the same thing. Silent to VoiceOver: the row's label says the headline.
+struct PullRequestMark: View {
+    let row: PullRequestRow
+
+    var body: some View {
+        let mark = row.headline.mark
+        ZStack {
+            switch mark.shape {
+            case .dot:
+                // GitHub's pending dot, pulsing; Reduce Motion stills it.
+                StatusDot(mark.tint.role, pulsing: true, size: 8)
+                    .transition(.scale(scale: 0.6).combined(with: .opacity))
+            case .symbol(let name):
+                // One identity per headline, so a change swaps the mark with the transition rather than in place.
+                symbol(name, mark.tint.color).id(row.headline)
+            }
+        }
+        .transition(.scale(scale: 0.6).combined(with: .opacity))
+        .motion(Motion.morph, value: row.headline)
+    }
+
+    private func symbol(_ name: String, _ color: Color) -> some View {
+        Image(systemName: name)
+            .font(NotchTextStyle.title.font)
+            .foregroundStyle(color)
+            .accessibilityHidden(true)
+            .transition(.scale(scale: 0.6).combined(with: .opacity))
+    }
+}
+
+/// Settings pane: which lists, what is said beside the notch, and the account.
+struct PullRequestsSettings: View {
+    let module: PullRequestsModule
+
+    var body: some View {
+        Form {
+            Section("Show") {
+                Toggle("Pull requests you opened", isOn: Binding(
+                    get: { module.showsAuthored }, set: { module.setShows(.authored, $0) }
+                ))
+                Toggle("Pull requests waiting for your review", isOn: Binding(
+                    get: { module.showsReviewRequests }, set: { module.setShows(.toReview, $0) }
+                ))
+            }
+            Section {
+                Toggle("Show changes beside the notch", isOn: Binding(
+                    get: { module.showsBesideNotch }, set: { module.setShowsBesideNotch($0) }
+                ))
+                Toggle("Show titles beside the notch", isOn: Binding(
+                    get: { module.showsTitlesInNotch }, set: { module.setShowsTitlesInNotch($0) }
+                ))
+                .disabled(!module.showsBesideNotch)
+            } header: {
+                Text("Beside the notch")
+            } footer: {
+                Text(
+                    "Failed checks, requested changes and review requests stay for 30 seconds, good news for 8. "
+                        + "With titles off, a count shows instead, so repository work stays private while you share "
+                        + "your screen."
+                )
+            }
+            Section {
+                Text(accountLine)
+            } header: {
+                Text("Account")
+            } footer: {
+                Text(accountFooter)
+            }
+        }
+        .formStyle(.grouped)
+    }
+
+    /// How it reads, and what it keeps.
+    private var accountFooter: String {
+        "Read with the GitHub CLI (gh) and its own sign-in, from github.com only. Nothing is kept on this Mac."
+    }
+
+    private var accountLine: String {
+        if let viewer = module.viewer {
+            return "Signed in as \(viewer) through the GitHub CLI"
+        }
+        switch module.status {
+        case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal."
+        case .signedOut: return "Not signed in. Run \(PullRequestsCLI.signInCommand) in Terminal."
+        default: return "Not checked yet"
+        }
+    }
+}
+
+extension MarkTint {
+    /// Merged's purple is the system's, as GitHub marks a merged pull request, and drawn only here; the rest are the
+    /// kit's roles.
+    var color: Color {
+        switch self {
+        case .kit(let role): role.color
+        case .merged: Color(nsColor: .systemPurple)
+        }
+    }
+}

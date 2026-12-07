@@ -1,5 +1,103 @@
 import Foundation
+import NotchCore
+import NotchCoreTesting
+import Synchronization
+import Testing
 @testable import PullRequestsModule
+
+/// Answers gh's two queries from what the test set: the list, and the lookup of those that left it.
+final class FakeGitHub: Sendable {
+    private struct Answers {
+        var list = CommandResult(status: 0, stdout: Data(GraphQL.list(viewer: "you", authored: [], toReview: []).utf8))
+        var lookup = CommandResult(status: 0, stdout: Data(#"{"data":{"nodes":[]}}"#.utf8))
+    }
+
+    private final class Box: Sendable {
+        let state = Mutex(Answers())
+    }
+
+    private let answers = Box()
+    let runner: ScriptedCommandRunner
+
+    init() {
+        let answers = answers
+        runner = ScriptedCommandRunner { call in
+            answers.state.withLock {
+                FakeGitHub.isLookup(call.arguments) ? $0.lookup : $0.list
+            }
+        }
+    }
+
+    func list(_ result: CommandResult) { answers.state.withLock { $0.list = result } }
+    func lookup(_ result: CommandResult) { answers.state.withLock { $0.lookup = result } }
+
+    /// The list answers with these pull requests.
+    func list(viewer: String = "you", authored: [PRJSON]? = [], toReview: [PRJSON]? = [], merged: [(number: Int, at: String)] = []) {
+        list(CommandResult(status: 0, stdout: Data(GraphQL.list(viewer: viewer, authored: authored, toReview: toReview, merged: merged).utf8)))
+    }
+
+    var calls: [ScriptedCommandRunner.Call] { runner.calls }
+    var listCalls: [ScriptedCommandRunner.Call] { calls.filter { !Self.isLookup($0.arguments) } }
+    var lookupCalls: [ScriptedCommandRunner.Call] { calls.filter { Self.isLookup($0.arguments) } }
+
+    static func isLookup(_ arguments: [String]) -> Bool { arguments.contains { $0.hasPrefix("ids[]=") } }
+}
+
+/// Holds every command at the door while closed, as an answer still on its way.
+final class Gate: Sendable {
+    private struct State {
+        var closed = false
+        var waiting: [CheckedContinuation<Void, Never>] = []
+    }
+
+    private let state = Mutex(State())
+
+    /// Commands held now.
+    var waiting: Int { state.withLock { $0.waiting.count } }
+
+    func close() { state.withLock { $0.closed = true } }
+
+    /// Lets the commands held now through, and keeps holding those after them.
+    func release() {
+        let held = state.withLock { s in
+            defer { s.waiting = [] }
+            return s.waiting
+        }
+        held.forEach { $0.resume() }
+    }
+
+    /// Lets every held command through, and those after it.
+    func open() {
+        let held = state.withLock { s in
+            s.closed = false
+            defer { s.waiting = [] }
+            return s.waiting
+        }
+        held.forEach { $0.resume() }
+    }
+
+    func pass() async {
+        await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
+            let through = state.withLock { s -> Bool in
+                guard s.closed else { return true }
+                s.waiting.append(continuation)
+                return false
+            }
+            if through { continuation.resume() }
+        }
+    }
+}
+
+/// A runner whose commands wait at a gate before the scripted answer.
+struct GatedRunner: CommandRunning {
+    let gate: Gate
+    let inner: ScriptedCommandRunner
+
+    func run(_ executable: URL, arguments: [String], environment: [String: String]?, timeout: Duration) async -> CommandResult {
+        await gate.pass()
+        return await inner.run(executable, arguments: arguments, environment: environment, timeout: timeout)
+    }
+}
 
 /// A pull request value for the pure tests, with invented defaults: yours, open, checks passing, waiting for review.
 func makePR(

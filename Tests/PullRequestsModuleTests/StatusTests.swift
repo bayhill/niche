@@ -112,6 +112,7 @@ import Testing
         #expect(headline(makePR(review: .approved)) == .newComment)
         #expect(headline(makePR(checks: .running, review: .changesRequested)) == .newComment)
         #expect(headline(makePR(isDraft: true)) == .newComment)
+        #expect(PullRequestStatus.group(.newComment, isDraft: true) == .needsAction)
         #expect(headline(makePR(checks: .failed)) == .checksFailed)
         #expect(headline(makePR(mergeable: .conflicting)) == .conflicts)
         #expect(headline(makePR(), .toReview) == .reviewRequested)
@@ -154,10 +155,75 @@ import Testing
         #expect(headline(makePR(checks: .running, review: .reReviewRequested)) == .checksRunning, "as waiting for review")
         #expect(headline(makePR(checks: .cancelled, review: .reReviewRequested)) == .checksCancelled)
         #expect(headline(makePR(review: .reReviewRequested, isDraft: true)) == .waitingForReReview)
+
+        #expect(group(makePR(review: .reReviewRequested, pending: 1)) == .waiting)
+        #expect(group(makePR(review: .changesPushed)) == .needsAction)
+        #expect(group(makePR(review: .changesPushed, isDraft: true)) == .needsAction)
+        #expect(group(makePR(review: .reReviewRequested, isDraft: true)) == .drafts)
+        #expect(group(makePR(checks: .failed, review: .reReviewRequested)) == .needsAction)
     }
 
     @Test func toReviewIsAlwaysReviewRequested() {
         #expect(PullRequestStatus.headline(makePR(checks: .failed, mergeable: .conflicting), in: .toReview) == .reviewRequested)
+    }
+
+    /// The group a pull request lands in, through the same rollup as its headline.
+    private func group(_ pr: PullRequest, in list: PullRequestList = .authored) -> PullRequestGroup {
+        PullRequestStatus.group(PullRequestStatus.headline(pr, in: list), isDraft: pr.isDraft, isTeamReviewRequest: pr.isTeamReviewRequest)
+    }
+
+    @Test func aReviewRequestIsYoursOrYourTeams() {
+        #expect(group(makePR(), in: .toReview) == .needsYourReview, "requested from you by name")
+        #expect(group(makePR(team: true), in: .toReview) == .needsYourTeamsReview, "requested only from a team you are on")
+        #expect(group(makePR(checks: .failed, mergeable: .conflicting, isDraft: true, team: true), in: .toReview) == .needsYourTeamsReview,
+                "someone else's trouble is not yours to fix")
+        // Only a review request reads the team flag: yours never lands in a review group.
+        #expect(group(makePR(team: true)) == .waiting)
+    }
+
+    @Test func needsActionIsYoursWithFailedChecksChangesRequestedOrConflicts() {
+        #expect(group(makePR(review: .changesRequested)) == .needsAction)
+        #expect(group(makePR(checks: .failed, review: .none)) == .needsAction)
+        #expect(group(makePR(review: .none, mergeable: .conflicting)) == .needsAction)
+        #expect(group(makePR(checks: .failed, review: .approved)) == .needsAction, "approved, but its checks failed")
+        #expect(group(makePR(checks: .failed, isDraft: true)) == .needsAction, "a draft that needs action is not in Drafts")
+        #expect(group(makePR(review: .changesRequested, isDraft: true)) == .needsAction)
+        #expect(group(makePR(checks: .cancelled, review: .none)) == .waiting, "cancelled checks need no action")
+    }
+
+    @Test func theGroupsAreGitHubsInboxThenRecentlyMerged() {
+        #expect(PullRequestGroup.allCases.map(\.title) == [
+            "Needs your review", "Needs your teams' review", "Needs action", "Ready to merge", "Waiting for review or checks", "Your drafts",
+            "Recently merged",
+        ])
+    }
+
+    @Test func readyToMergeIsApprovedOrUnneededPassingOrNoneAndMergeable() {
+        #expect(group(makePR(checks: .passed, review: .approved)) == .readyToMerge)
+        #expect(group(makePR(checks: .none, review: .none)) == .readyToMerge)
+        #expect(group(makePR(checks: .passed, review: .approved, mergeable: .unknown)) == .waiting)
+        #expect(group(makePR(checks: .running, review: .approved)) == .waiting)
+    }
+
+    @Test func aDraftNeverReachesReadyToMerge() {
+        #expect(group(makePR(checks: .passed, review: .approved, isDraft: true)) == .drafts)
+        #expect(group(makePR(checks: .none, review: .none, isDraft: true)) == .drafts)
+        // The headline says "Waiting for review" or "Checks running" first; the group is still Drafts.
+        #expect(group(makePR(review: .required, isDraft: true)) == .drafts)
+        #expect(group(makePR(checks: .running, review: .none, isDraft: true)) == .drafts)
+    }
+
+    @Test func waitingIsOnReviewersChecksOrMergeability() {
+        #expect(group(makePR(review: .required)) == .waiting)
+        #expect(group(makePR(review: .approved, pending: 1)) == .waiting, "a request still outstanding")
+        #expect(group(makePR(checks: .running, review: .none)) == .waiting)
+        #expect(group(makePR(checks: .cancelled, review: .approved)) == .waiting, "cancelled is neither failed nor passed")
+        #expect(group(makePR(review: .none, mergeable: .unknown)) == .waiting)
+    }
+
+    @Test func mergedIsRecentlyMerged() {
+        #expect(PullRequestStatus.group(.merged, isDraft: false) == .recentlyMerged)
+        #expect(PullRequestStatus.group(.merged, isDraft: true) == .recentlyMerged)
     }
 
     /// "Unknown" is replaced by what an earlier answer knew, and only "unknown".

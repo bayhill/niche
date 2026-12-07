@@ -205,7 +205,7 @@ import Testing
         #expect(tracker.missing(in: snapshot(authored: [makePR(1)])) == ["PR_9"], "looked up again")
         #expect(tracker.observe(snapshot(authored: [makePR(1)]), left: open).isEmpty)
         #expect(tracker.lists[.authored]?.map(\.id) == ["PR_1"])
-        #expect(!tracker.lists.values.joined().contains { $0.checks == .running }, "nothing frozen stays running")
+        #expect(!PullRequestBoard.hasRunningChecks(tracker), "nothing frozen holds the loop at a minute")
         // Back in the search later, it is a row again, and quiet.
         #expect(tracker.observe(snapshot(authored: [makePR(1), makePR(9, checks: .failed)]), left: []).map(\.kind) == [.firstSeen])
         // A lookup that fails twice lets it go the same way; one back in the search in between is kept a round again.
