@@ -664,8 +664,11 @@ final class BandTooltips {
     /// Until when the next tooltip shows without the rest, as the system's do while moving along a toolbar.
     @ObservationIgnored private var warmUntil = Date.distantPast
 
-    static let rest: Duration = .seconds(1)
+    /// How long the pointer rests before the first tooltip shows.
+    private let rest: Duration
     static let warmth: TimeInterval = 0.6
+
+    init(rest: Duration = .seconds(1)) { self.rest = rest }
 
     func hover(_ label: String, inside: Bool) {
         pending?.cancel()
@@ -674,8 +677,9 @@ final class BandTooltips {
                 shown = label
                 return
             }
+            let rest = rest
             pending = Task { [weak self] in
-                try? await Task.sleep(for: Self.rest)
+                try? await Task.sleep(for: rest)
                 guard !Task.isCancelled else { return }
                 withAnimation(.easeOut(duration: 0.12)) { self?.shown = label }
             }
