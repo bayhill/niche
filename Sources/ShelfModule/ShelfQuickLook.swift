@@ -3,8 +3,8 @@ import Foundation
 import QuickLookUI
 import SwiftUI
 
-/// Which item Quick Look shows, and what its menu item, Space and the pointer do to it. A pure value, so the rules
-/// are testable without the panel.
+/// Which item Quick Look shows, and what a click, its menu item, Space and the pointer do to it. A pure value, so the
+/// rules are testable without the panel.
 nonisolated struct ShelfPreview: Equatable, Sendable {
     /// What the panel has to do after a change.
     enum Effect: Equatable, Sendable {
@@ -17,6 +17,9 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
     private(set) var hovered: ShelfItem.ID?
     /// The item the panel shows, `nil` while it is closed.
     private(set) var shown: ShelfItem.ID?
+    /// The item the panel was opened on or last clicked, `nil` while it is closed. Hover moves `shown` but not this,
+    /// so a click on the item hover moved the panel to keeps it there rather than closing it.
+    private(set) var chosen: ShelfItem.ID?
 
     /// The pointer entered (`inside`) or left an item. While the panel is up it follows the pointer to another item,
     /// as Finder's follows the selection; leaving an item keeps the preview.
@@ -35,18 +38,22 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
     /// Quick Look chosen from an item's menu: opens the panel on it, or moves the open panel there.
     mutating func open(_ id: ShelfItem.ID, visible: Bool) -> Effect {
         sync(visible)
+        chosen = id
         guard shown != id else { return .none }
         shown = id
         return .show(id)
     }
 
-    /// A click on an item: opens the panel on it, moves the open panel there, or, on the item it shows, closes it.
+    /// A click on an item: opens the panel on it or moves the open panel there; a second click on the item it was
+    /// opened on or last clicked closes it. An item the panel only followed the pointer to counts as not clicked yet.
     mutating func click(_ id: ShelfItem.ID, visible: Bool) -> Effect {
         sync(visible)
-        if shown == id {
-            shown = nil
+        if chosen == id {
+            close()
             return .close
         }
+        chosen = id
+        guard shown != id else { return .none }
         shown = id
         return .show(id)
     }
@@ -56,11 +63,12 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
     mutating func space(visible: Bool) -> Effect? {
         sync(visible)
         if shown != nil {
-            shown = nil
+            close()
             return .close
         }
         guard let hovered else { return nil }
         shown = hovered
+        chosen = hovered
         return .show(hovered)
     }
 
@@ -69,12 +77,18 @@ nonisolated struct ShelfPreview: Equatable, Sendable {
         sync(visible)
         if let hovered, !ids.contains(hovered) { self.hovered = nil }
         guard let shown, !ids.contains(shown) else { return .none }
-        self.shown = nil
+        close()
         return .close
     }
 
+    /// The panel closed, whichever way: nothing is shown or chosen any more.
+    mutating func close() {
+        shown = nil
+        chosen = nil
+    }
+
     private mutating func sync(_ visible: Bool) {
-        if !visible { shown = nil }
+        if !visible { close() }
     }
 }
 

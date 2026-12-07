@@ -394,6 +394,26 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.stop()
     }
 
+    /// With a mouse, the pointer reaches an item before its click: the click keeps the preview there.
+    @Test func aClickAfterThePreviewFollowedThePointerKeepsItOpen() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt"]), origin: .dropped)
+        let (a, b) = (shelf.items[0], shelf.items[1])
+
+        shelf.hover(a.id, inside: true)
+        shelf.clickQuickLook(a)
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        shelf.clickQuickLook(b)
+        #expect(preview.shown == [a.url, b.url] && preview.isVisible)
+        shelf.clickQuickLook(b)
+        #expect(!preview.isVisible, "a second click closes it")
+        shelf.stop()
+    }
+
     @Test func startIsIdempotentAndLogsReady() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let shelf = makeShelf()
@@ -473,6 +493,33 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(preview.click(b, visible: false) == .show(b))
         // The panel closed itself (Esc): the next click opens it again rather than closing it.
         #expect(preview.click(b, visible: false) == .show(b))
+    }
+
+    @Test func hoverThenClickOnAnotherItemMovesThePreview() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        #expect(preview.click(a, visible: false) == .show(a))
+        _ = preview.hover(a, inside: false, visible: true)
+        _ = preview.hover(b, inside: true, visible: true)   // already .show(b)
+        #expect(preview.click(b, visible: true) != .close)  // fails: .close
+    }
+
+    /// The item hover moved the panel to closes on its second click, as the item it was opened on does.
+    @Test func aClickedItemThePanelFollowedToClosesOnTheSecondClick() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        #expect(preview.click(a, visible: false) == .show(a))
+        _ = preview.hover(a, inside: false, visible: true)
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.click(b, visible: true) == .none, "the panel already shows it")
+        #expect(preview.click(b, visible: true) == .close)
+        // Back on the item it was opened on, hover moves the panel back; a click there now moves nothing.
+        #expect(preview.click(a, visible: false) == .show(a))
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.hover(a, inside: true, visible: true) == .show(a))
+        #expect(preview.click(a, visible: true) == .close)
     }
 
     @Test func goneItemsLeaveThePointerAndThePreview() {
