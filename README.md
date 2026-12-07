@@ -85,7 +85,9 @@ with the name above. The app is signed with the hardened runtime either way.
   more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
   several show their whole page. Three rows need a third row on Home, four columns a fourth column.
 
-- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
+- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another.
+  A device's right-click menu on the tab hides it until it next comes into reach (Settings › Test devices shows
+  them all again), and ends adb's connection to an Android device over Wi‑Fi. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
   and, on its tab only, Ask Claude to start it appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
@@ -169,7 +171,8 @@ What it changes on the Mac:
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
 - With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
-  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and reloads an app when asked. It
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and reloads an app when asked. From
+  a device's menu, it ends adb's Wi‑Fi connection to an Android device (`adb disconnect`). It
   starts nothing itself: no dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
   build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave

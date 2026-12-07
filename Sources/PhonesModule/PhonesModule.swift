@@ -33,8 +33,15 @@ public final class PhonesModule: NotchModule {
 
     /// On Home, only while there is a phone in reach or an app-folder session to show; its cells stay empty otherwise.
     public var hasHomeContent: Bool {
-        snapshot.sessions.contains { $0.isAppFolder } || snapshot.phones.contains { $0.link != .off }
+        snapshot.sessions.contains { $0.isAppFolder } || snapshot.phones.contains { $0.link != .off && !hiddenPhones.contains($0.id) }
     }
+
+    /// The ids of the devices hidden from the lists, kept in Settings; one is forgotten when it comes back into reach.
+    public static let hiddenKey = SettingsKey<[String]>("phones.hidden", default: [])
+    /// The devices hidden from the lists (`hiddenKey`), until they next come into reach (`unhideReturning(_:)`).
+    public internal(set) var hiddenPhones: Set<String> = []
+    /// `hiddenUntilGone`, kept beside `hiddenKey` so a quit and relaunch keeps it.
+    public static let hiddenUntilGoneKey = SettingsKey<[String]>("phones.hiddenUntilGone", default: [])
 
     /// The last reading of phones, servers and sessions.
     public internal(set) var snapshot: Snapshot
@@ -67,6 +74,11 @@ public final class PhonesModule: NotchModule {
     /// Fixture mode: sample data, no commands, no files.
     @ObservationIgnored let isFixture: Bool
     @ObservationIgnored var log: Logger?
+    /// Where `hiddenPhones` is kept; `nil` before `start` and in fixture mode.
+    @ObservationIgnored var settings: SettingsStore?
+    /// The hidden devices that were in reach when hidden (`hiddenUntilGoneKey`): each must be read out of reach, or
+    /// not listed, before coming into reach lists it again.
+    @ObservationIgnored var hiddenUntilGone: Set<String> = []
     @ObservationIgnored var running = false
     @ObservationIgnored var viewers = 0
     @ObservationIgnored var deviceTask: Task<Void, Never>?
@@ -185,6 +197,7 @@ public final class PhonesModule: NotchModule {
         running = true
         log = context.log
         sessionsSeeded = false
+        if !isFixture { loadHidden(from: context.settings) }
         if !isFixture {
             startDevicePolling()
             sessionTask = loop(every: .seconds(2)) { await $0.readSessions() }
@@ -284,7 +297,7 @@ public final class PhonesModule: NotchModule {
     var card: PhonesCardModel {
         PhonesCardModel(
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), reloads: reloads
+            windowNames: windowNames(), reloads: reloads, hidden: hiddenPhones
         )
     }
 
@@ -295,12 +308,59 @@ public final class PhonesModule: NotchModule {
     func page(onHome: Bool) -> PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), reloads: reloads, onHome: onHome
+            windowNames: windowNames(), reloads: reloads, onHome: onHome, hidden: hiddenPhones
         )
     }
 
     /// The compact card in a Home box smaller than the whole grid, else the page.
     public func panelView() -> AnyView { AnyView(PhonesPanel(module: self)) }
+
+    /// Show Hidden Devices, while any device is hidden.
+    public func settingsView() -> AnyView? { AnyView(PhonesSettings(module: self)) }
+
+    // MARK: Hidden devices
+
+    /// Reads the hidden devices from Settings, and keeps them there from now on.
+    func loadHidden(from settings: SettingsStore) {
+        self.settings = settings
+        hiddenPhones = Set(settings.get(Self.hiddenKey))
+        hiddenUntilGone = Set(settings.get(Self.hiddenUntilGoneKey)).intersection(hiddenPhones)
+    }
+
+    /// Stops listing a device, on the tab and on Home, until it next comes into reach: one in reach now must go out of
+    /// reach first.
+    func hide(_ phoneID: String) {
+        guard !phoneID.isEmpty, hiddenPhones.insert(phoneID).inserted else { return }
+        if snapshot.phones.contains(where: { $0.id == phoneID && $0.link != .off }) { hiddenUntilGone.insert(phoneID) }
+        saveHidden()
+    }
+
+    /// Lists every hidden device again.
+    func showHiddenPhones() {
+        guard !hiddenPhones.isEmpty else { return }
+        hiddenPhones = []
+        hiddenUntilGone = []
+        saveHidden()
+    }
+
+    /// Lists again the hidden devices `phones` has in reach, unless one was hidden while in reach and has not been
+    /// out of reach, or unlisted, since. So a device hidden while away comes back when it does, even while Niche was
+    /// not running, and one hidden while connected stays hidden while it stays connected.
+    func unhideReturning(_ phones: [Phone]) {
+        guard !hiddenPhones.isEmpty else { return }
+        let inReach = Set(phones.filter { $0.link != .off }.map(\.id))
+        let gone = hiddenUntilGone.subtracting(inReach)
+        let back = hiddenPhones.intersection(inReach).subtracting(hiddenUntilGone)
+        guard !gone.isEmpty || !back.isEmpty else { return }
+        hiddenUntilGone.subtract(gone)
+        hiddenPhones.subtract(back)
+        saveHidden()
+    }
+
+    private func saveHidden() {
+        settings?.set(Self.hiddenKey, hiddenPhones.sorted())
+        settings?.set(Self.hiddenUntilGoneKey, hiddenUntilGone.sorted())
+    }
 }
 
 /// A runner that runs nothing, for fixtures.

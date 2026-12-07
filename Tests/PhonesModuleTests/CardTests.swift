@@ -197,6 +197,8 @@ struct PhonesCardTests {
         texts += [PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
                   PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy, PhonesCopy.connected,
                   PhonesCopy.OutOfReach.title, PhonesCopy.OutOfReach.hint, PhonesCopy.noneConnected,
+                  PhonesCopy.hide, PhonesCopy.disconnect, PhonesCopy.Hidden.title, PhonesCopy.Hidden.show,
+                  PhonesCopy.Hidden.count(1), PhonesCopy.Hidden.count(2), PhonesCopy.Hidden.footer,
                   PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.approval, PhonesCopy.notLive, PhonesCopy.nothingToRun]
         for missing in [[], [.xcode], [.adb], [.xcode, .adb]] as [Set<PhoneTool>] {
             texts += [PhonesCopy.empty(missing: missing).title, PhonesCopy.empty(missing: missing).message]

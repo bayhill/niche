@@ -37,7 +37,29 @@ extension PhonesModule {
             askedToStart[sessionID] = now()
         case .reload(let port):
             runAction { await $0.reloadServer(port) }
+        case .hide(let phoneID):
+            hide(phoneID)
+        case .disconnect(let phoneID):
+            runAction { await $0.disconnect(phoneID) }
         }
+    }
+
+    // MARK: Disconnect
+
+    /// `adb disconnect <serial>` for an Android device on adb over Wi‑Fi, then a reading, so it leaves the list at
+    /// once. Nothing for any other device: a cable or an iPhone has no such connection to end. Easily undone (`adb
+    /// connect`), so it asks nothing first; a refusal is logged, and the next reading shows the device as it is.
+    func disconnect(_ phoneID: String) async {
+        guard !isFixture, let phone = snapshot.phones.first(where: { $0.id == phoneID }), phone.kind == .android,
+              phone.link == .wifi, let adb = await resolvedTools().adb, !Task.isCancelled else { return }
+        let result = await runner.run(adb, arguments: ["disconnect", phone.id], timeout: Self.adbTimeout)
+        guard !Task.isCancelled else { return }
+        if !result.succeeded {
+            let text = "\(String(decoding: result.stderr, as: UTF8.self))\n\(result.text)"
+            let reason = rules.rawError(text) ?? ""
+            log?.notice("adb disconnect failed: \(reason, privacy: .public)")
+        }
+        await refreshDevices()
     }
 
     // MARK: Reload on All Devices

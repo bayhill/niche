@@ -354,6 +354,7 @@ extension PhonesModule {
         )
         connects = PhonesLogic.settledConnects(connects, servedPorts: Set(next.servers.map(\.port)), at: at)
         settleAsked(servers: next.servers, sessions: next.sessions)
+        unhideReturning(phones)
         publish(next)
     }
 

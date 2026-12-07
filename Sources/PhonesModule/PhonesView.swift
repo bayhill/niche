@@ -574,6 +574,7 @@ private struct PagePhoneRow: View {
         }
         .help(row.help ?? "")
         .accessibilityElement(children: .contain)
+        .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
 
     private var hasButtonLine: Bool { !row.buttons.isEmpty || !row.choices.isEmpty || row.restart != nil }
@@ -597,6 +598,53 @@ private struct PagePhoneRow: View {
         switch row.mark {
         case .dot(let tone, let pulsing): StatusDot(tone.tint, pulsing: pulsing)
         case .symbol(let symbol, let tone): Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
+        }
+    }
+}
+
+/// A device row's right-click menu (Hide; Disconnect for Android over Wi‑Fi), and the same as VoiceOver actions.
+/// Nothing on a row without one, such as a build's.
+private struct DeviceMenu: ViewModifier {
+    let items: [PhonesCardModel.Button]
+    let perform: (CardAction) -> Void
+
+    func body(content: Content) -> some View {
+        if items.isEmpty {
+            content
+        } else {
+            content
+                .contentShape(Rectangle())
+                .contextMenu {
+                    ForEach(items) { item in Button(item.title) { perform(item.action) } }
+                }
+                .accessibilityActions {
+                    ForEach(items) { item in Button(item.title) { perform(item.action) } }
+                }
+        }
+    }
+}
+
+/// Settings › Test devices: Show Hidden Devices while any device is hidden, else nothing below the switch.
+struct PhonesSettings: View {
+    let module: PhonesModule
+
+    var body: some View {
+        let hidden = module.hiddenPhones.count
+        if hidden > 0 {
+            Form {
+                Section {
+                    LabeledContent(PhonesCopy.Hidden.count(hidden)) {
+                        Button(PhonesCopy.Hidden.show) { module.showHiddenPhones() }
+                    }
+                } header: {
+                    Text(PhonesCopy.Hidden.title)
+                } footer: {
+                    Text(PhonesCopy.Hidden.footer).foregroundStyle(.secondary)
+                }
+            }
+            .formStyle(.grouped)
+        } else {
+            Color.clear
         }
     }
 }

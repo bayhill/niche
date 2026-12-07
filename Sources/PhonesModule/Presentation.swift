@@ -197,6 +197,18 @@ enum PhonesCopy {
 
     /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
     static func stale(_ code: String) -> String { "Running \(code) · restart to see changes" }
+    /// A device's menu: stop listing it until it next comes into reach.
+    static let hide = "Hide"
+    /// An Android device's menu, on adb over Wi‑Fi: end that connection.
+    static let disconnect = "Disconnect"
+    /// Settings › Test devices, while any device is hidden.
+    enum Hidden {
+        static let title = "Hidden devices"
+        static let show = "Show Hidden Devices"
+        static func count(_ n: Int) -> String { n == 1 ? "1 device is hidden." : "\(n) devices are hidden." }
+        static let footer = "A hidden device is listed again on its own once it comes back into reach."
+    }
+
     /// The project's button that reloads every device on its dev server.
     static let reloadAll = "Reload on All Devices"
     /// The same button for a moment after the dev server took it.
@@ -304,6 +316,10 @@ enum CardAction: Sendable, Equatable, Hashable {
     case askStart(sessionID: String)
     /// Reload every app on the server on `port` (`POST /reload`).
     case reload(port: Int)
+    /// Stop listing the device until it next comes into reach (`PhonesModule.hiddenPhones`).
+    case hide(phoneID: String)
+    /// End adb's Wi‑Fi connection to an Android device (`adb disconnect`).
+    case disconnect(phoneID: String)
 }
 
 /// Everything the card draws, in the order and amount it fits (about 430×184).
@@ -361,6 +377,9 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
+        /// The device's right-click menu on the page, and the same as VoiceOver actions: Hide, and Disconnect for an
+        /// Android device on adb over Wi‑Fi. None on a build's row.
+        var deviceMenu: [Button] = []
     }
 
     struct ServerLine: Sendable, Equatable {
@@ -546,6 +565,16 @@ struct PhonesReading {
     /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach is its name alone,
     /// under the page's Out of reach hint; one that has not allowed the Mac yet has no buttons.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
+        var row = stateRow(phone)
+        row.deviceMenu = [PhonesCardModel.Button(title: PhonesCopy.hide, action: .hide(phoneID: phone.id))]
+        if phone.kind == .android, phone.link == .wifi {
+            row.deviceMenu.append(PhonesCardModel.Button(title: PhonesCopy.disconnect, action: .disconnect(phoneID: phone.id)))
+        }
+        return row
+    }
+
+    /// `phoneRow(_:)` without its menu.
+    private func stateRow(_ phone: Phone) -> PhonesCardModel.Row {
         typealias Card = PhonesCardModel
         guard phone.link != .off else {
             return Card.Row(
@@ -671,13 +700,15 @@ extension PhonesCardModel {
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:]
+        reloads: [Int: ReloadRecord] = [:], hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, asked: [:], dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
-        let reachable = snapshot.phones.filter { $0.link != .off }
+        // A hidden device is left out of the rows and the empty state; builds and servers still find it.
+        let visible = snapshot.phones.filter { !hidden.contains($0.id) }
+        let reachable = visible.filter { $0.link != .off }
 
         // The build: a failed one first, then a running one, then one that just finished; builds of one kind take
         // turns (`PhonesReading.headline`).
@@ -692,8 +723,8 @@ extension PhonesCardModel {
         var rows = reachable.prefix(phoneRoom).map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
-        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: snapshot.phones, missing: snapshot.missingTools) : nil
-        emptyMessage = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
+        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: visible, missing: snapshot.missingTools) : nil
+        emptyMessage = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
 
         // The servers line, only when there is room under the rows, and only for servers there are: a session with
         // none is the page's to show.
@@ -763,18 +794,20 @@ struct PhonesPageModel: Sendable, Equatable {
     var isFirstRun: Bool
 
     /// `onHome` for the page in a Home box, which leaves out `noServer`; whether it is a first run does not change.
+    /// `hidden`: the ids of devices left out of the lists, the count and the empty state.
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:], onHome: Bool = false
+        reloads: [Int: ReloadRecord] = [:], onHome: Bool = false, hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
         // Two groups, each in the order the tools list them.
-        connected = snapshot.phones.filter { $0.link != .off }.map { reading.phoneRow($0) }
-        outOfReach = snapshot.phones.filter { $0.link == .off }.map { reading.phoneRow($0) }
+        let visible = snapshot.phones.filter { !hidden.contains($0.id) }
+        connected = visible.filter { $0.link != .off }.map { reading.phoneRow($0) }
+        outOfReach = visible.filter { $0.link == .off }.map { reading.phoneRow($0) }
         outOfReachHint = outOfReach.isEmpty ? nil : PhonesCopy.OutOfReach.hint
         builds = reading.builds.map { pair in
             let s = pair.session, b = pair.build
@@ -800,14 +833,14 @@ struct PhonesPageModel: Sendable, Equatable {
         }
         let unserved = reading.unserved
         noServer = onHome ? [] : unserved.map(reading.noServerLine)
-        let empty = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
+        let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
         emptyMessage = empty?.message
         pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
-        let phones = snapshot.phones.count, servers = reading.servers.count
+        let phones = visible.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
-        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
+        isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
     }
 }
 
