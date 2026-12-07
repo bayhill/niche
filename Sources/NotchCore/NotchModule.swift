@@ -3,19 +3,25 @@ import SwiftUI
 
 /// Where a module's `panelView()` appears in the expanded panel.
 public enum PanelPlacement: Sendable, Equatable {
-    /// A card on the Home dashboard. NotchUI sizes the card; the view must fill whatever frame it is given.
+    /// A card on the Home dashboard, in this slot until the user arranges Home, and a tab of its own (`tabOrder`).
+    /// NotchUI sizes the card; the view must fill whatever frame it is given.
     case dashboard(DashboardSlot)
-    /// A full-width page with its own icon in the top band. Lower `order` comes first.
+    /// A full-width page with its own icon in the top band, and no box on Home until the user puts it there. Lower
+    /// `order` comes first.
     case page(order: Int)
     /// No panel UI (live activity and drops only).
     case hidden
 }
 
-/// Home dashboard layout: three columns; the leading column is split in two.
+/// Home's default layout: three columns; the leading column is split in two. Each slot is a box of `HomeGrid`
+/// (`homeBox`); the user's own arrangement of Home (`HomeArrangement`) starts from these.
 /// Approximate card sizes at the default panel size are in `PanelLayout`.
 /// Assignment: Next meeting `leadingTop`, Claude sessions `leadingBottom`, Now Playing `center`, Convert `trailing`.
 public enum DashboardSlot: Sendable, Equatable, CaseIterable {
     case leadingTop, leadingBottom, center, trailing
+    /// The center and trailing columns as one full-height card. While a module claims it, Home draws no `center`
+    /// or `trailing` card; those modules keep running (drops still convert, Now Playing still shows in the wings).
+    case wide
 }
 
 /// The contract every feature implements. One instance per module for the app's lifetime.
@@ -32,7 +38,18 @@ public protocol NotchModule: AnyObject, Observable {
     /// Permissions the module needs. The app shows these in onboarding; the module must not prompt on its own
     /// unless `ModuleContext.mayPrompt` is true.
     var requirements: [PermissionRequirement] { get }
+    /// Where the module appears until the user arranges Home: a card in its slot as well as its tab, its tab alone, or
+    /// nowhere (a module with no panel).
     var placement: PanelPlacement { get }
+    /// Where its tab sits in the band, lowest first; ties keep module order. Default: a page's `order`, else last.
+    var tabOrder: Int { get }
+    /// The sizes the module's box can have on Home: every span from its smallest sizes up to the grid.
+    /// `panelView()` reads the size it got from `\.homeBoxSize` and lays out by its shape (`HomeFit`), given the room.
+    /// Default: from its own card's size up, or from the whole standard grid up for a page; none when hidden.
+    var homeSizes: HomeSizes { get }
+    /// Observed. Whether the module has anything to show in a Home box now. `false` leaves its cells empty (they stay
+    /// its own); its tab shows whatever there is. Default `true`.
+    var hasHomeContent: Bool { get }
     /// Observed. `nil` when there is nothing worth showing beside the notch.
     var liveActivity: LiveActivity? { get }
     /// Observed. A message that makes the notch grow on its own until the user answers it; `nil` almost always.
@@ -64,6 +81,12 @@ public protocol NotchModule: AnyObject, Observable {
 
 public extension NotchModule {
     var requirements: [PermissionRequirement] { [] }
+    var tabOrder: Int {
+        if case .page(let order) = placement { return order }
+        return Int.max
+    }
+    var homeSizes: HomeSizes { placement.defaultHomeSizes }
+    var hasHomeContent: Bool { true }
     var liveActivity: LiveActivity? { nil }
     var nudge: Nudge? { nil }
     func stop() {}

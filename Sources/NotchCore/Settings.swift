@@ -87,7 +87,7 @@ public enum CoreSettings {
     public static let disabledModules = SettingsKey<[String]>("core.disabledModules", default: [])
     /// Opt-in module ids the user has switched on.
     public static let enabledModules = SettingsKey<[String]>("core.enabledModules", default: [])
-    /// Modules that are off until switched on in Settings: tools that only some people have a use for.
+    /// Modules that are off until turned on in Settings: tools that only some people have a use for.
     public static let optInModules: Set<ModuleID> = [.devServers, .builds]
 
     /// Whether a module runs and shows in the notch.

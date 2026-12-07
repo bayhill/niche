@@ -46,12 +46,31 @@ with the name above. The app is signed with the hardened runtime either way.
 
 ## Using it
 
-- **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General).
+- **The first time Niche opens**, the notch opens on its own with a welcome card: three tips and Continue. Home
+  starts with three widgets side by side, Calendar, Now Playing and Claude; on a Mac without Claude Code (no
+  `~/.claude` folder) Convert takes Claude's place. Nothing is turned on that was off.
+- **Open the panel** by clicking the notch or pressing ⌃⌥N. Hovering can open it too (Settings › General). It
+  closes a moment after the pointer leaves it, whatever was clicked inside, but stays while Home is arranged, a
+  button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
-- **Settings** open from the menu bar icon, from the sliders icon in the panel, or by opening the app again.
-- **Dev servers and Builds** are switched on under Settings › General › Modules. **Clipboard** and **Screenshots**
-  have their own switch inside their tab. Any module can be switched off in the same list.
-- **Launch at login** is off until it is switched on in Settings › General.
+- **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
+  has a page there, with its on/off switch at the top.
+- **Dev servers and Builds** are off until turned on at the top of their page in Settings. **Clipboard** and
+  **Screenshots** have their own switch inside their tab. Any feature can be turned off the same way.
+- **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
+  Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
+  to remove it from Home (it keeps its tab), and "+" in the band to add any feature that is not on Home: room is
+  made for it, in a free cell, a new column or row, or by shrinking the other widgets. The quiet "+" just past the
+  grid's left, right or bottom edge adds an empty column there or a row below, up to four columns and three rows;
+  the panel grows to that side, so the widgets stay put. Every change is kept at once; Done or Escape ends arranging, a
+  column or row left empty is removed, and the panel goes back under the notch.
+  Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
+  feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
+  turning a feature off in Settings takes its tab away, and its widget with it.
+- **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
+  to three rows. A bigger widget shows more of the same, never more kinds of thing: a list shows more whole rows.
+  Three rows need a third row on Home, four columns a fourth column.
+- **Launch at login** is off until it is turned on in Settings › General.
 
 ## What macOS asks for, and why
 
@@ -105,7 +124,8 @@ What it reads:
 - **Clipboard** is off by default, skips anything marked concealed or transient and anything copied from a
   password manager, and is never written to disk.
 - **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running. The module is
-  on by default; switch it off under Settings › General › Modules.
+  on by default; turn it off at the top of its page in Settings. At first launch Niche also checks whether
+  `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
   tool input or tool output; a session title, which Claude Code may derive from the prompt, is one of them), and the
@@ -126,7 +146,7 @@ What it changes on the Mac:
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS
   refuses a login item for a locally signed app.
-- A global hotkey, ⌃⌥N, which can be switched off in Settings › General.
+- A global hotkey, ⌃⌥N, which can be turned off in Settings › General.
 
 ## Uninstalling
 

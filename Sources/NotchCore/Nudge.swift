@@ -38,7 +38,7 @@ public struct Nudge: Identifiable, Equatable, Sendable {
     public static func sample(now: Date = .now) -> Nudge {
         Nudge(
             id: "sample.nudge", module: .calendar, symbol: "calendar", title: "Design review",
-            message: "Hey buddy, time to head over", countdown: now.addingTimeInterval(5 * 60), actionTitle: "Join",
+            message: "Time to head over", countdown: now.addingTimeInterval(5 * 60), actionTitle: "Join",
             accessibilityLabel: "Design review starts in 5 minutes. Time to head over."
         )
     }

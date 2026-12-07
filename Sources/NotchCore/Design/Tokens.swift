@@ -18,6 +18,8 @@ public enum Tokens {
         public static let accentGlass = accent.opacity(0.75)
         public static let success = Color(red: 0.30, green: 0.85, blue: 0.48)
         public static let warning = Color(red: 1.0, green: 0.66, blue: 0.20)
+        /// Behind something refused: a resize that would overlap another box.
+        public static let warningWash = warning.opacity(0.10)
         /// Tint mixed into the panel's Liquid Glass.
         public static let glassTint = Color.black.opacity(0.55)
         /// How dark the surface stays below the black cap (0 = pure glass, 1 = black).
@@ -43,11 +45,53 @@ public enum Tokens {
         public static let notchOpenBottom: CGFloat = 28
     }
 
+    /// Home while it is arranged (`HomeEditView`): how a box rests, lifts and shows its controls.
+    public enum Arranging {
+        /// Every box, a little smaller than on Home, so the gaps read and the controls on its corners have room.
+        public static let restScale: CGFloat = 0.97
+        /// The box under the pointer while it is moved.
+        public static let liftScale: CGFloat = 1.03
+        /// How much of a box's content shows while it rests: the layout reads, not the data.
+        public static let hush = 0.70
+        /// The outline of a lifted box. The surface is near black, so a brighter rim carries the lift a shadow cannot.
+        public static let liftRim = Color.white.opacity(0.34)
+        /// Under a lifted box, so the boxes it passes over do not show through its glass.
+        public static let liftBacking = Color.black.opacity(0.60)
+        public static let liftShadow = Color.black.opacity(0.50)
+        public static let liftShadowRadius: CGFloat = 12
+        public static let liftShadowDrop: CGFloat = 6
+        /// A cell no box covers.
+        public static let placeholderFill = Color.white.opacity(0.035)
+        /// Where the box being moved lands.
+        public static let slotFill = Color.white.opacity(0.10)
+        /// The outline of a target in the accent or the warning colour: the size a resize snaps to, and with Reduce
+        /// Motion where a moved box lands.
+        public static let targetLine: CGFloat = 1.5
+        /// The dashes of a refused target: a resize that would overlap another box.
+        public static let refusedDash: [CGFloat] = [5, 4]
+        /// The "–" on a box's top leading corner, and how far past the corner it sits.
+        public static let badgeSize: CGFloat = 20
+        public static let badgeOverhang: CGFloat = 5
+        /// The scale the "–" grows from as it arrives.
+        public static let badgeArrival: CGFloat = 0.5
+        /// The resize grip (`ResizeGrip`): its hit area, how far outside the box's corner its arc runs, the arc's
+        /// width, and how far it reaches along each straight edge.
+        public static let gripSize: CGFloat = 30
+        public static let gripOverhang: CGFloat = 5
+        public static let gripOutset: CGFloat = 2.5
+        public static let gripLine: CGFloat = 3.5
+        public static let gripReach: CGFloat = 5
+        /// A control that waits quietly until the pointer nears it: the "+" past the grid's edges.
+        public static let quiet = 0.40
+    }
+
     public enum Spacing {
         public static let xs: CGFloat = 4
         public static let s: CGFloat = 8
         public static let m: CGFloat = 12
         public static let l: CGFloat = 16
+        /// A Home widget's content margin at its sides: WidgetKit's standard margin.
+        public static let widget: CGFloat = 16
     }
 }
 
@@ -63,15 +107,20 @@ public extension TintRole {
     }
 }
 
-/// Type scale. Use `Text(...).notchStyle(.title)`.
+/// Type scale. Use `Text(...).notchStyle(.title)`. The system font at pinned sizes, since every frame in the notch is
+/// fixed: each style is the macOS text style it stands for, a point or two smaller.
 public enum NotchTextStyle: Sendable, CaseIterable {
-    /// 13 semibold, primary. Card titles, the main line of a row.
+    /// 13 semibold, primary. A widget's primary line (the meeting, the track). macOS's headline.
     case title
-    /// 12 regular, primary.
+    /// 12 regular, primary. Row titles. macOS's body.
     case body
-    /// 11 regular, secondary. Details, timestamps.
+    /// 11 regular, secondary. Details. macOS's callout.
     case caption
-    /// 10 semibold uppercase-tracking, tertiary. Section labels.
+    /// 11 regular with monospaced digits, secondary. Ages and counts in a detail line ("4m").
+    case captionNumeric
+    /// 11 regular, tertiary. A quiet aside: a header's count, a note under a list. macOS's footnote.
+    case footnote
+    /// 10 semibold, tertiary, tracked. Small labels inside a widget (not headers: those are `SectionHeader`).
     case label
     /// 12 medium with monospaced digits, primary. Sizes, percentages, countdowns.
     case numeric
@@ -84,7 +133,8 @@ public enum NotchTextStyle: Sendable, CaseIterable {
         switch self {
         case .title: .system(size: 13, weight: .semibold)
         case .body: .system(size: 12)
-        case .caption: .system(size: 11)
+        case .caption, .footnote: .system(size: 11)
+        case .captionNumeric: .system(size: 11).monospacedDigit()
         case .label: .system(size: 10, weight: .semibold)
         case .numeric: .system(size: 12, weight: .medium).monospacedDigit()
         case .display: .system(size: 20, weight: .semibold, design: .rounded).monospacedDigit()
@@ -95,8 +145,8 @@ public enum NotchTextStyle: Sendable, CaseIterable {
     public var color: Color {
         switch self {
         case .title, .body, .numeric, .display, .wing: Tokens.Colors.textPrimary
-        case .caption: Tokens.Colors.textSecondary
-        case .label: Tokens.Colors.textTertiary
+        case .caption, .captionNumeric: Tokens.Colors.textSecondary
+        case .label, .footnote: Tokens.Colors.textTertiary
         }
     }
 }
@@ -118,7 +168,7 @@ public enum PanelLayout {
     /// Gap kept between a wing's outer edge and the nearest menu-bar status item.
     public static let wingClearance: CGFloat = 10
     /// How much the notch swells on hover: slightly wider, and tall enough below the hardware notch for the
-    /// one-line hover hint ("Click to expand Niche").
+    /// one-line hover hint ("Click to open").
     public static let hoverGrowth = CGSize(width: 16, height: 22)
     /// The hover swell when no hint is shown (hover already opens the panel).
     public static let hoverGrowthCompact = CGSize(width: 12, height: 6)
@@ -139,7 +189,20 @@ public enum PanelLayout {
         switch slot {
         case .leadingTop, .leadingBottom: return CGSize(width: column, height: ((innerHeight - gap) / 2).rounded(.down))
         case .center, .trailing: return CGSize(width: column, height: innerHeight)
+        case .wide: return CGSize(width: 2 * column + gap, height: innerHeight)
         }
+    }
+
+    /// One cell of Home's grid (`HomeGrid`): the leading column's top card.
+    public static var cellSize: CGSize { cardSize(for: .leadingTop) }
+
+    /// Size of a Home box of `size` cells, gaps included: 1×1 is a leading card, 1×2 a center card, 2×2 the wide card.
+    public static func boxSize(for size: HomeSize) -> CGSize {
+        let cell = cellSize
+        return CGSize(
+            width: CGFloat(size.columns) * cell.width + CGFloat(max(0, size.columns - 1)) * gap,
+            height: CGFloat(size.rows) * cell.height + CGFloat(max(0, size.rows - 1)) * gap
+        )
     }
 
     /// Size available to a `.page` module.
@@ -147,6 +210,51 @@ public enum PanelLayout {
         CGSize(
             width: expandedSize.width - contentInsets.leading - contentInsets.trailing,
             height: expandedSize.height - contentInsets.top - contentInsets.bottom
+        )
+    }
+
+    /// Expanded panel content for Home with a grid of `grid` cells (`HomeArrangement.grid`): `expandedSize`, one cell
+    /// and one gap more for each column or row past 3 × 2.
+    public static func expandedSize(for grid: HomeSize) -> CGSize {
+        let page = pageSize(for: grid)
+        return CGSize(
+            width: page.width + contentInsets.leading + contentInsets.trailing,
+            height: page.height + contentInsets.top + contentInsets.bottom
+        )
+    }
+
+    /// A card's content margins: `Tokens.Spacing.m` all round on a tab; in a Home widget (`size` not `nil`) the
+    /// sides take WidgetKit's standard margin (`Tokens.Spacing.widget`), while the top and bottom keep
+    /// `Tokens.Spacing.m`, since a cell is only 87 pt tall.
+    public static func cardInsets(for size: HomeSize?) -> EdgeInsets {
+        let side = size == nil ? Tokens.Spacing.m : Tokens.Spacing.widget
+        return EdgeInsets(top: Tokens.Spacing.m, leading: side, bottom: Tokens.Spacing.m, trailing: side)
+    }
+
+    /// The "+" past an edge of Home's grid while it is arranged.
+    public static let addButtonSize: CGFloat = 24
+
+    /// Room around Home's grid while it is arranged, the same on each side and below: just the "+" that adds a column
+    /// or a row, with `Tokens.Spacing.xs` around it (28 pt). The same at every grid size, so the grid does not move when
+    /// the last column or row is added and its "+" goes. None above: there is no "+" there, and room would move every
+    /// box down as arranging starts; the band keeps its own gap.
+    public static let arrangingMargins = CGSize(
+        width: addButtonSize + Tokens.Spacing.xs, height: addButtonSize + Tokens.Spacing.xs
+    )
+
+    /// Expanded panel content for Home with a grid of `grid` cells, with `arrangingMargins` while it is arranged.
+    public static func expandedSize(for grid: HomeSize, arranging: Bool) -> CGSize {
+        let size = expandedSize(for: grid)
+        guard arranging else { return size }
+        return CGSize(width: size.width + 2 * arrangingMargins.width, height: size.height + arrangingMargins.height)
+    }
+
+    /// The page Home draws its grid of `grid` cells in: `pageSize`, grown by whole cells.
+    public static func pageSize(for grid: HomeSize) -> CGSize {
+        let standard = HomeSize.full
+        return CGSize(
+            width: pageSize.width + CGFloat(grid.columns - standard.columns) * (cellSize.width + gap),
+            height: pageSize.height + CGFloat(grid.rows - standard.rows) * (cellSize.height + gap)
         )
     }
 }

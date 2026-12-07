@@ -30,9 +30,11 @@ private struct SettingsRoot: View {
         NavigationSplitView {
             List(selection: $model.selection) {
                 Label("General", systemImage: "gearshape").tag(SettingsPane.general)
-                Section("Modules") {
+                Section {
                     ForEach(model.modules, id: \.id) { module in
-                        Label(module.title, systemImage: module.symbol).tag(SettingsPane.module(module.id))
+                        Label(module.title, systemImage: module.symbol)
+                            .badge(CoreSettings.isEnabled(module.id, in: model.settings) ? nil : Text("Off"))
+                            .tag(SettingsPane.module(module.id))
                     }
                 }
             }
@@ -55,18 +57,6 @@ private struct GeneralPane: View {
 
     var body: some View {
         Form {
-            if !model.settings.get(AppSettings.onboarded) {
-                Section {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Welcome to Niche").font(.title2.weight(.semibold))
-                        Text("Drag images onto the notch to convert them to WebP, right next to the original. Click the notch or press ⌃⌥N to open the panel. Each module on the left can be set up or switched off at any time. Niche does not open at login unless that is switched on below.")
-                            .foregroundStyle(.secondary)
-                        Button("Got it") { model.settings.set(AppSettings.onboarded, true) }
-                            .buttonStyle(.borderedProminent).padding(.top, 4)
-                    }
-                    .padding(.vertical, 4)
-                }
-            }
             Section("Startup") {
                 Toggle("Open Niche at login", isOn: Binding(
                     get: { model.launchAtLogin },
@@ -77,50 +67,104 @@ private struct GeneralPane: View {
             if let notch = model.notchSettings {
                 Section("Notch") { notch }
             }
-            Section("Modules") {
-                ForEach(model.modules, id: \.id) { module in
-                    Toggle(isOn: Binding(
-                        get: { CoreSettings.isEnabled(module.id, in: model.settings) },
-                        set: { CoreSettings.setEnabled(module.id, $0, in: model.settings) }
-                    )) { Label(module.title, systemImage: module.symbol) }
-                }
-                Text("A module that is switched off stops completely and disappears from the notch.").font(.footnote).foregroundStyle(.secondary)
+            Section {
+                LabeledContent("Version", value: Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")
+                // Niche has no Dock icon, and its menu bar icon can be hidden or sit behind the notch, so Quit stays here.
+            } footer: {
+                Text("Each feature is turned on or off at the top of its own page.")
             }
             Section {
-                HStack {
-                    Text("Niche \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")")
-                        .foregroundStyle(.secondary)
-                    Spacer()
-                    Button("Quit Niche") { NSApp.terminate(nil) }
-                }
+                Button("Quit Niche") { NSApp.terminate(nil) }
             }
         }
         .formStyle(.grouped)
     }
 }
 
+/// A feature's page: its icon, name, one line and its switch, then its own settings.
 private struct ModulePane: View {
     @Bindable var model: SettingsModel
     let id: ModuleID
 
     var body: some View {
         if let module = model.modules.first(where: { $0.id == id }) {
+            let on = CoreSettings.isEnabled(module.id, in: model.settings)
             VStack(alignment: .leading, spacing: 0) {
-                if !module.requirements.isEmpty {
-                    VStack(alignment: .leading, spacing: 4) {
-                        ForEach(module.requirements) { requirement in
-                            Label(requirement.rationale, systemImage: requirement.optional ? "info.circle" : "lock.shield")
-                                .font(.callout).foregroundStyle(.secondary)
-                        }
-                    }
-                    .padding([.horizontal, .top], 20)
-                }
+                FeatureHeader(
+                    module: module,
+                    isOn: Binding(get: { on }, set: { CoreSettings.setEnabled(module.id, $0, in: model.settings) })
+                )
+                .padding(.horizontal, 20)
+                .padding(.top, 20)
                 if let view = module.settingsView() {
                     view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                        .disabled(!on)
+                } else if !on {
+                    // A feature that is off may not have started, and so has nothing to show yet.
+                    Spacer()
                 } else {
-                    ContentUnavailableView("No settings", systemImage: module.symbol, description: Text("\(module.title) works without any setup."))
+                    ContentUnavailableView(
+                        "No settings", systemImage: module.symbol,
+                        description: Text("\(module.title) works without any setup.")
+                    )
+                    // In the middle of the page below the header: in a leading-aligned stack it would size to its text
+                    // and sit against the leading edge.
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
+        }
+    }
+}
+
+/// The top of a feature's page, as in System Settings: its icon in a tile, its name and what it does, and its switch.
+private struct FeatureHeader: View {
+    let module: any NotchModule
+    @Binding var isOn: Bool
+
+    var body: some View {
+        // Top-aligned, so the icon and the switch sit in the same place on every page however many lines the summary
+        // under the name takes.
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: module.symbol)
+                .font(.system(size: 18, weight: .medium))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(.tint, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(module.title).font(.headline)
+                // No vertical fixedSize here. The split view asks its detail for a minimum size by proposing no width,
+                // and a line fixed to its wrapped height answers with its height at a few letters a line: several
+                // hundred points. The split view took that as its own minimum and, taller than the window, was centred
+                // on it, so both columns slid up under the title bar. Left alone, the line still wraps: the form
+                // below gives way.
+                Text(FeatureSummary.line(for: module.id)).font(.callout).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 12)
+            Toggle(module.title, isOn: $isOn)
+                .toggleStyle(.switch)
+                .labelsHidden()
+                // Level with the icon's middle.
+                .frame(height: 36)
+        }
+    }
+}
+
+/// What each feature does, in one line, for the top of its Settings page.
+enum FeatureSummary {
+    static func line(for id: ModuleID) -> String {
+        switch id {
+        case .convert: "Converts images dropped on the notch to WebP, next to the originals."
+        case .shelf: "Holds files in the notch until you drag them out."
+        case .clipboard: "Keeps recently copied text and images in memory, so you can paste them again."
+        case .nowPlaying: "Shows what is playing, with its controls, in the notch and beside it."
+        case .calendar: "Shows your next meeting beside the notch and joins it with one click."
+        case .claudeAgents: "Shows which Claude Code sessions are running and which one is waiting for you."
+        case .screenshots: "Shows the last day's screenshots, ready to drag out, convert or put on the Shelf."
+        case .colour: "Picks any colour on screen and copies it as hex, RGB, OKLCH or Display P3."
+        case .devServers: "Lists the servers running on this Mac, to open, copy or stop."
+        case .builds: "Shows the latest GitHub Actions run for the repositories you choose."
+        default: ""
         }
     }
 }
@@ -145,6 +189,8 @@ final class SettingsWindowController {
             )
             w.title = "Niche Settings"
             w.isReleasedWhenClosed = false
+            // A hosting view, not a hosting controller: the window keeps the size it was given, and the split view
+            // brings its own toolbar, which gives the columns the title bar's height as their safe area.
             w.contentView = NSHostingView(rootView: SettingsRoot(model: model))
             w.center()
             window = w

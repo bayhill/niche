@@ -18,6 +18,12 @@ final class NotchViewModel {
     var layout: NotchLayout
     /// Enabled modules, in the order given to the controller.
     var modules: [any NotchModule] = []
+    /// `NotchSettings.homeArrangement`: `nil` draws the default Home.
+    var arrangement: HomeArrangement?
+    /// Home is being arranged (`NotchStateMachine.editing`).
+    var editing = false
+    /// The welcome card shows in place of Home (`NotchStateMachine.welcoming`).
+    var welcoming = false
     var fpsText: String?
     /// Briefly mounts the expanded panel and drop target invisibly at launch, so the first real open does not pay for
     /// building fonts, symbols and layers mid-animation.
@@ -25,6 +31,12 @@ final class NotchViewModel {
 
     @ObservationIgnored var onSelectPage: (ModuleID?) -> Void = { _ in }
     @ObservationIgnored var onOpenSettings: () -> Void = {}
+    @ObservationIgnored var onEditHome: (Bool) -> Void = { _ in }
+    @ObservationIgnored var onWelcomeDone: () -> Void = {}
+    /// An edit of Home, already applied to `editable`: the controller stores it.
+    @ObservationIgnored var onArrange: (HomeArrangement) -> Void = { _ in }
+    /// A column added while arranging, and whether at the leading side: the panel grows to that side.
+    @ObservationIgnored var onAddColumn: (HomeArrangement, Bool) -> Void = { _, _ in }
     @ObservationIgnored var onNudgeAction: (Nudge) -> Void = { _ in }
     @ObservationIgnored var onNudgeDismiss: (Nudge) -> Void = { _ in }
 
@@ -43,9 +55,13 @@ struct NotchRootView: View {
         ) {
             NotchContentView(model: model)
         }
+        // Niche is an accessory app, almost never active, and its panel is seldom the key window. Drawn for an inactive
+        // window, every native control greys out (a prominent button loses its colour, glass darkens to near black) and
+        // reads as disabled. The panel is always what is in front of the user, so its controls are drawn as active.
+        .environment(\.controlActiveState, .key)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Niche")
-        // A click on the nudge does not expand, so it gets no "click to expand" hint either.
+        // A click on the nudge does not expand, so it gets no "Click to open" hint either.
         .accessibilityHint(
             model.state == .expanded || model.state == .nudge
                 ? "" : HoverHint.text(hasFiles: !(model.activity?.files.isEmpty ?? true))
@@ -175,7 +191,8 @@ private struct NotchContentView: View {
                 Group {
                     ExpandedView(
                         model: model, notchWidth: notch.width,
-                        bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight
+                        bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight,
+                        grid: HomeGrid.standard
                     )
                     DropTargetView(hint: model.hint, targeted: false, bandHeight: layout.bandHeight)
                     NudgeView(nudge: model.nudge ?? .sample(), bandHeight: layout.bandHeight, onAction: {}, onDismiss: {})
@@ -188,7 +205,11 @@ private struct NotchContentView: View {
             if model.state == .expanded {
                 ExpandedView(
                     model: model, notchWidth: notch.width,
-                    bodyWidth: NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true), bandHeight: layout.bandHeight
+                    bodyWidth: NotchGeometry.bodyWidth(
+                        .expanded, notch: notch, hasActivity: true, grid: layout.grid, arranging: layout.arranging
+                    ),
+                    bandHeight: layout.bandHeight, grid: layout.grid, arranging: layout.arranging,
+                    notchOffset: layout.notchOffsetInShape
                 )
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
@@ -236,7 +257,7 @@ private struct WingsView: View {
     }
 }
 
-/// "Click to expand Niche" below the notch, emerging from it as it swells.
+/// "Click to open" below the notch, emerging from it as it swells.
 private struct HoverHintView: View, Animatable {
     var progress: Double
     let text: String
@@ -404,21 +425,31 @@ struct NudgeView: View {
 
 // MARK: - Expanded panel
 
-private struct ExpandedView: View {
+struct ExpandedView: View {
     let model: NotchViewModel
     let notchWidth: CGFloat
     let bodyWidth: CGFloat
     let bandHeight: CGFloat
+    /// The Home grid the panel is sized for (`NotchLayout.grid`).
+    let grid: HomeSize
+    /// Home is being arranged: room around the grid for its "+" buttons (`NotchLayout.arranging`).
+    var arranging = false
+    /// How far right of the body's centre the notch is (`NotchLayout.notchOffsetInShape`).
+    var notchOffset: CGFloat = 0
 
     var body: some View {
+        let page = PanelLayout.pageSize(for: grid)
+        let margins = arranging ? PanelLayout.arrangingMargins : .zero
         VStack(spacing: 0) {
-            BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth)
+            BandView(model: model, notchWidth: notchWidth, bodyWidth: bodyWidth, notchOffset: notchOffset)
                 .frame(height: bandHeight)
-            PageContainer(model: model)
-                .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+                // Over the page, so an icon's hover label can hang below the band.
+                .zIndex(1)
+            PageContainer(model: model, grid: grid, margins: margins)
+                .frame(width: page.width + 2 * margins.width, height: page.height + margins.height)
                 .padding(PanelLayout.contentInsets)
         }
-        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize.height, alignment: .top)
+        .frame(width: bodyWidth, height: bandHeight + PanelLayout.expandedSize(for: grid, arranging: arranging).height, alignment: .top)
     }
 }
 
@@ -426,23 +457,74 @@ private struct BandView: View {
     let model: NotchViewModel
     let notchWidth: CGFloat
     let bodyWidth: CGFloat
+    /// How far right of the body's centre the notch is: non-zero while the arranged panel sits off-centre.
+    var notchOffset: CGFloat = 0
     @Namespace private var selection
 
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
         let pages = PanelContent.pages(model.modules)
+        // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
+        let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
+        let leading = Array(pages.prefix(leadingCount))
+        let trailing = Array(pages.dropFirst(leadingCount))
+        if model.welcoming {
+            welcoming(side: side)
+        } else if model.editing {
+            editing(leading: max(0, side + notchOffset), trailing: max(0, side - notchOffset))
+        } else {
+            browsing(side: side, pages: pages, leading: leading, trailing: trailing)
+        }
+    }
+
+    /// While the welcome card shows: its title on the leading side, and nothing to choose until it is answered.
+    private func welcoming(side: CGFloat) -> some View {
         HStack(spacing: 0) {
-            HStack(spacing: Tokens.Spacing.xs) {
-                BandButton(symbol: "square.grid.2x2", label: "Home", selected: model.page == nil, selection: selection) {
+            Text("Welcome to Niche")
+                .notchStyle(.title)
+                .lineLimit(1)
+                .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
+                .frame(width: side, alignment: .leading)
+                .motionAppear(0)
+            Spacer(minLength: 0)
+        }
+    }
+
+    /// While Home is edited: the mode's name on the leading side; "+" and Done, both glass, on the trailing side. Done
+    /// is the panel's one accent button.
+    private func editing(leading: CGFloat, trailing: CGFloat) -> some View {
+        HStack(spacing: 0) {
+            Text("Arrange Home")
+                .notchStyle(.title)
+                .lineLimit(1)
+                .padding(.leading, PanelLayout.contentInsets.leading + Tokens.Spacing.xs)
+                .frame(width: leading, alignment: .leading)
+                .motionAppear(0)
+            Color.clear.frame(width: notchWidth)
+            // One container for the two glass controls side by side, as the system groups adjacent glass; the
+            // spacing is under their gap, so they stay apart.
+            GlassEffectContainer(spacing: BandLayout.spacing / 2) {
+                HStack(spacing: BandLayout.spacing) {
+                    AddWidgetMenu(model: model)
+                        .motionAppear(1)
+                    GlassButton("Done", prominence: .accent) { model.onEditHome(false) }
+                        .fixedSize()
+                        .motionAppear(2)
+                }
+            }
+            .padding(.trailing, PanelLayout.contentInsets.trailing)
+            .frame(width: trailing, alignment: .trailing)
+        }
+    }
+
+    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: BandLayout.spacing) {
+                BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection) {
                     model.onSelectPage(nil)
                 }
                 .motionAppear(0)
-                ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
-                    BandButton(symbol: page.symbol, label: page.title, selected: model.page == page.id, selection: selection) {
-                        model.onSelectPage(page.id)
-                    }
-                    .motionAppear(index + 1)
-                }
+                tabs(leading, from: 1)
                 Spacer(minLength: 0)
             }
             .padding(.leading, PanelLayout.contentInsets.leading)
@@ -450,15 +532,82 @@ private struct BandView: View {
 
             Color.clear.frame(width: notchWidth)
 
-            HStack(spacing: Tokens.Spacing.xs) {
+            HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
-                BandButton(symbol: "slider.horizontal.3", label: "Settings", selected: false, selection: selection) {
+                tabs(trailing, from: leading.count + 1)
+                // The panel's own buttons stand apart from the tabs.
+                if !trailing.isEmpty { Color.clear.frame(width: BandLayout.groupGap) }
+                if model.page == nil {
+                    BandButton(symbol: "rectangle.3.group", label: "Arrange Home", selected: false, selection: selection) {
+                        model.onEditHome(true)
+                    }
+                    .motionAppear(pages.count + 1)
+                }
+                BandButton(
+                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection
+                ) {
                     model.onOpenSettings()
                 }
                 .motionAppear(pages.count + 1)
             }
             .padding(.trailing, PanelLayout.contentInsets.trailing)
             .frame(width: side)
+        }
+    }
+
+    private func tabs(_ pages: [PageEntry], from first: Int) -> some View {
+        ForEach(Array(pages.enumerated()), id: \.element.id) { index, page in
+            BandButton(symbol: page.symbol, label: page.title, selected: model.page == page.id, selection: selection) {
+                model.onSelectPage(page.id)
+            }
+            .motionAppear(first + index)
+        }
+    }
+}
+
+/// The band's "+" while arranging: a native menu of every feature not on Home, by its own symbol and name. A pick puts
+/// it on Home, making room (`PanelContent.adding`). What cannot be added is decided before the menu opens, since a menu
+/// closes on a pick: an item with no room even after making some is dimmed, and when none has room the menu says why.
+private struct AddWidgetMenu: View {
+    let model: NotchViewModel
+
+    var body: some View {
+        GlassIconMenuButton("plus", label: Self.title, size: BandLayout.iconSize) {
+            let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
+            let choices = PanelContent.addChoices(model.modules, to: current)
+            if choices.isEmpty {
+                Text("Everything is on Home")
+            } else {
+                Section {
+                    ForEach(choices) { choice in
+                        Button {
+                            guard let added = choice.added else { return }
+                            Haptics.tick()
+                            AfterMenu.perform { model.onArrange(added) }
+                        } label: {
+                            Label(choice.entry.title, systemImage: choice.entry.symbol)
+                        }
+                        .disabled(choice.added == nil)
+                    }
+                } header: {
+                    if PanelContent.homeIsFull(choices) { Text("Home is full. Remove a widget to add another.") }
+                }
+            }
+        }
+    }
+
+    static let title = "Add Widget"
+}
+
+/// Runs a native menu item's action once the menu is gone and the run loop is back in its default mode.
+///
+/// AppKit calls a picked item's action from inside the menu's tracking, while SwiftUI is still handling the press that
+/// opened the menu. Deferred, a change that lays the panel out again starts an update of its own rather than one with
+/// the menu's changes still pending in it, which SwiftUI would apply partway through (`NotchController.render`).
+enum AfterMenu {
+    static func perform(_ action: @escaping @MainActor () -> Void) {
+        RunLoop.main.perform(inModes: [.default]) {
+            MainActor.assumeIsolated { action() }
         }
     }
 }
@@ -472,7 +621,7 @@ private struct BandButton: View {
 
     var body: some View {
         Button(action: action) { Label(label, systemImage: symbol) }
-            .buttonStyle(PlainIconButtonStyle(size: 26, tint: selected ? .primary : .secondary))
+            .buttonStyle(PlainIconButtonStyle(size: BandLayout.iconSize, tint: selected ? .primary : .secondary))
             .background {
                 if selected {
                     Circle().fill(Tokens.Colors.cardFill)
@@ -480,51 +629,175 @@ private struct BandButton: View {
                         .matchedGeometryEffect(id: "band.selection", in: selection)
                 }
             }
-            .help(label)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
 
 private struct PageContainer: View {
     let model: NotchViewModel
+    let grid: HomeSize
+    /// The room around the grid while arranging (zero otherwise), which the editor's "+" buttons live in.
+    var margins: CGSize = .zero
+    /// Home is back from being arranged: its boxes are already in view, so they do not arrive again one by one.
+    @State private var settlesFromArranging = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let page = PanelLayout.pageSize(for: grid)
         ZStack(alignment: .topLeading) {
-            if let module = PanelContent.pageModule(model.page, in: model.modules) {
-                module.panelView()
+            if model.welcoming {
+                // Fixed content: today's page, centred in a page Home grew, never stretched to it.
+                WelcomeView(onDone: model.onWelcomeDone)
                     .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height)
+                    .frame(width: page.width, height: page.height)
+                    .transition(.notchContent(reduceMotion: reduceMotion))
+            } else if let module = PanelContent.pageModule(model.page, in: model.modules) {
+                module.panelView()
+                    .environment(\.tabGrid, grid)
+                    .frame(width: page.width, height: page.height)
                     .motionAppear(1)
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                HomeView(modules: model.modules)
-                    .transition(.notchContent(reduceMotion: reduceMotion))
+                // Home and its arranging cross-fade inside one container, around boxes that stay put; the container
+                // is what arrives and leaves with a tab. Centred on each other: the arranging view has the same room
+                // on both sides, so the two grids coincide whichever sets the width.
+                ZStack(alignment: .top) {
+                    if model.editing {
+                        HomeEditView(model: model, grid: grid, margins: margins)
+                            .transition(ArrangeTransition())
+                    } else {
+                        HomeView(
+                            modules: model.modules, arrangement: model.arrangement, grid: grid,
+                            arrives: !settlesFromArranging, onOpen: model.onSelectPage,
+                            onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
+                        )
+                        .transition(.opacity)
+                    }
+                }
+                .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
+        .onChange(of: model.editing) { _, editing in if editing { settlesFromArranging = true } }
+        .onChange(of: model.page) { settlesFromArranging = false }
     }
 }
 
-private struct HomeView: View {
+struct HomeView: View {
     let modules: [any NotchModule]
+    let arrangement: HomeArrangement?
+    /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
+    var grid: HomeSize = HomeGrid.standard
+    /// The boxes arrive one by one (`motionAppear`); false when Home only fades back in from being arranged.
+    var arrives = true
+    /// Selects a module's tab, which it always has: a double click on its box, anywhere its own controls do not take
+    /// the click.
+    var onOpen: (ModuleID) -> Void = { _ in }
+    /// The empty Home's buttons.
+    var onArrange: () -> Void = {}
+    var onOpenSettings: () -> Void = {}
 
     var body: some View {
-        let cards = PanelContent.dashboard(modules)
-        let frames = DashboardLayout.frames(for: Set(cards.map(\.slot)))
         ZStack(alignment: .topLeading) {
-            if cards.isEmpty {
-                EmptyState(symbol: "square.grid.2x2", title: "Nothing on Home yet", message: "Enable a module in Settings.")
-                    .motionAppear(1)
-            }
-            ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                if let frame = frames[card.slot] {
-                    card.module.panelView()
-                        .frame(width: frame.width, height: frame.height)
-                        .motionAppear(index + 1)
-                        .offset(x: frame.minX, y: frame.minY)
-                }
+            if let arrangement {
+                arranged(
+                    PanelContent.homeCards(modules, arrangement: arrangement),
+                    anyBox: !PanelContent.homeCards(modules, arrangement: arrangement, all: true).isEmpty
+                )
+            } else {
+                standard(PanelContent.dashboard(modules))
             }
         }
-        .frame(width: PanelLayout.pageSize.width, height: PanelLayout.pageSize.height, alignment: .topLeading)
+        .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
+    }
+
+    /// Today's Home: the cards in their slots, missing columns closed up and centred.
+    @ViewBuilder private func standard(_ cards: [DashboardCard]) -> some View {
+        let frames = DashboardLayout.frames(for: Set(cards.map(\.slot)))
+        if cards.isEmpty { empty }
+        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+            if let frame = frames[card.slot] {
+                box(card.module, size: card.slot.homeBox.size, frame: frame, index: index)
+            }
+        }
+    }
+
+    /// The user's Home: each box where it was put; cells of a module with nothing to show stay empty.
+    @ViewBuilder private func arranged(_ cards: [HomeCard], anyBox: Bool) -> some View {
+        if !anyBox { empty }
+        ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
+            box(card.module, size: card.box.size, frame: card.frame, index: index)
+        }
+    }
+
+    private func box(_ module: any NotchModule, size: HomeSize, frame: CGRect, index: Int) -> some View {
+        module.panelView()
+            .environment(\.homeBoxSize, size)
+            .frame(width: frame.width, height: frame.height)
+            // Only a double click: a single one is the card's own, and is not held back waiting for a second.
+            .contentShape(.rect)
+            .onTapGesture(count: 2) { onOpen(module.id) }
+            .accessibilityAction(named: "Open \(module.title)") { onOpen(module.id) }
+            .modifier(Arrival(index: index + 1, arrives: arrives))
+            .offset(x: frame.minX, y: frame.minY)
+    }
+
+    /// `motionAppear`, or nothing when the box is already in view.
+    private struct Arrival: ViewModifier {
+        let index: Int
+        let arrives: Bool
+        func body(content: Content) -> some View {
+            if arrives { content.motionAppear(index) } else { content }
+        }
+    }
+
+    /// Every feature that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.
+    private var empty: some View {
+        let anyTab = !PanelContent.pages(modules).isEmpty
+        return StatePrompt(
+            symbol: "house", title: "Nothing on Home yet",
+            message: anyTab ? "Widgets you add appear here." : "Turn on a feature in Niche Settings to add its widget.",
+            action: anyTab
+                ? StateAction("Arrange Home", perform: onArrange)
+                : StateAction("Open Niche Settings", perform: onOpenSettings)
+        )
+    }
+}
+
+// MARK: - Welcome
+
+/// The first launch's card, in place of Home: three tips, one line each, and the one button that answers it.
+struct WelcomeView: View {
+    let onDone: () -> Void
+
+    /// The tips, in the order they are needed.
+    static let tips: [(symbol: String, text: String)] = [
+        ("cursorarrow.click", "Click the notch or press ⌃⌥N to open Niche."),
+        ("photo.on.rectangle.angled", "Drop images on the notch to convert them to WebP."),
+        ("rectangle.3.group", "Arrange Home to choose its widgets."),
+    ]
+
+    var body: some View {
+        VStack(spacing: Tokens.Spacing.m) {
+            HStack(spacing: PanelLayout.gap) {
+                ForEach(Array(Self.tips.enumerated()), id: \.offset) { index, tip in
+                    GlassCard {
+                        Image(systemName: tip.symbol)
+                            .font(NotchTextStyle.display.font)
+                            .foregroundStyle(Tokens.Colors.accent)
+                            .frame(height: 28)
+                            .accessibilityHidden(true)
+                        Text(tip.text).notchStyle(.body).fixedSize(horizontal: false, vertical: true)
+                    }
+                    .motionAppear(index + 1)
+                }
+            }
+            GlassButton("Continue", prominence: .accent, action: onDone)
+                .fixedSize()
+                .keyboardShortcut(.defaultAction)
+                .motionAppear(Self.tips.count + 1)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Welcome to Niche")
     }
 }

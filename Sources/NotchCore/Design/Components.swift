@@ -1,35 +1,61 @@
 import SwiftUI
 
-/// Small heading at the top of a card: optional symbol, label text, optional trailing accessory.
+/// The heading at the top of a card: a tertiary symbol, the feature's name in sentence case, an optional count, then
+/// at most one trailing accessory (a caption or one 20 pt plain icon button).
 public struct SectionHeader<Trailing: View>: View {
     private let title: String
     private let symbol: String?
+    private let count: String?
     private let trailing: Trailing
 
-    public init(_ title: String, symbol: String? = nil, @ViewBuilder trailing: () -> Trailing) {
-        self.title = title; self.symbol = symbol; self.trailing = trailing()
+    /// - Parameter count: how many there are, as a figure ("3"); "2 of 4" only where it means shown of total.
+    public init(_ title: String, symbol: String? = nil, count: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.title = title; self.symbol = symbol; self.count = count; self.trailing = trailing()
     }
 
     public var body: some View {
         HStack(spacing: Tokens.Spacing.xs) {
-            if let symbol {
-                Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(Tokens.Colors.textTertiary)
+            Label {
+                HStack(spacing: Tokens.Spacing.xs) {
+                    Text(title).font(Self.font).foregroundStyle(Tokens.Colors.textSecondary).lineLimit(1)
+                    if let count {
+                        Text(count).notchStyle(.footnote).monospacedDigit().lineLimit(1).contentTransition(.numericText())
+                    }
+                }
+            } icon: {
+                if let symbol {
+                    Image(systemName: symbol).font(.system(size: 10, weight: .semibold)).foregroundStyle(Tokens.Colors.textTertiary)
+                }
             }
-            Text(title.uppercased()).notchStyle(.label).lineLimit(1)
+            .labelStyle(HeaderLabelStyle())
             Spacer(minLength: Tokens.Spacing.xs)
             trailing
         }
         .frame(height: 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityAddTraits(.isHeader)
+    }
+
+    /// 11 pt semibold: the size of a list's section header on macOS.
+    static var font: Font { .system(size: 11, weight: .semibold) }
+
+    private struct HeaderLabelStyle: LabelStyle {
+        func makeBody(configuration: Configuration) -> some View {
+            HStack(spacing: Tokens.Spacing.xs) { configuration.icon; configuration.title }
+        }
     }
 }
 
 public extension SectionHeader where Trailing == EmptyView {
-    init(_ title: String, symbol: String? = nil) { self.init(title, symbol: symbol) { EmptyView() } }
+    init(_ title: String, symbol: String? = nil, count: String? = nil) {
+        self.init(title, symbol: symbol, count: count) { EmptyView() }
+    }
 }
 
-/// One line item: thumbnail or symbol, title, detail, trailing figure.
-/// The leading 26 pt slot shows a thumbnail, else a symbol, or any custom view (a `ProgressRing` while working).
-public struct ResultRow<Leading: View>: View {
+/// One line item: thumbnail or symbol, title over detail, trailing figure, then an optional accessory (one icon
+/// button). 30 pt high. The leading 26 pt slot shows a thumbnail, else a symbol, or any custom view (a `ProgressRing`
+/// while working).
+public struct ResultRow<Leading: View, Accessory: View>: View {
     private let leading: Leading?
     private let thumbnail: SendableImage?
     private let symbol: String
@@ -38,14 +64,28 @@ public struct ResultRow<Leading: View>: View {
     private let detail: String?
     private let trailing: String?
     private let trailingTint: TintRole
+    private let truncation: Text.TruncationMode
+    private let accessory: Accessory
 
     /// A row whose leading slot holds a custom view, centred in the 26 pt square.
+    /// - Parameter truncation: where a long title is cut: `.middle` keeps a file name's extension, `.tail` suits text.
     public init(
         title: String, detail: String? = nil, trailing: String? = nil, trailingTint: TintRole = .secondary,
-        @ViewBuilder leading: () -> Leading
+        truncation: Text.TruncationMode = .middle,
+        @ViewBuilder leading: () -> Leading, @ViewBuilder accessory: () -> Accessory
     ) {
         self.leading = leading(); self.thumbnail = nil; self.symbol = "doc"; self.symbolTint = .secondary
         self.title = title; self.detail = detail; self.trailing = trailing; self.trailingTint = trailingTint
+        self.truncation = truncation; self.accessory = accessory()
+    }
+
+    fileprivate init(
+        thumbnail: SendableImage?, symbol: String, symbolTint: TintRole, title: String, detail: String?, trailing: String?,
+        trailingTint: TintRole, truncation: Text.TruncationMode, accessory: Accessory
+    ) {
+        self.leading = nil; self.thumbnail = thumbnail; self.symbol = symbol; self.symbolTint = symbolTint
+        self.title = title; self.detail = detail; self.trailing = trailing; self.trailingTint = trailingTint
+        self.truncation = truncation; self.accessory = accessory
     }
 
     public var body: some View {
@@ -64,7 +104,7 @@ public struct ResultRow<Leading: View>: View {
             .clipShape(RoundedRectangle(cornerRadius: Tokens.Radius.thumbnail, style: .continuous))
 
             VStack(alignment: .leading, spacing: 1) {
-                Text(title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
+                Text(title).notchStyle(.body).lineLimit(1).truncationMode(truncation)
                 if let detail { Text(detail).notchStyle(.caption).lineLimit(1) }
             }
             Spacer(minLength: Tokens.Spacing.xs)
@@ -72,23 +112,55 @@ public struct ResultRow<Leading: View>: View {
                 Text(trailing).font(NotchTextStyle.numeric.font).foregroundStyle(trailingTint.color)
                     .contentTransition(.numericText()).lineLimit(1).fixedSize()
             }
+            accessory
         }
         .frame(height: 30)
     }
 }
 
-public extension ResultRow where Leading == EmptyView {
-    /// A row whose leading slot shows `thumbnail`, or `symbol` when there is none.
+public extension ResultRow where Accessory == EmptyView {
+    /// A row whose leading slot holds a custom view, with no accessory.
     init(
-        thumbnail: SendableImage? = nil, symbol: String = "doc", symbolTint: TintRole = .secondary,
-        title: String, detail: String? = nil, trailing: String? = nil, trailingTint: TintRole = .secondary
+        title: String, detail: String? = nil, trailing: String? = nil, trailingTint: TintRole = .secondary,
+        truncation: Text.TruncationMode = .middle, @ViewBuilder leading: () -> Leading
     ) {
-        self.leading = nil; self.thumbnail = thumbnail; self.symbol = symbol; self.symbolTint = symbolTint
-        self.title = title; self.detail = detail; self.trailing = trailing; self.trailingTint = trailingTint
+        self.init(
+            title: title, detail: detail, trailing: trailing, trailingTint: trailingTint, truncation: truncation,
+            leading: leading, accessory: { EmptyView() }
+        )
     }
 }
 
-/// Centered placeholder for a card with nothing to show.
+public extension ResultRow where Leading == EmptyView {
+    /// A row whose leading slot shows `thumbnail`, or `symbol` when there is none, then `accessory`.
+    init(
+        thumbnail: SendableImage? = nil, symbol: String = "doc", symbolTint: TintRole = .secondary,
+        title: String, detail: String? = nil, trailing: String? = nil, trailingTint: TintRole = .secondary,
+        truncation: Text.TruncationMode = .middle, @ViewBuilder accessory: () -> Accessory
+    ) {
+        self.init(
+            thumbnail: thumbnail, symbol: symbol, symbolTint: symbolTint, title: title, detail: detail, trailing: trailing,
+            trailingTint: trailingTint, truncation: truncation, accessory: accessory()
+        )
+    }
+}
+
+public extension ResultRow where Leading == EmptyView, Accessory == EmptyView {
+    /// A row whose leading slot shows `thumbnail`, or `symbol` when there is none.
+    init(
+        thumbnail: SendableImage? = nil, symbol: String = "doc", symbolTint: TintRole = .secondary,
+        title: String, detail: String? = nil, trailing: String? = nil, trailingTint: TintRole = .secondary,
+        truncation: Text.TruncationMode = .middle
+    ) {
+        self.init(
+            thumbnail: thumbnail, symbol: symbol, symbolTint: symbolTint, title: title, detail: detail, trailing: trailing,
+            trailingTint: trailingTint, truncation: truncation, accessory: EmptyView()
+        )
+    }
+}
+
+/// Centred placeholder for a card with nothing to show and nothing to do: `ContentUnavailableView`'s anatomy at the
+/// notch's size. With a next step, use `StatePrompt`.
 public struct EmptyState: View {
     private let symbol: String
     private let title: String
@@ -125,7 +197,8 @@ public struct EmptyState: View {
     }
 }
 
-/// Determinate progress ring.
+/// Determinate progress ring. Drawn by the kit: the system's `Gauge` only reaches 16 pt by scaling, which thins its
+/// stroke, and keeps no tint of its own.
 public struct ProgressRing: View {
     private let progress: Double
     private let size: CGFloat
@@ -150,55 +223,38 @@ public struct ProgressRing: View {
     }
 }
 
-/// Indeterminate ring for work whose progress is unknown (a single file converting). Rests under Reduce Motion.
+/// The system spinner, for work whose progress is unknown (a single file converting): small at 16 pt, mini below.
 public struct SpinnerRing: View {
     private let size: CGFloat
-    private let lineWidth: CGFloat
-    private let tint: TintRole
-    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    public init(size: CGFloat = 16, lineWidth: CGFloat = 2.5, tint: TintRole = .accent) {
-        self.size = size; self.lineWidth = lineWidth; self.tint = tint
-    }
+    public init(size: CGFloat = 16) { self.size = size }
 
     public var body: some View {
-        TimelineView(.animation(paused: reduceMotion)) { context in
-            let turn = reduceMotion ? 0 : context.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.1) / 1.1
-            ZStack {
-                Circle().stroke(Tokens.Colors.cardStroke, lineWidth: lineWidth)
-                Circle().trim(from: 0, to: 0.7)
-                    .stroke(tint.color, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
-                    .rotationEffect(.degrees(-90 + turn * 360))
-            }
+        ProgressView()
+            .progressViewStyle(.circular)
+            .controlSize(size >= 16 ? .small : .mini)
             .frame(width: size, height: size)
-        }
-        .accessibilityElement()
-        .accessibilityLabel("In progress")
+            .accessibilityLabel("In progress")
     }
 }
 
-/// Thin horizontal bar for a position in time (a track's playhead). Not a control.
+/// A position in time (a track's playhead): the system's linear progress bar, mini. Not a control.
 public struct PositionBar: View {
     private let progress: Double
 
     public init(progress: Double) { self.progress = min(1, max(0, progress.isFinite ? progress : 0)) }
 
     public var body: some View {
-        GeometryReader { proxy in
-            ZStack(alignment: .leading) {
-                Capsule().fill(Tokens.Colors.cardStroke)
-                Capsule().fill(Tokens.Colors.textPrimary).frame(width: max(3, proxy.size.width * progress))
-            }
-        }
-        .frame(height: 3)
-        .motion(Motion.morph, value: progress)
-        .accessibilityElement()
-        .accessibilityLabel("Position")
-        .accessibilityValue("\(Int((progress * 100).rounded())) percent")
+        ProgressView(value: progress)
+            .progressViewStyle(.linear)
+            .controlSize(.mini)
+            .tint(Tokens.Colors.textPrimary)
+            .accessibilityLabel("Position")
     }
 }
 
-/// Small coloured dot; pulses to ask for attention.
+/// A small coloured dot; it pulses (the system's `.pulse` symbol effect) to ask for attention. Rests under Reduce
+/// Motion. One pulsing element per panel.
 public struct StatusDot: View {
     private let tint: TintRole
     private let pulsing: Bool
@@ -210,14 +266,16 @@ public struct StatusDot: View {
     }
 
     public var body: some View {
-        Circle().fill(tint.color).frame(width: size, height: size)
-            .phaseAnimator(pulsing && !reduceMotion ? [1.0, 0.35] : [1.0]) { view, phase in
-                view.opacity(phase)
-            } animation: { _ in .easeInOut(duration: 0.8) }
+        Image(systemName: "circle.fill")
+            .resizable()
+            .frame(width: size, height: size)
+            .foregroundStyle(tint.color)
+            .symbolEffect(.pulse, options: .repeating, isActive: pulsing && !reduceMotion)
+            .accessibilityHidden(true)
     }
 }
 
-/// Three animated bars for "audio is playing".
+/// "Audio is playing": Apple's `waveform` with the variable-colour effect while `playing`, still otherwise.
 public struct EqualizerBars: View {
     private let playing: Bool
     private let tint: TintRole
@@ -226,16 +284,12 @@ public struct EqualizerBars: View {
     public init(playing: Bool, tint: TintRole = .primary) { self.playing = playing; self.tint = tint }
 
     public var body: some View {
-        TimelineView(.animation(minimumInterval: 1.0 / 30, paused: !playing || reduceMotion)) { context in
-            let t = context.date.timeIntervalSinceReferenceDate
-            HStack(alignment: .center, spacing: 2) {
-                ForEach(0..<3, id: \.self) { i in
-                    let level = playing && !reduceMotion ? 0.35 + 0.65 * abs(sin(t * (3.1 + Double(i) * 1.3) + Double(i))) : 0.3
-                    Capsule().fill(tint.color).frame(width: 2.5, height: 12 * level)
-                }
-            }
+        Image(systemName: "waveform")
+            .font(.system(size: 12, weight: .semibold))
+            .foregroundStyle(tint.color)
+            .symbolEffect(.variableColor.iterative, options: .repeating, isActive: playing && !reduceMotion)
             .frame(width: 14, height: 14)
-        }
+            .accessibilityLabel(playing ? "Playing" : "Paused")
     }
 }
 
@@ -281,5 +335,47 @@ public enum FileDrag {
     /// whole, since nothing is appended to it.
     public static func suggestedName(for url: URL) -> String {
         url.pathExtension.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
+    }
+}
+
+/// The grip on a box that can be resized: an arc hugging the outside of its bottom trailing corner, as on a widget.
+/// Place it with `.overlay(alignment: .bottomTrailing)` on a shape of `Tokens.Radius.card`; it brightens under the
+/// pointer and while `active` (being dragged). The gesture is the caller's.
+public struct ResizeGrip: View {
+    private let active: Bool
+    @State private var hovering = false
+
+    public init(active: Bool = false) { self.active = active }
+
+    public var body: some View {
+        let metrics = Tokens.Arranging.self
+        GripArc()
+            .stroke(
+                active || hovering ? Tokens.Colors.textPrimary : Tokens.Colors.textSecondary,
+                style: StrokeStyle(lineWidth: metrics.gripLine, lineCap: .round, lineJoin: .round)
+            )
+            .frame(width: metrics.gripSize, height: metrics.gripSize)
+            .contentShape(.rect)
+            .onHover { hovering = $0 }
+            .pointerStyle(.frameResize(position: .bottomTrailing))
+            .offset(x: metrics.gripOverhang, y: metrics.gripOverhang)
+            .motion(Motion.lift, value: active || hovering)
+    }
+
+    /// The box's corner is `gripOverhang` in from the rectangle's bottom trailing corner; the arc runs `gripOutset`
+    /// outside it, concentric with it, and `gripReach` along each straight edge.
+    private struct GripArc: Shape {
+        func path(in rect: CGRect) -> Path {
+            let metrics = Tokens.Arranging.self
+            let corner = CGPoint(x: rect.maxX - metrics.gripOverhang, y: rect.maxY - metrics.gripOverhang)
+            let centre = CGPoint(x: corner.x - Tokens.Radius.card, y: corner.y - Tokens.Radius.card)
+            let radius = Tokens.Radius.card + metrics.gripOutset
+            var path = Path()
+            path.move(to: CGPoint(x: centre.x + radius, y: centre.y - metrics.gripReach))
+            path.addLine(to: CGPoint(x: centre.x + radius, y: centre.y))
+            path.addArc(center: centre, radius: radius, startAngle: .zero, endAngle: .degrees(90), clockwise: false)
+            path.addLine(to: CGPoint(x: centre.x - metrics.gripReach, y: centre.y + radius))
+            return path
+        }
     }
 }

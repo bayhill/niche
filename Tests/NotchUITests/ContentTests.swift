@@ -8,15 +8,19 @@ import Testing
 @Suite("Panel content")
 @MainActor
 struct PanelContentTests {
-    @Test func pagesAreSortedByOrderThenModuleOrder() {
+    @Test func tabsAreSortedByTabOrderThenModuleOrder() {
+        let placed = FakeModule("placed", placement: .dashboard(.leadingTop))
+        placed.tabOrderOverride = 0
         let modules: [any NotchModule] = [
             FakeModule("b", placement: .page(order: 2)),
             FakeModule("a", placement: .page(order: 1)),
             FakeModule("dash", placement: .dashboard(.center)),
             FakeModule("c", placement: .page(order: 1)),
             FakeModule("hidden", placement: .hidden),
+            placed,
         ]
-        #expect(PanelContent.pages(modules).map(\.id) == ["a", "c", "b"])
+        // A card with no order of its own comes last; a module with no panel has no tab.
+        #expect(PanelContent.pages(modules).map(\.id) == ["placed", "a", "c", "b", "dash"])
     }
 
     @Test func dashboardTakesTheFirstModulePerSlotInSlotOrder() {
@@ -31,10 +35,34 @@ struct PanelContentTests {
         #expect(cards.map(\.slot) == [.leadingTop, .center, .trailing])
     }
 
-    @Test func onlyPageModulesOpenAsPages() {
-        let modules: [any NotchModule] = [FakeModule(.shelf, placement: .page(order: 0)), FakeModule(.convert, placement: .dashboard(.center))]
+    @Test func aWideCardLeavesOutTheCenterAndTrailingCards() {
+        let modules: [any NotchModule] = [
+            FakeModule("t", placement: .dashboard(.trailing)),
+            FakeModule("c", placement: .dashboard(.center)),
+            FakeModule("lt", placement: .dashboard(.leadingTop)),
+            FakeModule("w", placement: .dashboard(.wide)),
+        ]
+        let cards = PanelContent.dashboard(modules)
+        #expect(cards.map(\.id) == ["lt", "w"])
+        #expect(cards.map(\.slot) == [.leadingTop, .wide])
+    }
+
+    @Test func theCenterAndTrailingCardsComeBackWhenTheWideOneHides() {
+        let wide = FakeModule("w", placement: .dashboard(.wide))
+        let modules: [any NotchModule] = [FakeModule("c", placement: .dashboard(.center)), wide, FakeModule("t", placement: .dashboard(.trailing))]
+        #expect(PanelContent.dashboard(modules).map(\.id) == ["w"])
+        wide.placement = .hidden
+        #expect(PanelContent.dashboard(modules).map(\.id) == ["c", "t"])
+    }
+
+    @Test func everyModuleWithAPanelOpensAsAPage() {
+        let modules: [any NotchModule] = [
+            FakeModule(.shelf, placement: .page(order: 0)), FakeModule(.convert, placement: .dashboard(.center)),
+            FakeModule("hidden", placement: .hidden),
+        ]
         #expect(PanelContent.pageModule(.shelf, in: modules)?.id == .shelf)
-        #expect(PanelContent.pageModule(.convert, in: modules) == nil)
+        #expect(PanelContent.pageModule(.convert, in: modules)?.id == .convert)
+        #expect(PanelContent.pageModule("hidden", in: modules) == nil)
         #expect(PanelContent.pageModule(nil, in: modules) == nil)
     }
 
@@ -43,9 +71,9 @@ struct PanelContentTests {
             FakeModule(.shelf, placement: .page(order: 0)), FakeModule(.convert, placement: .dashboard(.trailing)),
         ]
         #expect(PanelContent.enabled(modules, disabled: ["shelf"]).map(\.id) == [.convert])
-        #expect(PanelContent.pages(PanelContent.enabled(modules, disabled: ["shelf"])).isEmpty)
+        #expect(PanelContent.pages(PanelContent.enabled(modules, disabled: ["shelf"])).map(\.id) == [.convert])
         #expect(PanelContent.enabled(modules, disabled: []).map(\.id) == [.shelf, .convert])
-        #expect(PanelContent.pages(PanelContent.enabled(modules, disabled: [])).map(\.id) == [.shelf])
+        #expect(PanelContent.pages(PanelContent.enabled(modules, disabled: [])).map(\.id) == [.shelf, .convert])
         // A page whose module went away falls back to Home.
         #expect(PanelContent.pageModule(.shelf, in: PanelContent.enabled(modules, disabled: ["shelf"])) == nil)
     }
@@ -90,7 +118,6 @@ struct DropItemTests {
         #expect(DropRouter.hint(for: DropPayload(items: promisedJPEG), among: modules)?.title == "Convert")
         #expect(DropRouter.hint(for: DropPayload(items: promisedJPEG, optionKey: true), among: modules)?.title == "Shelf")
         #expect(DropRouter.hint(for: DropPayload(items: [.text("")]), among: modules) == nil)
-        #expect(DropHint.fallback.title == "Drop")
     }
 
     // MARK: Drop acceptance

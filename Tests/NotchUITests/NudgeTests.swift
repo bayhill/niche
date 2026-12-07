@@ -34,7 +34,7 @@ struct NudgeTests {
         let sample = Nudge.sample(now: now)
         var long = sample
         long.title = "Quarterly planning with the whole product group, the design team and everyone from support"
-        long.message = "Hey buddy, time to head over, the room is on the other side of the building"
+        long.message = "Time to head over, the room is on the other side of the building"
         var noAction = sample
         noAction.actionTitle = nil
         var bare = noAction
