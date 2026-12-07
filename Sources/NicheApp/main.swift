@@ -168,7 +168,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
         if show, statusItem == nil {
             let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-            item.button?.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: "Niche")
+            item.button?.image = MenuBarGlyph.image()
             let menu = NSMenu()
             menu.addItem(withTitle: "Open Niche", action: #selector(togglePanel), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self

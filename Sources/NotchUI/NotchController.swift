@@ -366,6 +366,8 @@ public final class NotchController: NotchControlling {
         let holding = machine.editing || machine.welcoming, held = before.editing || before.welcoming
         if holding, !held { panel?.makeKey() }
         if before.state == .expanded, machine.state != .expanded || (held && !holding) { relinquishKeyFocus() }
+        // Level with the status items (`NotchPanel.level`), one made since could sit over the open panel.
+        if machine.state == .expanded, before.state != .expanded { panel?.orderFrontRegardless() }
         updatePointer(NSEvent.mouseLocation)
     }
 
