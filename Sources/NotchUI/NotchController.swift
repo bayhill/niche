@@ -46,8 +46,8 @@ public final class NotchController: NotchControlling {
     private var container: NotchContainerView?
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    /// Menus and popovers of ours open now.
-    private var openMenus = 0
+    /// Menus and popovers of the panel's open now.
+    private var openMenus = OpenMenus()
     private var buttonHeld = false
     private var timerTasks: [NotchTimer: Task<Void, Never>] = [:]
     /// Bumped whenever a timer is (re)scheduled or cancelled; a firing task whose token is stale does nothing.
@@ -515,10 +515,14 @@ public final class NotchController: NotchControlling {
         refreshDragBaseline()
     }
 
-    private func menuChanged(by delta: Int) {
-        let wasOpen = openMenus > 0
-        openMenus = max(0, openMenus + delta)
-        if wasOpen != (openMenus > 0) { send(.menuShown(openMenus > 0)) }
+    /// A menu or popover began (`began`) or ended. One opened from the panel holds it open until it ends; any other
+    /// (the status item's menu, Settings' pickers) is none of the panel's.
+    private func menuChanged(_ menu: ObjectIdentifier?, began: Bool) {
+        guard let menu else { return }
+        let changed = began
+            ? openMenus.began(menu, fromPanel: model.layout.hits(NSEvent.mouseLocation))
+            : openMenus.ended(menu)
+        if changed { send(.menuShown(openMenus.any)) }
     }
 
     /// A button went down: the panel does not close while it is held (a drag or a resize may take the pointer
@@ -813,11 +817,18 @@ public final class NotchController: NotchControlling {
                 controller?.measureStatusItems()
             }
         }
-        // A menu or popover of ours (the Show menu, a picker) sits outside the panel: it holds the panel open.
-        observe(center, NSMenu.didBeginTrackingNotification) { $0.menuChanged(by: 1) }
-        observe(center, NSMenu.didEndTrackingNotification) { $0.menuChanged(by: -1) }
-        observe(center, NSPopover.willShowNotification) { $0.menuChanged(by: 1) }
-        observe(center, NSPopover.didCloseNotification) { $0.menuChanged(by: -1) }
+        // A menu or popover of the panel's (the Show menu, a picker) sits outside the panel: it holds the panel open.
+        func observeMenu(_ name: Notification.Name, began: Bool) {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let menu = (note.object as AnyObject?).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated { self?.menuChanged(menu, began: began) }
+            }
+            observers.append((center, token))
+        }
+        observeMenu(NSMenu.didBeginTrackingNotification, began: true)
+        observeMenu(NSMenu.didEndTrackingNotification, began: false)
+        observeMenu(NSPopover.willShowNotification, began: true)
+        observeMenu(NSPopover.didCloseNotification, began: false)
         // "Hide Others" can hide an accessory app; the notch must never disappear with it.
         observe(center, NSApplication.didHideNotification) { _ in NSApp.unhideWithoutActivation() }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { controller in
