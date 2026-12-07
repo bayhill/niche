@@ -224,4 +224,30 @@ struct LogicDecidingTests {
         release.isRelease = true
         #expect(PhonesLogic.state(of: samsung, myPort: 8082, connect: release, now: at) == .releaseCopy)
     }
+
+    // MARK: The Connects
+
+    /// A Connect whose server stops settles at once: under way or just failed, it says the server stopped for ten
+    /// seconds; older, it goes. One whose server runs keeps the usual timers.
+    @Test func aConnectWhoseServerStoppedSettlesAtOnce() {
+        let at = Date(timeIntervalSince1970: 1_000_000)
+        func settled(_ record: ConnectRecord, served: Set<Int> = [8081], after: TimeInterval = 0) -> ConnectRecord? {
+            PhonesLogic.settledConnects(["p": record], servedPorts: served, at: at.addingTimeInterval(after))["p"]
+        }
+        let launching = ConnectRecord(phoneID: "p", status: .connecting, port: 8082, at: at, idsBefore: ["a"], isLaunching: true)
+        let stopped = settled(launching)
+        #expect(stopped == ConnectRecord(phoneID: "p", status: .failed, port: 8082, at: at, error: PhonesCopy.serverStopped, idsBefore: ["a"]))
+        #expect(settled(ConnectRecord(phoneID: "p", status: .connecting, port: 8082, at: at.addingTimeInterval(-20)))?.error == PhonesCopy.serverStopped)
+        // It says so for ten seconds, then the row goes back to where the phone stands.
+        #expect(settled(stopped!, after: 10) != nil)
+        #expect(settled(stopped!, after: 11) == nil)
+        // A failure just before the server went is put down to it; an old one, still showing, just goes.
+        let failed = ConnectRecord(phoneID: "p", status: .failed, port: 8082, at: at, error: PhonesCopy.unknownServer, detail: "x")
+        #expect(settled(failed, after: 5)?.error == PhonesCopy.serverStopped && settled(failed, after: 5)?.detail == nil)
+        #expect(settled(failed, after: 60) == nil)
+        // Its server still running: the usual two minutes, and a launch however long it takes.
+        #expect(settled(failed, served: [8082], after: 60) == failed)
+        #expect(settled(failed, served: [8082], after: 121) == nil)
+        #expect(settled(launching, served: [8082], after: 600) == launching)
+    }
 }

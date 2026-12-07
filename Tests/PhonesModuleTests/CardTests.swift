@@ -178,7 +178,7 @@ struct PhonesCardTests {
     @Test func theCardsWordsKeepToTheCopyRules() {
         var texts = BuildErrorKind.allCases.map(PhonesCopy.buildError)
         texts += [PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
-                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.releaseCopy, PhonesCopy.unreachable,
+                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy, PhonesCopy.unreachable,
                   PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.approval, PhonesCopy.notLive, PhonesCopy.nothingToRun]
         for missing in [[], [.xcode], [.adb], [.xcode, .adb]] as [Set<PhoneTool>] {
             texts += [PhonesCopy.empty(missing: missing).title, PhonesCopy.empty(missing: missing).message]

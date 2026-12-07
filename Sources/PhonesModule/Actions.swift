@@ -134,8 +134,10 @@ extension PhonesModule {
             case .iPhone, .iPad: outcome = await connectApple(phone, to: port, project: project)
             case .android: outcome = await connectAndroid(phone, to: port, project: project)
             }
-        } else {
+        } else if snapshot.servers.contains(where: { $0.port == port }) {
             outcome = .failed(error: PhonesCopy.unknownServer)
+        } else {
+            outcome = .failed(error: PhonesCopy.serverStopped)
         }
         // Stopped meanwhile: what the Connect did is no longer shown, and nothing further is learned from it.
         guard !Task.isCancelled else {

@@ -32,6 +32,8 @@ enum PhonesTimers {
     static let connect: TimeInterval = 30
     /// A failed Connect says so this long, then the row goes back to where the phone stands.
     static let failedConnect: TimeInterval = 120
+    /// A Connect whose server stopped says so this long: there is nothing to try again.
+    static let serverStopped: TimeInterval = 10
     /// After Ask Claude to Start It, the line says so this long, and the button stays away.
     static let askedStart: TimeInterval = 60
     /// After an install the app restarts and reconnects: no "not live" note until then.
@@ -243,6 +245,8 @@ enum PhonesCopy {
     static let unknownApp = "Which app is this project's isn't known yet. Build it to the phone once."
     /// A Connect to a server whose folder holds no React Native app and no session: which app it serves can't be told.
     static let unknownServer = "This dev server's folder has no React Native app, so which app to open isn't known."
+    /// A Connect whose dev server stopped before the app opened on it.
+    static let serverStopped = "The dev server stopped before the app could open."
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
     /// A phone the Mac knows but can't reach now (the page lists it; the card leaves it out).
     static let unreachable = "Out of reach · unlock it, or plug it in"
@@ -587,7 +591,10 @@ struct PhonesReading {
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
                 detail: PhonesCopy.naming(reason, for: phone.kind),
-                buttons: record.map { [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: $0.port))] } ?? [],
+                // Only while its server still runs: Try Again on a server that has gone could only fail again.
+                buttons: record.flatMap { r in
+                    servers.contains(where: { $0.port == r.port }) ? [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: r.port))] : nil
+                } ?? [],
                 link: via
             )
         case .releaseCopy:

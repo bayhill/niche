@@ -347,6 +347,38 @@ struct PhonesModuleTests {
         #expect(rig.module.connects[udid] == nil && rig.module.sentTo[udid] == nil && rig.module.restartedAt[udid] == nil)
     }
 
+    /// The server stops while a Connect is under way: the row says so at the next reading, offers no Try Again, and
+    /// ten seconds later goes back to where the phone stands, with its usual choices.
+    @Test func aServerThatStopsMidConnectSaysSoAndOffersNoTryAgain() async throws {
+        let tools = Tools()
+        let rig = try connectRig(tools: tools, apps: SessionFile.Apps(ios: "harbourApp")); defer { rig.cleanUp() }
+        let phones = rig.module.snapshot.phones
+        await rig.module.connect(phones[0], to: 8082)
+        #expect(rig.module.connects[udid]?.status == .connecting)
+
+        // The reading finds 8082 gone (and, here, 8081 too: the module's own readings hold no servers).
+        rig.module.apply(phones: phones, macName: "danas-macbook-air.local")
+        let row = try #require(rig.module.card.rows.first)
+        #expect(row.detail == PhonesCopy.serverStopped && row.buttons.isEmpty)
+
+        rig.clock.advance(11)
+        rig.module.apply(phones: phones, macName: "danas-macbook-air.local")
+        #expect(rig.module.connects[udid] == nil)
+        #expect(rig.module.card.rows.first?.detail != PhonesCopy.serverStopped)
+    }
+
+    /// Pressed for a server that has gone by the time the Connect asks it: said as such, never as a folder with no app.
+    @Test func aConnectToAServerAlreadyGoneSaysItStopped() async throws {
+        let tools = Tools()
+        let rig = try connectRig(tools: tools, apps: SessionFile.Apps(ios: "harbourApp")); defer { rig.cleanUp() }
+        rig.module.snapshot.servers.removeAll { $0.port == 8082 }
+        await rig.module.connect(rig.module.snapshot.phones[0], to: 8082)
+        #expect(tools.lines("xcrun").isEmpty)
+        #expect(rig.module.connects[udid]?.error == PhonesCopy.serverStopped)
+        let row = try #require(rig.module.card.rows.first)
+        #expect(row.detail == PhonesCopy.serverStopped && row.buttons.isEmpty)
+    }
+
     @Test func aReleaseCopyStopsTheConnectAndOffersTheDebugBuild() async throws {
         let tools = Tools()
         tools.answer("adb -s RF8T1 shell pm list packages", Fixtures.adbPackageList)

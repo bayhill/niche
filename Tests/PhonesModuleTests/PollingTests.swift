@@ -111,11 +111,14 @@ struct PollingTests {
 
     // MARK: C4: a Connect's record
 
+    /// Two servers listening: the Connects below are to 8082, the phone's old server is 8081.
+    private let twoListening = "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\nnode 40618 alex 16u IPv6 0x2 0t0 TCP *:8082 (LISTEN)\n"
+
     @Test func aFailedConnectIsForgottenOnceThePhoneIsLiveAnywhereOrAfterTwoMinutes() async throws {
         let tools = Tools()
         oneIPhone(tools)
-        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        let metro = FakeMetro([8081: "[]"])
+        tools.answer(listenLsof, twoListening)
+        let metro = FakeMetro([8081: "[]", 8082: "[]"])
         let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
         let failed = ConnectRecord(phoneID: udid, status: .failed, port: 8082, at: rig.clock.now, error: "x")
         rig.module.connects[udid] = failed
@@ -138,8 +141,8 @@ struct PollingTests {
     @Test func aConnectStillWaitingIsKeptWhileTheAppIsStillOnItsOldServer() async throws {
         let tools = Tools()
         oneIPhone(tools)
-        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        let rig = try Rig(tools: tools, metro: FakeMetro([8081: iPhoneLive])); defer { rig.cleanUp() }
+        tools.answer(listenLsof, twoListening)
+        let rig = try Rig(tools: tools, metro: FakeMetro([8081: iPhoneLive, 8082: "[]"])); defer { rig.cleanUp() }
         rig.module.connects[udid] = ConnectRecord(phoneID: udid, status: .connecting, port: 8082, at: rig.clock.now)
         await rig.module.refreshDevices()
         #expect(rig.module.connects[udid]?.status == .connecting)

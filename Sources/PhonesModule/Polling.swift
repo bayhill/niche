@@ -348,17 +348,11 @@ extension PhonesModule {
             let waiting = record.status == .connecting && (record.isLaunching || at.timeIntervalSince(record.at) < PhonesTimers.connect)
             if live == record.port || !waiting { connects[phone.id] = nil }
         }
-        // A failed Connect, or one whose wait ran out, says so for two minutes.
-        connects = connects.filter { _, record in
-            if record.isLaunching { return true }
-            let shownFor = at.timeIntervalSince(record.at) - (record.status == .connecting ? PhonesTimers.connect : 0)
-            return shownFor <= PhonesTimers.failedConnect
-        }
-
         let next = Snapshot(
             phones: phones, servers: servers(sessions: snapshot.sessions), sessions: snapshot.sessions,
             macName: macName, missingTools: missingTools, checkedAt: at
         )
+        connects = PhonesLogic.settledConnects(connects, servedPorts: Set(next.servers.map(\.port)), at: at)
         settleAsked(servers: next.servers, sessions: next.sessions)
         publish(next)
     }

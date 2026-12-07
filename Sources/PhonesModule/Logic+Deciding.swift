@@ -214,6 +214,33 @@ extension PhonesLogic {
         return branch.count > 24 ? "\(branch.prefix(23))…" : branch
     }
 
+    // MARK: The Connects
+
+    /// The Connects kept after a round, at `at`. A failed one, or one whose wait ran out, says so for
+    /// `PhonesTimers.failedConnect`. One whose server no longer runs settles at once: under way, or failed in the
+    /// last `PhonesTimers.serverStopped` (most likely for that), it says `serverStopped` for that long, with nothing to
+    /// try again; older, it goes, and the row goes back to where the phone stands.
+    nonisolated static func settledConnects(_ connects: [String: ConnectRecord], servedPorts: Set<Int>, at: Date) -> [String: ConnectRecord] {
+        connects.compactMapValues { record in
+            if !servedPorts.contains(record.port) {
+                if record.status == .connecting {
+                    return ConnectRecord(
+                        phoneID: record.phoneID, status: .failed, port: record.port, at: at, error: PhonesCopy.serverStopped,
+                        idsBefore: record.idsBefore
+                    )
+                }
+                guard at.timeIntervalSince(record.at) <= PhonesTimers.serverStopped else { return nil }
+                return ConnectRecord(
+                    phoneID: record.phoneID, status: .failed, port: record.port, at: record.at, error: PhonesCopy.serverStopped,
+                    idsBefore: record.idsBefore
+                )
+            }
+            if record.isLaunching { return record }
+            let shownFor = at.timeIntervalSince(record.at) - (record.status == .connecting ? PhonesTimers.connect : 0)
+            return shownFor <= PhonesTimers.failedConnect ? record : nil
+        }
+    }
+
     // MARK: A row's state
 
     /// `connectState`: live on this server; else what the last Connect to this server says (a release copy, failed,
