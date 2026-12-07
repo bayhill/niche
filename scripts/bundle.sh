@@ -35,6 +35,19 @@ mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources" "$APP/Contents/Framewor
 cp "$BIN/$APP_NAME" "$APP/Contents/MacOS/$APP_NAME"
 BUILD_NUMBER="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 sed "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$APP/Contents/Info.plist"
+
+# Where this copy was built from, so the app can tell when main has moved on (Sources/Updates). The git directory is
+# the clone's shared one, not this worktree's, which may be removed once its branch is merged. Outside a checkout the
+# keys are left out and the app says nothing about updates; nothing here fails the build.
+if BUILT_COMMIT="$(git rev-parse --verify --quiet HEAD 2>/dev/null)"; then
+  GIT_COMMON_DIR="$(git rev-parse --path-format=absolute --git-common-dir)"
+  BUILT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  if [ -n "$(git status --porcelain 2>/dev/null)" ]; then BUILT_DIRTY=true; else BUILT_DIRTY=false; fi
+  plutil -insert NicheBuildCommit -string "$BUILT_COMMIT" "$APP/Contents/Info.plist"
+  plutil -insert NicheGitDir -string "$GIT_COMMON_DIR" "$APP/Contents/Info.plist"
+  plutil -insert NicheBuildBranch -string "$BUILT_BRANCH" "$APP/Contents/Info.plist"
+  plutil -insert NicheBuildDirty -bool "$BUILT_DIRTY" "$APP/Contents/Info.plist"
+fi
 plutil -lint "$APP/Contents/Info.plist" > /dev/null
 
 # App icon: macOS 26 .icon (Icon Composer) if present, else a plain .icns.
