@@ -31,8 +31,6 @@ struct HomeEditView: View {
     /// the gesture it still holds, which would otherwise keep every other click in the panel from landing.
     @State private var boxGeneration = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// False while arranging arrives or leaves (`ArrangeTransition`): the boxes are then where Home draws them.
-    @Environment(\.homeArrangingSettled) private var settled
 
     /// Both "+" past the edges, shown in full without the pointer there (for snapshots).
     private let showsAddButtons: Bool
@@ -54,11 +52,6 @@ struct HomeEditView: View {
     var body: some View {
         let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
         let cards = PanelContent.homeCards(model.modules, arrangement: current, all: true, filled: false)
-        // Arriving or leaving, each box is where Home draws it, filling the width, and springs to or from its cell.
-        let onHome = settled ? [:] : Dictionary(
-            PanelContent.drawnHome(model.modules, arrangement: model.arrangement).map { ($0.id, $0.frame) },
-            uniquingKeysWith: { first, _ in first }
-        )
         let dropped = gesture?.dropped
         let shown = Self.displayed(current, dropped: dropped, reduceMotion: reduceMotion)
         ZStack(alignment: .topLeading) {
@@ -81,7 +74,7 @@ struct HomeEditView: View {
                 ResizeTarget(preview: preview)
             }
             ForEach(cards) { card in
-                box(card, at: shown.box(card.id) ?? card.box, in: current, onHome: onHome[card.id])
+                box(card, at: shown.box(card.id) ?? card.box, in: current)
                     .id(boxGeneration)
             }
         }
@@ -148,12 +141,12 @@ struct HomeEditView: View {
         model.onAddColumn(grown, leading)
     }
 
-    /// One box, at `place`: its own, or where it makes way to while another is moved; at `onHome`, where Home draws
-    /// it, while arranging arrives or leaves.
-    private func box(_ card: HomeCard, at place: HomeBox, in current: HomeArrangement, onHome: CGRect?) -> some View {
+    /// One box, at `place`: its own, or where it makes way to while another is moved. Always in its cells: Home's
+    /// boxes reach them before arranging fades in, and leave them only after it has faded out (`PageContainer`).
+    private func box(_ card: HomeCard, at place: HomeBox, in current: HomeArrangement) -> some View {
         let lift = gesture?.id == card.id ? gesture?.kind : nil
         // The box under the pointer stays at its own place plus the pointer's travel: only a drop puts it elsewhere.
-        var frame = onHome ?? HomeGrid.frame(for: lift == nil ? place : card.box)
+        var frame = HomeGrid.frame(for: lift == nil ? place : card.box)
         // Resizing: the box's corner follows the pointer, and its content is drawn at the size it lands on.
         var landing = card.box.size
         let resting = frame.size
@@ -167,7 +160,7 @@ struct HomeEditView: View {
         // centre, its top-left corner would drift as the frame grew.
         let anchor = UnitPoint(x: resting.width / 2 / frame.width, y: resting.height / 2 / frame.height)
         return EditableBox(
-            card: card, size: landing, drawn: onHome?.size, lift: lift, scaleAnchor: anchor,
+            card: card, size: landing, drawn: nil, lift: lift, scaleAnchor: anchor,
             resizable: card.module.homeSizes.spans(upTo: current.room(card.box)).count > 1,
             onRemove: {
                 Haptics.tick()
@@ -347,26 +340,15 @@ private struct EditGesture: Equatable {
 
 extension EnvironmentValues {
     /// False while the arranging view is arriving or leaving (`ArrangeTransition`): its boxes are then as on Home,
-    /// full size with no controls, filling the width as Home does, so the mode settles in and out around the boxes
-    /// as they go to and from their cells.
+    /// full size with no controls, so the mode settles in and out around them.
     @Entry var homeArrangingSettled = true
-    /// False while Home is arriving from arranging or leaving for it (`HomeFillTransition`): its boxes are then in
-    /// their cells, as arranging draws them.
+    /// Home's boxes fill its width (true), or sit in their cells (false) as arranging draws them: false on the way
+    /// to arranging and back, so they glide between the two (`PageContainer`).
     @Entry var homeFilled = true
 }
 
-/// Home leaving for arranging, or coming back from it: a cross-fade with `ArrangeTransition`, during which Home's
-/// boxes go between filling the width and their cells, the same way the arranging boxes go, so the two coincide.
-struct HomeFillTransition: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
-        content
-            .environment(\.homeFilled, phase.isIdentity)
-            .opacity(phase.isIdentity ? 1 : 0)
-    }
-}
-
-/// Arranging arriving over Home, or leaving it: a cross-fade, during which the boxes go between Home's look and the
-/// arranging one (`homeArrangingSettled`), and between where Home draws them and their cells (`HomeFillTransition`).
+/// Arranging arriving over Home, or leaving it, once Home's boxes are in their cells: a cross-fade, during which the
+/// boxes go between Home's look and the arranging one (`homeArrangingSettled`).
 struct ArrangeTransition: Transition {
     func body(content: Content, phase: TransitionPhase) -> some View {
         content
