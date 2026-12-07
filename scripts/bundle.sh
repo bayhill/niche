@@ -1,6 +1,7 @@
 #!/bin/bash
 # Builds Niche, assembles Niche.app by hand (no Xcode project), signs it and installs it.
-#   scripts/bundle.sh            release build, install to ~/Applications (quits a running Niche and replaces the installed copy)
+#   scripts/bundle.sh            release build, install to ~/Applications (quits a running Niche and replaces the installed
+#                                copy; see install.sh, which also takes NICHE_INSTALL_DIR)
 #   CONFIG=debug scripts/bundle.sh
 #   INSTALL=0 scripts/bundle.sh  build/Niche.app only
 #   NICHE_SIGN_IDENTITY="My Identity" scripts/bundle.sh
@@ -15,7 +16,6 @@ BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ROOT/Resou
 # Code-signing identity. Override with NICHE_SIGN_IDENTITY; falls back to ad-hoc signing when it is not in the keychain.
 IDENTITY="${NICHE_SIGN_IDENTITY:-Niche Local Signing}"
 APP="$ROOT/build/$APP_NAME.app"
-INSTALL_DIR="$HOME/Applications"
 
 cd "$ROOT"
 echo "==> Building ($CONFIG)"
@@ -61,6 +61,9 @@ fi
 # Licence and third-party notices travel with the binary.
 cp LICENSE THIRD_PARTY_NOTICES.md "$APP/Contents/Resources/"
 
+# The updater the app runs when Update is clicked (scripts/update.sh).
+cp scripts/update.sh "$APP/Contents/Resources/update.sh"
+
 # Claude Code plugin (installed into the user's Claude config only on explicit opt-in inside the app).
 if [ -n "$(ls -A Support/ClaudePlugin 2>/dev/null)" ]; then
   cp -R Support/ClaudePlugin "$APP/Contents/Resources/ClaudePlugin"
@@ -88,9 +91,5 @@ codesign --force --sign "$SIGN" --identifier "$BUNDLE_ID" --options runtime --en
 codesign --verify --strict "$APP"
 
 if [ "$INSTALL" = "1" ]; then
-  mkdir -p "$INSTALL_DIR"
-  pkill -x "$APP_NAME" 2>/dev/null || true
-  rsync -a --delete "$APP/" "$INSTALL_DIR/$APP_NAME.app/"
-  codesign --verify --strict "$INSTALL_DIR/$APP_NAME.app"
-  echo "==> Installed $INSTALL_DIR/$APP_NAME.app"
+  "$ROOT/scripts/install.sh" "$APP"
 fi
