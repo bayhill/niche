@@ -25,7 +25,24 @@ final class NotchPanel: NSPanel {
         canHide = false
         // Niche is an accessory app and almost never active; without this, AppKit shows no tooltip (`.help`) in it.
         allowsToolTipsWhenApplicationIsInactive = true
+        Self.pinActiveAppearance
     }
+
+    /// The panel's glass is always drawn as in a key window, whether or not the panel holds the keyboard.
+    ///
+    /// SwiftUI's glass has two looks: in a key window it refracts at its edges and carries a highlight; otherwise it is
+    /// flatter and darker. It takes the look from the private `EnvironmentValues.windowAppearsActive`, which
+    /// `NSHostingView` fills from the window's private `_hasActiveAppearance`, not from `isKeyWindow`, `appearsActive`
+    /// or `controlActiveState`, none of which change it. The panel takes the keyboard only while Home is arranged or
+    /// a module needs typing, so without this the whole panel changed colour on Arrange and back on Done.
+    ///
+    /// The answer is added to `NotchPanel` alone, at runtime, because the selector is private. It decides only how the
+    /// window is drawn: keys are routed by `hasKeyAppearance` and the real key window, which stay as they are. Should a
+    /// later macOS stop asking, the colour change returns and nothing else breaks.
+    private static let pinActiveAppearance: Void = {
+        let answer: @convention(block) (AnyObject) -> Bool = { _ in true }
+        class_addMethod(NotchPanel.self, NSSelectorFromString("_hasActiveAppearance"), imp_implementationWithBlock(answer), "c@:")
+    }()
 
     // Key only for text input inside a module (becomesKeyOnlyIfNeeded); never main.
     override var canBecomeKey: Bool { true }
