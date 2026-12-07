@@ -7,6 +7,11 @@ import SwiftUI
 /// layout, type, colour and cards do.
 @MainActor
 public enum ViewSnapshot {
+    /// Whether the tests that draw for a person to look at run: the size sheets, and the Home editor in a real window.
+    /// Off unless `NICHE_SNAPSHOTS` is set, as in `NICHE_SNAPSHOTS=1 swift test`. They hold the main actor while they
+    /// draw, and on a machine without a GPU (CI's) long enough that the suite's wall-clock tests run out of time.
+    public nonisolated static var enabled: Bool { ProcessInfo.processInfo.environment["NICHE_SNAPSHOTS"] != nil }
+
     /// Renders `view` at `size` points on a dark backdrop that approximates the expanded panel.
     public static func png(of view: some View, size: CGSize, scale: CGFloat = 2) -> Data? {
         let content = view

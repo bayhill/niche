@@ -59,7 +59,7 @@ wrong or missing something, change it there, deliberately, rather than working a
    grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
    out by its shape (`HomeFit`) given the room, showing more whole rows rather than more kinds of thing, and returns
    `hasHomeContent` false to leave its cells empty while it has nothing to show. Lower a minimum only after its
-   snapshot (`ViewSnapshot.writeSizes`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
+   snapshot (`ViewSnapshot.writeSizes`, run with `NICHE_SNAPSHOTS=1`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
    (`PanelLayout.cardInsets(for:)`); a tile among others passes its padding. Every module's smallest size is small
    (two cells or fewer), and it draws a page of its own at `nil`: every module that is switched on and has a
    panel has its tab, on Home or not, placed by `tabOrder` (a page's `order` unless it says), and double-clicking its
@@ -84,7 +84,11 @@ wrong or missing something, change it there, deliberately, rather than working a
    no installs (Homebrew, npm, pip). Use `TestEnvironment` from `NotchCoreTesting` for roots and fakes.
 9. **Tests use Swift Testing** (`import Testing`). Put the logic in pure types so it is testable without a GUI.
    To look at a view, render it off-screen with `ViewSnapshot` from `NotchCoreTesting` and open the PNG, or run
-   the app or `NotchPlayground` with `--fixtures --force-state …`.
+   the app or `NotchPlayground` with `--fixtures --force-state …`. A test that writes a PNG for a person to look at,
+   or puts a real window on screen, is `@Test(.enabled(if: ViewSnapshot.enabled))`, and runs only with
+   `NICHE_SNAPSHOTS=1 swift test`: drawing holds the main actor, and on CI's machine, which has no GPU, long enough
+   for the suite's wall-clock tests to run out of time. What such a test checks about sizes or layout goes in a plain
+   test beside it, which always runs.
 10. **Few dependencies.** Apple frameworks, plus what `Package.swift` already declares. A new package needs a reason
     that survives the question "could this be fifty lines of our own code?", and an entry in `THIRD_PARTY_NOTICES.md`.
 
@@ -92,6 +96,7 @@ wrong or missing something, change it there, deliberately, rather than working a
 
     swift build                      # everything
     swift test --filter <Target>Tests
+    NICHE_SNAPSHOTS=1 swift test     # also the size sheets and real-window tests, written under $TMPDIR/niche-snapshots
     scripts/bundle.sh && scripts/run.sh --force-state expanded --fixtures
     scripts/smoke.sh                 # tests, bundle, a conversion and a capture of every state
 
