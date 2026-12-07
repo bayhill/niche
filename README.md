@@ -69,7 +69,9 @@ with the name above. The app is signed with the hardened runtime either way.
   made for it, in a free cell, a new column or row, or by shrinking the other widgets. The quiet "+" just past the
   grid's left, right or bottom edge adds an empty column there or a row below, up to four columns and three rows;
   the panel grows to that side, so the widgets stay put. Every change is kept at once; Done or Escape ends arranging, a
-  column or row left empty is removed, and the panel goes back under the notch.
+  column or row left empty is removed, and the panel goes back under the notch. Outside arranging, Home fills its
+  width: where columns are empty, the columns in use share the panel's width, so one widget alone is as wide as Home
+  and two side by side get half each. Its rows stay as arranged.
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
