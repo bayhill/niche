@@ -112,6 +112,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var restartedAt: [String: Date] = [:]
     /// Port → when its server last took a reload from Niche.
     @ObservationIgnored var reloadedAt: [Int: Date] = [:]
+    /// Contract versions of session files already logged as skipped: each is said once per launch.
+    @ObservationIgnored var loggedVersions: Set<Int> = []
 
     /// - Parameters:
     ///   - runner: runs devicectl, adb, lsof, git, scutil, npx (`ProcessCommandRunner` in the app).

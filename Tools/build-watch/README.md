@@ -3,7 +3,9 @@
 A Claude Code plugin for React Native work, and the other half of Niche's Test devices. Inside each Claude Code
 session it sees what Niche cannot: a build the session runs, its output and how it ends. It tells Niche through files
 under `~/Library/Application Support/Niche/build-watch/`, in the format `Sources/PhonesModule/Contract.swift`
-describes (version 1). When the two change that format, they change together, in one pull request.
+describes (version 1). Each side ignores the other's files of another version: Niche skips such a session file and
+logs it, and the plugin ignores such a request. When the two change that format, they change together, in one pull
+request.
 
 Without Niche, it draws the same rows above Claude Code's prompt: the build's progress, the phones and the dev
 servers. While Niche runs, it leaves all of that to the notch, and reads no phones or dev servers itself.
@@ -41,7 +43,8 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 
 - Only with the `ipconfig` stand-in turned on (below): `~/.claude/build-watch/bin/ipconfig`.
 - Under `~/Library/Application Support/Niche/build-watch/`: a status file per session, and for a dev server it
-  started, an owner note and its output in `servers/`.
+  started, an owner note and its output in `servers/`. Niche removes what is left over: a session's file a day after
+  it was last written, and a server's note and output once the server has stopped and they are a day old.
 - Its own state in Claude Code's plugin store: the last build's time per platform, which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 

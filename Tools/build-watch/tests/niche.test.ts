@@ -19,6 +19,13 @@ test('a request is acted on only when recent, known and free of free text', () =
   expect(parseRequest(JSON.stringify({ kind: 'debug-back', serial: 'R5', port: 3000, at: NOW }), NOW)).toBeNull()
 })
 
+test("a request of another contract version is ignored; one with none is version 1's", () => {
+  expect(parseRequest(JSON.stringify({ version: 1, kind: 'ask-fix', at: NOW }), NOW)?.kind).toBe('ask-fix')
+  expect(parseRequest(JSON.stringify({ kind: 'ask-fix', at: NOW }), NOW)?.kind).toBe('ask-fix')
+  expect(parseRequest(JSON.stringify({ version: 2, kind: 'ask-fix', at: NOW }), NOW)).toBeNull()
+  expect(parseRequest(JSON.stringify({ version: '1', kind: 'ask-fix', at: NOW }), NOW)).toBeNull()
+})
+
 test("Niche's heartbeat counts only while fresh", () => {
   expect(heartbeatPid(JSON.stringify({ pid: 42, updatedAt: NOW - 5000 }), NOW)).toBe(42)
   expect(heartbeatPid(JSON.stringify({ pid: 42, updatedAt: NOW - 20_000 }), NOW)).toBeNull()

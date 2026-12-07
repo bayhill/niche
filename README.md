@@ -170,10 +170,11 @@ What it changes on the Mac:
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
 - With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
   (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and on request starts an app server
-  for a session (`npx react-native start`, its output in `build-watch/servers/` under the Application Support folder).
-  It writes a heartbeat and request files there for the build-watch plugin (Ask Claude to fix it, Put the debug build
-  back), and the app ids it has learned per phone under `phones/`. Nothing is installed on a phone, and an app server
-  is never stopped.
+  for a session (`npx --no-install react-native start`, only where the folder's packages are installed, its output in
+  `build-watch/servers/` under the Application Support folder). It writes a heartbeat and request files there for the
+  build-watch plugin (Ask Claude to fix it, Put the debug build back), removes what the two leave over there once a
+  day old, and keeps the app ids it has learned per phone under `phones/`. Nothing is installed on a phone, and an app
+  server is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS

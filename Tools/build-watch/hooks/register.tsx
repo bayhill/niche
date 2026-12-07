@@ -1325,7 +1325,13 @@ export type NicheRequest = {
   at: number
 }
 
-/** A request file's text, if it is one this plugin acts on: recent, of a known kind, nothing free-form. */
+/** The contract's version this plugin reads and writes (`Contract.swift`); a request with another is ignored. */
+export const CONTRACT_VERSION = 1
+
+/**
+ * A request file's text, if it is one this plugin acts on: of this contract's version (a missing version is 1),
+ * recent, of a known kind, nothing free-form.
+ */
 export function parseRequest(text: string, now: number): NicheRequest | null {
   let raw: unknown
   try {
@@ -1335,6 +1341,7 @@ export function parseRequest(text: string, now: number): NicheRequest | null {
   }
   if (typeof raw !== 'object' || raw === null) return null
   const r = raw as Record<string, unknown>
+  if ((r.version ?? 1) !== CONTRACT_VERSION) return null
   if (r.kind !== 'ask-fix' && r.kind !== 'debug-back' && r.kind !== 'dismiss-build') return null
   if (typeof r.at !== 'number' || now - r.at > 30_000 || r.at - now > 5_000) return null
   const serial = typeof r.serial === 'string' && /^[\w.:-]{1,64}$/.test(r.serial) ? r.serial : null
@@ -1383,7 +1390,7 @@ export function sessionFile(x: {
     isLost: b.isLost ?? false,
   })
   return JSON.stringify({
-    version: 1,
+    version: CONTRACT_VERSION,
     sessionId: x.sessionId,
     cwd: x.cwd,
     branch: x.branch,

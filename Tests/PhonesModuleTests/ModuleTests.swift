@@ -160,11 +160,63 @@ struct PhonesModuleTests {
         try Data("{".utf8).write(to: junk)
         try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 86_400)], ofItemAtPath: junk.path)
         try Data("{}".utf8).write(to: rig0.paths.sessions.appending(path: "fresh.json.tmp"))
+        // A write the plugin never finished, a day ago.
+        let leftover = rig0.paths.sessions.appending(path: "gone.json.tmp")
+        try Data("{".utf8).write(to: leftover)
+        try FileManager.default.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 86_400)], ofItemAtPath: leftover.path)
 
         await rig0.module.readSessions()
         #expect(rig0.module.snapshot.sessions.map(\.sessionID) == ["fresh", "nopid"])
         let left = try FileManager.default.contentsOfDirectory(atPath: rig0.paths.sessions.path).sorted()
         #expect(left == ["dead.json", "fresh.json", "fresh.json.tmp", "nopid.json", "stale.json"])
+    }
+
+    /// A session file of another contract version is skipped, whatever it holds, and its version reported once.
+    @Test func aSessionFileOfAnotherVersionIsSkipped() async throws {
+        let rig = try Rig(processes: FakeProcesses(alive: [100])); defer { rig.cleanUp() }
+        let now = rig.clock.now
+        try rig.write(SessionFile(sessionID: "one", cwd: "/w/one", isAppFolder: true, pid: 100, updatedAt: ms(now)))
+        try rig.write(SessionFile(version: 2, sessionID: "two", cwd: "/w/two", isAppFolder: true, pid: 100, updatedAt: ms(now)))
+        // A version 3 file in a shape this Niche cannot read at all: still a version, not a broken file.
+        try Data(#"{"version":3,"session":{"id":"three"}}"#.utf8).write(to: rig.paths.session("three"))
+
+        let (sessions, others) = await PhonesModule.loadSessions(folder: rig.paths.sessions, now: now, processes: FakeProcesses(alive: [100]))
+        #expect(sessions.map(\.sessionID) == ["one"])
+        #expect(others == [2, 3])
+        await rig.module.readSessions()
+        await rig.module.readSessions()
+        #expect(rig.module.snapshot.sessions.map(\.sessionID) == ["one"])
+        #expect(rig.module.loggedVersions == [2, 3])
+        #expect(FileManager.default.fileExists(atPath: rig.paths.session("two").path))
+    }
+
+    /// A stopped server's owner marker and log go once a day old; a listening one's never, however old.
+    @Test func aStoppedServersFilesAreRemovedADayLater() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        let fm = FileManager.default, now = rig.clock.now
+        try fm.createDirectory(at: rig.paths.servers, withIntermediateDirectories: true)
+        func write(_ port: Int, age: TimeInterval) throws {
+            for url in [rig.paths.ownerMarker(port: port), rig.paths.serverLog(port: port)] {
+                try Data("1 2\n".utf8).write(to: url)
+                try fm.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: url.path)
+            }
+        }
+        try write(8081, age: 2 * 86_400)  // still listening
+        try write(8082, age: 2 * 86_400)  // stopped a while ago
+        try write(8083, age: 60)  // just started, not listening yet
+        await PhonesModule.pruneServers(paths: rig.paths, listening: [8081], now: now)
+        let left = try fm.contentsOfDirectory(atPath: rig.paths.servers.path).sorted()
+        #expect(left == ["8081.log", "8081.owner", "8083.log", "8083.owner"])
+
+        // Leftover temporary files in a request folder go a day later too; the folder stays while its session does.
+        try rig.write(SessionFile(sessionID: "s1", cwd: "/w/s1", updatedAt: ms(now)))
+        let folder = rig.paths.requests(for: "s1")
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let old = folder.appending(path: ".1-x.json.AB12CD34.tmp"), new = folder.appending(path: ".2-y.json.EF56AB78.tmp")
+        for url in [old, new] { try Data("{".utf8).write(to: url) }
+        try fm.setAttributes([.modificationDate: now.addingTimeInterval(-2 * 86_400)], ofItemAtPath: old.path)
+        await PhonesModule.pruneRequests(paths: rig.paths, now: now)
+        #expect(try fm.contentsOfDirectory(atPath: folder.path) == [new.lastPathComponent])
     }
 
     @Test func theHeartbeatIsWrittenWhileRunningAndRemovedOnStop() async throws {
@@ -444,7 +496,8 @@ struct PhonesModuleTests {
         #expect(url.deletingLastPathComponent().path == folder.path)
         #expect(url.lastPathComponent.hasPrefix("\(rig.clock.now.milliseconds)-") && url.pathExtension == "json")
         let object = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        #expect(Set(object.keys) == ["kind", "serial", "port", "platform", "at"])
+        #expect(Set(object.keys) == ["version", "kind", "serial", "port", "platform", "at"])
+        #expect((object["version"] as? NSNumber)?.intValue == 1)
         #expect(object["kind"] as? String == "ask-fix" && object["serial"] is NSNull && object["port"] is NSNull)
         #expect(object["platform"] is NSNull)
         #expect((object["at"] as? NSNumber)?.int64Value == rig.clock.now.milliseconds)

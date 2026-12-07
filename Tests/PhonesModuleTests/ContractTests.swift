@@ -77,21 +77,33 @@ struct ContractTests {
     @Test func aRequestRoundTripsWithExplicitNulls() throws {
         let request = BuildWatchRequest(kind: .debugBack, serial: "RFCW80K2TQM", port: 8082, at: 1_764_763_200_123)
         let data = try BuildWatchJSON.encode(request)
-        #expect(String(decoding: data, as: UTF8.self) == #"{"at":1764763200123,"kind":"debug-back","platform":null,"port":8082,"serial":"RFCW80K2TQM"}"#)
+        #expect(String(decoding: data, as: UTF8.self) == #"{"at":1764763200123,"kind":"debug-back","platform":null,"port":8082,"serial":"RFCW80K2TQM","version":1}"#)
         #expect(try BuildWatchJSON.decodeRequest(data) == request)
 
         let bare = BuildWatchRequest(kind: .askFix, at: 7)
         let bareData = try BuildWatchJSON.encode(bare)
-        #expect(String(decoding: bareData, as: UTF8.self) == #"{"at":7,"kind":"ask-fix","platform":null,"port":null,"serial":null}"#)
+        #expect(String(decoding: bareData, as: UTF8.self) == #"{"at":7,"kind":"ask-fix","platform":null,"port":null,"serial":null,"version":1}"#)
         #expect(try BuildWatchJSON.decodeRequest(bareData) == bare)
 
         // Which build is meant, when a session has two; a request from before `platform` reads as `nil`.
         let android = BuildWatchRequest(kind: .dismissBuild, platform: .android, at: 9)
         let androidData = try BuildWatchJSON.encode(android)
-        #expect(String(decoding: androidData, as: UTF8.self) == #"{"at":9,"kind":"dismiss-build","platform":"Android","port":null,"serial":null}"#)
+        #expect(String(decoding: androidData, as: UTF8.self) == #"{"at":9,"kind":"dismiss-build","platform":"Android","port":null,"serial":null,"version":1}"#)
         #expect(try BuildWatchJSON.decodeRequest(androidData) == android)
         #expect(try BuildWatchJSON.decodeRequest(Data(#"{"kind":"ask-fix","at":7}"#.utf8)) == bare)
         #expect(BuildWatchRequest.Kind.allCases.map(\.rawValue) == ["ask-fix", "debug-back", "dismiss-build"])
+    }
+
+    /// The version is read before the rest, so a file of another version is told apart from a broken one; a file or
+    /// request without one is version 1's.
+    @Test func theVersionIsReadFirstAndAMissingOneIsOne() throws {
+        #expect(BuildWatchJSON.version(of: Data(#"{"version":2,"sessionId":"s","shape":"new"}"#.utf8)) == 2)
+        #expect(BuildWatchJSON.version(of: Data(#"{"sessionId":"s","cwd":"/tmp/x","updatedAt":1}"#.utf8)) == 1)
+        #expect(BuildWatchJSON.version(of: Data("not json".utf8)) == nil)
+        #expect(BuildWatchJSON.version(of: Data(#"{"version":"1"}"#.utf8)) == nil)
+        #expect(try BuildWatchJSON.decodeSession(Data(#"{"sessionId":"s","cwd":"/tmp/x","updatedAt":1}"#.utf8)).version == 1)
+        #expect(try BuildWatchJSON.decodeRequest(Data(#"{"kind":"ask-fix","at":7}"#.utf8)).version == 1)
+        #expect(try BuildWatchJSON.decodeRequest(Data(#"{"version":2,"kind":"ask-fix","at":7}"#.utf8)).version == 2)
     }
 
     @Test func theHeartbeatRoundTrips() throws {

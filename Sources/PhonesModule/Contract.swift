@@ -5,9 +5,14 @@ import NotchCore
 // together with the plugin. Reading is lenient (unknown fields are ignored, missing optional ones take their
 // defaults); writing is literal (every key is written, `null` included).
 //
-// Still version 1 with two additions, each optional so either side may be older: a session file's `builds` (an iOS
-// and an Android build at once, at most one per platform; `build` stays for older readers), and a request's
-// `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one).
+// Still version 1 with three additions, each optional so either side may be older: a session file's `builds` (an
+// iOS and an Android build at once, at most one per platform; `build` stays for older readers), a request's
+// `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), and a
+// request's `version`.
+//
+// The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
+// version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
+// so a file from before the check still counts. A change that an older reader would misread raises the version.
 //
 // Every file lives under `<appSupport>/build-watch/` (`~/Library/Application Support/Niche/build-watch/` in the app),
 // one folder per user, never in a shared folder such as /tmp:
@@ -19,6 +24,10 @@ import NotchCore
 //   servers/<port>.log                   that server's output
 //
 // Folders are 0700 and the files Niche writes 0600. The plugin writes only while `<appSupport>` exists.
+//
+// Niche tidies up after both sides: a session file over a day old, a temporary file (`*.tmp`) over a day old in
+// `sessions/` or a request folder, a request folder whose session file is gone, and a server's `.owner` and `.log`
+// once nothing listens on its port and both are over a day old (never while something listens there).
 //
 // Milliseconds since 1970 are `Double` where the plugin writes them, so a fractional value from JavaScript cannot
 // void a whole file, and `Int64` where Niche writes them.
@@ -95,6 +104,7 @@ public struct BuildWatchPaths: Sendable, Equatable {
 /// `null`, for readers from before `builds`; a file without `builds` (an older plugin) reads as `[build]`. Read
 /// `allBuilds`, never `build` or `builds` directly.
 public struct SessionFile: Codable, Sendable, Equatable {
+    /// The only version this Niche reads; a file with another is skipped (`BuildWatchJSON.version(of:)`).
     public static let currentVersion = 1
 
     public var version: Int
@@ -133,7 +143,7 @@ public struct SessionFile: Codable, Sendable, Equatable {
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
-        version = try c.decode(Int.self, forKey: .version)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         sessionID = try c.decode(String.self, forKey: .sessionID)
         cwd = try c.decode(String.self, forKey: .cwd)
         branch = try c.decodeIfPresent(String.self, forKey: .branch)
@@ -302,9 +312,11 @@ public enum BuildErrorKind: String, Codable, Sendable, CaseIterable {
 // MARK: - Requests
 
 /// `requests/<sessionId>/<time>-<rand>.json`, written by Niche (tmp + rename), read and deleted by that session's
-/// plugin, polled every 2 s. The plugin checks that `serial` matches `^[\w.:-]+$` and `at` is within 30 s, and builds
-/// all prompt text from its own state: a request never carries any.
+/// plugin, polled every 2 s. The plugin checks that `version` is 1 (or missing), `serial` matches `^[\w.:-]+$` and
+/// `at` is within 30 s, and builds all prompt text from its own state: a request never carries any.
 public struct BuildWatchRequest: Codable, Sendable, Equatable {
+    public static let currentVersion = 1
+
     public enum Kind: String, Codable, Sendable, CaseIterable {
         /// "Ask Claude to Fix It": the session's failed build (`platform`'s).
         case askFix = "ask-fix"
@@ -314,6 +326,8 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
         case dismissBuild = "dismiss-build"
     }
 
+    /// The contract's version; a request without one reads as 1.
+    public var version: Int
     public var kind: Kind
     /// The phone's UDID or adb serial, when the request is about one.
     public var serial: String?
@@ -325,14 +339,19 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
     /// Milliseconds since 1970, when Niche wrote it.
     public var at: Int64
 
-    public init(kind: Kind, serial: String? = nil, port: Int? = nil, platform: SessionFile.Build.Platform? = nil, at: Int64) {
-        self.kind = kind; self.serial = serial; self.port = port; self.platform = platform; self.at = at
+    public init(
+        version: Int = BuildWatchRequest.currentVersion, kind: Kind, serial: String? = nil, port: Int? = nil,
+        platform: SessionFile.Build.Platform? = nil, at: Int64
+    ) {
+        self.version = version; self.kind = kind; self.serial = serial; self.port = port; self.platform = platform
+        self.at = at
     }
 
-    enum CodingKeys: String, CodingKey { case kind, serial, port, platform, at }
+    enum CodingKeys: String, CodingKey { case version, kind, serial, port, platform, at }
 
     public init(from decoder: any Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
+        version = try c.decodeIfPresent(Int.self, forKey: .version) ?? 1
         kind = try c.decode(Kind.self, forKey: .kind)
         serial = try c.decodeIfPresent(String.self, forKey: .serial)
         port = try c.decodeIfPresent(Int.self, forKey: .port)
@@ -343,6 +362,7 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
     /// Every key, with an explicit `null` for what is missing.
     public func encode(to encoder: any Encoder) throws {
         var c = encoder.container(keyedBy: CodingKeys.self)
+        try c.encode(version, forKey: .version)
         try c.encode(kind, forKey: .kind)
         try c.encode(serial, forKey: .serial)
         try c.encode(port, forKey: .port)
@@ -367,6 +387,13 @@ public struct NicheHeartbeat: Codable, Sendable, Equatable {
 
 /// JSON for the contract's files. Pure; reads and writes nothing on disk.
 public enum BuildWatchJSON {
+    /// A file's `version`, read before the rest, so a file from another version is told apart from a broken one: 1
+    /// when the key is missing, `nil` when the data is no JSON object or the version no integer.
+    public nonisolated static func version(of data: Data) -> Int? {
+        struct Peek: Decodable { var version: Int? }
+        return (try? JSONDecoder().decode(Peek.self, from: data)).map { $0.version ?? 1 }
+    }
+
     public nonisolated static func decodeSession(_ data: Data) throws -> SessionFile {
         try JSONDecoder().decode(SessionFile.self, from: data)
     }

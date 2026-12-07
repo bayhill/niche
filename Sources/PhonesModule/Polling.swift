@@ -99,6 +99,8 @@ struct RoundResult: Sendable {
     var presence: [String: [Int: Presence]]
     /// With `livePort`, `needsReload` and `cameBack` set.
     var phones: [Phone]
+    /// The ports something listens on, as lsof answered this round; `nil` when it did not answer.
+    var listening: Set<Int>? = nil
 }
 
 extension PhonesModule {
@@ -156,6 +158,30 @@ extension PhonesModule {
             saveLearned()
         }
         apply(phones: round.phones, macName: round.macName ?? snapshot.macName)
+        if let listening = round.listening { await Self.pruneServers(paths: paths, listening: listening, now: at) }
+    }
+
+    /// Removes a port's `servers/<port>.owner` and `.log` once nothing listens on the port and both are over a day
+    /// old: a server that stopped. Never while something listens there (its owner is read from the marker, and a quiet
+    /// server's log is old), nor for a server just started (its files are new). `listening` must be lsof's answer
+    /// this round, never a guess.
+    @concurrent nonisolated static func pruneServers(paths: BuildWatchPaths, listening: Set<Int>, now: Date) async {
+        let fm = FileManager.default
+        guard let names = try? fm.contentsOfDirectory(atPath: paths.servers.path) else { return }
+        let ports = Set(names.compactMap { name -> Int? in
+            guard name.hasSuffix(".owner") || name.hasSuffix(".log") else { return nil }
+            return Int(name.split(separator: ".").first ?? "")
+        })
+        for port in ports where !listening.contains(port) {
+            let files = [paths.ownerMarker(port: port), paths.serverLog(port: port)]
+            let isOld = files.allSatisfy { url in
+                guard let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date else {
+                    return !fm.fileExists(atPath: url.path)
+                }
+                return now.timeIntervalSince(modified) > PhonesTimers.sessionKeep
+            }
+            if isOld { for url in files { try? fm.removeItem(at: url) } }
+        }
     }
 
     /// Port → the Android packages the app its server runs may be: the session's stored one, and any found on an
@@ -302,7 +328,7 @@ extension PhonesModule {
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
-            presence: presence, phones: phones
+            presence: presence, phones: phones, listening: listenRead ? Set(listeners.map(\.port)) : nil
         )
     }
 
@@ -478,8 +504,12 @@ extension PhonesModule {
     /// file is gone, then updates the servers' owners, the wing and the auto-connect.
     func readSessions() async {
         guard !isFixture else { return }
-        let sessions = await Self.loadSessions(folder: paths.sessions, now: now(), processes: processes)
-        await Self.pruneRequests(paths: paths)
+        let (sessions, otherVersions) = await Self.loadSessions(folder: paths.sessions, now: now(), processes: processes)
+        for version in otherVersions.subtracting(loggedVersions).sorted() {
+            loggedVersions.insert(version)
+            log?.notice("skipping session files of build-watch contract version \(version, privacy: .public): this Niche reads version \(SessionFile.currentVersion, privacy: .public); update Niche or the plugin so they match")
+        }
+        await Self.pruneRequests(paths: paths, now: now())
         if !sessionsSeeded {
             // Builds that finished before this start were connected then, or are left to the person.
             sessionsSeeded = true
@@ -500,16 +530,36 @@ extension PhonesModule {
     }
 
     /// The fresh session files in `folder`: `updatedAt` under 60 s old, the session's process alive (or not named),
-    /// and `sessionId` the file's own name. Files over a day old are deleted; anything unreadable is skipped.
-    @concurrent nonisolated static func loadSessions(folder: URL, now: Date, processes: any ProcessTableReading) async -> [SessionFile] {
+    /// and `sessionId` the file's own name. Files over a day old are deleted, and so are temporary files (`*.tmp`) a
+    /// write left behind; anything unreadable is skipped, and so is a file of another contract version, whose version
+    /// is returned in `otherVersions`.
+    @concurrent nonisolated static func loadSessions(
+        folder: URL, now: Date, processes: any ProcessTableReading
+    ) async -> (sessions: [SessionFile], otherVersions: Set<Int>) {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return [] }
+        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return ([], []) }
         var sessions: [SessionFile] = []
+        var otherVersions: Set<Int> = []
+        func removeIfOld(_ url: URL) {
+            let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+            if let modified, now.timeIntervalSince(modified) > PhonesTimers.sessionKeep { try? fm.removeItem(at: url) }
+        }
+        for name in names.sorted() where name.hasSuffix(".tmp") {
+            removeIfOld(folder.appending(path: name, directoryHint: .notDirectory))
+        }
         for name in names.sorted() where name.hasSuffix(".json") {
             let url = folder.appending(path: name, directoryHint: .notDirectory)
-            guard let data = try? Data(contentsOf: url), let file = try? BuildWatchJSON.decodeSession(data) else {
-                let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
-                if let modified, now.timeIntervalSince(modified) > PhonesTimers.sessionKeep { try? fm.removeItem(at: url) }
+            guard let data = try? Data(contentsOf: url) else {
+                removeIfOld(url)
+                continue
+            }
+            if let version = BuildWatchJSON.version(of: data), version != SessionFile.currentVersion {
+                otherVersions.insert(version)
+                removeIfOld(url)
+                continue
+            }
+            guard let file = try? BuildWatchJSON.decodeSession(data) else {
+                removeIfOld(url)
                 continue
             }
             let age = now.timeIntervalSince(file.updatedDate)
@@ -522,21 +572,28 @@ extension PhonesModule {
             if let pid = file.pid, !processes.isAlive(pid) { continue }
             sessions.append(file)
         }
-        return sessions
+        return (sessions, otherVersions)
     }
 
     /// Removes `requests/<id>/` for each session whose file is gone (a stale file keeps its folder: the session may
-    /// come back).
-    @concurrent nonisolated static func pruneRequests(paths: BuildWatchPaths) async {
+    /// come back), and in the others, temporary files (`*.tmp`) over a day old that a write left behind.
+    @concurrent nonisolated static func pruneRequests(paths: BuildWatchPaths, now: Date) async {
         let fm = FileManager.default
         let root = paths.root.appending(path: "requests", directoryHint: .isDirectory)
         guard let names = try? fm.contentsOfDirectory(atPath: root.path) else { return }
         for name in names {
             var isFolder: ObjCBool = false
             let folder = root.appending(path: name, directoryHint: .isDirectory)
-            guard fm.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue,
-                  !fm.fileExists(atPath: paths.session(name).path) else { continue }
-            try? fm.removeItem(at: folder)
+            guard fm.fileExists(atPath: folder.path, isDirectory: &isFolder), isFolder.boolValue else { continue }
+            guard fm.fileExists(atPath: paths.session(name).path) else {
+                try? fm.removeItem(at: folder)
+                continue
+            }
+            for file in (try? fm.contentsOfDirectory(atPath: folder.path)) ?? [] where file.hasSuffix(".tmp") {
+                let url = folder.appending(path: file, directoryHint: .notDirectory)
+                let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
+                if let modified, now.timeIntervalSince(modified) > PhonesTimers.sessionKeep { try? fm.removeItem(at: url) }
+            }
         }
     }
 
