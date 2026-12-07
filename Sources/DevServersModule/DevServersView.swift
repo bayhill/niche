@@ -9,6 +9,8 @@ struct DevServersPage: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     /// The narrowest a row gets before one fewer fits across: the port, a project's name and the actions.
     static let rowMinimumWidth: CGFloat = 260
@@ -22,7 +24,7 @@ struct DevServersPage: View {
 
     var body: some View {
         let servers = module.servers
-        let columns = Self.columns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid).width)
+        let columns = Self.columns(forWidth: PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawnRoom).width)
         VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             SectionHeader("Dev servers", symbol: "server.rack") {
                 if module.phase == .listed, !servers.isEmpty {

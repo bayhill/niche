@@ -1,39 +1,6 @@
 import CoreGraphics
 import NotchCore
 
-/// Positions of the Home dashboard cards inside `PanelLayout.pageSize`.
-///
-/// Cards always get exactly `PanelLayout.cardSize(for:)`. Columns that have no card are removed and the remaining
-/// columns are centred; a lone leading card keeps its own (top or bottom) position.
-public enum DashboardLayout {
-    public static func frames(for slots: Set<DashboardSlot>, in area: CGSize = PanelLayout.pageSize) -> [DashboardSlot: CGRect] {
-        let gap = PanelLayout.gap
-        var columns: [[DashboardSlot]] = []
-        let leading = [DashboardSlot.leadingTop, .leadingBottom].filter(slots.contains)
-        if !leading.isEmpty { columns.append(leading) }
-        if slots.contains(.center) { columns.append([.center]) }
-        if slots.contains(.trailing) { columns.append([.trailing]) }
-        guard !columns.isEmpty else { return [:] }
-
-        let widths = columns.map { PanelLayout.cardSize(for: $0[0]).width }
-        let total = widths.reduce(0, +) + gap * CGFloat(columns.count - 1)
-        var x = ((area.width - total) / 2).rounded(.down)
-        var frames: [DashboardSlot: CGRect] = [:]
-        for (column, width) in zip(columns, widths) {
-            var y: CGFloat = 0
-            for slot in column {
-                let size = PanelLayout.cardSize(for: slot)
-                // A lone bottom card still sits at the bottom so it lines up with where it would normally be.
-                if slot == .leadingBottom && column.count == 1 { y = area.height - size.height }
-                frames[slot] = CGRect(x: x, y: y, width: size.width, height: size.height)
-                y += size.height + gap
-            }
-            x += width + gap
-        }
-        return frames
-    }
-}
-
 /// One card on Home.
 struct DashboardCard: Identifiable {
     let id: ModuleID
@@ -105,10 +72,10 @@ enum PanelContent {
         arrangement.resolved(for: homeModules(modules))
     }
 
-    /// Today's Home as an arrangement, for the first edit: each card in its slot's row and size, in the column today's
-    /// Home draws it in, and every other module not on Home. Home closes up the columns that have no card and centres
-    /// the rest (`DashboardLayout`): three fill the grid, and one is centred on its middle column. Two cannot be centred
-    /// on whole cells, so they take the first two, and are drawn half a column right (`homeOffset`), where they were.
+    /// Today's Home as an arrangement, for the first edit: each card in its slot's row and size, and every other module
+    /// not on Home. The columns that have no card are closed up: three fill the grid, two take the first two, and one
+    /// takes the middle one. Home fills its width with whichever columns they are (`homeCards`), so where they sit in
+    /// the grid only shows while arranging.
     static func seed(_ modules: [any NotchModule]) -> HomeArrangement {
         let cards = dashboard(modules)
         let columns = [[DashboardSlot.leadingTop, .leadingBottom], [.center], [.trailing]]
@@ -122,30 +89,6 @@ enum PanelContent {
             boxes[card.id] = box
         }
         return HomeArrangement(entries: modules.map { HomeArrangement.Entry(id: $0.id, box: boxes[$0.id]) })
-    }
-
-    /// `homeOffset` with nothing stored: half a column with two columns of cards, else none.
-    static func seedOffset(_ modules: [any NotchModule]) -> CGFloat {
-        homeOffset(modules, arrangement: nil)
-    }
-
-    /// How far right Home draws its boxes, so the columns they cover sit in the middle of the grid, as today's Home
-    /// centres its cards: half a column for each empty column more on the right than on the left (left when negative),
-    /// at most half a column either way. Arranging starts with the panel moved by as much, so no box moves; on Done
-    /// the panel is centred again and Home draws them here.
-    ///
-    /// Drawn, not stored: two columns of a three-column grid cannot be centred on whole cells, and a stored offset would
-    /// change what an arrangement means. The boxes counted are those drawn for the modules that are on, whether or not
-    /// they have content now, so a widget with nothing to show does not move the others. Half a column is the room the
-    /// window keeps beyond the columns arranging can add (`NotchGeometry.maxArrangingOffset`); a wider gap, only
-    /// possible where one widget was left at the edge of three columns or a module was switched off, is centred as far
-    /// as that goes.
-    static func homeOffset(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> CGFloat {
-        let drawn = editable(modules, arrangement: arrangement)
-        let columns = drawn.boxes.map(\.box.columns)
-        guard let first = columns.map(\.lowerBound).min(), let last = columns.map(\.upperBound).max() else { return 0 }
-        let halves = max(-1, min(1, (drawn.grid.columns - last) - first))
-        return CGFloat(halves) * HomeGrid.pitch.width / 2
     }
 
     /// What the editor starts from: the stored arrangement as drawn, or today's Home when nothing is stored yet.
@@ -187,19 +130,51 @@ enum PanelContent {
         !choices.isEmpty && choices.allSatisfy { $0.added == nil }
     }
 
+    /// The boxes Home draws: the stored arrangement's, or with nothing stored today's Home (`seed`), every card of
+    /// which is drawn, as it always was, whether or not it has content now. `filled` false draws them on the grid
+    /// instead, as arranging does, for the moment one turns into the other.
+    static func drawnHome(_ modules: [any NotchModule], arrangement: HomeArrangement?, filled: Bool = true) -> [HomeCard] {
+        if let arrangement { return homeCards(modules, arrangement: arrangement, filled: filled) }
+        return homeCards(modules, arrangement: seed(modules), all: true, filled: filled)
+    }
+
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
-    /// `all` keeps them (the editor shows every box). Home centres them (`homeOffset`); the editor draws them on its
-    /// grid (`centred` false), in a panel moved by as much.
+    /// `all` keeps them (the editor shows every box). Home fills its width (`filledFrame`); the editor draws them on
+    /// its grid (`filled` false).
     static func homeCards(
-        _ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false, centred: Bool = true
+        _ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false, filled: Bool = true
     ) -> [HomeCard] {
         let resolved = resolved(arrangement, modules)
-        let offset = centred ? homeOffset(modules, arrangement: arrangement) : 0
+        let used = filled ? usedColumns(resolved) : []
         return modules.compactMap { module in
             guard let box = resolved.box(module.id) else { return nil }
             if !all, module.placement == .hidden || !module.hasHomeContent { return nil }
-            return HomeCard(id: module.id, box: box, frame: HomeGrid.frame(for: box).offsetBy(dx: offset, dy: 0), module: module)
+            let frame = filled ? filledFrame(box, usedColumns: used, grid: resolved.grid) : HomeGrid.frame(for: box)
+            return HomeCard(id: module.id, box: box, frame: frame, module: module)
         }
+    }
+
+    /// The columns some box covers, in order: every box drawn for the modules that are on, whether or not it has
+    /// content now, so a widget with nothing to show leaves its cells empty rather than making the others jump.
+    static func usedColumns(_ resolved: HomeArrangement) -> [Int] {
+        Array(Set(resolved.boxes.flatMap { Array($0.box.columns) })).sorted()
+    }
+
+    /// Where Home draws `box`: the columns no box covers (`usedColumns`) are dropped, wherever they are, and the rest
+    /// share the grid's width evenly, so a box is as wide as its share of the columns it spans. With every column
+    /// used this is the grid's own frame. Rows are the grid's, unchanged. The box keeps its size in cells, which is
+    /// what its widget lays out by (`\.homeBoxSize`); it only gets more width.
+    static func filledFrame(_ box: HomeBox, usedColumns used: [Int], grid: HomeSize) -> CGRect {
+        let onGrid = HomeGrid.frame(for: box)
+        guard let first = used.firstIndex(of: box.column), used.count < grid.columns else { return onGrid }
+        let gap = PanelLayout.gap
+        let width = PanelLayout.boxSize(for: HomeSize(columns: grid.columns, rows: 1)).width
+        let column = (width - gap * CGFloat(used.count - 1)) / CGFloat(used.count)
+        // Rounded at each edge, so neighbours keep the gap exactly and the last box ends on the grid's edge.
+        func edge(_ index: Int) -> CGFloat { (CGFloat(index) * (column + gap)).rounded() }
+        let minX = HomeGrid.inset + edge(first)
+        let maxX = HomeGrid.inset + edge(first + box.size.columns) - gap
+        return CGRect(x: minX, y: onGrid.minY, width: maxX - minX, height: onGrid.height)
     }
 }
 

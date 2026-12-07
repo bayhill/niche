@@ -197,6 +197,10 @@ public extension EnvironmentValues {
     /// The size of the Home box a module's `panelView()` is drawn in; `nil` on its own tab, which is
     /// `PanelLayout.pageSize(for:)` the tab's grid (`tabGrid`).
     @Entry var homeBoxSize: HomeSize? = nil
+    /// The room the Home box is drawn in: `PanelLayout.boxSize(for:)` its `homeBoxSize`, or wider where Home fills its
+    /// width because columns are empty. A widget picks its layout by its size in cells and spends the extra width in
+    /// it (`PanelLayout.roomSize(box:tabGrid:drawn:)`). `nil` on a tab, and outside Home.
+    @Entry var homeBoxRoom: CGSize? = nil
     /// The grid a module's own tab is drawn for (`HomeGrid.tabGrid(forHome:)`): its page is `PanelLayout.pageSize(for:)`
     /// it. `HomeGrid.standard` unless Home grew past it. Read only where `homeBoxSize` is `nil`; a Home box has its own
     /// size whatever the grid around it.
@@ -204,9 +208,11 @@ public extension EnvironmentValues {
 }
 
 public extension PanelLayout {
-    /// The room a module's `panelView()` has: its Home box (`box`, from `\.homeBoxSize`) or, on its own tab (`nil`),
-    /// the page for the tab's grid (`\.tabGrid`).
-    static func roomSize(box: HomeSize?, tabGrid: HomeSize) -> CGSize {
-        box.map(boxSize(for:)) ?? pageSize(for: tabGrid)
+    /// The room a module's `panelView()` has: its Home box (`box`, from `\.homeBoxSize`), as drawn (`drawn`, from
+    /// `\.homeBoxRoom`) where Home fills its width, or, on its own tab (`nil`), the page for the tab's grid
+    /// (`\.tabGrid`).
+    static func roomSize(box: HomeSize?, tabGrid: HomeSize, drawn: CGSize? = nil) -> CGSize {
+        guard let box else { return pageSize(for: tabGrid) }
+        return drawn ?? boxSize(for: box)
     }
 }

@@ -80,9 +80,13 @@ struct HomeGridTests {
         #expect(PanelLayout.pageSize(for: HomeGrid.tabGrid(forHome: HomeGrid.maximum)) == CGSize(width: 872, height: 281))
     }
 
-    /// A view's room: its Home box whatever the tab's grid, else the page for the tab's grid.
+    /// A view's room: its Home box whatever the tab's grid, as drawn where Home fills its width, else the page for the
+    /// tab's grid.
     @Test func aViewsRoomIsItsBoxElseItsTabsPage() {
         #expect(PanelLayout.roomSize(box: .full, tabGrid: HomeGrid.maximum) == PanelLayout.boxSize(for: .full))
+        let wide = CGSize(width: 650, height: PanelLayout.boxSize(for: .tall).height)
+        #expect(PanelLayout.roomSize(box: .tall, tabGrid: HomeGrid.standard, drawn: wide) == wide)
+        #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.standard, drawn: wide) == PanelLayout.pageSize)
         #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.standard) == PanelLayout.pageSize)
         #expect(PanelLayout.roomSize(box: nil, tabGrid: HomeGrid.maximum) == PanelLayout.pageSize(for: HomeGrid.maximum))
     }
