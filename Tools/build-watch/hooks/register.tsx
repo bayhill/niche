@@ -1099,16 +1099,11 @@ export type Pace = 'off' | 'fast' | 'idle'
 
 /**
  * Whether a build said to be running has gone quiet: its output has not grown for QUIET_BUILD_MS, or it has printed
- * nothing in that long since it started. Only a build whose output is read counts (one in the background, or one a
- * reload lost): a build in the foreground is a tool call still under way, alive until it returns.
+ * nothing in that long since it started. A build in the foreground, or one a reload lost, has no output read, so it
+ * counts from its start: one whose tool call never comes back must not keep the rounds fast either.
  */
-export function isQuietBuild(
-  b: Pick<Build, 'status' | 'startedAt' | 'logPath' | 'isLost' | 'outputAt'>,
-  now: number,
-): boolean {
-  if (b.status !== 'running') return false
-  if (b.logPath === null && b.isLost !== true) return false
-  return now - (b.outputAt ?? b.startedAt) >= QUIET_BUILD_MS
+export function isQuietBuild(b: Pick<Build, 'status' | 'startedAt' | 'outputAt'>, now: number): boolean {
+  return b.status === 'running' && now - (b.outputAt ?? b.startedAt) >= QUIET_BUILD_MS
 }
 
 /**
@@ -1121,7 +1116,7 @@ export function pollPace(x: {
   isNicheUp: boolean
   isAppFolder: boolean
   now: number
-  builds: Array<Pick<Build, 'status' | 'endedAt' | 'startedAt' | 'logPath' | 'isLost' | 'outputAt'>>
+  builds: Array<Pick<Build, 'status' | 'endedAt' | 'startedAt' | 'outputAt'>>
   connects: Array<Pick<Connect, 'status' | 'at'>>
 }): Pace {
   if (x.isNicheUp) return 'off'

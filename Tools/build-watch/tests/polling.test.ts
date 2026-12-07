@@ -40,10 +40,9 @@ test('a running build that has printed nothing for five minutes drops to the idl
   // Nothing printed at all: counted from its start.
   expect(isQuietBuild({ ...build, startedAt: NOW - 4 * 60_000 }, NOW)).toBe(false)
   expect(isQuietBuild({ ...build, startedAt: NOW - 6 * 60_000 }, NOW)).toBe(true)
-  // A reload lost its output: from its start too.
-  expect(isQuietBuild({ ...build, logPath: null, isLost: true }, NOW)).toBe(true)
-  // In the foreground the tool call is still under way: never quiet.
-  expect(isQuietBuild({ ...build, logPath: null }, NOW)).toBe(false)
+  // In the foreground, or lost in a reload, no output is read: from its start too.
+  expect(isQuietBuild({ status: 'running', startedAt: NOW - 6 * 60_000 }, NOW)).toBe(true)
+  expect(isQuietBuild({ status: 'running', startedAt: NOW - 60_000 }, NOW)).toBe(false)
   // A quiet build beside one that prints: fast for the one that prints.
   expect(pollPace({ ...at, builds: [build, { ...build, startedAt: NOW - 1000, outputAt: NOW - 500 }] })).toBe('fast')
 })
