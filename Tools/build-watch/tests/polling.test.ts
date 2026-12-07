@@ -9,6 +9,7 @@ const NOW = 1_000_000
 const LISTEN = 'lsof -nP -iTCP -sTCP:LISTEN'
 const HOME = '/Users/test'
 const NICHE = `${HOME}/Library/Application Support/Niche`
+const INBOX = `${NICHE}/build-watch/requests/test-session`
 
 test('the pace: never while Niche is up, every second while something is under way, slower while idle', () => {
   const at = { isNicheUp: false, isAppFolder: false, now: NOW, builds: [], connects: [] }
@@ -60,6 +61,8 @@ function rig(
     ownStore?: boolean
     state?: Record<string, unknown>
     answer?: (command: string) => string | undefined
+    /** Request files from Niche in this session's inbox, by name: each is read once, then removed. */
+    requests?: Map<string, string>
   },
 ) {
   const clock = mock.clock(on, { now: NOW })
@@ -75,6 +78,8 @@ function rig(
     if (isApp && path === `${cwd}/package.json`) return { value: JSON.stringify({ name: 'notes-app', dependencies: { 'react-native': '0.80.0' } }) }
     const log = o.logs?.[path]
     if (log !== undefined) return { value: log }
+    const request = path.startsWith(`${INBOX}/`) ? o.requests?.get(path.slice(INBOX.length + 1)) : undefined
+    if (request !== undefined) return { value: request }
     if (path === `${NICHE}/build-watch/niche.json`) return { value: JSON.stringify({ pid: 4242, updatedAt: clock.now() }) }
     throw new Error('not found')
   })
@@ -83,7 +88,16 @@ function rig(
     return { value: path === NICHE || (isApp && path === `${cwd}/ios`) }
   })
   on('fs.write', () => ({ value: undefined }))
-  on('fs.list', () => ({ value: [] }))
+  on('fs.list', (_, e) => {
+    const path = (e as { path: string }).path
+    return { value: path === INBOX ? [...(o.requests?.keys() ?? [])].map(name => ({ name, kind: 'file', size: 64, mtimeMs: NOW })) : [] }
+  })
+  on('fs.remove', (_, e) => {
+    const path = (e as { path: string }).path
+    if (path.startsWith(`${INBOX}/`)) o.requests?.delete(path.slice(INBOX.length + 1))
+    return { value: undefined }
+  })
+
   const runs: string[] = []
   on('process.run', (_, e) => {
     const argv = (e as { argv: string[] }).argv
@@ -195,4 +209,56 @@ test('Ask Claude to start it is settled once a server serves the window, and onl
   isServing = true
   await clock.advance(10_000)
   expect(state.get('askedStart')).toBeNull()
+})
+
+/** Niche's Ask Claude to start it, as a request file in this session's inbox. */
+const askStart = (at: number) => JSON.stringify({ version: 1, kind: 'ask-start', at })
+
+test('an ask-start from Niche is answered once a minute at most, and never while a server serves the window', async ($, on) => {
+  let isServing = false
+  const requests = new Map<string, string>()
+  const { clock, state } = rig(on, {
+    isNicheUp: true,
+    requests,
+    answer: command => {
+      if (!isServing) return undefined
+      if (command === LISTEN) return 'node    50011 test   23u  IPv6 0x1      0t0  TCP *:8081 (LISTEN)\n'
+      if (command === 'lsof -a -p 50011 -d cwd -Fn') return 'p50011\nfcwd\nn/w/notes-app\n'
+      return undefined
+    },
+  })
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '[]' } }))
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => {
+    const text = (e as { text: string }).text
+    sent.push(text)
+    return { text }
+  })
+  await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
+
+  // The first is answered, and the plugin notes when.
+  requests.set('1.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  expect(sent.length).toBe(1)
+  expect(state.get('askedStart')).toBe(clock.now())
+  expect(requests.size).toBe(0)
+
+  // Another within the minute is dropped.
+  requests.set('2.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  expect(sent.length).toBe(1)
+  expect(requests.size).toBe(0)
+
+  // A minute on, a server serves this window's folder: dropped too.
+  await clock.advance(60_000)
+  isServing = true
+  requests.set('3.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  expect(sent.length).toBe(1)
+
+  // And with no server again, answered.
+  isServing = false
+  requests.set('4.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  expect(sent.length).toBe(2)
 })

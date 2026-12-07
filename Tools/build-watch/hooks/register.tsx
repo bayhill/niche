@@ -655,25 +655,48 @@ async function readIdentity($: EngineInterface): Promise<void> {
   }
 }
 
+/**
+ * The node servers listening on 8081–8099, each one's folder, branch and Claude process read into `serverInfo` the
+ * first time it is seen.
+ */
+async function readListeners($: EngineInterface): Promise<Array<{ port: number; pid: number }>> {
+  const listeners = serverPorts((await run($, ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])) ?? '')
+  const unknown = listeners.some(l => !serverInfo.has(l.pid))
+  const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
+  for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
+  for (const { pid } of listeners) {
+    if (serverInfo.has(pid)) continue
+    const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
+    const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null
+    const branch = cwd === null ? null : ((await run($, ['git', '-C', cwd, 'branch', '--show-current']))?.trim() || null)
+    const owner = table === null ? null : claudeAncestor(pid, table)
+    serverInfo.set(pid, { cwd, branch, owner })
+  }
+  return listeners
+}
+
+/**
+ * Whether an app server serves this window now, read afresh: the device rounds are off while Niche is up, so what
+ * they stored last may be old.
+ */
+async function isServedNow($: EngineInterface): Promise<boolean> {
+  await readIdentity($)
+  for (const l of await readListeners($)) {
+    const info = serverInfo.get(l.pid)
+    if (!isMineServer(info?.owner ?? null, myClaude, info?.cwd ?? null, sessionCwd)) continue
+    if ((await metroTargets($, l.port)) !== null) return true
+  }
+  return false
+}
+
 /** One device round: about 80 ms of work. */
 async function checkDevices($: EngineInterface): Promise<void> {
   if (isChecking) return
   isChecking = true
   try {
     await readIdentity($)
-    const listeners = serverPorts((await run($, ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])) ?? '')
+    const listeners = await readListeners($)
     const ports = listeners.map(l => l.port)
-    const unknown = listeners.some(l => !serverInfo.has(l.pid))
-    const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
-    for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
-    for (const { pid } of listeners) {
-      if (serverInfo.has(pid)) continue
-      const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
-      const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null
-      const branch = cwd === null ? null : ((await run($, ['git', '-C', cwd, 'branch', '--show-current']))?.trim() || null)
-      const owner = table === null ? null : claudeAncestor(pid, table)
-      serverInfo.set(pid, { cwd, branch, owner })
-    }
     if (macName === null) {
       const local = (await run($, ['/usr/sbin/scutil', '--get', 'LocalHostName']))?.trim()
       if (local) macName = `${local.toLowerCase()}.local`
@@ -1471,6 +1494,14 @@ async function answerRequest($: EngineInterface, r: NicheRequest): Promise<void>
     return
   }
   if (r.kind === 'ask-start') {
+    // The limits the band's button keeps, kept here too: a request file is anything's to write, and this one has
+    // Claude run commands. Once a minute at most, the band's presses and Niche's alike, and never while a server
+    // already serves this window.
+    const now = await $.clock.now()
+    const asked = await read($, askedStart)
+    if (asked !== null && now - asked < ASKED_START_MS) return
+    if (await isServedNow($)) return
+    await update($, askedStart, () => now)
     await $.prompt.submit({ text: askStartText() })
     return
   }
