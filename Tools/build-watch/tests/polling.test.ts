@@ -92,11 +92,16 @@ function rig(
     const path = (e as { path: string }).path
     return { value: path === INBOX ? [...(o.requests?.keys() ?? [])].map(name => ({ name, kind: 'file' as const, size: 64, mtimeMs: NOW, isLink: false })) : [] }
   })
-  on('fs.remove', (_, e) => {
-    const path = (e as { path: string }).path
-    if (path.startsWith(`${INBOX}/`)) o.requests?.delete(path.slice(INBOX.length + 1))
-    return { value: undefined }
-  })
+  // Only where a test brings requests: the test kit of Claude Code 2.1.331 knows no `fs.remove`, and would load none
+  // of this file's tests.
+  const requests = o.requests
+  if (requests !== undefined) {
+    on('fs.remove', (_, e) => {
+      const path = (e as { path: string }).path
+      if (path.startsWith(`${INBOX}/`)) requests.delete(path.slice(INBOX.length + 1))
+      return { value: undefined }
+    })
+  }
 
   const runs: string[] = []
   on('process.run', (_, e) => {

@@ -635,9 +635,17 @@ function utf8Length(text: string): number {
 }
 
 async function metroTargets($: EngineInterface, port: number): Promise<Target[] | null> {
+  const url = `http://localhost:${port}/json/list`
   try {
-    // A server that hangs must not hold the round up: past 1.5 s it counts as not answering, and the request ends.
-    const feed = $.http.stream(`http://localhost:${port}/json/list`, { timeoutMs: 1500 })
+    let feed: ReturnType<EngineInterface['http']['stream']>
+    try {
+      // A server that hangs must not hold the round up: past 1.5 s it counts as not answering, and the request ends.
+      feed = $.http.stream(url, { timeoutMs: 1500 })
+    } catch {
+      // A Claude Code with no `$.http.stream` (2.1.331 has none): the whole body, then the same cap on what it read.
+      const res = await Promise.race([$.http.fetch(url, { timeoutMs: 1500 }), $.clock.sleep(1500).then(() => null)])
+      return res !== null && res.ok && utf8Length(res.text) <= METRO_MAX_BODY ? liveTargets(res.text) : null
+    }
     // Rejects when the loop is left early: that is the cap at work, not an error.
     feed.result.catch(() => undefined)
     const read = async () => {

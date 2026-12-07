@@ -87,6 +87,9 @@ the rewrite.
 
     claude plugin test Tools/build-watch
 
+They need Claude Code 2.1.335 or later: the test of Niche's requests answers `fs.remove`, which the test kit of
+2.1.331 does not know, and fails there. The rest pass on 2.1.331 too.
+
 The `ipconfig` stand-in, a shell script these tests cannot run, is run by the real shell in Niche's suite
 (`swift test --filter StandInScriptTests`), from this folder's source.
 
