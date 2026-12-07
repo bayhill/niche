@@ -629,6 +629,7 @@ private struct BandButton: View {
                         .matchedGeometryEffect(id: "band.selection", in: selection)
                 }
             }
+            .help(label)
             .accessibilityAddTraits(selected ? .isSelected : [])
     }
 }
