@@ -35,16 +35,43 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 
 ## What it changes on the Mac
 
-- `~/.claude/build-watch/bin/ipconfig`: a stand-in for `ipconfig`. The plugin rewrites an iOS build command the
-  session runs to put that folder first on its `PATH`. A Debug build writes the Mac's address into the app with
-  `ipconfig getifaddr`; the stand-in answers the Mac's `.local` name, which a phone reaches on any network, and
-  passes everything else to `/usr/sbin/ipconfig`.
+- Only with the `ipconfig` stand-in turned on (below): `~/.claude/build-watch/bin/ipconfig`.
 - Under `~/Library/Application Support/Niche/build-watch/`: a status file per session, and for a dev server it
   started, an owner note and its output in `servers/`.
 - Its own state in Claude Code's plugin store: the last build's time per platform, which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 
 Nothing is installed on a phone, and a dev server is never stopped.
+
+## The `ipconfig` stand-in (off by default)
+
+**Why.** A React Native Debug build for iOS writes the Mac's address into the app, from `ipconfig getifaddr en0`:
+the Wi‑Fi address. Some networks (an office's, a guest network) keep phones from reaching it, and an app opened from
+the home screen then waits 30 seconds for the dev server and iOS closes it. The Mac's `.local` name reaches it on any
+network.
+
+**What it does.** With the option on, the plugin writes `~/.claude/build-watch/bin/ipconfig`, a short script that
+answers `getifaddr` with the Mac's `.local` name (`/usr/sbin/scutil --get LocalHostName`) and passes everything else
+to `/usr/sbin/ipconfig`. It then changes each iOS build command Claude runs (one it follows, above) from
+`<command>` to `export PATH='<home>/.claude/build-watch/bin':"$PATH"; <command>`. Nothing else's `PATH` changes, and
+no shell file is touched. Android builds are left as they are.
+
+**What to know before turning it on.**
+
+- It changes what goes into the app: the `.local` name in place of the Wi‑Fi address, for every `ipconfig getifaddr`
+  that command runs, whichever interface it asks about. If you are debugging the app's own networking, leave it off.
+- The command is changed before Claude Code's permission check, not after: a plugin can rewrite a tool call only
+  where it receives it (`tool.call`), which comes before the check, and the input is fixed once the call is allowed.
+  So the prompt asks you about `export PATH=…; <command>`, not the command Claude proposed, and an allow rule written
+  for the bare command, such as `Bash(npx react-native run-ios:*)`, may no longer match it: expect to be asked.
+
+**Turning it on.** In `/config`, under build-watch, turn on "Build iOS apps with the Mac's .local name"; or in
+`~/.claude/settings.json`:
+
+    "pluginConfigs": { "build-watch": { "options": { "ipconfigStandIn": true } } }
+
+Turning it off again stops the rewrite at once; the script stays in `~/.claude/build-watch/bin/` until you remove
+it, and nothing runs it without the rewrite.
 
 ## Tests
 

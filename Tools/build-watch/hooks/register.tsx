@@ -692,7 +692,7 @@ async function checkDevices($: EngineInterface): Promise<void> {
       serverInfo.set(pid, { cwd, branch, owner })
     }
     if (macName === null) {
-      const local = (await run($, ['scutil', '--get', 'LocalHostName']))?.trim()
+      const local = (await run($, ['/usr/sbin/scutil', '--get', 'LocalHostName']))?.trim()
       if (local) macName = `${local.toLowerCase()}.local`
     }
     const [byPort, ioreg, ifconfig, adb, lsof, tree] = await Promise.all([
@@ -1006,32 +1006,41 @@ async function startServer($: EngineInterface, ports: number[]): Promise<void> {
 }
 
 /**
- * A stand-in for `ipconfig` on an iOS build's PATH. A Debug build writes the Mac's address into
- * the app (ip.txt) by `ipconfig getifaddr`: that is the Wi-Fi address, which some networks keep
- * phones from reaching, so the app froze on launch from the home screen. This answers the Mac's
- * .local name instead, which the phone reaches on any network; anything else goes to the real one.
+ * A stand-in for `ipconfig` on an iOS build's PATH, used only when the person turns on the `ipconfigStandIn` option
+ * (off by default). A Debug build writes the Mac's address into the app (ip.txt) by `ipconfig getifaddr`: that is
+ * the Wi-Fi address, which some networks keep phones from reaching, so the app froze on launch from the home screen.
+ * This answers the Mac's .local name instead, which the phone reaches on any network; anything else goes to the
+ * real one. Every tool is named by its full path, so nothing on the PATH stands in for them.
  */
-const IPCONFIG_SHIM = `#!/bin/sh
+export const IPCONFIG_SHIM = `#!/bin/sh
 # build-watch: the Mac's .local name for a React Native build's ip.txt.
 if [ "$1" = getifaddr ]; then
-  name=$(scutil --get LocalHostName 2>/dev/null)
-  if [ -n "$name" ]; then echo "$name.local" | tr '[:upper:]' '[:lower:]'; exit 0; fi
+  name=$(/usr/sbin/scutil --get LocalHostName 2>/dev/null)
+  if [ -n "$name" ]; then echo "$name.local" | /usr/bin/tr '[:upper:]' '[:lower:]'; exit 0; fi
 fi
 exec /usr/sbin/ipconfig "$@"
 `
+
+/**
+ * Writes the stand-in into `$1`, atomically: a temporary file beside it, made executable, then renamed over the old
+ * one, so a build that starts meanwhile never runs a half-written script. Its text comes on stdin.
+ */
+export const WRITE_SHIM =
+  'umask 077; mkdir -p "$1" && tmp=$(/usr/bin/mktemp "$1/.ipconfig.XXXXXX") || exit 1; ' +
+  'if /bin/cat > "$tmp" && /bin/chmod 700 "$tmp" && /bin/mv -f "$tmp" "$1/ipconfig"; then exit 0; fi; /bin/rm -f "$tmp"; exit 1'
+
+/** Whether the person turned the stand-in on (`ipconfigStandIn` in the plugin's options); off by default. */
+let standInOn = false
 
 /** The folder the stand-in lives in, written once per session; null when it can't be. */
 let shimDir: string | null | undefined
 async function ensureShim($: EngineInterface): Promise<string | null> {
   if (shimDir !== undefined) return shimDir
-  const home = (await run($, ['sh', '-c', 'echo "$HOME"']))?.trim()
-  if (!home) return (shimDir = null)
+  const home = await homeDir($)
+  if (home === null) return (shimDir = null)
   const dir = `${home}/.claude/build-watch/bin`
   try {
-    const r = await $.process.run(
-      ['sh', '-c', 'mkdir -p "$1" && cat > "$1/ipconfig" && chmod +x "$1/ipconfig"', 'sh', dir],
-      { stdin: IPCONFIG_SHIM, timeoutMs: 10_000 },
-    )
+    const r = await $.process.run(['sh', '-c', WRITE_SHIM, 'sh', dir], { stdin: IPCONFIG_SHIM, timeoutMs: 10_000 })
     shimDir = r.exitCode === 0 ? dir : null
   } catch {
     shimDir = null
@@ -1039,9 +1048,14 @@ async function ensureShim($: EngineInterface): Promise<string | null> {
   return shimDir
 }
 
+/** A word in single quotes for sh, whatever it holds: each `'` closes the quote, is escaped, and opens it again. */
+export function shellQuote(word: string): string {
+  return `'${word.replace(/'/g, `'\\''`)}'`
+}
+
 /** An iOS build command, run with the stand-in first on its PATH. */
 export function withShim(command: string, dir: string): string {
-  return `export PATH='${dir}':"$PATH"; ${command}`
+  return `export PATH=${shellQuote(dir)}:"$PATH"; ${command}`
 }
 
 /** What a device row says, from what is seen now and the last Connect. */
@@ -1402,7 +1416,8 @@ function startNiche($: EngineInterface): void {
   nicheTimer = $.clock.every(2_000, () => nicheRound($))
 }
 
-export const register: Register = on => {
+export const register: Register = (on, options) => {
+  standInOn = options.ipconfigStandIn === true
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     isPolling = false
@@ -1470,8 +1485,9 @@ export const register: Register = on => {
       logPath: null,
     }))
 
-    // An iOS build writes the Mac's .local name into the app, not an address the network may block.
-    const shim = found.platform === 'iOS' ? await ensureShim($) : null
+    // Only when the person turned it on: an iOS build writes the Mac's .local name into the app, not an address the
+    // network may block. The rewrite happens before Claude Code's permission check, which sees the rewritten command.
+    const shim = found.platform === 'iOS' && standInOn ? await ensureShim($) : null
     const ran = await next(shim === null ? e : { ...e, command: withShim(e.command, shim) })
     if (ran.deny !== undefined) {
       await setBuild($, found.platform, () => null)

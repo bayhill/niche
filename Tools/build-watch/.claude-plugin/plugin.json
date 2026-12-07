@@ -1,1 +1,14 @@
-{ "name": "build-watch", "version": "0.1.0", "description": "Shows an app build's progress above the prompt, and says loudly when it fails", "types": "./types/index.d.ts" }
+{
+  "name": "build-watch",
+  "version": "0.1.0",
+  "description": "Shows an app build's progress above the prompt, and says loudly when it fails",
+  "types": "./types/index.d.ts",
+  "userConfig": {
+    "ipconfigStandIn": {
+      "type": "boolean",
+      "title": "Build iOS apps with the Mac's .local name",
+      "description": "Off by default. When on, an iOS build command runs with a stand-in for ipconfig first on its PATH, so a Debug build reaches the Mac by its .local name instead of its Wi-Fi address. The README says what it changes.",
+      "default": false
+    }
+  }
+}
