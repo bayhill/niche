@@ -38,29 +38,113 @@ struct HomeContentTests {
         #expect(seed.onHome.count == 4 && seed.entries.count == modules.count)
     }
 
-    /// Arranging starts with no box moving: for every set of dashboard cards today's Home can have, each seeded box,
-    /// with the panel moved by `seedOffset`, is the frame Home drew the card in. Only two columns move the panel.
-    @Test func arrangingStartsWithEveryCardWhereHomeDrewIt() {
+    /// Every set of dashboard cards today's Home can have is a valid seed, which Home draws filling its width: the
+    /// boxes reach from the grid's leading edge to its trailing one, and arranging starts and ends with the panel
+    /// under the notch's centre, so the grid it shows is where Home's is.
+    @Test func everyTodaysHomeFillsItsWidth() {
         let slots = DashboardSlot.allCases
+        let grid = PanelLayout.boxSize(for: HomeGrid.standard).width
+        let resting = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded).homeGridRect.minX
+        let arranging = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded, arranging: true).homeGridRect.minX
+        #expect(arranging == resting)
         for mask in 1..<(1 << slots.count) {
             let present = slots.indices.filter { mask & (1 << $0) != 0 }.map { slots[$0] }
             let modules = present.map { FakeModule(ModuleID("\($0)"), placement: .dashboard($0)) }
-            let drawn = DashboardLayout.frames(for: Set(present))
             let seed = PanelContent.seed(modules)
-            let offset = PanelContent.seedOffset(modules)
-            // On screen: the page's origin in the resting panel, and in the arranging one moved by `offset`.
-            let resting = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded).homeGridRect.minX
-            let arranging = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded, arranging: true, offset: offset)
-                .homeGridRect.minX
-            for (module, slot) in zip(modules, present) {
-                let frame = HomeGrid.frame(for: seed.box(module.id)!)
-                #expect(frame.offsetBy(dx: offset, dy: 0) == drawn[slot], "\(present)")
-                #expect(arranging + frame.minX == resting + drawn[slot]!.minX, "\(present) on screen")
-            }
-            let columns = Set(present.map { $0 == .leadingBottom ? .leadingTop : $0 }).count
-            #expect(offset == (columns == 2 ? HomeGrid.pitch.width / 2 : 0), "\(present)")
             #expect(seed.isValid(sizes: Dictionary(uniqueKeysWithValues: modules.map { ($0.id, $0.homeSizes) })))
+            let cards = PanelContent.drawnHome(modules, arrangement: nil)
+            #expect(cards.count == present.count, "\(present)")
+            #expect(cards.map(\.frame.minX).min() == HomeGrid.inset, "\(present)")
+            #expect(cards.map(\.frame.maxX).max() == HomeGrid.inset + grid, "\(present)")
+            for card in cards {
+                let cell = HomeGrid.frame(for: seed.box(card.id)!)
+                #expect(card.frame.minY == cell.minY && card.frame.height == cell.height, "\(present): rows as on the grid")
+            }
         }
+    }
+
+    // MARK: Filling the width
+
+    /// Arrange and Done cross-fade Home and arranging while the boxes go between filling the width and their cells:
+    /// unfilled, Home's boxes are the editor's, and the editor draws its arriving or leaving boxes where Home draws
+    /// them filled, for a one- and a two-column Home, seeded and stored.
+    @Test func homeAndArrangingMeetAtBothEndsOfTheMorph() {
+        let one = [FakeModule("mid", placement: .dashboard(.center))]
+        let two = [FakeModule("left", placement: .dashboard(.leadingTop)), FakeModule("mid", placement: .dashboard(.center))]
+        for modules in [one, two] {
+            for stored in [nil, PanelContent.seed(modules)] {
+                func frames(_ cards: [HomeCard]) -> [ModuleID: CGRect] {
+                    Dictionary(uniqueKeysWithValues: cards.map { ($0.id, $0.frame) })
+                }
+                let editable = PanelContent.editable(modules, arrangement: stored)
+                let cells = frames(PanelContent.homeCards(modules, arrangement: editable, all: true, filled: false))
+                #expect(frames(PanelContent.drawnHome(modules, arrangement: stored, filled: false)) == cells)
+                let filled = frames(PanelContent.drawnHome(modules, arrangement: stored))
+                #expect(Set(filled.keys) == Set(cells.keys))
+                #expect(filled != cells, "\(modules.count) column(s): the boxes move")
+            }
+        }
+    }
+
+    /// The frames Home draws `boxes` in, by module, in a grid of `columns` columns.
+    private func filled(_ boxes: [(ModuleID, HomeBox)], columns: Int = 3) -> [ModuleID: CGRect] {
+        let modules = boxes.map { id, _ in
+            let module = FakeModule(id, placement: .page(order: 1))
+            module.homeSizes = HomeSizes(minimum: .small)
+            return module
+        }
+        let arrangement = HomeArrangement(boxes: boxes, grid: HomeSize(columns: columns, rows: 2))
+        return Dictionary(uniqueKeysWithValues: PanelContent.homeCards(modules, arrangement: arrangement).map { ($0.id, $0.frame) })
+    }
+
+    private var gridWidth: CGFloat { PanelLayout.boxSize(for: HomeGrid.standard).width }
+
+    /// One widget alone gets the whole width, at its own rows.
+    @Test func oneWidgetFillsTheWidth() {
+        let frame = filled([("a", box(1, 0, .tall))])["a"]!
+        #expect(frame == CGRect(x: HomeGrid.inset, y: 0, width: gridWidth, height: HomeGrid.frame(for: box(1, 0, .tall)).height))
+        let small = filled([("a", box(2, 1, .small))])["a"]!
+        #expect(small.minX == HomeGrid.inset && small.width == gridWidth)
+        #expect(small.minY == HomeGrid.frame(for: box(2, 1, .small)).minY && small.height == PanelLayout.cellSize.height)
+    }
+
+    /// Two widgets side by side, one column each, get half the width each, the gap between them as on the grid.
+    @Test func twoSideBySideShareTheWidth() {
+        let frames = filled([("a", box(0, 0, .tall)), ("b", box(1, 0, .tall))])
+        let a = frames["a"]!, b = frames["b"]!
+        #expect(a.minX == HomeGrid.inset && b.maxX == HomeGrid.inset + gridWidth)
+        #expect(b.minX - a.maxX == PanelLayout.gap)
+        #expect(abs(a.width - b.width) <= 1)
+        #expect(a.height == HomeGrid.frame(for: box(0, 0, .tall)).height)
+    }
+
+    /// Two stacked in one column both get the whole width, each in its own row.
+    @Test func twoStackedBothGetTheWholeWidth() {
+        let frames = filled([("a", box(1, 0, .small)), ("b", box(1, 1, .small))])
+        for id: ModuleID in ["a", "b"] {
+            #expect(frames[id]!.minX == HomeGrid.inset && frames[id]!.width == gridWidth)
+        }
+        #expect(frames["a"]!.minY == 0 && frames["b"]!.minY == HomeGrid.pitch.height)
+    }
+
+    /// Three columns in use are the grid itself, unchanged.
+    @Test func threeColumnsAreTheGrid() {
+        let boxes: [(ModuleID, HomeBox)] = [("a", box(0, 0, .small)), ("b", box(0, 1, .small)), ("c", box(1, 0, .tall)), ("d", box(2, 0, .tall))]
+        let frames = filled(boxes)
+        for (id, box) in boxes { #expect(frames[id] == HomeGrid.frame(for: box)) }
+    }
+
+    /// An empty column between used ones is dropped too, and the columns left share the width by their spans: a box
+    /// two columns wide gets two shares. Rows no box uses stay.
+    @Test func emptyColumnsAreDroppedWhereverTheyAre() {
+        let between = filled([("a", box(0, 0, .tall)), ("b", box(2, 0, .tall))])
+        #expect(between == filled([("a", box(0, 0, .tall)), ("b", box(1, 0, .tall))]))
+        let spans = filled([("a", box(0, 0, .large)), ("b", box(3, 0, .tall))], columns: 4)
+        let grid4 = PanelLayout.boxSize(for: HomeSize(columns: 4, rows: 1)).width
+        let share = (grid4 - 2 * PanelLayout.gap) / 3
+        #expect(abs(spans["a"]!.width - (2 * share + PanelLayout.gap)) <= 1)
+        #expect(spans["b"]!.maxX == HomeGrid.inset + grid4)
+        #expect(filled([("a", box(0, 1, .small))])["a"]!.minY == HomeGrid.pitch.height)
     }
 
     @Test func homeCardsAreTheBoxesWhereTheyWerePut() {

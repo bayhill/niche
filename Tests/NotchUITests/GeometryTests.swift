@@ -298,12 +298,12 @@ struct GeometryTests {
 
     @Test func dumpForTheDevMachine() {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
-        // Wide and tall enough for Home at its largest grid arranged, off-centre by a column and a half either way; the
-        // open panel stays 708 pt.
-        #expect(l.windowFrame == CGRect(x: 152, y: 766, width: 1496, height: 403))
+        // Wide and tall enough for Home at its largest grid arranged, off-centre by a column either way; the open panel
+        // stays 708 pt.
+        #expect(l.windowFrame == CGRect(x: 262, y: 766, width: 1276, height: 403))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 394, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 284, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 
@@ -636,49 +636,6 @@ struct WingAndHoverTests {
         #expect(abs(HoverHint.scale(progress: 0.5, reduceMotion: false) - 0.91) < 0.0001)
         #expect(HoverHint.scale(progress: 0, reduceMotion: true) == 1)
         #expect(HoverHint.scale(progress: 2, reduceMotion: false) == 1)
-    }
-}
-
-@Suite("Dashboard layout")
-struct DashboardLayoutTests {
-    let area = PanelLayout.pageSize
-
-    @Test func allSlotsUseTheirCardSizesAndFitTheArea() {
-        let frames = DashboardLayout.frames(for: Set(DashboardSlot.allCases))
-        #expect(frames.count == 4)
-        for slot in DashboardSlot.allCases {
-            let f = frames[slot]!
-            #expect(f.size == PanelLayout.cardSize(for: slot))
-            #expect(CGRect(origin: .zero, size: area).contains(f))
-        }
-        let lt = frames[.leadingTop]!, lb = frames[.leadingBottom]!, c = frames[.center]!, t = frames[.trailing]!
-        #expect(lt.minX == lb.minX && lt.minY == 0)
-        #expect(lb.minY == lt.maxY + PanelLayout.gap)
-        #expect(c.minX == lt.maxX + PanelLayout.gap)
-        #expect(t.minX == c.maxX + PanelLayout.gap)
-        #expect(c.minY == 0 && t.minY == 0)
-    }
-
-    @Test func missingColumnsAreRemovedAndTheRestCentred() {
-        let frames = DashboardLayout.frames(for: [.center, .trailing])
-        let c = frames[.center]!, t = frames[.trailing]!
-        #expect(t.minX - c.maxX == PanelLayout.gap)
-        let left = c.minX, right = area.width - t.maxX
-        #expect(abs(left - right) <= 1)
-
-        let single = DashboardLayout.frames(for: [.trailing])[.trailing]!
-        #expect(abs(single.midX - area.width / 2) <= 1)
-    }
-
-    @Test func aLoneLeadingCardKeepsItsSizeAndRow() {
-        let top = DashboardLayout.frames(for: [.leadingTop, .center])[.leadingTop]!
-        #expect(top.minY == 0 && top.size == PanelLayout.cardSize(for: .leadingTop))
-        let bottom = DashboardLayout.frames(for: [.leadingBottom, .center])[.leadingBottom]!
-        #expect(bottom.maxY == area.height && bottom.size == PanelLayout.cardSize(for: .leadingBottom))
-    }
-
-    @Test func nothingToLayOut() {
-        #expect(DashboardLayout.frames(for: []).isEmpty)
     }
 }
 

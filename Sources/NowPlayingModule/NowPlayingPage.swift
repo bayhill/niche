@@ -24,14 +24,17 @@ struct NowPlayingPage: View {
     let module: NowPlayingModule
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     /// The room the track lines and the transport keep beside the artwork: what they have at 2×2.
     static let trackWidth: CGFloat = 222
 
     /// The artwork's side in a box of `size` (with `nil`, the tab, for its grid `tabGrid`): the room's height inside
     /// the card's margins, as long as that leaves the track its room, so it grows in a box or on a tab three rows tall.
-    static func artworkSize(for size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) -> CGFloat {
-        let box = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
+    /// `drawn` is the box as Home draws it (`\.homeBoxRoom`), wider than its cells where Home fills its width.
+    static func artworkSize(for size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard, drawn: CGSize? = nil) -> CGFloat {
+        let box = PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawn)
         let insets = PanelLayout.cardInsets(for: size)
         let tall = box.height - insets.top - insets.bottom
         let wide = box.width - insets.leading - insets.trailing - Tokens.Spacing.l - trackWidth
@@ -41,7 +44,7 @@ struct NowPlayingPage: View {
     var body: some View {
         let shown = NowPlayingShown(module)
         let insets = PanelLayout.cardInsets(for: size)
-        let artworkSize = Self.artworkSize(for: size, tabGrid: tabGrid)
+        let artworkSize = Self.artworkSize(for: size, tabGrid: tabGrid, drawn: drawnRoom)
         GlassCard(padding: 0, spacing: 0, ambient: shown.ambient, hoverable: shown.app != nil) {
             if let track = shown.track {
                 SourceAppClickArea(app: shown.app, open: module.openSourceApp) {
