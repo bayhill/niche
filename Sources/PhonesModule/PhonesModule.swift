@@ -80,6 +80,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var heartbeatTask: Task<Void, Never>?
     /// Ticks the wing on each turn while two or more builds take turns (`updateActivity`); `nil` otherwise.
     @ObservationIgnored var turnTask: Task<Void, Never>?
+    /// The Connects, reloads and Start Ones under way (`runAction(_:)`), cancelled by `stop()`.
+    @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
 
     // What one round keeps for the next.
     @ObservationIgnored var tools: ToolPaths?
@@ -194,9 +196,13 @@ public final class PhonesModule: NotchModule {
         context.log.notice("started")
     }
 
-    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once.
+    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once. A Connect, reload or
+    /// Start One under way is cancelled: it starts no further command and changes nothing it shows. A command already
+    /// running (a launch on a phone) is left to finish or time out.
     public func stop() {
         turnTask?.cancel(); turnTask = nil
+        for task in actionTasks.values { task.cancel() }
+        actionTasks = [:]
         guard running else { return }
         running = false
         deviceTask?.cancel(); deviceTask = nil
@@ -246,6 +252,17 @@ public final class PhonesModule: NotchModule {
                 _ = try? await nap.value  // ends early when cut short by `readSoonerIfDue`
                 self.loopInterval = nil
             }
+        }
+    }
+
+    /// Runs a button's slow work in a task `stop()` can cancel.
+    func runAction(_ work: @escaping @MainActor (PhonesModule) async -> Void) {
+        let id = UUID()
+        // On the main actor, like this method: the task starts only after it is noted.
+        actionTasks[id] = Task { [weak self] in
+            guard let self else { return }
+            await work(self)
+            self.actionTasks[id] = nil
         }
     }
 

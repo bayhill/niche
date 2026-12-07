@@ -369,8 +369,10 @@ struct PhonesModuleTests {
     // MARK: Connect
 
     /// A module whose snapshot already holds the phones, the two servers and the sessions.
-    private func connectRig(tools: Tools, apps: SessionFile.Apps = SessionFile.Apps()) throws -> Rig {
-        let rig = try Rig(tools: tools)
+    private func connectRig(
+        tools: Tools, apps: SessionFile.Apps = SessionFile.Apps(), runner: (any CommandRunning)? = nil
+    ) throws -> Rig {
+        let rig = try Rig(tools: tools, runner: runner)
         let now = rig.clock.now
         rig.module.snapshot = Snapshot(
             phones: [
@@ -429,6 +431,37 @@ struct PhonesModuleTests {
         ])
         #expect(tools.calls.filter { $0.executable.lastPathComponent == "adb" }.allSatisfy { $0.executable.path == "/fake/bin/adb" })
         #expect(rig.module.connects["RF8T1"]?.status == .connecting)
+    }
+
+    /// Turning the module off mid-Connect: the step running ends on its own, no further step starts, and nothing is
+    /// left showing.
+    @Test func stoppingCancelsAConnectUnderWay() async throws {
+        let tools = Tools()
+        tools.answer("adb -s RF8T1 shell dumpsys package", Fixtures.dumpsysDebug)
+        let gated = GatedRunner(tools, holding: "adb -s RF8T1 shell dumpsys package")
+        let apps = SessionFile.Apps(android: "com.example.harbourapp")
+        let rig = try connectRig(tools: tools, apps: apps, runner: gated); defer { rig.cleanUp() }
+        rig.module.perform(.show(phoneID: "RF8T1", port: 8082))
+        await waitFor { gated.held > 0 }
+        #expect(rig.module.connects["RF8T1"]?.status == .connecting)
+        rig.module.stop()
+        gated.open()
+        await waitFor { rig.module.inFlight.isEmpty }
+        #expect(tools.lines("adb") == ["adb -s RF8T1 shell dumpsys package com.example.harbourapp"])
+        #expect(rig.module.connects["RF8T1"] == nil && rig.module.sentTo["RF8T1"] == nil)
+        #expect(rig.module.actionTasks.isEmpty)
+    }
+
+    @Test func stoppingCancelsAnIPhoneLaunchsOutcome() async throws {
+        let tools = Tools()
+        let gated = GatedRunner(tools, holding: "xcrun devicectl device process launch")
+        let rig = try connectRig(tools: tools, apps: SessionFile.Apps(ios: "harbourApp"), runner: gated); defer { rig.cleanUp() }
+        rig.module.perform(.show(phoneID: udid, port: 8082))
+        await waitFor { gated.held > 0 }
+        rig.module.stop()
+        gated.open()
+        await waitFor { rig.module.inFlight.isEmpty }
+        #expect(rig.module.connects[udid] == nil && rig.module.sentTo[udid] == nil && rig.module.restartedAt[udid] == nil)
     }
 
     @Test func aReleaseCopyStopsTheConnectAndOffersTheDebugBuild() async throws {

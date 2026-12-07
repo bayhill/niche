@@ -13,7 +13,7 @@ extension PhonesModule {
         case .show(let phoneID, let port), .tryAgain(let phoneID, let port):
             guard let phone = snapshot.phones.first(where: { $0.id == phoneID }), beginConnect(phone, to: port) else { return }
             let project = project(forPort: port)
-            Task { await runConnect(phone, to: port, project: project) }
+            runAction { await $0.runConnect(phone, to: port, project: project) }
         case .debugBack(let phoneID, let port):
             // The row stays until a session has the request: else the button would vanish and nothing happen.
             guard let session = session(forPort: port) else {
@@ -31,9 +31,9 @@ extension PhonesModule {
         case .startServer(let sessionID):
             guard let session = snapshot.sessions.first(where: { $0.sessionID == sessionID }),
                   !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }) else { return }
-            Task { await startServer(for: session) }
+            runAction { await $0.startServer(for: session) }
         case .reload(let port):
-            Task { await reloadServer(port) }
+            runAction { await $0.reloadServer(port) }
         }
     }
 
@@ -46,6 +46,10 @@ extension PhonesModule {
               reloads[port]?.outcome != .sending else { return }
         reloads[port] = ReloadRecord(at: now(), outcome: .sending)
         let sent = await metro.reload(port: port)
+        guard !Task.isCancelled else {
+            reloads[port] = nil
+            return
+        }
         let at = now()
         reloads[port] = ReloadRecord(at: at, outcome: sent ? .sent : .failed)
         guard sent else {
@@ -117,7 +121,7 @@ extension PhonesModule {
     func runConnect(_ phone: Phone, to port: Int, project: AppProject?) async {
         defer { inFlight.remove(phone.id) }
         // The apps on the server now, read afresh: the one that turns up after the restart is this phone's.
-        if let list = await metro.list(port: port) {
+        if let list = await metro.list(port: port), !Task.isCancelled {
             connects[phone.id]?.idsBefore = rules.targets(list).map(\.id)
         }
         let before = connects[phone.id]?.idsBefore ?? []
@@ -129,6 +133,11 @@ extension PhonesModule {
             }
         } else {
             outcome = .failed(error: PhonesCopy.unknownServer)
+        }
+        // Stopped meanwhile: what the Connect did is no longer shown, and nothing further is learned from it.
+        guard !Task.isCancelled else {
+            connects[phone.id] = nil
+            return
         }
         switch outcome {
         case .sent:
@@ -170,6 +179,7 @@ extension PhonesModule {
             if let bundleID { appIDs[key] = bundleID }
         }
         guard let bundleID else { return .failed(error: PhonesCopy.unknownApp) }
+        guard !Task.isCancelled else { return .failed(error: PhonesCopy.unknownApp) }
         let result = await runner.run(
             ToolPaths.xcrun,
             arguments: [
@@ -190,8 +200,10 @@ extension PhonesModule {
     private func connectAndroid(_ phone: Phone, to port: Int, project: AppProject) async -> ConnectOutcome {
         guard let adb = await resolvedTools().adb else { return .failed(error: PhonesCopy.noAdb) }
         let runner = runner
+        // Once stopped, no further step runs: each answers as failed, and the Connect ends.
         func adbRun(_ arguments: [String]) async -> CommandResult {
-            await runner.run(adb, arguments: ["-s", phone.id] + arguments, timeout: Self.adbTimeout)
+            guard !Task.isCancelled else { return CommandResult(status: -1) }
+            return await runner.run(adb, arguments: ["-s", phone.id] + arguments, timeout: Self.adbTimeout)
         }
         func failure(_ result: CommandResult) -> ConnectOutcome {
             let text = "\(String(decoding: result.stderr, as: UTF8.self))\n\(result.text)"
@@ -245,7 +257,7 @@ extension PhonesModule {
             }
             autoConnected.insert(key)
             log?.info("connecting after an iOS install, port \(port, privacy: .public)")
-            Task { await connect(phone, to: port, for: session) }
+            runAction { await $0.connect(phone, to: port, for: session) }
         }
     }
 
@@ -264,6 +276,7 @@ extension PhonesModule {
         }
         let tools = await resolvedTools()
         let lsof = await runner.run(ToolPaths.lsof, arguments: Self.listenArguments, timeout: Self.commandTimeout)
+        guard !Task.isCancelled else { return }
         guard PhonesLogic.lsofAnswered(status: lsof.status, output: lsof.text, timedOut: lsof.timedOut) else {
             return fail(PhonesCopy.StartError.ports)
         }
