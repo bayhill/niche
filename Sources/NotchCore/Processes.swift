@@ -59,8 +59,11 @@ public struct SystemProcessTable: ProcessTableReading {
 
     /// The controlling terminal, such as "/dev/ttys012", or `nil` when the process has none.
     public func tty(of pid: Int32) -> String? {
-        guard let device = info(pid)?.kp_eproc.e_tdev, device != -1, let name = devname(device, S_IFCHR) else { return nil }
-        let tty = String(cString: name)
+        guard let device = info(pid)?.kp_eproc.e_tdev, device != -1 else { return nil }
+        // `devname_r`, not `devname`: that one returns a buffer every thread shares.
+        var buffer = [CChar](repeating: 0, count: Int(MAXNAMLEN) + 1)
+        guard devname_r(device, S_IFCHR, &buffer, Int32(buffer.count)) != nil else { return nil }
+        let tty = String(decoding: buffer.prefix { $0 != 0 }.map { UInt8(bitPattern: $0) }, as: UTF8.self)
         return tty.isEmpty || tty == "??" ? nil : "/dev/" + tty
     }
 
