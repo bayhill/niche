@@ -1,6 +1,7 @@
 import Foundation
 import Observation
 import SwiftUI
+import os
 
 /// A typed setting. Declare keys as static constants next to the module that owns them,
 /// named `"<moduleID>.<name>"`, e.g. `SettingsKey("convert.quality", default: 80)`.
@@ -26,6 +27,9 @@ public final class SettingsStore {
     @ObservationIgnored private var memory: [String: Data] = [:]
     @ObservationIgnored private let encoder = JSONEncoder()
     @ObservationIgnored private let decoder = JSONDecoder()
+    /// Keys whose stored value could not be read, each logged once until it is written again.
+    @ObservationIgnored private(set) var unreadable: Set<String> = []
+    @ObservationIgnored private let log = Log.logger("settings")
     private var revision = 0
 
     public init(defaults: UserDefaults = .standard) { storage = .defaults(defaults) }
@@ -41,21 +45,31 @@ public final class SettingsStore {
         return false
     }
 
+    /// The stored value, or the key's default when there is none or it cannot be read (a format that changed): the
+    /// second is logged, once per key until the key is written again.
     public func get<Value>(_ key: SettingsKey<Value>) -> Value {
         _ = revision
-        guard let data = data(forKey: key.name), let value = try? decoder.decode(Value.self, from: data) else {
+        guard let data = data(forKey: key.name) else { return key.defaultValue }
+        do {
+            return try decoder.decode(Value.self, from: data)
+        } catch {
+            if unreadable.insert(key.name).inserted {
+                let reason = String(describing: error)
+                log.error("could not read \(key.name, privacy: .public), using its default: \(reason, privacy: .public)")
+            }
             return key.defaultValue
         }
-        return value
     }
 
     public func set<Value>(_ key: SettingsKey<Value>, _ value: Value) {
         if let data = try? encoder.encode(value) { store(data, forKey: key.name) }
+        unreadable.remove(key.name)
         revision &+= 1
     }
 
     public func reset<Value>(_ key: SettingsKey<Value>) {
         store(nil, forKey: key.name)
+        unreadable.remove(key.name)
         revision &+= 1
     }
 
