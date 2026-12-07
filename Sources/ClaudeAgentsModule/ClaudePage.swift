@@ -28,7 +28,7 @@ struct ClaudePage: View {
         let content = SessionPageContent.make(
             sessions: module.sessions, alerts: module.alertsState, home: module.homePath, apps: module.hostApps
         )
-        GlassCard {
+        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
             ClaudeHeader(
                 count: content.count, waiting: content.waiting, showsTurnOnAlerts: content.showsEnableAlerts,
                 openAlertSettings: module.openAlertSettings
@@ -43,11 +43,12 @@ struct ClaudePage: View {
                 .transition(.opacity)
             }
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .motion(Motion.morph, value: content)
     }
 }
 
-/// Columns of sessions, as many as the width holds, that scroll when they overflow, to the card's edges, which cut them.
+/// Columns of sessions, as many as the width holds, that scroll when they overflow, to the panel's edges, which cut them.
 private struct SessionGrid: View {
     let rows: [SessionPageContent.Row]
     let now: Date
@@ -56,12 +57,12 @@ private struct SessionGrid: View {
 
     var body: some View {
         GeometryReader { proxy in
-            // The rows' hover fill reaches into the card's padding, so their text lines up with the header.
+            // The grid's padding and the rows' bleed cancel, so the rows sit as Builds' do on its page.
             let grid = grid(columns: ClaudeAgentsModuleLayout.pageColumns(forWidth: proxy.size.width)).rowBleed()
             if scrolls {
                 ScrollView(.vertical, showsIndicators: false) { grid }
                     .scrollEdgeEffectStyle(.soft, for: .vertical)
-                    .scrollsToEdges()
+                    .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
             } else {
                 Color.clear.overlay(alignment: .topLeading) { grid.fixedSize(horizontal: false, vertical: true) }.clipped()
             }
