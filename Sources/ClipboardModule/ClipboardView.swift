@@ -22,8 +22,9 @@ nonisolated struct ClipboardCardFit: Equatable, Sendable {
     }
 
     /// The fit for a Home box of `size`, or with `nil` the page for a tab's grid (`tabGrid`).
-    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard) {
-        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid)
+    /// `drawn` is the box as Home draws it (`\.homeBoxRoom`), wider than its cells where Home fills its width.
+    init(_ size: HomeSize?, tabGrid: HomeSize = HomeGrid.standard, drawn: CGSize? = nil) {
+        let room = PanelLayout.roomSize(box: size, tabGrid: tabGrid, drawn: drawn)
         self.init(width: room.width, height: room.height)
     }
 }
@@ -37,11 +38,13 @@ struct ClipboardPage: View {
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
     @Environment(\.tabGrid) private var tabGrid
+    /// The box as Home draws it, wider than its cells where Home fills its width.
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     var body: some View {
         let all = module.entries
         let entries = module.filter.apply(all)
-        let fit = ClipboardCardFit(size, tabGrid: tabGrid)
+        let fit = ClipboardCardFit(size, tabGrid: tabGrid, drawn: drawnRoom)
         // Keyed to the whole history, so a filter that matches nothing keeps the menu that set it.
         let showsList = module.status == .monitoring && !all.isEmpty
         let count = module.filter == .all ? "\(all.count)" : "\(entries.count) of \(all.count)"
