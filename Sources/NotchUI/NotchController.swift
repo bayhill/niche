@@ -24,6 +24,8 @@ public enum NotchSettings {
 @MainActor
 public final class NotchController: NotchControlling {
     private let allModules: [any NotchModule]
+    /// Nudges from outside the modules (the update notice), shown and answered like a module's.
+    private let otherNudgeSources: [any NudgeSource]
     private let services: AppServices
     private let settings: SettingsStore
     private let directories: AppDirectories
@@ -95,9 +97,10 @@ public final class NotchController: NotchControlling {
 
     public init(
         modules: [any NotchModule], services: AppServices, settings: SettingsStore, directories: AppDirectories,
-        debug: DebugOptions = DebugOptions()
+        debug: DebugOptions = DebugOptions(), nudgeSources: [any NudgeSource] = []
     ) {
         self.allModules = modules
+        self.otherNudgeSources = nudgeSources
         self.services = services
         self.settings = settings
         self.directories = directories
@@ -665,6 +668,7 @@ public final class NotchController: NotchControlling {
                 _ = module.nudge
                 _ = module.placement
             }
+            for source in otherNudgeSources { _ = source.nudge }
             _ = settings.get(CoreSettings.disabledModules)
             _ = settings.get(CoreSettings.enabledModules)
             _ = settings.get(NotchSettings.homeArrangement)
@@ -711,7 +715,7 @@ public final class NotchController: NotchControlling {
     /// Picks the nudge on screen. Unlike most activities, nudges show over fullscreen apps too.
     private func refreshNudge() {
         let now = Date()
-        let candidates = enabledModules.compactMap(\.nudge)
+        let candidates = nudgeSources.compactMap(\.nudge)
         var chosen = NudgeArbiter.select(candidates, now: now)
         // `--force-state nudge` and `--demo` always have something to show.
         if chosen == nil, pinned, debug.demo || debug.forceState == NotchState.nudge.rawValue { chosen = sampleNudge }
@@ -741,9 +745,22 @@ public final class NotchController: NotchControlling {
         )
     }
 
-    /// The enabled module that published `nudge`, which is the one to answer it.
-    private func nudgeOwner(_ nudge: Nudge) -> (any NotchModule)? {
-        enabledModules.first { $0.id == nudge.module }
+    /// The enabled modules, then the app's other sources.
+    private var nudgeSources: [any NudgeSource] { Self.nudgeSources(modules: enabledModules, others: otherNudgeSources) }
+
+    static func nudgeSources(modules: [any NotchModule], others: [any NudgeSource]) -> [any NudgeSource] {
+        modules.map { $0 as any NudgeSource } + others
+    }
+
+    /// The source that published `nudge`, which is the one to answer it.
+    private func nudgeOwner(_ nudge: Nudge) -> (any NudgeSource)? {
+        Self.nudgeOwner(nudge, modules: enabledModules, others: otherNudgeSources)
+    }
+
+    /// An enabled module by its id, else the other source showing this very nudge.
+    static func nudgeOwner(_ nudge: Nudge, modules: [any NotchModule], others: [any NudgeSource]) -> (any NudgeSource)? {
+        if let module = modules.first(where: { $0.id == nudge.module }) { return module }
+        return others.first { $0.nudge?.id == nudge.id }
     }
 
     /// Re-reads the status items right of the notch. Only matters while some wing text is asking for room.

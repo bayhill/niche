@@ -22,6 +22,34 @@ struct NudgeTests {
         #expect(NotchController.animation(from: .nudge, to: .closed) == Motion.close)
     }
 
+    @Test func aSourceOutsideTheModulesIsShownAndAnsweredLikeAModule() {
+        final class Source: NudgeSource {
+            var nudge: Nudge?
+            var actions: [Nudge.ID] = []
+            func performNudgeAction(_ id: Nudge.ID) { actions.append(id) }
+            func dismissNudge(_ id: Nudge.ID) {}
+        }
+        let module = FakeModule(.calendar)
+        module.nudge = Nudge.sample()
+        let source = Source()
+        source.nudge = Nudge(
+            id: "updates.abc", module: "updates", symbol: "arrow.down.circle", title: "Niche has an update",
+            message: "Fix the shelf", actionTitle: "Update", accessibilityLabel: "Niche has an update."
+        )
+        let sources = NotchController.nudgeSources(modules: [module], others: [source])
+        #expect(sources.compactMap { $0.nudge?.id } == ["sample.nudge", "updates.abc"])
+
+        let owner = NotchController.nudgeOwner(source.nudge!, modules: [module], others: [source])
+        owner?.performNudgeAction("updates.abc")
+        #expect(source.actions == ["updates.abc"])
+        #expect(NotchController.nudgeOwner(Nudge.sample(), modules: [module], others: [source]) === module)
+
+        // Once the source has cleared it, nothing answers for it.
+        let shown = source.nudge!
+        source.nudge = nil
+        #expect(NotchController.nudgeOwner(shown, modules: [module], others: [source]) == nil)
+    }
+
     @Test func theNudgeStateCanBeForcedByName() {
         #expect(NotchState(rawValue: "nudge") == .nudge)
         #expect(NotchState.nudge.isOpen)

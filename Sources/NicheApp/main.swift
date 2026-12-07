@@ -12,10 +12,11 @@ import NowPlayingModule
 import ScreenshotsModule
 import ShelfModule
 import SwiftUI
+import Updates
 
 /// Composition root: builds the modules, wires the shared services, starts the notch.
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let debug = DebugOptions.fromProcess
     private let log = Log.logger("app")
     private let settings = SettingsStore()
@@ -31,6 +32,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var notch: NotchController?
     private var settingsWindow: SettingsWindowController?
     private var statusItem: NSStatusItem?
+    /// Shown in the menu bar icon's menu while one click can update.
+    private var updateItem: NSMenuItem?
+    /// `nil` for a copy not bundled from a git checkout, and for debug runs.
+    private var updater: Updater?
 
     /// True when launched with flags meant for screenshots and automated checks: no onboarding.
     private var isDebugRun: Bool { debug.forceState != nil || debug.demo || debug.fixtures }
@@ -79,7 +84,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         self.shelf = shelf
         self.playback = nowPlaying
 
-        let settingsWindow = SettingsWindowController(modules: modules, settings: settings, notchSettings: AnyView(NotchSettingsRows(settings: settings)))
+        let updater = isDebugRun || !isInstalledApp ? nil : Updater.live(settings: settings, directories: directories)
+        self.updater = updater
+        let settingsWindow = SettingsWindowController(
+            modules: modules, settings: settings, notchSettings: AnyView(NotchSettingsRows(settings: settings)), updater: updater
+        )
         self.settingsWindow = settingsWindow
         services.openSettings = { [weak self] module in
             self?.notch?.collapse()
@@ -89,9 +98,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let firstRun = !isDebugRun && isInstalledApp && FirstRun.isNeeded(settings)
         if firstRun { FirstRun.prepareHome(settings, hasClaudeCode: Self.hasClaudeCode) }
 
-        let notch = NotchController(modules: modules, services: services, settings: settings, directories: directories, debug: debug)
+        let notch = NotchController(
+            modules: modules, services: services, settings: settings, directories: directories, debug: debug,
+            nudgeSources: updater.map { [$0] } ?? []
+        )
         self.notch = notch
         notch.start()
+        updater?.start()
 
         syncModules()
         trackMenuBarIcon()
@@ -100,6 +113,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        updater?.stop()
         modules.forEach { $0.stop() }
         notch?.stop()
     }
@@ -168,6 +182,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             let menu = NSMenu()
             menu.addItem(withTitle: "Open Niche", action: #selector(togglePanel), keyEquivalent: "").target = self
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
+            let update = menu.addItem(withTitle: "Update Niche…", action: #selector(openUpdate), keyEquivalent: "")
+            update.target = self
+            update.isHidden = true
+            updateItem = update
+            menu.delegate = self
             menu.addItem(.separator())
             menu.addItem(withTitle: "Quit Niche", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
             item.menu = menu
@@ -175,11 +194,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         } else if !show, let item = statusItem {
             NSStatusBar.system.removeStatusItem(item)
             statusItem = nil
+            updateItem = nil
         }
     }
 
     @objc private func togglePanel() { notch?.toggle() }
     @objc private func openSettings() { settingsWindow?.show() }
+    /// Settings › General says what the update brings, and has its button.
+    @objc private func openUpdate() { settingsWindow?.showGeneral() }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        updateItem?.isHidden = !(updater?.canUpdate ?? false)
+    }
 }
 
 /// The notch layer's own switches, shown in Settings > General.
