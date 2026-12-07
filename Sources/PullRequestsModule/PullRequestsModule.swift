@@ -9,7 +9,9 @@ import SwiftUI
 /// word beside the notch when one changes in a way that matters.
 ///
 /// It runs the GitHub CLI the user already signed in to, never installs it, never signs in with it and never holds a
-/// token. What it learns stays in memory: nothing is written to disk.
+/// token. What it learns stays in memory, apart from a minimal memory on disk (`PullRequestMemory`: ids,
+/// numbers, repositories, states and headlines, no titles or names), so the first answer after a launch can say in one
+/// note what changed while Niche was closed.
 ///
 /// It queries on a cadence (a minute while checks run, else five), and between queries asks GitHub's notifications
 /// feed, which costs nothing while unchanged, so a comment or a review shows within a minute (`PullRequestFeed`).
@@ -121,7 +123,8 @@ public final class PullRequestsModule: NotchModule {
 
     /// Worded when it is read, so turning titles off hides one already showing.
     private func words(for announcement: Announcement) -> PullRequestAnnouncement? {
-        PullRequestDigest.announcement(
+        if let recall = announcement.recall { return recall.announcement }
+        return PullRequestDigest.announcement(
             for: announcement.events, gap: announcement.gap, showTitles: setting(Self.showTitlesInNotchKey),
             headlines: Dictionary(rows.map { ($0.id, $0.headline) }, uniquingKeysWith: { first, _ in first })
         )
@@ -170,6 +173,14 @@ public final class PullRequestsModule: NotchModule {
     /// When opening the panel last asked anything, so opening it again within `PullRequestSchedule.freshOnOpen` does
     /// nothing even when the feed said nothing new.
     @ObservationIgnored private var lastOpenCheck: Date?
+    /// Where the memory is kept; `nil` before `start` and in fixture mode.
+    @ObservationIgnored private var memoryURL: URL?
+    /// The memory from the last run, until what changed since has been said, or found to be nothing.
+    @ObservationIgnored private var recalled: PullRequestMemory?
+    /// The memory as last written, so an unchanged one is not written every round.
+    @ObservationIgnored private var savedMemory: PullRequestMemory?
+    /// Only the first start in a run recalls: a later one is the feature turned back on, not Niche relaunched.
+    @ObservationIgnored private var hasStarted = false
     /// The Mac woke since the last good answer: whatever changed is folded into one summary.
     @ObservationIgnored private var wokeSinceAnswer = false
     /// Views showing the page or the widget now. Nothing is announced while one is.
@@ -276,13 +287,19 @@ public final class PullRequestsModule: NotchModule {
         settings = context.settings
         log = context.log
         if !isFixture {
+            let url = PullRequestFiles.storeURL(in: context.directories)
+            memoryURL = url
+            savedMemory = PullRequestFiles.load(from: url, now: now())
+            if !hasStarted { recalled = savedMemory }
+            hasStarted = true
             restartLoop()
             observeWake()
         }
         context.log.notice("started")
     }
 
-    /// Cancels the loop and the note beside the notch, and forgets every baseline: the next start is silent.
+    /// Cancels the loop and the note beside the notch, and forgets every baseline: the next start is silent. Turned
+    /// off in Settings, rather than stopped as Niche quits, it also deletes the memory on disk.
     public func stop() {
         running = false
         generation += 1
@@ -296,6 +313,8 @@ public final class PullRequestsModule: NotchModule {
         announcement = nil
         isFetching = false
         fullDue = nil
+        recalled = nil
+        savedMemory = nil
         feedETag = nil
         feedInterval = PullRequestFeed.minimumInterval
         lastFeedPoll = nil
@@ -303,6 +322,9 @@ public final class PullRequestsModule: NotchModule {
         rateLimit = nil
         nextAttempt = nil
         wokeSinceAnswer = false
+        if !isFixture, let settings, let memoryURL, !CoreSettings.isEnabled(id, in: settings) {
+            PullRequestFiles.remove(at: memoryURL)
+        }
         if !isFixture {
             tracker = PullRequestTracker()
             unseen = []
@@ -557,6 +579,45 @@ public final class PullRequestsModule: NotchModule {
         } else {
             announce(events, gap: gap, at: at)
         }
+        remember(at: at)
+        if let memory = recalled { await recall(memory, fetcher: fetcher, generation: current) }
+    }
+
+    /// Writes the memory when it says something new, or has not been written for an hour, so its age says when Niche
+    /// last ran.
+    private func remember(at: Date) {
+        guard let memoryURL, tracker.viewer != nil else { return }
+        let memory = PullRequestMemory(tracker, savedAt: at)
+        if let savedMemory, memory.sameContent(as: savedMemory), at.timeIntervalSince(savedMemory.savedAt) < 3600 { return }
+        do {
+            try PullRequestFiles.save(memory, to: memoryURL)
+            savedMemory = memory
+        } catch {
+            log?.error("saving the pull request memory failed: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
+    /// The first good answer after launch, against the memory: what changed while Niche was closed, as one note
+    /// beside the notch, its rows marked. Those of yours that left the list are looked up first. Kept until it has
+    /// been said: a restart of the loop during the lookup leaves it for the next answer.
+    private func recall(_ memory: PullRequestMemory, fetcher: any PullRequestFetching, generation current: Int) async {
+        let missing = PullRequestRecall.missing(memory, in: tracker)
+        var left: [LeftPullRequest] = []
+        if !missing.isEmpty {
+            if case .success(let found) = await fetcher.lookUp(missing) { left = found }
+            guard current == generation else { return }
+        }
+        recalled = nil
+        let recall = PullRequestRecall.changes(since: memory, now: tracker, left: left)
+        guard !recall.isEmpty else { return }
+        log?.info("while Niche was closed: \(recall.summary, privacy: .public)")
+        let ids = Set(tracker.lists.values.joined().map(\.id) + tracker.merged.map(\.id))
+        Motion.animate(Motion.quick) { unseen.formUnion(recall.ids.intersection(ids)) }
+        if isOnScreen {
+            scheduleSeen()
+        } else {
+            announce(recall: recall, at: now())
+        }
     }
 
     private func fail(_ failure: FetchProblem) {
@@ -575,10 +636,12 @@ public final class PullRequestsModule: NotchModule {
 
     // MARK: Live activity
 
-    /// A round's events, kept rather than their words, which follow the titles setting.
+    /// A round's events, kept rather than their words, which follow the titles setting; or what changed while Niche
+    /// was closed, which names no pull request.
     private struct Announcement: Equatable {
-        var events: [PullRequestEvent]
-        var gap: Bool
+        var events: [PullRequestEvent] = []
+        var gap = false
+        var recall: PullRequestRecall?
         let at: Date
     }
 
@@ -586,6 +649,11 @@ public final class PullRequestsModule: NotchModule {
     private func announce(_ events: [PullRequestEvent], gap: Bool, at: Date) {
         guard PullRequestDigest.announcement(for: events, gap: gap, showTitles: true) != nil else { return }
         show(Announcement(events: events, gap: gap, at: at))
+    }
+
+    /// Says beside the notch, once, what changed while Niche was closed.
+    private func announce(recall: PullRequestRecall, at: Date) {
+        show(Announcement(recall: recall, at: at))
     }
 
     private func show(_ next: Announcement) {

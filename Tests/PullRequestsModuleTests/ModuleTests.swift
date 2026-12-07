@@ -591,3 +591,108 @@ final class Harness {
         #expect(h.outside.copied == ["https://github.com/acme/widget/pull/3"])
     }
 }
+
+/// The memory across launches, through the module.
+@MainActor @Suite struct ModuleMemoryTests {
+    @Test func theFirstAnswerAfterALaunchSaysWhatChangedOnce() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        var before = PullRequestTracker()
+        _ = before.observe(snapshot(authored: [makePR(1), makePR(2), makePR(4)], toReview: []), left: [])
+        try PullRequestFiles.save(PullRequestMemory(before, savedAt: h.clock.now.addingTimeInterval(-3600)), to: url)
+
+        h.gh.list(
+            authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1]), PRJSON(number: 2)],
+            merged: [(number: 4, at: "2026-03-01T09:30:00Z")]
+        )
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_4", "MERGED", "sam")], mergedAt: "2026-03-01T09:30:00Z").utf8)))
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.gh.lookupCalls.count == 1, "the one that left is looked up")
+        let activity = try #require(h.module.liveActivity)
+        #expect(activity.leadingText == "While Niche was closed")
+        #expect(activity.trailingText == "1 needs action, 1 merged")
+        #expect(Set(h.module.rows.filter(\.isUnseen).map(\.id)) == ["PR_1", "PR_4"])
+        #expect(h.module.sections.last?.group == .recentlyMerged)
+
+        // Only the first answer recalls; the memory now says what was seen.
+        let saved = try #require(PullRequestFiles.load(from: url, now: h.clock.now))
+        #expect(saved.entries.first { $0.id == "PR_1" }?.headline == .checksFailed)
+        #expect(saved.entries.first { $0.id == "PR_4" }?.state == .merged)
+    }
+
+    @Test func withoutAMemoryTheFirstAnswerIsSilentAndRemembered() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1])], merged: [(number: 4, at: "2026-03-01T09:30:00Z")])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.liveActivity == nil)
+        #expect(h.module.rows.map(\.id) == ["PR_1", "PR_4"], "Recently merged is whole without having seen the merge")
+        #expect(PullRequestFiles.load(from: PullRequestFiles.storeURL(in: h.env.directories), now: h.clock.now)?.entries.count == 2)
+    }
+
+    @Test func aCorruptMemoryIsAFirstRun() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data("nonsense".utf8).write(to: url)
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1])])
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.liveActivity == nil)
+        #expect(PullRequestFiles.load(from: url, now: h.clock.now) != nil, "written afresh")
+    }
+
+    /// Turned off in Settings, the memory goes; stopped as Niche quits, it stays for the next launch.
+    @Test func turningOffDeletesTheMemoryQuittingKeepsIt() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        CoreSettings.setEnabled(.pullRequests, true, in: h.env.settings)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        await h.start()
+        await h.waitForSleep()
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        h.module.stop()
+        #expect(FileManager.default.fileExists(atPath: url.path), "quitting keeps it")
+
+        await h.start()
+        await h.waitForSleep(2)
+        CoreSettings.setEnabled(.pullRequests, false, in: h.env.settings)
+        h.module.stop()
+        #expect(!FileManager.default.fileExists(atPath: url.path), "turned off, nothing is left")
+    }
+
+    /// The loop restarted while the recall's lookup was on its way: the note is not lost, the next answer says it.
+    @Test func aRestartDuringTheRecallKeepsIt() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true  // no feed: every command is the list or a lookup
+        var before = PullRequestTracker()
+        _ = before.observe(snapshot(authored: [makePR(1), makePR(4)], toReview: []), left: [])
+        try PullRequestFiles.save(
+            PullRequestMemory(before, savedAt: h.clock.now.addingTimeInterval(-3600)), to: PullRequestFiles.storeURL(in: h.env.directories)
+        )
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_4", "MERGED", "sam")]).utf8)))
+        h.gate.close()
+        await h.start()
+        await waitUntil { h.gate.waiting == 1 }
+        h.gate.release()
+        await waitUntil { h.gate.waiting == 1 && h.gh.calls.count == 1 }
+        #expect(h.gh.lookupCalls.isEmpty)
+        // The recall's lookup is held; the panel's refresh restarts the loop under it.
+        h.module.refreshNow()
+        await waitUntil { h.gate.waiting == 2 }
+        h.gate.open()
+        await waitUntil { h.module.liveActivity != nil }
+        #expect(h.module.liveActivity?.leadingText == "While Niche was closed")
+        #expect(h.module.liveActivity?.trailingText == "1 merged")
+    }
+
+    @Test func theSampleWritesNothing() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let module = PullRequestsModule.sample()
+        await module.start(env.context(for: .pullRequests))
+        #expect(!FileManager.default.fileExists(atPath: PullRequestFiles.storeURL(in: env.directories).path))
+        module.stop()
+    }
+}

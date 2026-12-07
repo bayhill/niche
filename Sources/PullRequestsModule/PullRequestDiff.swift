@@ -65,7 +65,8 @@ public struct PullRequestEvent: Sendable, Equatable {
 /// clock or a process, in the way Builds' `CompletionTracker` is.
 ///
 /// The first answer for a list after launch, after its switch is turned on, or after `gh` changes account is a
-/// baseline and says nothing. The tracker is never saved, so what changed while Niche was closed is not news.
+/// baseline and says nothing. What changed while Niche was closed is worked out beside it, from the minimal memory on
+/// disk (`PullRequestRecall`); the tracker itself is never saved.
 public struct PullRequestTracker: Sendable, Equatable {
     /// The account the baselines belong to.
     public private(set) var viewer: String?

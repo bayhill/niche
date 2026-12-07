@@ -249,7 +249,9 @@ struct PullRequestsSettings: View {
 
     /// How it reads, and what it keeps.
     private var accountFooter: String {
-        "Read with the GitHub CLI (gh) and its own sign-in, from github.com only. Nothing is kept on this Mac."
+        "Read with the GitHub CLI (gh) and its own sign-in, from github.com only. "
+            + "To say what changed while Niche was closed, it keeps each pull request's number, repository and status "
+            + "on this Mac, never its title."
     }
 
     private var accountLine: String {
