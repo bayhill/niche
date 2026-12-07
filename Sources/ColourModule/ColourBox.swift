@@ -21,7 +21,8 @@ struct ColourBoxLayout: Equatable, Sendable {
     /// Between the newest pick's row and the earlier picks: the gap, past the row's hover fill.
     static let rowGap = Tokens.Spacing.s + RowButtonStyle.inset
 
-    init(_ size: HomeSize) {
+    /// `drawn` is the box as Home draws it (`\.homeBoxRoom`), wider than its cells where Home fills its width.
+    init(_ size: HomeSize, drawn: CGSize? = nil) {
         fit = HomeFit(size)
         let all = ColourHistory.defaultCapacity - 1
         switch fit {
@@ -30,7 +31,7 @@ struct ColourBoxLayout: Equatable, Sendable {
         case .large: earlierCount = all
         case .strip:
             let insets = PanelLayout.cardInsets(for: size)
-            let room = PanelLayout.boxSize(for: size).width - insets.leading - insets.trailing - Self.newestRowWidth
+            let room = (drawn ?? PanelLayout.boxSize(for: size)).width - insets.leading - insets.trailing - Self.newestRowWidth
                 - Self.rowGap
             earlierCount = min(all, EarlierSwatches.count(fitting: room))
         }
@@ -66,6 +67,7 @@ struct ColourPanel: View {
     /// `false` for snapshots: a scroll view draws nothing off-screen.
     var scrolls = true
     @Environment(\.homeBoxSize) private var size
+    @Environment(\.homeBoxRoom) private var drawnRoom
 
     /// The page on the tab and in a box at least 3×2, else the box's own fit.
     static func fit(for size: HomeSize?) -> HomeFit {
@@ -76,7 +78,7 @@ struct ColourPanel: View {
         if let size, Self.fit(for: size) != .page {
             ColourBoxContentView(
                 picks: module.picks, format: module.format, copiesOnPick: module.copiesOnPick, copiedID: module.copiedID,
-                isPicking: module.isPicking, layout: ColourBoxLayout(size), pick: { Task { await module.pick() } },
+                isPicking: module.isPicking, layout: ColourBoxLayout(size, drawn: drawnRoom), pick: { Task { await module.pick() } },
                 copy: module.copy(_:as:)
             )
         } else {
