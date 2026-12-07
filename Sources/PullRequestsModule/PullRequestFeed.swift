@@ -132,39 +132,25 @@ extension PullRequestSchedule {
     /// when the page or the widget appears.
     static let freshOnOpen: TimeInterval = 30
 
-    /// Whether opening the panel may ask the feed.
-    enum FeedOnOpen: Sendable, Equatable {
-        /// It may: the loop uses it, there is an ETag to ask with, and its interval has passed since it was last asked.
-        case ready
-        /// The loop uses it, but asked it less than its interval ago, which GitHub asks not to shorten: nothing
-        /// changed then that the loop has not acted on.
-        case recentlyAsked
-        /// It is not asked now: no ETag yet, GitHub's feed unavailable, or the loop holds it back (`usesFeed`).
-        case unavailable
-    }
-
-    /// What opening the panel asks for, given how old the last full answer is (`nil` before one):
-    /// - nothing within `freshOnOpen` of the last answer or of the last open that asked, while backing off, or while
-    ///   the rate limit is low;
-    /// - otherwise the query. The feed is not enough here: GitHub notifies no one of their own doings, so a pull
-    ///   request you just opened, pushed to or merged never shows in it, and the page would open on the old list;
-    /// - in Low Power Mode the query only when the usual cadence's wait has already passed (`overdue`), else the feed
-    ///   when it may be asked (free while nothing changed, the query following only when it did), else nothing.
+    /// Whether opening the panel runs the query, given how old the last full answer is (`nil` before one):
+    /// - not within `freshOnOpen` of the last answer or of the last open that asked, while backing off, or while the
+    ///   rate limit is low;
+    /// - otherwise yes, Low Power Mode or not: opening the panel is someone asking to see it, and one query is
+    ///   cheap. The feed is not enough here: GitHub notifies no one of their own doings, so a pull request you just
+    ///   opened, pushed to or merged never shows in it, and the page would open on the old list.
+    /// Low Power Mode slows only the loop between opens (`wait`).
     /// gh missing or signed out is not decided here: opening the panel retries that at once, as it costs nothing on
     /// the network.
     /// - Parameters:
     ///   - sinceAnswer: seconds since the last full answer.
-    ///   - sinceOpenCheck: seconds since the last open that asked anything.
-    ///   - overdue: the query is due by the usual cadence.
-    static func onOpen(
-        sinceAnswer: TimeInterval?, sinceOpenCheck: TimeInterval?, failures: Int, lowPower: Bool,
-        rateLimit: RateLimit?, now: Date, overdue: Bool, feed: FeedOnOpen
-    ) -> Step? {
-        if let sinceAnswer, sinceAnswer <= freshOnOpen { return nil }
-        if let sinceOpenCheck, sinceOpenCheck <= freshOnOpen { return nil }
-        if failures > 0 { return nil }
-        if let rateLimit, rateLimit.remaining < lowBudget, let reset = rateLimit.resetAt, reset > now { return nil }
-        if sinceAnswer == nil || overdue || !lowPower { return .full }
-        return feed == .ready ? .feed : nil
+    ///   - sinceOpenCheck: seconds since the last open that asked.
+    static func queriesOnOpen(
+        sinceAnswer: TimeInterval?, sinceOpenCheck: TimeInterval?, failures: Int, rateLimit: RateLimit?, now: Date
+    ) -> Bool {
+        if let sinceAnswer, sinceAnswer <= freshOnOpen { return false }
+        if let sinceOpenCheck, sinceOpenCheck <= freshOnOpen { return false }
+        if failures > 0 { return false }
+        if let rateLimit, rateLimit.remaining < lowBudget, let reset = rateLimit.resetAt, reset > now { return false }
+        return true
     }
 }
