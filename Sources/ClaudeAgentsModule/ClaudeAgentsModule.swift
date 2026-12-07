@@ -210,6 +210,8 @@ public final class ClaudeAgentsModule: NotchModule {
         loop = nil
         for source in watchers.values { source.cancel() }
         watchers = [:]
+        accessWatch?.cancel()
+        accessWatch = nil
         running = false
         syncSpool()
     }
