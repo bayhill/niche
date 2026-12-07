@@ -55,6 +55,11 @@ const RECONNECT_GRACE_MS = 15_000
 const CONNECT_WAIT_MS = 30_000
 // After Ask Claude to start it, how long the row says it asked, with no button, unless a server shows first.
 const ASKED_START_MS = 60_000
+// A build said to be running that has printed nothing for this long (or nothing since it started) no longer keeps
+// the rounds at every second: it may have been killed, or lost in a reload, and never print its exit line. A
+// healthy build can be quiet for minutes (the React Native CLI prints little while Xcode compiles), so it drops to
+// the idle pace, not off, and the rounds go fast again once it ends.
+const QUIET_BUILD_MS = 5 * 60_000
 const DEFAULT_ESTIMATE_MS = { iOS: 4 * 60_000, Android: 3 * 60_000 }
 const TAIL_BYTES = 256 * 1024
 const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform-tools/adb']
@@ -1003,24 +1008,40 @@ export function connectState(
 export type Pace = 'off' | 'fast' | 'idle'
 
 /**
+ * Whether a build said to be running has gone quiet: its output has not grown for QUIET_BUILD_MS, or it has printed
+ * nothing in that long since it started. Only a build whose output is read counts (one in the background, or one a
+ * reload lost): a build in the foreground is a tool call still under way, alive until it returns.
+ */
+export function isQuietBuild(
+  b: Pick<Build, 'status' | 'startedAt' | 'logPath' | 'isLost' | 'outputAt'>,
+  now: number,
+): boolean {
+  if (b.status !== 'running') return false
+  if (b.logPath === null && b.isLost !== true) return false
+  return now - (b.outputAt ?? b.startedAt) >= QUIET_BUILD_MS
+}
+
+/**
  * How often to read the phones and app servers. Never while Niche is up: it reads them itself, and shows them in
- * place of the band. Every second while something is under way (a build, the 45 s after one, a Connect);
- * every few seconds while idle in an app's folder, or while a finished build's row still shows; else not at all.
+ * place of the band. Every second while something is under way (a build that still prints, the 45 s after one, a
+ * Connect); every few seconds while idle in an app's folder, or while a finished build's row still shows, or a
+ * running build has gone quiet (isQuietBuild); else not at all.
  */
 export function pollPace(x: {
   isNicheUp: boolean
   isAppFolder: boolean
   now: number
-  builds: Array<Pick<Build, 'status' | 'endedAt'>>
+  builds: Array<Pick<Build, 'status' | 'endedAt' | 'startedAt' | 'logPath' | 'isLost' | 'outputAt'>>
   connects: Array<Pick<Connect, 'status' | 'at'>>
 }): Pace {
   if (x.isNicheUp) return 'off'
   const since = (at: number | null) => (at === null ? Infinity : x.now - at)
+  const isQuiet = (b: (typeof x.builds)[number]) => isQuietBuild(b, x.now)
   const isBusy =
-    x.builds.some(b => b.status === 'running' || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
+    x.builds.some(b => (b.status === 'running' && !isQuiet(b)) || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
     x.connects.some(c => c.status === 'connecting' && since(c.at) < CONNECT_WAIT_MS)
   if (isBusy) return 'fast'
-  const isShown = x.builds.some(b => since(b.endedAt) < DONE_SHOWN_MS)
+  const isShown = x.builds.some(b => isQuiet(b) || since(b.endedAt) < DONE_SHOWN_MS)
   if (x.isAppFolder || isShown) return 'idle'
   return 'off'
 }
@@ -1099,11 +1120,12 @@ function stopWatching(platform: Platform): void {
   buildPolls.delete(platform)
 }
 
-async function readTail($: EngineInterface, path: string): Promise<string | null> {
+/** The end of a build's output, and the whole output's length in bytes. */
+async function readTail($: EngineInterface, path: string): Promise<{ text: string; size: number } | null> {
   try {
     const { size } = await $.fs.stat(path)
     const offset = Math.max(0, size - TAIL_BYTES)
-    return size === 0 ? '' : String(await $.fs.read(path, { offset, length: size - offset }))
+    return { text: size === 0 ? '' : String(await $.fs.read(path, { offset, length: size - offset })), size }
   } catch {
     return null
   }
@@ -1116,12 +1138,19 @@ function watchBuild($: EngineInterface, platform: Platform, outputPath: string):
     platform,
     $.clock.every(1000, async () => {
       const now = await $.clock.now()
-      const reading = readOutput((await readTail($, outputPath)) ?? '')
+      const tail = await readTail($, outputPath)
+      const reading = readOutput(tail?.text ?? '')
       if (reading.exitCode !== null) {
         await finishBuild($, platform, reading)
         return
       }
-      await setBuild($, platform, b => (b === null ? b : { ...b, now, phase: reading.phase ?? b.phase }))
+      await setBuild($, platform, b => {
+        if (b === null) return b
+        // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
+        const size = tail?.size ?? b.outputBytes ?? 0
+        const grew = size !== (b.outputBytes ?? 0)
+        return { ...b, now, phase: reading.phase ?? b.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
+      })
     }),
   )
 }
@@ -1134,7 +1163,7 @@ async function findBuildLog($: EngineInterface, platform: Build['platform']): Pr
   const id = await $.session.id()
   const listed = await run($, ['sh', '-c', 'ls -t /private/tmp/claude-"$(id -u)"/*/"$1"/tasks/*.output 2>/dev/null | head -8', 'sh', id])
   for (const path of (listed ?? '').split('\n').filter(Boolean)) {
-    const text = await readTail($, path)
+    const text = (await readTail($, path))?.text ?? null
     if (text === null) continue
     // Lines a build prints at their start: an agent's transcript in the same folder only quotes them.
     const looksLike = platform === 'iOS' ? /^(info Building|- Building the app|info Found Xcode)/m : /^> Task :/m

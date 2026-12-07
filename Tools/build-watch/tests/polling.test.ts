@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { pollPace } from '../hooks/register'
+import { isQuietBuild, pollPace } from '../hooks/register'
 import { memoryState } from './state'
 import type { TestBody } from 'claude-code/testing'
 
@@ -12,17 +12,39 @@ const NICHE = `${HOME}/Library/Application Support/Niche`
 
 test('the pace: never while Niche is up, every second while something is under way, slower while idle', () => {
   const at = { isNicheUp: false, isAppFolder: false, now: NOW, builds: [], connects: [] }
-  const running = { status: 'running' as const, endedAt: null }
+  const running = { status: 'running' as const, endedAt: null, startedAt: NOW - 10_000, logPath: '/tmp/ios.output', outputAt: NOW - 1000 }
+  const done = { status: 'done' as const, startedAt: NOW - 5 * 60_000, logPath: null }
   expect(pollPace(at)).toBe('off')
   expect(pollPace({ ...at, isAppFolder: true })).toBe('idle')
   expect(pollPace({ ...at, builds: [running] })).toBe('fast')
   expect(pollPace({ ...at, isAppFolder: true, builds: [running], isNicheUp: true })).toBe('off')
   // After a build: fast while its app reconnects, then slow while its row shows, then nothing outside an app's folder.
-  expect(pollPace({ ...at, builds: [{ status: 'done', endedAt: NOW - 10_000 }] })).toBe('fast')
-  expect(pollPace({ ...at, builds: [{ status: 'done', endedAt: NOW - 60_000 }] })).toBe('idle')
-  expect(pollPace({ ...at, builds: [{ status: 'done', endedAt: NOW - 3 * 60_000 }] })).toBe('off')
+  expect(pollPace({ ...at, builds: [{ ...done, endedAt: NOW - 10_000 }] })).toBe('fast')
+  expect(pollPace({ ...at, builds: [{ ...done, endedAt: NOW - 60_000 }] })).toBe('idle')
+  expect(pollPace({ ...at, builds: [{ ...done, endedAt: NOW - 3 * 60_000 }] })).toBe('off')
   expect(pollPace({ ...at, connects: [{ status: 'connecting', at: NOW - 5000 }] })).toBe('fast')
   expect(pollPace({ ...at, connects: [{ status: 'failed', at: NOW - 5000 }] })).toBe('off')
+})
+
+test('a running build that has printed nothing for five minutes drops to the idle pace, and never to fast for good', () => {
+  const at = { isNicheUp: false, isAppFolder: false, now: NOW, builds: [], connects: [] }
+  const build = { status: 'running' as const, endedAt: null, startedAt: NOW - 20 * 60_000, logPath: '/tmp/ios.output' }
+  // Printing: fast. Quiet for under five minutes: still fast, as a healthy build can be.
+  expect(pollPace({ ...at, builds: [{ ...build, outputAt: NOW - 1000 }] })).toBe('fast')
+  expect(pollPace({ ...at, builds: [{ ...build, outputAt: NOW - 4 * 60_000 }] })).toBe('fast')
+  // Quiet for five minutes (killed, or lost in a reload, with no exit line): idle, in an app's folder or not, so the
+  // row keeps its phone beside it and the rounds go fast again once it ends.
+  expect(pollPace({ ...at, builds: [{ ...build, outputAt: NOW - 5 * 60_000 }] })).toBe('idle')
+  expect(pollPace({ ...at, isAppFolder: true, builds: [{ ...build, outputAt: NOW - 30 * 60_000 }] })).toBe('idle')
+  // Nothing printed at all: counted from its start.
+  expect(isQuietBuild({ ...build, startedAt: NOW - 4 * 60_000 }, NOW)).toBe(false)
+  expect(isQuietBuild({ ...build, startedAt: NOW - 6 * 60_000 }, NOW)).toBe(true)
+  // A reload lost its output: from its start too.
+  expect(isQuietBuild({ ...build, logPath: null, isLost: true }, NOW)).toBe(true)
+  // In the foreground the tool call is still under way: never quiet.
+  expect(isQuietBuild({ ...build, logPath: null }, NOW)).toBe(false)
+  // A quiet build beside one that prints: fast for the one that prints.
+  expect(pollPace({ ...at, builds: [build, { ...build, startedAt: NOW - 1000, outputAt: NOW - 500 }] })).toBe('fast')
 })
 
 /**
@@ -129,6 +151,29 @@ test('outside an app folder, a build starts the rounds, and they stop a while af
   await clock.advance(60_000)
   expect(rounds()).toBe(after)
   expect(state.get('devices')).toBeNull()
+})
+
+test('outside an app folder, a build whose output stops growing drops from a round a second to one every five', async ($, on) => {
+  const logs = { '/tmp/ios.output': 'info Building\n' }
+  const { clock, rounds } = rig(on, { isNicheUp: false, cwd: '/w/notes', logs })
+  on('fs.stat', () => ({ value: { kind: 'file', size: logs['/tmp/ios.output'].length, mtimeMs: NOW, isLink: false } }))
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', backgroundOutputPath: '/tmp/ios.output' } }))
+  await $.session.start({ cwd: '/w/notes', surface: 'terminal', isInteractive: true })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios', description: 'Build', run_in_background: true })
+  // It prints for a while, then nothing: killed, with no exit line.
+  for (let i = 0; i < 6; i++) {
+    logs['/tmp/ios.output'] += `info line ${i}\n`
+    await clock.advance(10_000)
+  }
+  const printing = rounds()
+  await clock.advance(30_000)
+  expect(rounds() - printing).toBeGreaterThanOrEqual(25)
+  // Five minutes on, the rounds are every five seconds, and they go on: the row still shows.
+  await clock.advance(5 * 60_000)
+  const quiet = rounds()
+  await clock.advance(60_000)
+  expect(rounds() - quiet).toBeGreaterThanOrEqual(10)
+  expect(rounds() - quiet).toBeLessThanOrEqual(14)
 })
 
 test('Ask Claude to start it is settled once a server serves the window, and only then', async ($, on) => {
