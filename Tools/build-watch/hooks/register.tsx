@@ -658,7 +658,7 @@ async function checkDevices($: EngineInterface): Promise<void> {
     const unknown = listeners.some(l => !serverInfo.has(l.pid))
     const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
     for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
-    for (const { pid, port } of listeners) {
+    for (const { pid } of listeners) {
       if (serverInfo.has(pid)) continue
       const out = (await run($, ['lsof', '-a', '-p', String(pid), '-d', 'cwd', '-Fn'])) ?? ''
       const cwd = /^n(.+)$/m.exec(out)?.[1] ?? null

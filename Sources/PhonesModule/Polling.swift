@@ -365,9 +365,10 @@ extension PhonesModule {
 
     /// Ask Claude to Start It is answered once the session is served: its line goes, and a later stop offers it again.
     func settleAsked(servers: [AppServer], sessions: [SessionFile]) {
+        // Forgotten once a server serves the session, or once the session itself has gone.
         for sessionID in askedToStart.keys {
-            guard let session = sessions.first(where: { $0.sessionID == sessionID }) else { continue }
-            if servers.contains(where: { PhonesLogic.serves($0, session) }) { askedToStart[sessionID] = nil }
+            let session = sessions.first { $0.sessionID == sessionID }
+            if session.map({ s in servers.contains { PhonesLogic.serves($0, s) } }) ?? true { askedToStart[sessionID] = nil }
         }
     }
 

@@ -443,15 +443,16 @@ struct PhonesModuleTests {
         // Pressed again within the minute: nothing more is sent.
         rig.module.perform(.askStart(sessionID: "s1"))
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
-        #expect(tools(rig).isEmpty)
+        #expect(rig.tools.lines.isEmpty)
 
-        // Once a server serves the session, the line goes.
+        // Unserved, it stays asked; once a server serves the session, or the session has gone, it is forgotten.
+        rig.module.settleAsked(servers: [], sessions: rig.module.snapshot.sessions)
+        #expect(rig.module.askedToStart["s1"] == now)
+        rig.module.askedToStart["gone"] = now
         let served = AppServer(port: 8082, pid: 40618, folder: folderA, branch: "HB-1205-tidy-the-settings", ownerSessionID: "s1")
         rig.module.settleAsked(servers: [served], sessions: rig.module.snapshot.sessions)
-        #expect(rig.module.askedToStart["s1"] == nil)
+        #expect(rig.module.askedToStart.isEmpty)
     }
-
-    private func tools(_ rig: Rig) -> [String] { rig.tools.lines }
 
     @Test func dismissingAFailedBuildClearsTheWingAndTellsTheSession() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
