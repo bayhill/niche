@@ -56,8 +56,9 @@ struct NotchRootView: View {
             NotchContentView(model: model)
         }
         // Niche is an accessory app, almost never active, and its panel is seldom the key window. Drawn for an inactive
-        // window, every native control greys out (a prominent button loses its colour, glass darkens to near black) and
-        // reads as disabled. The panel is always what is in front of the user, so its controls are drawn as active.
+        // window, every native control greys out (a prominent button loses its colour) and reads as disabled. The panel
+        // is always what is in front of the user, so its controls are drawn as active. The glass does not read this:
+        // `NotchPanel.pinActiveAppearance` keeps it in its active look.
         .environment(\.controlActiveState, .key)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Niche")
