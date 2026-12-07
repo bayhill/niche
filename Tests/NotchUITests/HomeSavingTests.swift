@@ -1,5 +1,6 @@
 import CoreGraphics
 import NotchCore
+import NotchCoreTesting
 @testable import NotchUI
 import Testing
 
@@ -126,5 +127,42 @@ struct HomeSavingTests {
         #expect(trimmed.grid == HomeGrid.standard)
         #expect(trimmed.box("shelf") == nil && trimmed.entry("shelf") != nil)
         #expect(grown.trimmed() == grown, "counting every box, nothing is empty")
+    }
+
+    /// Two columns of cards, which Home draws half a column right of the grid, stay where they were after the first
+    /// edit and Done: the grid keeps its empty third column, and Home still centres the two (`homeOffset`).
+    @Test @MainActor func twoColumnsStayWhereTheyWereAfterDone() {
+        let modules = [FakeModule("left", placement: .dashboard(.leadingTop)),
+                       FakeModule("mid", placement: .dashboard(.center))]
+        let before = DashboardLayout.frames(for: [.leadingTop, .center])
+        var saving = HomeSaving()
+        saving.begin(offset: PanelContent.seedOffset(modules))
+        let saved = saving.save(PanelContent.seed(modules), over: nil, shown: nil, editing: true).stored
+        let final = saving.end(stored: saved, modules: PanelContent.homeModules(modules)) ?? saved
+        for (m, slot) in [("left", DashboardSlot.leadingTop), ("mid", .center)] {
+            let after = PanelContent.homeCards(modules, arrangement: final).first { $0.id == ModuleID(m) }!.frame
+            #expect(after == before[slot]!)   // fails: dx = -110 for both
+        }
+    }
+
+    /// Home centres the columns its boxes cover by half a column at most, either way; the editor draws them on its
+    /// grid, and arranging starts with the panel moved by as much.
+    @Test @MainActor func homeCentresItsColumnsByHalfAColumnAtMost() {
+        let modules = [FakeModule("a", placement: .page(order: 1)), FakeModule("b", placement: .page(order: 2))]
+        for module in modules { module.homeSizes = HomeSizes(minimum: .small) }
+        let half = HomeGrid.pitch.width / 2
+        func offset(_ boxes: [(ModuleID, HomeBox)], columns: Int = 3) -> CGFloat {
+            PanelContent.homeOffset(modules, arrangement: HomeArrangement(boxes: boxes, grid: HomeSize(columns: columns, rows: 2)))
+        }
+        #expect(offset([("a", box(0, 0, .tall)), ("b", box(1, 0, .tall))]) == half)
+        #expect(offset([("a", box(1, 0, .tall)), ("b", box(2, 0, .tall))]) == -half)
+        #expect(offset([("a", box(1, 0, .tall))]) == 0)
+        #expect(offset([("a", box(0, 0, .tall)), ("b", box(2, 0, .tall))]) == 0, "an empty column between boxes stays")
+        #expect(offset([("a", box(0, 0, .tall))]) == half, "two empty columns on one side: half a column, no more")
+        #expect(offset([]) == 0)
+        let arrangement = HomeArrangement(boxes: [("a", box(0, 0, .tall)), ("b", box(1, 0, .tall))])
+        let drawn = PanelContent.homeCards(modules, arrangement: arrangement).map(\.frame.minX)
+        let edited = PanelContent.homeCards(modules, arrangement: arrangement, all: true, centred: false).map(\.frame.minX)
+        #expect(drawn == edited.map { $0 + half })
     }
 }

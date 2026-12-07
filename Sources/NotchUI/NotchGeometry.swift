@@ -139,7 +139,7 @@ public enum NotchGeometry {
     }
 
     /// The furthest the arranged panel sits from centre: half of every column it can grow by, all on one side, and
-    /// half a column more for a Home that started from two columns of cards (`PanelContent.seedOffset`).
+    /// half a column more for a Home drawn off its grid's centre (`PanelContent.homeOffset`).
     public static var maxArrangingOffset: CGFloat {
         CGFloat(HomeGrid.maximum.columns - HomeGrid.standard.columns + 1) * HomeGrid.pitch.width / 2
     }

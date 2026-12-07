@@ -190,6 +190,20 @@ struct StateMachineTests {
         #expect(d.state == .closed)
     }
 
+    /// A menu whose end never came holds the panel only until it collapses: opened again, it closes as usual.
+    @Test func aMenuLeftOpenDoesNotHoldTheNextOpening() {
+        var d = Driver()
+        d.send(.pointerEntered)
+        d.send(.click)
+        d.send(.menuShown(true))
+        d.send(.clickOutside)
+        #expect(d.state == .closed)
+        d.send(.click)
+        d.send(.pointerExited)
+        d.wait(5)
+        #expect(d.state == .closed)
+    }
+
     @Test func openOnHoverCanBeToggledAtRuntime() {
         var d = Driver()
         d.send(.setOpenOnHover(true))

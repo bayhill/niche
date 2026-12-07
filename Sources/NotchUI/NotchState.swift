@@ -421,6 +421,8 @@ public struct NotchStateMachine: Sendable, Equatable {
         if next != .closed && next != .activity { cancel(.dwell, &fx) }
         if next != .expanded {
             cancel(.leave, &fx); cancel(.idle, &fx); transient = false; editing = false; welcoming = false; awaitingMove = nil
+            // A menu whose end never came must not hold the next opening of the panel (`OpenMenus.reset`).
+            menuOpen = false
         }
         if next != .drop { cancel(.dropGrace, &fx) }
         if next == .drop { lateDropUntil = nil }
