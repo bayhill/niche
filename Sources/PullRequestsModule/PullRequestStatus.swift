@@ -157,7 +157,11 @@ public enum PullRequestStatus {
         }
         if any(checkRuns, failedRuns) || any(contexts, failedContexts) { return .failed }
         if any(checkRuns, runningRuns) || any(contexts, runningContexts) { return .running }
-        if any(checkRuns, ["CANCELLED"]) { return .cancelled }
+        // A cancelled run beside one that passed was most likely replaced by it: a push, or a base that moved, starts
+        // the check again and cancels the run before. GitHub's page shows the newest run of each check, and so the
+        // row says passed. Only cancelled runs with nothing else to show for them read as cancelled.
+        let passed = any(checkRuns, ["SUCCESS", "NEUTRAL", "SKIPPED"]) || any(contexts, ["SUCCESS"])
+        if any(checkRuns, ["CANCELLED"]), !passed { return .cancelled }
         let total = (checkRuns ?? [:]).values.reduce(0, +) + (contexts ?? [:]).values.reduce(0, +)
         return total > 0 ? .passed : .none
     }

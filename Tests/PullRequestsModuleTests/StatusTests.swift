@@ -68,7 +68,10 @@ import Testing
     /// As observed on two pull requests: the only run was cancelled and GitHub said `FAILURE`.
     @Test func cancelledRunsAreNotAFailure() {
         #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "FAILURE": 0], contexts: [:]) == .cancelled)
-        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "SUCCESS": 2], contexts: [:]) == .cancelled)
+        // As observed on #16 of bayhill/niche: a run cancelled by the newer run of the same check, which passed.
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "SUCCESS": 1], contexts: [:]) == .passed)
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1], contexts: ["SUCCESS": 1]) == .passed)
+        #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 2, "SUCCESS": 0], contexts: [:]) == .cancelled)
         // The same rollup with one real failure among them is a failure.
         #expect(PullRequestStatus.checks(state: "FAILURE", checkRuns: ["CANCELLED": 1, "FAILURE": 1], contexts: [:]) == .failed)
         // Without counts, `FAILURE` cannot be told from cancelled, and stays quiet.
