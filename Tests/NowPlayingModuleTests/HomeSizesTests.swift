@@ -12,9 +12,13 @@ import Testing
 @Suite struct HomeSizesTests {
     static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
-    @Test func sizes() throws {
+    @Test func theSmallestSizeIsSmall() {
+        #expect(NowPlayingModule.sample().homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
+    }
+
+    /// The sheet, for a person to look at: written only with NICHE_SNAPSHOTS set (`ViewSnapshot.enabled`).
+    @Test(.enabled(if: ViewSnapshot.enabled)) func sizes() throws {
         let module = NowPlayingModule.sample()
-        #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         let url = try ViewSnapshot.writeSizes(module: module, to: Self.dir.appending(path: "home-sizes-nowPlaying.png"))
         #expect(FileManager.default.fileExists(atPath: url.path))
         print("snapshots in \(Self.dir.path)")

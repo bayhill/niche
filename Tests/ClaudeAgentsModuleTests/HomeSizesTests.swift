@@ -11,9 +11,13 @@ import Testing
 @Suite struct HomeSizesTests {
     static let dir = snapshotTemp.appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
-    @Test func sizes() throws {
+    @Test func theSmallestSizeIsSmall() {
+        #expect(ClaudeAgentsModule.sample().homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
+    }
+
+    /// The sheet, for a person to look at: written only with NICHE_SNAPSHOTS set (`ViewSnapshot.enabled`).
+    @Test(.enabled(if: ViewSnapshot.enabled)) func sizes() throws {
         let module = ClaudeAgentsModule.sample()
-        #expect(module.homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
         // The page without its scroll view, which draws nothing off-screen.
         let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-claudeAgents.png")) {
             AnyView(ClaudePanel(module: module, scrolls: false))

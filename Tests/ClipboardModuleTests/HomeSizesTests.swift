@@ -14,9 +14,13 @@ import Testing
     static let dir = (ProcessInfo.processInfo.environment["TMPDIR"].map { URL(fileURLWithPath: $0, isDirectory: true) }
         ?? FileManager.default.temporaryDirectory).appending(path: "niche-snapshots", directoryHint: .isDirectory)
 
-    @Test func sizes() throws {
+    @Test func theSmallestSizeIsSmall() {
+        #expect(ClipboardModule.sample().homeSizes.minimums.contains { $0.area <= 2 }, "every module fits beside others on Home")
+    }
+
+    /// The sheet, for a person to look at: written only with NICHE_SNAPSHOTS set (`ViewSnapshot.enabled`).
+    @Test(.enabled(if: ViewSnapshot.enabled)) func sizes() throws {
         let module = ClipboardModule.sample()
-        #expect(module.homeSizes.minimums.contains { $0.area <= 2 })
         let url = try ViewSnapshot.writeSizes(allowed: module.homeSizes, to: Self.dir.appending(path: "home-sizes-clipboard.png")) {
             AnyView(ClipboardPanel(module: module, scrolls: false))
         }
