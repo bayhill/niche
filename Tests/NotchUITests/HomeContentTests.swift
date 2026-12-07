@@ -48,9 +48,14 @@ struct HomeContentTests {
             let drawn = DashboardLayout.frames(for: Set(present))
             let seed = PanelContent.seed(modules)
             let offset = PanelContent.seedOffset(modules)
+            // On screen: the page's origin in the resting panel, and in the arranging one moved by `offset`.
+            let resting = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded).homeGridRect.minX
+            let arranging = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded, arranging: true, offset: offset)
+                .homeGridRect.minX
             for (module, slot) in zip(modules, present) {
-                let frame = HomeGrid.frame(for: seed.box(module.id)!).offsetBy(dx: offset, dy: 0)
-                #expect(frame == drawn[slot], "\(present)")
+                let frame = HomeGrid.frame(for: seed.box(module.id)!)
+                #expect(frame.offsetBy(dx: offset, dy: 0) == drawn[slot], "\(present)")
+                #expect(arranging + frame.minX == resting + drawn[slot]!.minX, "\(present) on screen")
             }
             let columns = Set(present.map { $0 == .leadingBottom ? .leadingTop : $0 }).count
             #expect(offset == (columns == 2 ? HomeGrid.pitch.width / 2 : 0), "\(present)")
