@@ -27,6 +27,12 @@ Glass.
   Show QR Code, in a server's menu, opens it on a phone on the same network. Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
+- **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
+  servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
+  another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
+  build-watch plugin for Claude Code (in `Tools/build-watch`, loaded separately), also each session's build
+  progress, Ask Claude to fix it, and starting a dev server for a session. A tab of its own, or a
+  widget on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -61,7 +67,7 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
   has a page there, with its one on/off switch at the top.
-- **Clipboard, Screenshots, Dev servers and Builds** are off until turned on at the top of their page
+- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are off until turned on at the top of their page
   in Settings. Any feature can be turned off the same way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
@@ -73,11 +79,15 @@ with the name above. The app is signed with the hardened runtime either way.
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
-  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Builds.
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
 - **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
-  to three rows. Every widget can be 1×1. A bigger widget shows more of the same, never more kinds of thing: a list
-  shows more whole rows, and at 3×2 or larger, the size of a tab, several show their whole page. Three rows need a
-  third row on Home, four columns a fourth column.
+  to three rows. Every widget can be 1×1 except Test devices, which starts at 2×1 or 1×2. A bigger widget shows
+  more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
+  several show their whole page. Three rows need a third row on Home, four columns a fourth column.
+
+- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another. Without the build-watch plugin for
+  Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
+  and Start one appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
 
 ## What macOS asks for, and why
@@ -145,6 +155,12 @@ What it reads:
   host other than github.com is added only after that host is confirmed in Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
+- **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
+  connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
+  `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
+  name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
+  login shell's `PATH` once to find `adb`, `npx` and `git`. With the build-watch plugin, it also reads the status files
+  the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
 
@@ -152,6 +168,12 @@ What it changes on the Mac:
 - `~/Library/Application Support/Niche`: the Shelf's list of file references, colour picks, and, with Claude Code
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
 - `~/Library/Caches/Niche`: reserved for things that can be rebuilt; empty today.
+- With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and on request starts an app server
+  for a session (`npx react-native start`, its output in `build-watch/servers/` under the Application Support folder).
+  It writes a heartbeat and request files there for the build-watch plugin (Ask Claude to fix it, Put the debug build
+  back), and the app ids it has learned per phone under `phones/`. Nothing is installed on a phone, and an app server
+  is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS
