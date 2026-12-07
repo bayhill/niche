@@ -188,16 +188,17 @@ struct ClaudeSettingsView: View {
                     .foregroundStyle(.secondary)
                 ForEach(module.installedTerminals) { app in
                     LabeledContent(app.name) {
-                        switch module.terminalPermissions[app] {
-                        case .granted?:
+                        let row = TerminalControlRow(module.terminalPermissions[app])
+                        switch row {
+                        case .allowed:
                             Label("Allowed", systemImage: "checkmark.circle.fill").symbolRenderingMode(.multicolor)
-                        case .denied?:
-                            Text("Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation").foregroundStyle(.secondary)
-                        case .notAsked?:
+                        case .canAsk:
                             Button("Allow Controlling \(app.name)") { module.requestTerminalControl(app) }
                                 .disabled(!module.canRequestWindowAccess)
-                        case .unknown?, nil:
-                            Text("Open \(app.name) to set this up").foregroundStyle(.secondary)
+                        case .turnedOff, .appNotOpen:
+                            Text(row.note(app: app.name) ?? "").foregroundStyle(.secondary)
+                        case .reading:
+                            EmptyView()
                         }
                     }
                 }
@@ -225,6 +226,13 @@ struct ClaudeSettingsView: View {
             module.reloadPlan()
             module.refreshWindowAccess()
             module.refreshTerminalPermissions()
+        }
+        // macOS can say whether Niche may control a terminal only while it runs: read again when one opens or quits.
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) {
+            if TerminalApp(notification: $0) != nil { module.refreshTerminalPermissions() }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) {
+            if TerminalApp(notification: $0) != nil { module.refreshTerminalPermissions() }
         }
     }
 }

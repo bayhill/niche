@@ -20,6 +20,12 @@ public enum TerminalApp: String, Sendable, CaseIterable, Identifiable {
         guard let bundleID, let app = TerminalApp(rawValue: bundleID) else { return nil }
         self = app
     }
+
+    /// The terminal app an `NSWorkspace` launch or quit notification is about, if it is about one.
+    init?(notification: Notification) {
+        let app = notification.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication
+        self.init(bundleID: app?.bundleIdentifier)
+    }
 }
 
 /// Whether Niche may send Apple Events to an app, as macOS reports it without asking.
@@ -27,6 +33,37 @@ public enum AutomationPermission: Sendable, Equatable {
     case granted, denied, notAsked
     /// The app is not running, so macOS cannot say.
     case unknown
+}
+
+/// What Settings shows beside a terminal app under "Opening a session".
+enum TerminalControlRow: Equatable {
+    case allowed
+    case turnedOff
+    /// Niche may ask: the Allow button.
+    case canAsk
+    /// The app is not running, so macOS cannot say whether Niche may control it, nor ask.
+    case appNotOpen
+    /// Not read yet: nothing, rather than a line that may be wrong a moment later.
+    case reading
+
+    init(_ permission: AutomationPermission?) {
+        switch permission {
+        case .granted?: self = .allowed
+        case .denied?: self = .turnedOff
+        case .notAsked?: self = .canAsk
+        case .unknown?: self = .appNotOpen
+        case nil: self = .reading
+        }
+    }
+
+    /// The secondary line beside the app; `nil` where there is a label, a button or nothing.
+    func note(app: String) -> String? {
+        switch self {
+        case .turnedOff: "Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation"
+        case .appNotOpen: "Checked while \(app) is open"
+        case .allowed, .canAsk, .reading: nil
+        }
+    }
 }
 
 public enum TerminalScript {

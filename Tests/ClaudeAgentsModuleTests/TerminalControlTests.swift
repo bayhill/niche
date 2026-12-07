@@ -41,6 +41,16 @@ final class FakeAutomation: TerminalAutomation {
         #expect(iTerm.contains(#"if tty of s is "/dev/ttys012" then"#) && iTerm.contains("select s"))
     }
 
+    /// macOS cannot say whether Niche may control an app that is not running; until the first read, nothing shows.
+    @Test func settingsRowSaysWhyItCannotTellAndShowsNothingBeforeItHasRead() {
+        #expect(TerminalControlRow(.granted) == .allowed && TerminalControlRow(.granted).note(app: "Terminal") == nil)
+        #expect(TerminalControlRow(.notAsked) == .canAsk && TerminalControlRow(.notAsked).note(app: "Terminal") == nil)
+        #expect(TerminalControlRow(.denied).note(app: "Terminal") == "Turned off in System Settings \u{203A} Privacy & Security \u{203A} Automation")
+        #expect(TerminalControlRow(.unknown) == .appNotOpen)
+        #expect(TerminalControlRow(.unknown).note(app: "iTerm") == "Checked while iTerm is open")
+        #expect(TerminalControlRow(nil) == .reading && TerminalControlRow(nil).note(app: "Terminal") == nil)
+    }
+
     @Test func knowsTerminalsByBundleID() {
         #expect(TerminalApp(bundleID: "com.apple.Terminal") == .terminal)
         #expect(TerminalApp(bundleID: "com.googlecode.iterm2") == .iTerm)
