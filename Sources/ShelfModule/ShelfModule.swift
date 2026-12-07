@@ -153,6 +153,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         // went to do that, so the app Quick Look was opened over is not brought back.
         if preview.shown != nil { previewer.close() }
         keyAnchors.allObjects.forEach { $0.releaseKeys() }
+        focus.forget()
         preview = ShelfPreview()
         liveActivity = nil
         recentlyAdded = 0

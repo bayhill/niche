@@ -206,6 +206,8 @@ public protocol ShelfFocusReturning: AnyObject {
     /// Quick Look closed, whichever way: brings the noted app forward if Niche still has the keyboard, and forgets
     /// it. Safe to call more than once.
     func giveBack()
+    /// Forgets the noted app without bringing it forward.
+    func forget()
 }
 
 /// The app's: the app that was frontmost before Quick Look opened.
@@ -221,7 +223,7 @@ public final class PreviousAppFocus: ShelfFocusReturning {
 
     public func remember() {
         let front = NSWorkspace.shared.frontmostApplication
-        guard let front, front != NSRunningApplication.current else { return forget() }
+        guard let front, front.processIdentifier != NSRunningApplication.current.processIdentifier else { return forget() }
         previous = front
         guard activationObserver == nil else { return }
         let center = NSWorkspace.shared.notificationCenter
@@ -248,7 +250,7 @@ public final class PreviousAppFocus: ShelfFocusReturning {
         forget()
     }
 
-    private func forget() {
+    public func forget() {
         previous = nil
         if let activationObserver { NSWorkspace.shared.notificationCenter.removeObserver(activationObserver) }
         activationObserver = nil
@@ -260,6 +262,7 @@ public final class PreviousAppFocus: ShelfFocusReturning {
 final class NoFocusReturn: ShelfFocusReturning {
     func remember() {}
     func giveBack() {}
+    func forget() {}
 }
 
 /// The controller Quick Look looks for in the responder chain. It takes the keyboard only when Quick Look is opened

@@ -27,8 +27,10 @@ private final class FakePreview: ShelfPreviewing {
 private final class FakeFocus: ShelfFocusReturning {
     var remembered = 0
     var givenBack = 0
+    var forgotten = 0
     func remember() { remembered += 1 }
     func giveBack() { givenBack += 1 }
+    func forget() { forgotten += 1 }
 }
 
 @MainActor
@@ -473,10 +475,11 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.quickLookEnded()
         #expect(focus.givenBack == 6 && focus.remembered == 6)
 
-        // Turning the shelf off closes it but leaves the keyboard where the user went to do that.
+        // Turning the shelf off closes it but leaves the keyboard where the user went to do that, and forgets the app,
+        // so nothing that closes later brings it back.
         shelf.clickQuickLook(c)
         shelf.stop()
-        #expect(!preview.isVisible && focus.givenBack == 6)
+        #expect(!preview.isVisible && focus.givenBack == 6 && focus.forgotten == 1)
     }
 
     @Test func startIsIdempotentAndLogsReady() async throws {
