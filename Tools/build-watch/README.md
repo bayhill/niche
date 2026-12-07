@@ -84,4 +84,7 @@ it, and nothing runs it without the rewrite.
 
     claude plugin test Tools/build-watch
 
+The `ipconfig` stand-in, a shell script these tests cannot run, is run by the real shell in Niche's suite
+(`swift test --filter StandInScriptTests`), from this folder's source.
+
 The samples in the tests are shaped like real tool output; the names, ids and addresses in them are made up.
