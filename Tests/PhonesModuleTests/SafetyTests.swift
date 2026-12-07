@@ -178,4 +178,18 @@ struct SafetyTests {
         for _ in 0..<4 { _ = await rig2.module.resolvedTools() }
         #expect(slow.lines("zsh").count == 2)
     }
+
+    /// A server's list is read up to a limit, and no further: one that sends more counts as not answering.
+    @Test func anAppServersListIsReadOnlyUpToALimit() async throws {
+        func body(_ count: Int) -> AsyncStream<UInt8> {
+            AsyncStream { continuation in
+                for _ in 0..<count { continuation.yield(UInt8(ascii: "x")) }
+                continuation.finish()
+            }
+        }
+        #expect(try await URLSessionMetro.collect(body(10), limit: 10) == Data(repeating: UInt8(ascii: "x"), count: 10))
+        #expect(try await URLSessionMetro.collect(body(11), limit: 10) == nil)
+        #expect(try await URLSessionMetro.collect(body(0), limit: 10) == Data())
+        #expect(URLSessionMetro.maxBody == 512 * 1024)
+    }
 }

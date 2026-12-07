@@ -628,7 +628,8 @@ async function metroTargets($: EngineInterface, port: number): Promise<Target[] 
       $.http.fetch(`http://localhost:${port}/json/list`),
       $.clock.sleep(1500).then(() => null),
     ])
-    return res !== null && res.ok ? liveTargets(res.text) : null
+    // A list past half a megabyte is no app server's: a few kilobytes per app.
+    return res !== null && res.ok && res.text.length <= 512 * 1024 ? liveTargets(res.text) : null
   } catch {
     return null
   }

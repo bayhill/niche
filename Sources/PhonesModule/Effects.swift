@@ -103,8 +103,12 @@ protocol MetroReading: Sendable {
     func reload(port: Int) async -> Bool
 }
 
-/// `URLSession`, 1.5 s for the whole exchange: a server that hangs counts as not answering.
+/// `URLSession`, 1.5 s for the whole exchange: a server that hangs counts as not answering, and so does one whose
+/// list runs past `maxBody`.
 struct URLSessionMetro: MetroReading {
+    /// The most of `/json/list` read: a few kilobytes per app, so this is far more than any real list.
+    static let maxBody = 512 * 1024
+
     private let session: URLSession
 
     init(timeout: TimeInterval = 1.5) {
@@ -120,12 +124,24 @@ struct URLSessionMetro: MetroReading {
     func list(port: Int) async -> Data? {
         guard let url = URL(string: "http://localhost:\(port)/json/list") else { return nil }
         do {
-            let (data, response) = try await session.data(from: url)
-            guard (response as? HTTPURLResponse)?.statusCode == 200 else { return nil }
-            return data
+            let (bytes, response) = try await session.bytes(from: url)
+            guard (response as? HTTPURLResponse)?.statusCode == 200, response.expectedContentLength <= Self.maxBody else {
+                return nil
+            }
+            return try await Self.collect(bytes, limit: Self.maxBody)
         } catch {
             return nil
         }
+    }
+
+    /// The bytes of `body`, or `nil` as soon as there are more than `limit`: the rest is never read.
+    static func collect<Body: AsyncSequence>(_ body: Body, limit: Int) async throws -> Data? where Body.Element == UInt8 {
+        var data = Data()
+        for try await byte in body {
+            guard data.count < limit else { return nil }
+            data.append(byte)
+        }
+        return data
     }
 
     func reload(port: Int) async -> Bool {
