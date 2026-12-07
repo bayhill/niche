@@ -1,4 +1,9 @@
-# Niche
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/logo/niche-wordmark-white.svg">
+    <img src="docs/logo/niche-wordmark.svg" alt="Niche" width="300">
+  </picture>
+</h1>
 
 A home for the MacBook notch: a native macOS app that lives in it. Drop images on the notch and they are converted to WebP next to
 the originals, using the last-used settings. Around that it keeps a few glanceable tools in one sheet of dark Liquid
