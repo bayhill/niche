@@ -32,8 +32,8 @@ public final class NotchController: NotchControlling {
 
     let model: NotchViewModel
     private var machine = NotchStateMachine()
-    /// How far right of centre the panel sits while Home is arranged (`NotchGeometry.extents`); 0 when not arranging.
-    private var arrangingOffset: CGFloat = 0
+    /// What arranging Home has stored and how far the panel has moved for it.
+    private var arranging = HomeSaving()
     /// An arrangement with a new grid (`nil` inside: none stored), not yet in the model: the next render sizes the panel
     /// for it and gives it to the model in the same transaction.
     private var pendingArrangement: HomeArrangement??
@@ -46,8 +46,8 @@ public final class NotchController: NotchControlling {
     private var container: NotchContainerView?
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
-    /// Menus and popovers of ours open now.
-    private var openMenus = 0
+    /// Menus and popovers of the panel's open now.
+    private var openMenus = OpenMenus()
     private var buttonHeld = false
     private var timerTasks: [NotchTimer: Task<Void, Never>] = [:]
     /// Bumped whenever a timer is (re)scheduled or cancelled; a firing task whose token is stale does nothing.
@@ -231,16 +231,13 @@ public final class NotchController: NotchControlling {
     /// While arranging, columns it added (by a "+" past an edge, or by "+" in the band making room) grow the panel to
     /// their side, `leading` or the trailing one, so the boxes already there stay where they are on screen.
     private func saveArrangement(_ arrangement: HomeArrangement, leading: Bool = false, render shouldRender: Bool = true) {
-        settings.set(NotchSettings.homeArrangement, arrangement.keeping(othersFrom: settings.get(NotchSettings.homeArrangement)))
+        let save = arranging.save(
+            arrangement, over: settings.get(NotchSettings.homeArrangement), shown: model.arrangement,
+            editing: machine.editing, leading: leading
+        )
+        settings.set(NotchSettings.homeArrangement, save.stored)
         let stored = settings.get(NotchSettings.homeArrangement)
-        if machine.editing {
-            let before = model.arrangement?.grid.columns ?? HomeGrid.standard.columns
-            arrangingOffset += NotchGeometry.arrangingOffset(
-                addingColumns: (stored?.grid.columns ?? before) - before, leading: leading
-            )
-        }
-        let regridded = stored?.grid != model.arrangement?.grid
-        if regridded {
+        if save.regridded {
             // Given to the model by the render that sizes the panel for it: this one, or the caller's next (arranging
             // ending).
             pendingArrangement = stored
@@ -258,11 +255,10 @@ public final class NotchController: NotchControlling {
     /// When arranging ends (Done, Escape or the panel closing): the columns and rows left empty are removed, so Home
     /// never keeps blank space it grew for, and the panel goes back under the notch's centre, in the same render.
     private func trimArrangement() {
-        arrangingOffset = 0
-        guard let stored = settings.get(NotchSettings.homeArrangement) else { return }
-        let shown = PanelContent.resolved(stored, model.modules)
-        let trimmed = shown.trimmed()
-        if trimmed != shown { saveArrangement(trimmed, render: false) }
+        let stored = settings.get(NotchSettings.homeArrangement)
+        if let trimmed = arranging.end(stored: stored, modules: PanelContent.homeModules(model.modules)) {
+            saveArrangement(trimmed, render: false)
+        }
     }
 
     /// The grid the expanded panel is sized for: Home's on Home, and on a tab the same wherever Home's is larger than
@@ -281,7 +277,9 @@ public final class NotchController: NotchControlling {
         if before.rememberedPage != machine.rememberedPage {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
         }
-        if !before.editing, machine.editing { arrangingOffset = 0 }
+        if !before.editing, machine.editing {
+            arranging.begin(offset: model.arrangement == nil ? PanelContent.seedOffset(model.modules) : 0)
+        }
         if before.editing, !machine.editing { trimArrangement() }
         if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
             welcomeAnswered = nil
@@ -375,7 +373,7 @@ public final class NotchController: NotchControlling {
         NotchGeometry.layout(
             metrics: metrics, state: machine.state, hasActivity: machine.hasActivity, wings: wingRequest,
             statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid,
-            arranging: machine.editing, offset: machine.editing ? arrangingOffset : 0
+            arranging: machine.editing, offset: machine.editing ? arranging.offset : 0
         )
     }
 
@@ -517,10 +515,14 @@ public final class NotchController: NotchControlling {
         refreshDragBaseline()
     }
 
-    private func menuChanged(by delta: Int) {
-        let wasOpen = openMenus > 0
-        openMenus = max(0, openMenus + delta)
-        if wasOpen != (openMenus > 0) { send(.menuShown(openMenus > 0)) }
+    /// A menu or popover began (`began`) or ended. One opened from the panel holds it open until it ends; any other
+    /// (the status item's menu, Settings' pickers) is none of the panel's.
+    private func menuChanged(_ menu: ObjectIdentifier?, began: Bool) {
+        guard let menu else { return }
+        let changed = began
+            ? openMenus.began(menu, fromPanel: model.layout.hits(NSEvent.mouseLocation))
+            : openMenus.ended(menu)
+        if changed { send(.menuShown(openMenus.any)) }
     }
 
     /// A button went down: the panel does not close while it is held (a drag or a resize may take the pointer
@@ -815,11 +817,18 @@ public final class NotchController: NotchControlling {
                 controller?.measureStatusItems()
             }
         }
-        // A menu or popover of ours (the Show menu, a picker) sits outside the panel: it holds the panel open.
-        observe(center, NSMenu.didBeginTrackingNotification) { $0.menuChanged(by: 1) }
-        observe(center, NSMenu.didEndTrackingNotification) { $0.menuChanged(by: -1) }
-        observe(center, NSPopover.willShowNotification) { $0.menuChanged(by: 1) }
-        observe(center, NSPopover.didCloseNotification) { $0.menuChanged(by: -1) }
+        // A menu or popover of the panel's (the Show menu, a picker) sits outside the panel: it holds the panel open.
+        func observeMenu(_ name: Notification.Name, began: Bool) {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let menu = (note.object as AnyObject?).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated { self?.menuChanged(menu, began: began) }
+            }
+            observers.append((center, token))
+        }
+        observeMenu(NSMenu.didBeginTrackingNotification, began: true)
+        observeMenu(NSMenu.didEndTrackingNotification, began: false)
+        observeMenu(NSPopover.willShowNotification, began: true)
+        observeMenu(NSPopover.didCloseNotification, began: false)
         // "Hide Others" can hide an accessory app; the notch must never disappear with it.
         observe(center, NSApplication.didHideNotification) { _ in NSApp.unhideWithoutActivation() }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { controller in

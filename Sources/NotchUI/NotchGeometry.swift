@@ -138,9 +138,10 @@ public enum NotchGeometry {
         (leading ? -1 : 1) * CGFloat(columns) * HomeGrid.pitch.width / 2
     }
 
-    /// The furthest the arranged panel sits from centre: half of every column it can grow by, all on one side.
+    /// The furthest the arranged panel sits from centre: half of every column it can grow by, all on one side, and
+    /// half a column more for a Home that started from two columns of cards (`PanelContent.seedOffset`).
     public static var maxArrangingOffset: CGFloat {
-        CGFloat(HomeGrid.maximum.columns - HomeGrid.standard.columns) * HomeGrid.pitch.width / 2
+        CGFloat(HomeGrid.maximum.columns - HomeGrid.standard.columns + 1) * HomeGrid.pitch.width / 2
     }
 
     /// The fixed panel frame: wide and tall enough for the largest state (both wings at `wingMaxWidth`, and Home at

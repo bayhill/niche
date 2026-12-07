@@ -4,20 +4,15 @@ import NotchCore
 /// Positions of the Home dashboard cards inside `PanelLayout.pageSize`.
 ///
 /// Cards always get exactly `PanelLayout.cardSize(for:)`. Columns that have no card are removed and the remaining
-/// columns are centred; a lone leading card keeps its own (top or bottom) position. A `wide` card takes the place
-/// of the center and trailing columns, which then get no frame.
+/// columns are centred; a lone leading card keeps its own (top or bottom) position.
 public enum DashboardLayout {
     public static func frames(for slots: Set<DashboardSlot>, in area: CGSize = PanelLayout.pageSize) -> [DashboardSlot: CGRect] {
         let gap = PanelLayout.gap
         var columns: [[DashboardSlot]] = []
         let leading = [DashboardSlot.leadingTop, .leadingBottom].filter(slots.contains)
         if !leading.isEmpty { columns.append(leading) }
-        if slots.contains(.wide) {
-            columns.append([.wide])
-        } else {
-            if slots.contains(.center) { columns.append([.center]) }
-            if slots.contains(.trailing) { columns.append([.trailing]) }
-        }
+        if slots.contains(.center) { columns.append([.center]) }
+        if slots.contains(.trailing) { columns.append([.trailing]) }
         guard !columns.isEmpty else { return [:] }
 
         let widths = columns.map { PanelLayout.cardSize(for: $0[0]).width }
@@ -81,16 +76,11 @@ enum PanelContent {
             .map(\.2)
     }
 
-    /// The first module claiming each slot, in slot order. When a module claims `wide`, the `center` and `trailing`
-    /// cards are left out: the wide card covers both columns.
+    /// The first module claiming each slot, in slot order.
     static func dashboard(_ modules: [any NotchModule]) -> [DashboardCard] {
         var taken: [DashboardSlot: any NotchModule] = [:]
         for module in modules {
             if case .dashboard(let slot) = module.placement, taken[slot] == nil { taken[slot] = module }
-        }
-        if taken[.wide] != nil {
-            taken[.center] = nil
-            taken[.trailing] = nil
         }
         return DashboardSlot.allCases.compactMap { slot in
             taken[slot].map { DashboardCard(id: $0.id, slot: slot, module: $0) }
@@ -115,12 +105,33 @@ enum PanelContent {
         arrangement.resolved(for: homeModules(modules))
     }
 
-    /// Today's Home as an arrangement, for the first edit: each card's slot as its box (a wide card in place of the
-    /// center and trailing ones), and every other module not on Home.
+    /// Today's Home as an arrangement, for the first edit: each card in its slot's row and size, in the column today's
+    /// Home draws it in, and every other module not on Home. Home closes up the columns that have no card and centres
+    /// the rest (`DashboardLayout`): three fill the grid, and one is centred on its middle column. Two cannot be centred
+    /// on whole cells, so they take the first two, and the arranging panel starts half a column right of centre
+    /// (`seedOffset`), which keeps them where they were drawn.
     static func seed(_ modules: [any NotchModule]) -> HomeArrangement {
         let cards = dashboard(modules)
-        let boxes = Dictionary(cards.map { ($0.id, $0.slot.homeBox) }, uniquingKeysWith: { first, _ in first })
+        let columns = [[DashboardSlot.leadingTop, .leadingBottom], [.center], [.trailing]]
+            .filter { column in cards.contains { column.contains($0.slot) } }
+        let first = columns.count == 1 ? 1 : 0
+        var boxes: [ModuleID: HomeBox] = [:]
+        for card in cards {
+            guard let index = columns.firstIndex(where: { $0.contains(card.slot) }) else { continue }
+            var box = card.slot.homeBox
+            box.column = first + index
+            boxes[card.id] = box
+        }
         return HomeArrangement(entries: modules.map { HomeArrangement.Entry(id: $0.id, box: boxes[$0.id]) })
+    }
+
+    /// How far right of the notch's centre the panel starts as arranging begins with nothing stored, so the boxes of
+    /// the `seed` are where today's Home drew its cards: half a column with two columns of cards, else none.
+    static func seedOffset(_ modules: [any NotchModule]) -> CGFloat {
+        let cards = dashboard(modules)
+        guard let card = cards.first, let box = seed(modules).box(card.id),
+              let drawn = DashboardLayout.frames(for: Set(cards.map(\.slot)))[card.slot] else { return 0 }
+        return drawn.minX - HomeGrid.frame(for: box).minX
     }
 
     /// What the editor starts from: the stored arrangement as drawn, or today's Home when nothing is stored yet.
