@@ -106,6 +106,8 @@ private struct SectionList: View {
             }
             if let cut = module.cutText { Text(cut).notchStyle(.footnote).lineLimit(1) }
         }
+        // More air under the page's header than between its parts, so the first group reads as under the page.
+        .padding(.top, Tokens.Spacing.s)
         .motion(Motion.morph, value: sections.flatMap { $0.rows.map(\.id) })
         if scrolls {
             // To the panel's edges, which cut the rows.
