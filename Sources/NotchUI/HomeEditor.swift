@@ -31,6 +31,8 @@ struct HomeEditView: View {
     /// the gesture it still holds, which would otherwise keep every other click in the panel from landing.
     @State private var boxGeneration = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// Home's own boxes are still gliding to their cells over this view (`PageContainer`): its boxes wait under them.
+    @Environment(\.homeArrangingBoxesHidden) private var boxesHidden
 
     /// Both "+" past the edges, shown in full without the pointer there (for snapshots).
     private let showsAddButtons: Bool
@@ -76,6 +78,7 @@ struct HomeEditView: View {
             ForEach(cards) { card in
                 box(card, at: shown.box(card.id) ?? card.box, in: current)
                     .id(boxGeneration)
+                    .opacity(boxesHidden ? 0 : 1)
             }
         }
         // A box is held only while the button is: should the release never reach the gesture, the box still lands.
@@ -345,6 +348,9 @@ extension EnvironmentValues {
     /// Home's boxes fill its width (true), or sit in their cells (false) as arranging draws them: false on the way
     /// to arranging and back, so they glide between the two (`PageContainer`).
     @Entry var homeFilled = true
+    /// True while arranging fades in under Home's boxes as they glide to their cells: its own boxes are left out until
+    /// Home's reach them and hand over (`PageContainer`).
+    @Entry var homeArrangingBoxesHidden = false
 }
 
 /// Arranging arriving over Home, or leaving it, once Home's boxes are in their cells: a cross-fade, during which the
