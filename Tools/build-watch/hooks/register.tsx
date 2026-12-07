@@ -1571,8 +1571,9 @@ export const register: Register = (on, options) => {
     const cs = await read($, connects)
     const now = await $.clock.now()
 
-    // Key 1 presses the first button drawn, the one that fixes the most; the rest are clicked. A bare
-    // digit in an empty prompt presses a band's button, so no second one waits on 2.
+    // Key 1 presses the first button drawn that takes it, the one that fixes the most; the rest are clicked. A bare
+    // digit in an empty prompt presses a band's button, so no second one waits on 2. Ask Claude to start it never
+    // takes it: it has Claude run commands, so it takes a real click, not a prompt that happens to start with 1.
     let hotkeyUsed = false
     const hotkey = () => {
       if (hotkeyUsed) return undefined
@@ -1639,7 +1640,6 @@ export const register: Register = (on, options) => {
           <Button
             key="ask-start"
             label="Ask Claude to start it"
-            hotkey={hotkey()}
             onPress={async () => {
               await update($, askedStart, () => now)
               await $.prompt.submit({ text: askStartText() })

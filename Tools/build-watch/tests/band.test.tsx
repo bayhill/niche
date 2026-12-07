@@ -85,7 +85,10 @@ test("no app server: Ask Claude to start it, in words of the plugin's own, and n
   for (const surface of SURFACES) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect(await ui.find({ type: 'Text', text: /No app server/ })).toBeDefined()
-    expect((await ui.find({ key: 'ask-start' }))?.props.label).toBe('Ask Claude to start it')
+    const askStart = await ui.find({ key: 'ask-start' })
+    expect(askStart?.props.label).toBe('Ask Claude to start it')
+    // It has Claude run commands: a real click, never a bare 1 at the start of a prompt.
+    expect(askStart?.props.hotkey).toBeUndefined()
     await ui.unmount()
   }
   const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
@@ -186,6 +189,18 @@ test('key 1 asks Claude to fix a failed build, never dismisses it', async ($, on
   expect(dismiss?.props.hotkey).toBeUndefined()
   await ui.press({ key: 'ask-fix' })
   expect(sent[0]).toContain('failed')
+  await ui.unmount()
+})
+
+test('with no app server and a failed build, key 1 asks Claude to fix the build, not to start a server', async ($, on) => {
+  const failed = {
+    ...running, status: 'failed', phase: 'Failed', endedAt: NOW,
+    error: 'error: x', explained: 'The build stopped with an error. Ask Claude to look at it.', logPath: null,
+  }
+  seed(on, { devices: devices({ servers: [] }), build: failed })
+  const ui = await $.ui.mount({ ...BAND, surface: 'terminal' })
+  expect((await ui.find({ key: 'ask-start' }))?.props.hotkey).toBeUndefined()
+  expect((await ui.find({ key: 'ask-fix' }))?.props.hotkey).toBe('1')
   await ui.unmount()
 })
 
