@@ -59,7 +59,9 @@ private struct SettingsRoot: View {
 /// what an update would bring, with its button.
 private struct AboutRow: View {
     let updater: Updater?
-    private let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? ""
+    /// `nil` where the bundle has none (`swift run`): the line is left out rather than reading "Version".
+    private let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
+        .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
 
     var body: some View {
         HStack(alignment: .top, spacing: 12) {
@@ -69,7 +71,9 @@ private struct AboutRow: View {
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
                 Text("Niche").font(.headline)
-                Text("Version \(version)").foregroundStyle(.secondary)
+                if let version {
+                    Text("Version \(version)").foregroundStyle(.secondary)
+                }
                 if let updater, updater.isOn { UpdateLines(updater: updater) }
             }
             .accessibilityElement(children: .combine)

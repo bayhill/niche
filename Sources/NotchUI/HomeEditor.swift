@@ -51,7 +51,7 @@ struct HomeEditView: View {
 
     var body: some View {
         let current = PanelContent.editable(model.modules, arrangement: model.arrangement)
-        let cards = PanelContent.homeCards(model.modules, arrangement: current, all: true)
+        let cards = PanelContent.homeCards(model.modules, arrangement: current, all: true, centred: false)
         let dropped = gesture?.dropped
         let shown = Self.displayed(current, dropped: dropped, reduceMotion: reduceMotion)
         ZStack(alignment: .topLeading) {
@@ -266,7 +266,7 @@ struct HomeEditView: View {
         case .move:
             endMove(gesture.id, by: gesture.translation, in: current)
         case .resize:
-            if let card = PanelContent.homeCards(model.modules, arrangement: current, all: true).first(where: { $0.id == gesture.id }) {
+            if let card = PanelContent.homeCards(model.modules, arrangement: current, all: true, centred: false).first(where: { $0.id == gesture.id }) {
                 endResize(card, by: gesture.translation, in: current)
             } else {
                 self.gesture = nil

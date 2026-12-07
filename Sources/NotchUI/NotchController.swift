@@ -281,9 +281,11 @@ public final class NotchController: NotchControlling {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
         }
         if !before.editing, machine.editing {
-            arranging.begin(offset: model.arrangement == nil ? PanelContent.seedOffset(model.modules) : 0)
+            arranging.begin(offset: PanelContent.homeOffset(model.modules, arrangement: model.arrangement))
         }
         if before.editing, !machine.editing { trimArrangement() }
+        // The machine forgets an open menu as the panel collapses; so do the menus counted here.
+        if before.state == .expanded, machine.state != .expanded { openMenus.reset() }
         if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
             welcomeAnswered = nil
             answered()
