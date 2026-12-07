@@ -108,8 +108,7 @@ enum PanelContent {
     /// Today's Home as an arrangement, for the first edit: each card in its slot's row and size, in the column today's
     /// Home draws it in, and every other module not on Home. Home closes up the columns that have no card and centres
     /// the rest (`DashboardLayout`): three fill the grid, and one is centred on its middle column. Two cannot be centred
-    /// on whole cells, so they take the first two, and the arranging panel starts half a column right of centre
-    /// (`seedOffset`), which keeps them where they were drawn.
+    /// on whole cells, so they take the first two, and are drawn half a column right (`homeOffset`), where they were.
     static func seed(_ modules: [any NotchModule]) -> HomeArrangement {
         let cards = dashboard(modules)
         let columns = [[DashboardSlot.leadingTop, .leadingBottom], [.center], [.trailing]]
@@ -125,13 +124,28 @@ enum PanelContent {
         return HomeArrangement(entries: modules.map { HomeArrangement.Entry(id: $0.id, box: boxes[$0.id]) })
     }
 
-    /// How far right of the notch's centre the panel starts as arranging begins with nothing stored, so the boxes of
-    /// the `seed` are where today's Home drew its cards: half a column with two columns of cards, else none.
+    /// `homeOffset` with nothing stored: half a column with two columns of cards, else none.
     static func seedOffset(_ modules: [any NotchModule]) -> CGFloat {
-        let cards = dashboard(modules)
-        guard let card = cards.first, let box = seed(modules).box(card.id),
-              let drawn = DashboardLayout.frames(for: Set(cards.map(\.slot)))[card.slot] else { return 0 }
-        return drawn.minX - HomeGrid.frame(for: box).minX
+        homeOffset(modules, arrangement: nil)
+    }
+
+    /// How far right Home draws its boxes, so the columns they cover sit in the middle of the grid, as today's Home
+    /// centres its cards: half a column for each empty column more on the right than on the left (left when negative),
+    /// at most half a column either way. Arranging starts with the panel moved by as much, so no box moves; on Done
+    /// the panel is centred again and Home draws them here.
+    ///
+    /// Drawn, not stored: two columns of a three-column grid cannot be centred on whole cells, and a stored offset would
+    /// change what an arrangement means. The boxes counted are those drawn for the modules that are on, whether or not
+    /// they have content now, so a widget with nothing to show does not move the others. Half a column is the room the
+    /// window keeps beyond the columns arranging can add (`NotchGeometry.maxArrangingOffset`); a wider gap, only
+    /// possible where one widget was left at the edge of three columns or a module was switched off, is centred as far
+    /// as that goes.
+    static func homeOffset(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> CGFloat {
+        let drawn = editable(modules, arrangement: arrangement)
+        let columns = drawn.boxes.map(\.box.columns)
+        guard let first = columns.map(\.lowerBound).min(), let last = columns.map(\.upperBound).max() else { return 0 }
+        let halves = max(-1, min(1, (drawn.grid.columns - last) - first))
+        return CGFloat(halves) * HomeGrid.pitch.width / 2
     }
 
     /// What the editor starts from: the stored arrangement as drawn, or today's Home when nothing is stored yet.
@@ -174,13 +188,17 @@ enum PanelContent {
     }
 
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
-    /// `all` keeps them (the editor shows every box).
-    static func homeCards(_ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false) -> [HomeCard] {
+    /// `all` keeps them (the editor shows every box). Home centres them (`homeOffset`); the editor draws them on its
+    /// grid (`centred` false), in a panel moved by as much.
+    static func homeCards(
+        _ modules: [any NotchModule], arrangement: HomeArrangement, all: Bool = false, centred: Bool = true
+    ) -> [HomeCard] {
         let resolved = resolved(arrangement, modules)
+        let offset = centred ? homeOffset(modules, arrangement: arrangement) : 0
         return modules.compactMap { module in
             guard let box = resolved.box(module.id) else { return nil }
             if !all, module.placement == .hidden || !module.hasHomeContent { return nil }
-            return HomeCard(id: module.id, box: box, frame: HomeGrid.frame(for: box), module: module)
+            return HomeCard(id: module.id, box: box, frame: HomeGrid.frame(for: box).offsetBy(dx: offset, dy: 0), module: module)
         }
     }
 }
