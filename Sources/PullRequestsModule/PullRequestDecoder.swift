@@ -9,7 +9,8 @@ public enum PullRequestDecoder {
     public struct Failure: Error, Equatable {}
 
     /// The list query's answer. Throws when there is no `data` with a viewer: `errors` alone, or not JSON.
-    /// `errors` beside `data` (a repository hidden by single sign-on) still gives the rest.
+    /// `errors` beside `data` (a repository hidden by single sign-on, an organisation restricting OAuth apps) still
+    /// gives the rest, and names such an organisation (`restrictedOrganizations`).
     public static func snapshot(_ json: Data) throws(Failure) -> PullRequestSnapshot {
         let answer: Answer<ListData>
         do { answer = try JSONDecoder().decode(Answer<ListData>.self, from: json) } catch { throw Failure() }
@@ -25,8 +26,22 @@ public enum PullRequestDecoder {
             },
             rateLimit: data.rateLimit.flatMap { limit in
                 limit.remaining.map { RateLimit(remaining: $0, resetAt: limit.resetAt.flatMap(GitHubDate.parse)) }
-            }
+            },
+            restrictedOrganizations: restrictedOrganizations(answer.errors ?? [])
         )
+    }
+
+    /// The organisations named by GitHub's `FORBIDDEN` errors for OAuth App access restrictions: "Although you appear
+    /// to have the correct authorization credentials, the `acme` organization has enabled OAuth App access
+    /// restrictions, …". Sorted, each once.
+    private static func restrictedOrganizations(_ errors: [GraphQLError]) -> [String] {
+        let names = errors.compactMap { error -> String? in
+            guard error.type == nil || error.type == "FORBIDDEN", let message = error.message,
+                  let match = message.firstMatch(of: /the `([^`]+)` organization has enabled OAuth App access restrictions/)
+            else { return nil }
+            return String(match.1)
+        }
+        return Array(Set(names)).sorted()
     }
 
     /// The lookup's answer: what became of each pull request it found. An id GitHub no longer resolves is absent.
@@ -139,6 +154,7 @@ public enum PullRequestDecoder {
     }
 
     private struct GraphQLError: Decodable {
+        var type: String?
         var message: String?
     }
 

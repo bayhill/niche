@@ -25,7 +25,7 @@ final class Harness {
         var lowPower = false
     }
 
-    init(seenDelay: Duration = .seconds(60), environment: [String: String] = ["HOME": "/Users/example"]) throws {
+    init(seenDelay: Duration = .seconds(60), environment: [String: String] = ["HOME": "/Users/example"], oauthClientID: String = "") throws {
         env = try TestEnvironment()
         let sleeper = sleeper, clock = clock, installed = installed, outside = outside
         module = PullRequestsModule(
@@ -39,7 +39,8 @@ final class Harness {
             isLowPower: { outside.lowPower },
             seenDelay: seenDelay,
             tokens: tokens,
-            transport: web
+            transport: web,
+            oauthClientID: oauthClientID
         )
     }
 

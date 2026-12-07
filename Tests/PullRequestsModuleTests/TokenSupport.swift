@@ -2,32 +2,40 @@ import Foundation
 import Synchronization
 @testable import PullRequestsModule
 
-/// A token store in memory, counting how often the secret was read.
+/// A token store in memory, counting how often a secret was read.
 final class FakeTokenStore: GitHubTokenStoring {
     private struct State {
-        var token: String?
+        var tokens: [GitHubTokenKind: String] = [:]
         var reads = 0
         var refuses = false
+        var onSave: (@Sendable () -> Void)?
     }
 
     private let state = Mutex(State())
 
-    init(_ token: String? = nil) { state.withLock { $0.token = token } }
+    init(_ pasted: String? = nil, signedIn: String? = nil) {
+        state.withLock { $0.tokens[.pasted] = pasted; $0.tokens[.signedIn] = signedIn }
+    }
 
-    var stored: String? { state.withLock { $0.token } }
+    /// The pasted token.
+    var stored: String? { stored(.pasted) }
+    func stored(_ kind: GitHubTokenKind) -> String? { state.withLock { $0.tokens[kind] } }
     var reads: Int { state.withLock { $0.reads } }
     /// Saving fails, as a Keychain that said no.
     func refuse() { state.withLock { $0.refuses = true } }
+    /// Runs as a save begins, before it is kept: for what happens while the Keychain is still busy.
+    func whileSaving(_ hook: @escaping @Sendable () -> Void) { state.withLock { $0.onSave = hook } }
 
-    func token() -> String? { state.withLock { $0.reads += 1; return $0.token } }
-    func hasToken() -> Bool { state.withLock { $0.token != nil } }
-    func save(_ token: String) throws {
+    func token(_ kind: GitHubTokenKind) -> String? { state.withLock { $0.reads += 1; return $0.tokens[kind] } }
+    func hasToken(_ kind: GitHubTokenKind) -> Bool { state.withLock { $0.tokens[kind] != nil } }
+    func save(_ token: String, as kind: GitHubTokenKind) throws {
+        state.withLock { $0.onSave }?()
         try state.withLock { s in
             if s.refuses { throw NoTokenStore.Unavailable() }
-            s.token = token
+            s.tokens[kind] = token
         }
     }
-    func remove() throws { state.withLock { $0.token = nil } }
+    func remove(_ kind: GitHubTokenKind) throws { state.withLock { $0.tokens[kind] = nil } }
 }
 
 /// Answers HTTP requests from what the test set, and records every one.

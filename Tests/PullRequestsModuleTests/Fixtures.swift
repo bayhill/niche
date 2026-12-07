@@ -197,6 +197,18 @@ enum GraphQL {
         return #"{"data":{\#(parts.joined(separator: ","))}}"#
     }
 
+    /// The list's answer with GitHub's `errors` beside it: one `FORBIDDEN` error per organisation that restricts OAuth
+    /// apps, in GitHub's documented words, as the search leaves each such pull request out. Constructed from the
+    /// documentation, not recorded: no organisation here restricts gh.
+    static func restricted(_ organizations: [String], viewer: String = "you", authored: [PRJSON]? = []) -> String {
+        let errors = organizations.enumerated().map { index, org in
+            #"{"type":"FORBIDDEN","path":["authored","nodes",\#(index)],"extensions":{"saml_failure":false},"locations":[{"line":3,"column":5}],"#
+                + #""message":"Although you appear to have the correct authorization credentials, the `\#(org)` organization has enabled OAuth App access restrictions, meaning that data access to third-parties is limited. For more information on these restrictions, including how to approve this app, visit https://docs.github.com/articles/restricting-access-to-your-organization-s-data/"}"#
+        }
+        let list = Self.list(viewer: viewer, authored: authored, toReview: [])
+        return String(list.dropLast()) + #","errors":[\#(errors.joined(separator: ","))]}"#
+    }
+
     /// The lookup's answer: each id with its state, merged or closed by `by`; a merge at `mergedAt` when given.
     static func lookup(_ entries: [(id: String, state: String, by: String?)], mergedAt: String? = nil) -> String {
         let nodes = entries.map { entry in

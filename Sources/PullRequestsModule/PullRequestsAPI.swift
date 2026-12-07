@@ -104,11 +104,12 @@ struct GitHubAPIFetcher: PullRequestFetching {
     }
 }
 
-/// Which way the module reaches GitHub, asked afresh every time so installing gh or adding a token is noticed. In
-/// this order:
+/// Which way the module reaches GitHub, asked afresh every time so installing gh, signing in or adding a token is
+/// noticed. In this order:
 /// 1. the GitHub CLI, when it is installed, whatever else there is;
-/// 2. a token pasted in Settings;
-/// 3. else nothing (`.ghMissing`).
+/// 2. the token from "Sign In with GitHub" (the device flow);
+/// 3. a token pasted in Settings;
+/// 4. else nothing (`.ghMissing`).
 /// A token is read only when gh is not found, and once a run (`CachedTokenStore`).
 struct PullRequestsSource: PullRequestFetching {
     let cli: GitHubCLIFetcher
@@ -116,7 +117,8 @@ struct PullRequestsSource: PullRequestFetching {
     let transport: any HTTPTransport
 
     private var api: GitHubAPIFetcher? {
-        tokens.token().map { GitHubAPIFetcher(token: $0, transport: transport, logError: cli.logError) }
+        let token = tokens.token(.signedIn) ?? tokens.token(.pasted)
+        return token.map { GitHubAPIFetcher(token: $0, transport: transport, logError: cli.logError) }
     }
 
     private var ghInstalled: Bool { GitHubCLI.locate(isExecutable: cli.isExecutable) != nil }

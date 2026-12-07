@@ -90,7 +90,7 @@ import Testing
         #expect(try await source.list(authored: true, toReview: true, mergedSince: since).get().authored?.pullRequests.map(\.id) == ["PR_2"])
         #expect(web.requests.count == 1)
 
-        try tokens.remove()
+        try tokens.remove(.pasted)
         #expect(await source.list(authored: true, toReview: true, mergedSince: since) == .failure(.ghMissing))
         #expect(await source.notifications(etag: nil) == .unavailable)
     }
@@ -98,13 +98,14 @@ import Testing
     @Test func theCacheReadsTheSecretOnce() throws {
         let inner = FakeTokenStore("ghp_invented0123456789abcd")
         let cache = CachedTokenStore(inner)
-        #expect(cache.token() == "ghp_invented0123456789abcd")
-        #expect(cache.token() == "ghp_invented0123456789abcd")
+        #expect(cache.token(.pasted) == "ghp_invented0123456789abcd")
+        #expect(cache.token(.pasted) == "ghp_invented0123456789abcd")
         #expect(inner.reads == 1)
-        try cache.remove()
-        #expect(cache.token() == nil && !cache.hasToken() && inner.stored == nil)
-        try cache.save("ghp_another0123456789abcdef")
-        #expect(cache.token() == "ghp_another0123456789abcdef" && inner.reads == 1)
+        try cache.remove(.pasted)
+        #expect(cache.token(.pasted) == nil && !cache.hasToken(.pasted) && inner.stored == nil)
+        try cache.save("ghp_another0123456789abcdef", as: .pasted)
+        #expect(cache.token(.pasted) == "ghp_another0123456789abcdef" && inner.reads == 1)
+        #expect(cache.token(.signedIn) == nil && inner.reads == 2, "each kind is its own")
     }
 
     /// A read still on its way while a save finishes answers with what it read, but does not keep it: the next read
@@ -112,15 +113,15 @@ import Testing
     @Test func aReadDuringASaveKeepsNothingStale() throws {
         let racing = RacingStore("ghp_old0123456789abcdefghij")
         let cache = CachedTokenStore(racing)
-        racing.duringNextRead { try? cache.save("ghp_new0123456789abcdefghij") }
-        #expect(cache.token() == "ghp_old0123456789abcdefghij")
-        #expect(cache.token() == "ghp_new0123456789abcdefghij")
+        racing.duringNextRead { try? cache.save("ghp_new0123456789abcdefghij", as: .pasted) }
+        #expect(cache.token(.pasted) == "ghp_old0123456789abcdefghij")
+        #expect(cache.token(.pasted) == "ghp_new0123456789abcdefghij")
         // The same under a removal: the old secret is answered once, never kept.
         let other = RacingStore("ghp_old0123456789abcdefghij")
         let removing = CachedTokenStore(other)
-        other.duringNextRead { try? removing.remove() }
-        #expect(removing.token() == "ghp_old0123456789abcdefghij")
-        #expect(removing.token() == nil)
+        other.duringNextRead { try? removing.remove(.pasted) }
+        #expect(removing.token(.pasted) == "ghp_old0123456789abcdefghij")
+        #expect(removing.token(.pasted) == nil)
     }
 
     @Test func onlyWhatLooksLikeAGitHubTokenIsKept() {
@@ -133,7 +134,8 @@ import Testing
 
     @Test func theKeychainStoreUsesTheModulesService() {
         #expect(KeychainTokenStore.service == "dev.bayhill.niche.pull-requests")
-        #expect(KeychainTokenStore.account == "github.com")
+        #expect(KeychainTokenStore.account(.pasted) == "github.com")
+        #expect(KeychainTokenStore.account(.signedIn) != KeychainTokenStore.account(.pasted))
     }
 }
 
@@ -193,16 +195,16 @@ final class RacingStore: GitHubTokenStoring {
     private let inner: FakeTokenStore
     private let hook = Mutex<(@Sendable () -> Void)?>(nil)
 
-    init(_ token: String?) { inner = FakeTokenStore(token) }
+    init(_ pasted: String?) { inner = FakeTokenStore(pasted) }
 
     func duringNextRead(_ run: @escaping @Sendable () -> Void) { hook.withLock { $0 = run } }
 
-    func token() -> String? {
-        let value = inner.token()
+    func token(_ kind: GitHubTokenKind) -> String? {
+        let value = inner.token(kind)
         hook.withLock { h in defer { h = nil }; return h }?()
         return value
     }
-    func hasToken() -> Bool { inner.hasToken() }
-    func save(_ token: String) throws { try inner.save(token) }
-    func remove() throws { try inner.remove() }
+    func hasToken(_ kind: GitHubTokenKind) -> Bool { inner.hasToken(kind) }
+    func save(_ token: String, as kind: GitHubTokenKind) throws { try inner.save(token, as: kind) }
+    func remove(_ kind: GitHubTokenKind) throws { try inner.remove(kind) }
 }

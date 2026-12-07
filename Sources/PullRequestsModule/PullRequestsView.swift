@@ -21,6 +21,9 @@ struct PullRequestsPage: View {
             if let line = module.problemLine {
                 Text(line).notchStyle(.footnote).lineLimit(1).transition(.opacity)
             }
+            if let line = module.restrictionText, !(onHome ? module.homeSections : module.sections).isEmpty {
+                Text(line).notchStyle(.footnote).lineLimit(2).transition(.opacity)
+            }
 
             ZStack {
                 if let prompt = onHome ? module.homePrompt : module.prompt {
@@ -246,6 +249,19 @@ struct PullRequestsSettings: View {
             } footer: {
                 Text(accountFooter)
             }
+            if module.canSignIn {
+                Section {
+                    signInRows
+                } header: {
+                    Text("Sign in with GitHub")
+                } footer: {
+                    Text(
+                        "Only used when the GitHub CLI is not installed. GitHub asks you to allow read and write access "
+                            + "to your private repositories, as it has no read-only choice for them; Niche only reads. "
+                            + "The sign-in is kept in the Keychain."
+                    )
+                }
+            }
             Section {
                 if module.hasToken {
                     LabeledContent("Token", value: "Saved in the Keychain")
@@ -273,6 +289,35 @@ struct PullRequestsSettings: View {
         .formStyle(.grouped)
     }
 
+    @ViewBuilder private var signInRows: some View {
+        switch module.signIn {
+        case .asking:
+            LabeledContent("GitHub", value: "Asking for a code")
+        case .waiting(let code, let url):
+            LabeledContent("Enter this code on GitHub") {
+                Text(code).notchStyle(.numeric).textSelection(.enabled)
+            }
+            HStack {
+                Button("Copy Code") { module.copySignInCode() }
+                Link("Open GitHub", destination: url)
+                Spacer()
+                Button("Cancel") { module.cancelSignIn() }
+            }
+        case .idle, .failed:
+            if module.isSignedIn {
+                LabeledContent("GitHub", value: "Signed in")
+                Button("Sign Out") { Task { await module.signOut() } }
+            } else {
+                if case .failed(let failure) = module.signIn { Text(failure.message) }
+                Button("Sign In with GitHub") { module.startSignIn() }
+                if module.showsRevokeHint {
+                    Text("To revoke Niche's access, go to GitHub → Settings → Applications → Authorized OAuth Apps.")
+                    Link("Open GitHub Settings", destination: PullRequestsAuth.applicationsURL)
+                }
+            }
+        }
+    }
+
     private func save() {
         let pasted = draft
         Task {
@@ -284,17 +329,22 @@ struct PullRequestsSettings: View {
 
     /// Which way it reads, in the order it tries them (`PullRequestsSource`), and what it keeps.
     private var accountFooter: String {
-        "Read with the GitHub CLI (gh) and its own sign-in when it is installed, from github.com. "
-            + "Without it, with the token below, from api.github.com. "
+        let without = module.canSignIn
+            ? "Without it, with Sign In with GitHub, else with the token below, from api.github.com. "
+            : "Without it, with the token below, from api.github.com. "
+        return "Read with the GitHub CLI (gh) and its own sign-in when it is installed, from github.com. " + without
             + "To say what changed while Niche was closed, it keeps each pull request's number, repository and status "
             + "on this Mac, never its title."
     }
 
     private var accountLine: String {
         if let viewer = module.viewer {
-            return module.usesToken ? "Signed in as \(viewer) with a GitHub token" : "Signed in as \(viewer) through the GitHub CLI"
+            if !module.usesToken { return "Signed in as \(viewer) through the GitHub CLI" }
+            return module.isSignedIn ? "Signed in as \(viewer) with GitHub" : "Signed in as \(viewer) with a GitHub token"
         }
         switch module.status {
+        case .signedOut where module.usesToken && module.isSignedIn:
+            return "GitHub no longer accepts the sign-in. Sign out and sign in again below."
         case .signedOut where module.usesToken: return "GitHub refused the saved token. Paste a new one below."
         case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal, or paste a token below."
         case .signedOut: return "Not signed in. Run \(PullRequestsCLI.signInCommand) in Terminal."

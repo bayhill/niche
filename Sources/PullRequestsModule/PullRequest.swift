@@ -140,13 +140,16 @@ public struct PullRequestSnapshot: Sendable, Equatable {
     /// Yours merged in the last day, asked with yours; `nil` when yours was not asked for.
     public var merged: [MergedPullRequest]?
     public var rateLimit: RateLimit?
+    /// Organisations GitHub left out because they restrict OAuth apps, by login, sorted; their pull requests are
+    /// missing from the lists, not gone.
+    public var restrictedOrganizations: [String]
 
     public init(
         viewer: String, authored: PullRequestPage?, toReview: PullRequestPage?, merged: [MergedPullRequest]? = nil,
-        rateLimit: RateLimit? = nil
+        rateLimit: RateLimit? = nil, restrictedOrganizations: [String] = []
     ) {
         self.viewer = viewer; self.authored = authored; self.toReview = toReview; self.merged = merged
-        self.rateLimit = rateLimit
+        self.rateLimit = rateLimit; self.restrictedOrganizations = restrictedOrganizations
     }
 
     public subscript(list: PullRequestList) -> PullRequestPage? {
