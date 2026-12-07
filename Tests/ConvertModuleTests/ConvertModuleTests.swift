@@ -199,10 +199,26 @@ extension ImageSource {
         #expect(r.runner.submissions.count == 2)
     }
 
-    @Test func convertAgainKeepsDroppedImageDataAndForgetsTrimmedRows() async throws {
+    /// A pasted image's bytes are not held for Convert Again, so they leave memory with Clipboard's history.
+    @Test func convertAgainOffersOnlyRowsConvertedFromAFile() async throws {
         let r = try await rig(); defer { r.env.cleanUp() }
         let m = r.module
-        m.convert([.imageData(Data([1]), name: "first.png")])
+        m.convert([.imageData(Data([1]), name: "pasted.png"), .file(URL(fileURLWithPath: "/tmp/photo.png"))])
+        let sub = try #require(r.runner.submissions.first)
+        for job in sub.jobs { sub.events.yield(.succeeded(job, result(job, input: 10, output: 5))) }
+        await eventually { m.batch?.isRunning == false }
+        let pasted = try #require(m.rows.first { $0.name == "pasted.png" })
+        let photo = try #require(m.rows.first { $0.name == "photo.png" })
+        #expect(!m.canConvertAgain(pasted))
+        #expect(m.canConvertAgain(photo))
+        m.convertAgain(pasted)
+        #expect(r.runner.submissions.count == 1)
+    }
+
+    @Test func convertAgainForgetsTrimmedRows() async throws {
+        let r = try await rig(); defer { r.env.cleanUp() }
+        let m = r.module
+        m.convert([.file(URL(fileURLWithPath: "/tmp/first.png"))])
         let first = try #require(r.runner.submissions.first)
         first.events.yield(.succeeded(first.jobs[0], result(first.jobs[0], input: 10, output: 5)))
         await eventually { m.batch?.isRunning == false }
