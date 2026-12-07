@@ -11,11 +11,14 @@ public struct ScreenshotClip: Sendable, Equatable {
     public var fileURL: URL
     /// The pasteboard type the picture's data goes under: the file's own image type ("public.png").
     public var imageType: String
+    /// The picture's bytes, read off the main actor before the clip is written; `nil` when the file could not be read.
+    public var imageData: Data?
 
-    public init(_ shot: Screenshot) {
+    public init(_ shot: Screenshot, imageData: Data? = nil) {
         fileURL = shot.url
         let type = UTType(filenameExtension: shot.url.pathExtension)
         imageType = type.flatMap { $0.conforms(to: .image) ? $0.identifier : nil } ?? UTType.png.identifier
+        self.imageData = imageData
     }
 }
 
@@ -98,6 +101,9 @@ public final class ScreenshotsModule: NotchModule {
     @ObservationIgnored private let revealInFinder: @MainActor ([URL]) -> Void
     @ObservationIgnored private let openPrivacyPane: @MainActor () -> Void
     @ObservationIgnored private let writeClip: @MainActor (ScreenshotClip) -> Void
+    @ObservationIgnored private let readImage: @Sendable (URL) async -> Data?
+    @ObservationIgnored private let pasteboardChangeCount: @MainActor () -> Int
+    @ObservationIgnored private var copyTask: Task<Void, Never>?
     @ObservationIgnored private let textRecognizer: any ScreenshotTextRecognizing
     @ObservationIgnored private let writeString: @MainActor (String) -> Void
     @ObservationIgnored private var textTask: Task<Void, Never>?
@@ -128,6 +134,8 @@ public final class ScreenshotsModule: NotchModule {
     ///   - reveal: selects files in Finder.
     ///   - openPrivacySettings: opens System Settings › Privacy & Security › Files and Folders.
     ///   - copy: puts a screenshot on the pasteboard (the general pasteboard in the app).
+    ///   - readImage: reads a screenshot's bytes for Copy, off the main actor: the file may be in iCloud and evicted.
+    ///   - pasteboardChangeCount: the pasteboard's change count, so a slow read never overwrites a newer copy.
     ///   - text: reads the text in a screenshot for Copy Text (Vision in the app).
     ///   - copyString: puts that text on the pasteboard (the general pasteboard in the app).
     ///   - copiedDuration: how long a copied screenshot's button shows a tick, and Copy Text its outcome.
@@ -142,6 +150,8 @@ public final class ScreenshotsModule: NotchModule {
         reveal: @escaping @MainActor ([URL]) -> Void = { NSWorkspace.shared.activateFileViewerSelecting($0) },
         openPrivacySettings: @escaping @MainActor () -> Void = ScreenshotsModule.openFilesAndFoldersSettings,
         copy: @escaping @MainActor (ScreenshotClip) -> Void = ScreenshotsModule.writeToPasteboard,
+        readImage: @escaping @Sendable (URL) async -> Data? = ScreenshotsModule.readImage,
+        pasteboardChangeCount: @escaping @MainActor () -> Int = { NSPasteboard.general.changeCount },
         text: any ScreenshotTextRecognizing = VisionTextRecognizer(),
         copyString: @escaping @MainActor (String) -> Void = ScreenshotsModule.writeToPasteboard,
         copiedDuration: Duration = .milliseconds(1500),
@@ -156,6 +166,8 @@ public final class ScreenshotsModule: NotchModule {
         self.revealInFinder = reveal
         self.openPrivacyPane = openPrivacySettings
         self.writeClip = copy
+        self.readImage = readImage
+        self.pasteboardChangeCount = pasteboardChangeCount
         self.textRecognizer = text
         self.writeString = copyString
         self.copiedDuration = copiedDuration
@@ -174,6 +186,8 @@ public final class ScreenshotsModule: NotchModule {
         revealInFinder = { _ in }
         openPrivacyPane = {}
         writeClip = { _ in }
+        readImage = { _ in nil }
+        pasteboardChangeCount = { 0 }
         textRecognizer = NoTextRecognizer()
         writeString = { _ in }
         copiedDuration = .milliseconds(1500)
@@ -228,6 +242,7 @@ public final class ScreenshotsModule: NotchModule {
     public func stop() {
         running = false
         pruneTask?.cancel(); pruneTask = nil
+        copyTask?.cancel(); copyTask = nil
         stopWatching()
     }
 
@@ -256,8 +271,17 @@ public final class ScreenshotsModule: NotchModule {
     public func reveal(_ shot: Screenshot) { revealInFinder([shot.url]) }
 
     /// Puts the screenshot on the pasteboard, as its file and its picture, and shows a tick on its button for a moment.
+    /// The file is read off the main actor first, and the pasteboard is written once, when it has been read: unless
+    /// something else was copied meanwhile, or another screenshot was copied after this one.
     public func copy(_ shot: Screenshot) {
-        writeClip(ScreenshotClip(shot))
+        let count = pasteboardChangeCount()
+        let readImage = self.readImage
+        copyTask?.cancel()
+        copyTask = Task { [weak self] in
+            let data = await readImage(shot.url)
+            guard !Task.isCancelled, let self, self.pasteboardChangeCount() == count else { return }
+            self.writeClip(ScreenshotClip(shot, imageData: data))
+        }
         copied = shot.dedupeKey
         copiedTask?.cancel()
         let duration = copiedDuration
@@ -323,17 +347,22 @@ public final class ScreenshotsModule: NotchModule {
         pasteboard.setString(text, forType: .string)
     }
 
-    /// The app's copy: the general pasteboard gets one item holding the file's URL and, when the file can be read,
+    /// The app's copy: the general pasteboard gets one item holding the file's URL and, when the file could be read,
     /// its bytes under its image type.
     public static func writeToPasteboard(_ clip: ScreenshotClip) {
         let item = NSPasteboardItem()
         item.setString(clip.fileURL.absoluteString, forType: .fileURL)
-        if let data = try? Data(contentsOf: clip.fileURL) {
+        if let data = clip.imageData {
             item.setData(data, forType: NSPasteboard.PasteboardType(clip.imageType))
         }
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.writeObjects([item])
+    }
+
+    /// The file's bytes, read on a background thread; `nil` when it cannot be read.
+    public static let readImage: @Sendable (URL) async -> Data? = { url in
+        await Task.detached(priority: .userInitiated) { try? Data(contentsOf: url) }.value
     }
 
     /// The WebP lands next to the screenshot (the converter's rule for files).

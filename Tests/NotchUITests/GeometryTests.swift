@@ -298,12 +298,12 @@ struct GeometryTests {
 
     @Test func dumpForTheDevMachine() {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
-        // Wide and tall enough for Home at its largest grid arranged, off-centre by a column either way; the open panel
-        // stays 708 pt.
-        #expect(l.windowFrame == CGRect(x: 262, y: 766, width: 1276, height: 403))
+        // Wide and tall enough for Home at its largest grid arranged, off-centre by a column and a half either way; the
+        // open panel stays 708 pt.
+        #expect(l.windowFrame == CGRect(x: 152, y: 766, width: 1496, height: 403))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 284, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 394, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 
@@ -643,13 +643,10 @@ struct WingAndHoverTests {
 struct DashboardLayoutTests {
     let area = PanelLayout.pageSize
 
-    /// The four slots of the three-column layout, without `wide`.
-    let columnSlots: [DashboardSlot] = [.leadingTop, .leadingBottom, .center, .trailing]
-
     @Test func allSlotsUseTheirCardSizesAndFitTheArea() {
-        let frames = DashboardLayout.frames(for: Set(columnSlots))
+        let frames = DashboardLayout.frames(for: Set(DashboardSlot.allCases))
         #expect(frames.count == 4)
-        for slot in columnSlots {
+        for slot in DashboardSlot.allCases {
             let f = frames[slot]!
             #expect(f.size == PanelLayout.cardSize(for: slot))
             #expect(CGRect(origin: .zero, size: area).contains(f))
@@ -682,39 +679,6 @@ struct DashboardLayoutTests {
 
     @Test func nothingToLayOut() {
         #expect(DashboardLayout.frames(for: []).isEmpty)
-    }
-
-    @Test func theWideCardSpansTheCenterAndTrailingColumns() {
-        let column = PanelLayout.cardSize(for: .center)
-        let wide = PanelLayout.cardSize(for: .wide)
-        #expect(wide.width == 2 * column.width + PanelLayout.gap)
-        #expect(wide.height == column.height)
-    }
-
-    @Test func leadingAndWideLineUpLikeTheThreeColumns() {
-        let frames = DashboardLayout.frames(for: [.leadingTop, .leadingBottom, .wide])
-        #expect(frames.count == 3)
-        let lt = frames[.leadingTop]!, lb = frames[.leadingBottom]!, w = frames[.wide]!
-        let classic = DashboardLayout.frames(for: Set(columnSlots))
-        #expect(lt == classic[.leadingTop] && lb == classic[.leadingBottom])
-        #expect(w.size == PanelLayout.cardSize(for: .wide))
-        #expect(w.minX == lt.maxX + PanelLayout.gap && w.minY == 0)
-        #expect(w.minX == classic[.center]!.minX && w.maxX == classic[.trailing]!.maxX)
-        #expect(CGRect(origin: .zero, size: area).contains(w))
-    }
-
-    @Test func wideTakesThePlaceOfCenterAndTrailing() {
-        let frames = DashboardLayout.frames(for: Set(DashboardSlot.allCases))
-        #expect(frames.count == 3)
-        #expect(frames[.center] == nil && frames[.trailing] == nil)
-        #expect(frames[.wide]!.minX == frames[.leadingTop]!.maxX + PanelLayout.gap)
-    }
-
-    @Test func aLoneWideCardIsCentred() {
-        let w = DashboardLayout.frames(for: [.wide])[.wide]!
-        #expect(w.size == PanelLayout.cardSize(for: .wide))
-        #expect(abs(w.midX - area.width / 2) <= 1)
-        #expect(w.minY == 0)
     }
 }
 

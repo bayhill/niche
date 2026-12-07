@@ -159,8 +159,9 @@ public extension ResultRow where Leading == EmptyView, Accessory == EmptyView {
     }
 }
 
-/// Centred placeholder for a card with nothing to show and nothing to do: `ContentUnavailableView`'s anatomy at the
-/// notch's size. With a next step, use `StatePrompt`.
+/// Centred placeholder for one empty part of a view that shows more (a section under its header, a line above rows):
+/// `ContentUnavailableView`'s anatomy at the notch's size, with no button, shrinking to leave the rest its room. A state
+/// that is the whole widget or page, before it has content, is a `StatePrompt`.
 public struct EmptyState: View {
     private let symbol: String
     private let title: String
@@ -335,47 +336,5 @@ public enum FileDrag {
     /// whole, since nothing is appended to it.
     public static func suggestedName(for url: URL) -> String {
         url.pathExtension.isEmpty ? url.lastPathComponent : url.deletingPathExtension().lastPathComponent
-    }
-}
-
-/// The grip on a box that can be resized: an arc hugging the outside of its bottom trailing corner, as on a widget.
-/// Place it with `.overlay(alignment: .bottomTrailing)` on a shape of `Tokens.Radius.card`; it brightens under the
-/// pointer and while `active` (being dragged). The gesture is the caller's.
-public struct ResizeGrip: View {
-    private let active: Bool
-    @State private var hovering = false
-
-    public init(active: Bool = false) { self.active = active }
-
-    public var body: some View {
-        let metrics = Tokens.Arranging.self
-        GripArc()
-            .stroke(
-                active || hovering ? Tokens.Colors.textPrimary : Tokens.Colors.textSecondary,
-                style: StrokeStyle(lineWidth: metrics.gripLine, lineCap: .round, lineJoin: .round)
-            )
-            .frame(width: metrics.gripSize, height: metrics.gripSize)
-            .contentShape(.rect)
-            .onHover { hovering = $0 }
-            .pointerStyle(.frameResize(position: .bottomTrailing))
-            .offset(x: metrics.gripOverhang, y: metrics.gripOverhang)
-            .motion(Motion.lift, value: active || hovering)
-    }
-
-    /// The box's corner is `gripOverhang` in from the rectangle's bottom trailing corner; the arc runs `gripOutset`
-    /// outside it, concentric with it, and `gripReach` along each straight edge.
-    private struct GripArc: Shape {
-        func path(in rect: CGRect) -> Path {
-            let metrics = Tokens.Arranging.self
-            let corner = CGPoint(x: rect.maxX - metrics.gripOverhang, y: rect.maxY - metrics.gripOverhang)
-            let centre = CGPoint(x: corner.x - Tokens.Radius.card, y: corner.y - Tokens.Radius.card)
-            let radius = Tokens.Radius.card + metrics.gripOutset
-            var path = Path()
-            path.move(to: CGPoint(x: centre.x + radius, y: centre.y - metrics.gripReach))
-            path.addLine(to: CGPoint(x: centre.x + radius, y: centre.y))
-            path.addArc(center: centre, radius: radius, startAngle: .zero, endAngle: .degrees(90), clockwise: false)
-            path.addLine(to: CGPoint(x: centre.x - metrics.gripReach, y: centre.y + radius))
-            return path
-        }
     }
 }

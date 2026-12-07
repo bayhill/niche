@@ -36,10 +36,31 @@ struct HomeContentTests {
         #expect(seed.box(.calendar) == box(0, 0, .small) && seed.box(.claudeAgents) == box(0, 1, .small))
         #expect(seed.box(.nowPlaying) == box(1, 0, .tall) && seed.box(.convert) == box(2, 0, .tall))
         #expect(seed.onHome.count == 4 && seed.entries.count == modules.count)
-        // A wide card wins the center and trailing columns, as it does on today's Home.
-        let wide = FakeModule("w", placement: .dashboard(.wide))
-        let withWide = PanelContent.seed(modules + [wide])
-        #expect(withWide.box("w") == box(1, 0, .large) && withWide.box(.convert) == nil && withWide.box(.nowPlaying) == nil)
+    }
+
+    /// Arranging starts with no box moving: for every set of dashboard cards today's Home can have, each seeded box,
+    /// with the panel moved by `seedOffset`, is the frame Home drew the card in. Only two columns move the panel.
+    @Test func arrangingStartsWithEveryCardWhereHomeDrewIt() {
+        let slots = DashboardSlot.allCases
+        for mask in 1..<(1 << slots.count) {
+            let present = slots.indices.filter { mask & (1 << $0) != 0 }.map { slots[$0] }
+            let modules = present.map { FakeModule(ModuleID("\($0)"), placement: .dashboard($0)) }
+            let drawn = DashboardLayout.frames(for: Set(present))
+            let seed = PanelContent.seed(modules)
+            let offset = PanelContent.seedOffset(modules)
+            // On screen: the page's origin in the resting panel, and in the arranging one moved by `offset`.
+            let resting = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded).homeGridRect.minX
+            let arranging = NotchGeometry.layout(metrics: .mbp14Default, state: .expanded, arranging: true, offset: offset)
+                .homeGridRect.minX
+            for (module, slot) in zip(modules, present) {
+                let frame = HomeGrid.frame(for: seed.box(module.id)!)
+                #expect(frame.offsetBy(dx: offset, dy: 0) == drawn[slot], "\(present)")
+                #expect(arranging + frame.minX == resting + drawn[slot]!.minX, "\(present) on screen")
+            }
+            let columns = Set(present.map { $0 == .leadingBottom ? .leadingTop : $0 }).count
+            #expect(offset == (columns == 2 ? HomeGrid.pitch.width / 2 : 0), "\(present)")
+            #expect(seed.isValid(sizes: Dictionary(uniqueKeysWithValues: modules.map { ($0.id, $0.homeSizes) })))
+        }
     }
 
     @Test func homeCardsAreTheBoxesWhereTheyWerePut() {

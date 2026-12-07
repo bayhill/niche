@@ -149,8 +149,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
     @ObservationIgnored private var tasks: [UUID: Task<Void, Never>] = [:]
     @ObservationIgnored private var expiryTask: Task<Void, Never>?
     @ObservationIgnored private var nextBatchID = 0
-    /// What each row was converted from, by row id, for Convert Again; pruned with the rows.
-    @ObservationIgnored private var sources: [UUID: ConversionSource] = [:]
+    /// The file each row was converted from, by row id, for Convert Again; pruned with the rows. Only files: a pasted
+    /// image's bytes are not kept here once Clipboard's history has let them go.
+    @ObservationIgnored private var originals: [UUID: URL] = [:]
     @ObservationIgnored private lazy var detachedSettings = SettingsStore.ephemeral()
 
     /// - Parameters:
@@ -245,7 +246,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
         expiryTask?.cancel()
         expiryTask = nil
         rows.removeAll(where: \.isActive)
-        pruneSources()
+        pruneOriginals()
         batch = nil
         liveActivity = nil
         context = nil
@@ -300,7 +301,9 @@ public final class ConvertModule: NotchModule, ImageConverting {
             case .imageData(let data, let name): ConversionJob(source: .data(data, name: name), fallbackDirectory: fallback)
             }
         }
-        for (job, source) in zip(jobs, sources) { self.sources[job.id] = source }
+        for (job, source) in zip(jobs, sources) {
+            if case .file(let url) = source { originals[job.id] = url }
+        }
         enqueue(jobs)
         let stream = runner.submit(jobs, options: options)
         let token = UUID()
@@ -346,12 +349,12 @@ public final class ConvertModule: NotchModule, ImageConverting {
         let current = rows.filter { $0.batch == batchID }
         let older = rows.filter { $0.batch != batchID }.prefix(Self.pageLimit)
         rows = current + older
-        pruneSources()
+        pruneOriginals()
     }
 
-    private func pruneSources() {
+    private func pruneOriginals() {
         let kept = Set(rows.map(\.id))
-        sources = sources.filter { kept.contains($0.key) }
+        originals = originals.filter { kept.contains($0.key) }
     }
 
     func handle(_ event: ConversionEvent) {
@@ -470,18 +473,17 @@ public final class ConvertModule: NotchModule, ImageConverting {
         reveal(url)
     }
 
-    /// Whether a finished row can be converted again: its source is known and, for a file, still on disk.
+    /// Whether a finished row can be converted again: it was converted from a file, and the file is still on disk.
     public func canConvertAgain(_ row: ConvertRow) -> Bool {
-        guard row.output != nil, let source = sources[row.id] else { return false }
-        if case .file(let url) = source { return fileExists(url) }
-        return true
+        guard row.output != nil, let url = originals[row.id] else { return false }
+        return fileExists(url)
     }
 
     /// Converts a finished row's source again with the current options, as a new drop would. The first output
     /// stays; the new one is named beside it (`name-1.webp`).
     public func convertAgain(_ row: ConvertRow) {
-        guard canConvertAgain(row), let source = sources[row.id] else { return }
-        convert([source])
+        guard canConvertAgain(row), let url = originals[row.id] else { return }
+        convert([.file(url)])
     }
 
     @concurrent

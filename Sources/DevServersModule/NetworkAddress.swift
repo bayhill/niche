@@ -13,15 +13,20 @@ struct InterfaceAddress: Sendable, Equatable {
 
 /// The addresses a phone on the same Wi-Fi or Ethernet can reach this Mac at.
 enum LANAddresses {
-    /// The usable ones, `en0` first: up, not loopback, not self-assigned (169.254), and on a Wi-Fi or Ethernet
+    /// The usable ones, by interface number (`en0`, `en2`, `en10`): up, not loopback, not self-assigned (169.254), and on a Wi-Fi or Ethernet
     /// interface (`en…`). VPN tunnels and bridges for virtual machines are left out: a phone can't reach them.
     static func pick(_ all: [InterfaceAddress]) -> [String] {
         all.enumerated()
             .filter { _, entry in
                 entry.isUp && !entry.isLoopback && entry.interface.hasPrefix("en") && !entry.address.hasPrefix("169.254.")
             }
-            .sorted { ($0.element.interface, $0.offset) < ($1.element.interface, $1.offset) }
+            .sorted { (number($0.element.interface), $0.offset) < (number($1.element.interface), $1.offset) }
             .map(\.element.address)
+    }
+
+    /// The number after `en`; as text "en10" would come before "en2".
+    private static func number(_ interface: String) -> Int {
+        Int(interface.dropFirst(2)) ?? .max
     }
 
     /// This Mac's addresses now. Reads the interface list only; sends nothing.

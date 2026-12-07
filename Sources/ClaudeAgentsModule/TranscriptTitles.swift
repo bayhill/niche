@@ -71,7 +71,7 @@ public final class TranscriptTitleReader: Sendable {
         return entry
     }
 
-    /// `<projects>/<cwd with / and . as ->/<id>.jsonl`, else the first project folder that has `<id>.jsonl`.
+    /// `<projects>/<slug of cwd>/<id>.jsonl`, else the first project folder that has `<id>.jsonl`.
     private func locate(id: String, cwd: String, now: Date) -> URL? {
         let fm = FileManager.default
         let name = "\(id).jsonl"
@@ -88,8 +88,16 @@ public final class TranscriptTitleReader: Sendable {
         return folders.lazy.map { $0.appending(path: name) }.first { fm.fileExists(atPath: $0.path) }
     }
 
+    /// The folder Claude Code keeps a working directory's transcripts in: every UTF-16 unit that is not an ASCII letter
+    /// or digit becomes "-", as its `replace(/[^a-zA-Z0-9]/g, "-")` does. Claude Code cuts a slug longer than 200
+    /// and adds a hash of its own; such a folder is found by the search through every project folder.
     static func slug(_ cwd: String) -> String {
-        String(cwd.map { $0 == "/" || $0 == "." ? "-" : $0 })
+        String(decoding: cwd.utf16.map { unit -> UInt16 in
+            switch unit {
+            case 0x30...0x39, 0x41...0x5A, 0x61...0x7A: unit
+            default: 0x2D
+            }
+        }, as: UTF16.self)
     }
 
     /// A session id is used as a file name: nothing that could leave the folder.

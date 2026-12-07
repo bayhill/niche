@@ -33,7 +33,7 @@ nonisolated enum ShelfCopy {
     static let emptyTitle = "Drop files on the notch"
     static let emptyMessage = "Hold ⌥ to shelve images instead of converting them."
     /// What a click on an item does.
-    static let itemHelp = "Reveal in Finder"
+    static let itemHelp = "Quick Look"
 
     /// A card's caption: the kind, then the size where the item has one.
     static func caption(kind: String, size: Int64?) -> String {
@@ -84,8 +84,8 @@ struct ShelfPage: View {
     }
 }
 
-/// One file: picture, name, then kind, size and age. Click reveals in Finder, drag takes the file out, Space shows
-/// it in Quick Look; hover offers removal, and its menu copies or removes it.
+/// One file: picture, name, then kind, size and age. Click shows it in Quick Look, drag takes the file out; hover offers
+/// Reveal in Finder and removal, and its menu also copies it.
 struct ShelfCard: View {
     let item: ShelfItem
     let module: ShelfModule
@@ -95,7 +95,7 @@ struct ShelfCard: View {
 
     var body: some View {
         let kind = ShelfItemKind.of(item)
-        Button { module.reveal(item) } label: {
+        Button { module.clickQuickLook(item) } label: {
             // A tile among others, not the widget's own card: the same margin wherever it is drawn.
             GlassCard(padding: Tokens.Spacing.m, hoverable: true) {
                 if isHero { picture(kind).notchHero(.shelf) } else { picture(kind) }
@@ -112,8 +112,11 @@ struct ShelfCard: View {
         .modifier(ShelfItemMenu(item: item, module: module))
         .overlay(alignment: .topTrailing) {
             if hovering {
-                // On the picture's corner, in glass so it reads over any picture.
-                GlassIconButton("xmark", label: "Remove from Shelf", kind: .glass, size: 20) { module.remove(item.id) }
+                // On the picture's corner, in glass so they read over any picture.
+                HStack(spacing: Tokens.Spacing.xs) {
+                    GlassIconButton("folder", label: "Reveal in Finder", kind: .glass, size: 20) { module.reveal(item) }
+                    GlassIconButton("xmark", label: "Remove from Shelf", kind: .glass, size: 20) { module.remove(item.id) }
+                }
                     .padding(.top, Tokens.Spacing.m + Tokens.Spacing.xs)
                     .padding(.trailing, Tokens.Spacing.m + Tokens.Spacing.xs)
                     .transition(.scale(scale: 0.5).combined(with: .opacity))
@@ -128,7 +131,8 @@ struct ShelfCard: View {
         .help(ShelfCopy.itemHelp)
         .accessibilityElement(children: .combine)
         .accessibilityLabel("\(kind.label), \(item.name)\(item.size.map { ", " + Format.bytes($0) } ?? "")")
-        .accessibilityHint("Reveals the file in Finder. Drag to move it elsewhere.")
+        .accessibilityHint("Shows the file in Quick Look. Drag to move it elsewhere.")
+        .accessibilityAction(named: "Reveal in Finder") { module.reveal(item) }
     }
 
     /// The thumbnail fills the space left in the card; pages and icons fit inside it, photos fill it.
@@ -156,17 +160,19 @@ struct ShelfCard: View {
 }
 
 
-/// An item's menu, on its card and its row: what a click and the hover button do, and Copy, which only the menu has.
+/// An item's menu, on its card and its row: what a click and the hover buttons do, and Copy.
 struct ShelfItemMenu: ViewModifier {
     let item: ShelfItem
     let module: ShelfModule
 
     func body(content: Content) -> some View {
         content.contextMenu {
+            Button("Quick Look", systemImage: "eye") { module.quickLook(item) }
             Button("Reveal in Finder", systemImage: "folder") { module.reveal(item) }
             Button("Copy", systemImage: "doc.on.doc") { module.copy(item) }
             Divider()
             Button("Remove", systemImage: "xmark") { module.remove(item.id) }
         }
+        .accessibilityAction(named: "Quick Look") { module.quickLook(item) }
     }
 }
