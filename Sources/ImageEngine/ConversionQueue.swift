@@ -9,13 +9,28 @@ public actor ConversionQueue {
     private var admission: Admission<UUID>
     private var waiters: [UUID: CheckedContinuation<Void, Never>] = [:]
     private var reserved: Set<URL> = []
+    let probes: Probes
+
+    /// Test seams, empty in the app. With them a test cancels a small encode mid-way for certain, instead of racing a
+    /// large image: it holds a progress report from inside libwebp until the cancellation lands.
+    struct Probes: Sendable {
+        /// Awaited after a job is announced as started and before it is decoded and encoded.
+        var beforeEncode: (@Sendable () async -> Void)?
+        /// Called on the encoding thread after each progress report, with the job's cancellation flag.
+        var progress: (@Sendable (Double, CancellationFlag) -> Void)?
+    }
 
     /// - Parameters:
     ///   - maxConcurrent: most jobs at once, however small.
     ///   - budgetBytes: estimated peak memory of the jobs running together; a job larger than this runs alone.
     public init(maxConcurrent: Int = 2, budgetBytes: Int64 = Admission<UUID>.defaultBudget) {
+        self.init(maxConcurrent: maxConcurrent, budgetBytes: budgetBytes, probes: Probes())
+    }
+
+    init(maxConcurrent: Int = 2, budgetBytes: Int64 = Admission<UUID>.defaultBudget, probes: Probes) {
         self.maxConcurrent = max(1, maxConcurrent)
         self.budgetBytes = budgetBytes
+        self.probes = probes
         admission = Admission(budgetBytes: budgetBytes, maxConcurrent: maxConcurrent)
     }
 
@@ -61,10 +76,11 @@ public actor ConversionQueue {
         defer { release(job.id) }
         if Task.isCancelled { events.yield(.failed(job, .cancelled)); return }
         events.yield(.started(job))
+        await probes.beforeEncode?()
 
         let encoded: Encoded
         let report: @Sendable (Double) -> Void = { events.yield(.fileProgress(job, $0)) }
-        do { encoded = try await Self.encode(job.source, options: options, progress: report) } catch {
+        do { encoded = try await Self.encode(job.source, options: options, progress: report, probe: probes.progress) } catch {
             events.yield(.failed(job, error)); return
         }
 
@@ -159,10 +175,14 @@ public actor ConversionQueue {
 
     /// Runs `convert` off the actor; cancelling the task stops libwebp mid-encode.
     @concurrent
-    static func encode(_ source: ImageSource, options: EncodeOptions, progress: (@Sendable (Double) -> Void)?) async throws(ConversionError) -> Encoded {
+    static func encode(
+        _ source: ImageSource, options: EncodeOptions, progress: (@Sendable (Double) -> Void)?,
+        probe: (@Sendable (Double, CancellationFlag) -> Void)? = nil
+    ) async throws(ConversionError) -> Encoded {
         let flag = CancellationFlag()
+        let reporting: (@Sendable (Double) -> Void)? = if let probe, let progress { { progress($0); probe($0, flag) } } else { progress }
         let result = await withTaskCancellationHandler {
-            Result { () throws(ConversionError) in try convert(source, options: options, progress: progress, cancellation: flag) }
+            Result { () throws(ConversionError) in try convert(source, options: options, progress: reporting, cancellation: flag) }
         } onCancel: {
             flag.cancel()
         }
