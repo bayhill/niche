@@ -134,13 +134,13 @@ struct ShelfKeyAnchor: NSViewRepresentable {
     func makeNSView(context: Context) -> ShelfKeyView {
         let view = ShelfKeyView()
         view.module = module
-        module.keyAnchor = view
+        module.keyAnchors.add(view)
         return view
     }
 
     func updateNSView(_ view: ShelfKeyView, context: Context) {
         view.module = module
-        module.keyAnchor = view
+        module.keyAnchors.add(view)
     }
 }
 
@@ -170,8 +170,10 @@ final class ShelfKeyView: NSView {
 
     /// Gives the keyboard back to the app the user was in, if this view took it. The app was never activated, so
     /// ordering the window out and in again is enough (as the notch does after editing).
+    /// While Quick Look itself has the keyboard this waits: the panel giving it up settles it (`panelGaveUpKey`).
     func releaseKeys() {
         guard let window = heldWindow else { return }
+        if !window.isKeyWindow, Self.quickLookIsUp { return }
         heldWindow = nil
         guard window.isKeyWindow else { return }
         window.orderOut(nil)
@@ -180,9 +182,15 @@ final class ShelfKeyView: NSView {
 
     override func viewDidMoveToWindow() {
         super.viewDidMoveToWindow()
-        // Out of view (another tab, or the notch closed) with the keyboard still held: give it back.
-        if window == nil { releaseKeys() }
+        // Out of view (another tab, or the notch closed) with the keyboard still held: the preview closes, and the
+        // keyboard goes back now, as nothing will be left to give it back later.
+        guard window == nil, heldWindow != nil else { return }
+        if Self.quickLookIsUp { QLPreviewPanel.shared().orderOut(nil) }
+        releaseKeys()
+        heldWindow = nil
     }
+
+    static var quickLookIsUp: Bool { QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible }
 
     /// Esc, the panel's close button and Space in the panel close Quick Look without the shelf hearing of it, but
     /// the panel then gives up key. A moment later (the next key window is settled by then) the keyboard is given
@@ -200,7 +208,7 @@ final class ShelfKeyView: NSView {
         guard let window = heldWindow else { return }
         if !window.isKeyWindow {
             heldWindow = nil  // another app has the keyboard: nothing to give back
-        } else if !(QLPreviewPanel.sharedPreviewPanelExists() && QLPreviewPanel.shared().isVisible) {
+        } else if !Self.quickLookIsUp {
             releaseKeys()
         }
     }

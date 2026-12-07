@@ -46,9 +46,13 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     @ObservationIgnored private var activityTask: Task<Void, Never>?
     @ObservationIgnored private var recentlyAdded = 0
     @ObservationIgnored private var thumbnailsInFlight: Set<String> = []
-    /// The view that takes the keyboard for Quick Look and gives it back; `nil` in tests and while the shelf is out
-    /// of view.
-    @ObservationIgnored weak var keyAnchor: ShelfKeyView?
+    /// The views that take the keyboard for Quick Look and give it back, one per shelf in view (Home's box, the
+    /// tab); none in tests.
+    @ObservationIgnored let keyAnchors = NSHashTable<ShelfKeyView>.weakObjects()
+    /// The one in a window and on screen.
+    private var keyAnchor: ShelfKeyView? {
+        keyAnchors.allObjects.first { $0.window != nil && !$0.isHiddenOrHasHiddenAncestor }
+    }
 
     /// - Parameters:
     ///   - thumbnails: makes tile pictures (QuickLook in the app).
@@ -139,7 +143,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         pruneTask?.cancel(); pruneTask = nil
         activityTask?.cancel(); activityTask = nil
         if preview.shown != nil { previewer.close() }
-        keyAnchor?.releaseKeys()
+        keyAnchors.allObjects.forEach { $0.releaseKeys() }
         preview = ShelfPreview()
         liveActivity = nil
         recentlyAdded = 0
@@ -229,13 +233,14 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     /// The shelf went out of view with the pointer still on an item.
     func endHover() {
         preview.leave()
-        keyAnchor?.releaseKeys()
+        keyAnchors.allObjects.forEach { $0.releaseKeys() }
     }
 
     /// Quick Look from an item's menu: the shelf takes the keyboard, so Space and Esc reach the panel and the shelf,
     /// and opens the panel on the item. While it is up, pointing at another item shows that one.
     public func quickLook(_ item: ShelfItem) {
-        keyAnchor?.claimKeys()
+        // Already up, the panel has the keyboard and only moves to the item.
+        if !previewer.isVisible { keyAnchor?.claimKeys() }
         apply(preview.open(item.id, visible: previewer.isVisible))
     }
 
@@ -254,7 +259,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
             previewer.show(item.url)
         case .close:
             previewer.close()
-            keyAnchor?.releaseKeys()
+            keyAnchors.allObjects.forEach { $0.releaseKeys() }
         case .none: break
         }
     }
