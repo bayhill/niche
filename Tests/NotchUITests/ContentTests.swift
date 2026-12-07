@@ -59,8 +59,9 @@ struct PanelContentTests {
     }
 
     @Test func settingsKeysAreNamespaced() {
-        #expect(NotchSettings.openOnHover.name == "notch.openOnHover" && NotchSettings.openOnHover.defaultValue == false)
+        #expect(NotchSettings.openOnHover.name == "notch.openOnHover" && NotchSettings.openOnHover.defaultValue == true)
         #expect(NotchSettings.hotkeyEnabled.name == "notch.hotkeyEnabled" && NotchSettings.hotkeyEnabled.defaultValue == true)
+        #expect(NotchSettings.reopenLastPage.name == "notch.reopenLastPage" && NotchSettings.reopenLastPage.defaultValue == false)
     }
 }
 
