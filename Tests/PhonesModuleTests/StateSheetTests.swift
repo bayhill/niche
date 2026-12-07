@@ -18,7 +18,7 @@ struct PhonesStateSheetTests {
 
     @Test func theEmptyCardSaysWhatToDoOrWhichPhoneIsOutOfReach() {
         func card(_ phones: [Phone]) -> PhonesCardModel {
-            PhonesCardModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+            PhonesCardModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         }
         let none = card([])
         #expect(none.emptyTitle != nil && none.emptyMessage != nil)
@@ -28,7 +28,7 @@ struct PhonesStateSheetTests {
         // Two out of reach: neither is named, and the title is not the one for no device.
         #expect(two.emptyTitle != nil && two.emptyTitle != none.emptyTitle && two.emptyTitle?.contains("Test iPhone") == false)
         #expect(card([Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi)]).emptyTitle == nil)
-        let page = PhonesPageModel(snapshot: .empty(at: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+        let page = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         #expect(page.emptyMessage == PhonesCopy.empty(missing: []).message)
         for text in [none.emptyTitle, none.emptyMessage, locked.emptyTitle, two.emptyTitle].compactMap(\.self) {
             #expect(!text.lowercased().contains("you") && !text.contains("!"))
@@ -37,7 +37,7 @@ struct PhonesStateSheetTests {
 
     @Test func theEmptyListFollowsTheToolsTheMacLacks() {
         func page(_ missing: Set<PhoneTool>, phones: [Phone] = []) -> PhonesPageModel {
-            PhonesPageModel(snapshot: Snapshot(phones: phones, missingTools: missing, checkedAt: now), connects: [:], starts: [:],
+            PhonesPageModel(snapshot: Snapshot(phones: phones, missingTools: missing, checkedAt: now), connects: [:], asked: [:],
                             dismissed: [], now: now, rules: .standard)
         }
         // With neither tool nothing can be plugged in yet: installing one is the next action. With one, plugging in is.
@@ -53,19 +53,19 @@ struct PhonesStateSheetTests {
 
     @Test func howItWorksOpensUnaskedOnlyWhileNothingIsListed() {
         func page(_ snapshot: Snapshot) -> PhonesPageModel {
-            PhonesPageModel(snapshot: snapshot, connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+            PhonesPageModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         }
         #expect(page(.empty(at: now)).isFirstRun)
         #expect(!page(Snapshot(phones: [Phone(name: "Pixel 8", kind: .android, id: "P1", link: .off)], checkedAt: now)).isFirstRun)
         #expect(!page(Snapshot(servers: [AppServer(port: 8081, pid: 1)], checkedAt: now)).isFirstRun)
-        // A session with no server has Start one to show.
+        // A session with no server has Ask Claude to Start It to show.
         #expect(!page(Snapshot(sessions: [session("s1", branch: "develop")], checkedAt: now)).isFirstRun)
     }
 
     @Test func whatAPhoneInReachOffersFollowsWhatThereIsToRun() {
         let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
         func row(_ phone: Phone, _ servers: [AppServer]) -> PhonesCardModel.Row? {
-            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], starts: [:],
+            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], asked: [:],
                             dismissed: [], now: now, rules: .standard).rows.first
         }
         let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
@@ -100,7 +100,7 @@ struct PhonesStateSheetTests {
     @Test func aLiveOrStalePhoneHasOneRestartAppThatStandsOutWhileFlagged() {
         let one = AppServer(port: 8081, pid: 1, branch: "develop"), two = AppServer(port: 8082, pid: 2, branch: "main")
         func row(_ phone: Phone, _ servers: [AppServer] = [one, two]) -> PhonesCardModel.Row? {
-            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], starts: [:],
+            PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], asked: [:],
                             dismissed: [], now: now, rules: .standard).rows.first
         }
         var live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)

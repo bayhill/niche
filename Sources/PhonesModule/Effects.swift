@@ -8,7 +8,7 @@ import NotchCore
 
 // MARK: - Tools
 
-/// Where the tools are. The system ones have fixed paths; adb, npx and git are found on the login shell's PATH,
+/// Where the tools are. The system ones have fixed paths; adb and git are found on the login shell's PATH,
 /// which an app started from the Dock does not have.
 struct ToolPaths: Sendable, Equatable {
     static let xcrun = URL(filePath: "/usr/bin/xcrun")
@@ -16,26 +16,17 @@ struct ToolPaths: Sendable, Equatable {
     static let ioreg = URL(filePath: "/usr/sbin/ioreg")
     static let ifconfig = URL(filePath: "/sbin/ifconfig")
     static let scutil = URL(filePath: "/usr/sbin/scutil")
-    static let shell = URL(filePath: "/bin/sh")
     static let zsh = URL(filePath: "/bin/zsh")
     static let systemGit = URL(filePath: "/usr/bin/git")
     /// What PATH is when the login shell does not answer.
     static let fallbackPath = "/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
 
-    /// The login shell's PATH, handed to `npx` (which runs node from it).
+    /// The login shell's PATH, where adb and git are looked for.
     var path: String
     var adb: URL?
-    var npx: URL?
     var git: URL
     /// The login shell did not answer in time, so `path` is the fallback; worth asking once more.
     var shellTimedOut = false
-
-    /// The environment for a tool that looks things up on PATH: the app's own, with the login shell's PATH.
-    func environment(base: [String: String]) -> [String: String] {
-        var env = base
-        env["PATH"] = path
-        return env
-    }
 
     /// Reads the login shell's PATH (and ANDROID_HOME) once, then finds the tools on it.
     /// - Parameters:
@@ -68,7 +59,7 @@ struct ToolPaths: Sendable, Equatable {
             home.appending(path: "Library/Android/sdk/platform-tools").path,
         ]
         return ToolPaths(
-            path: path, adb: find("adb", extra: adbDirs), npx: find("npx"), git: find("git") ?? systemGit,
+            path: path, adb: find("adb", extra: adbDirs), git: find("git") ?? systemGit,
             shellTimedOut: result.timedOut
         )
     }

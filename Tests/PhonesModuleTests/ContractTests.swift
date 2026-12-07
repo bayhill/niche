@@ -91,7 +91,7 @@ struct ContractTests {
         #expect(String(decoding: androidData, as: UTF8.self) == #"{"at":9,"kind":"dismiss-build","platform":"Android","port":null,"serial":null,"version":1}"#)
         #expect(try BuildWatchJSON.decodeRequest(androidData) == android)
         #expect(try BuildWatchJSON.decodeRequest(Data(#"{"kind":"ask-fix","at":7}"#.utf8)) == bare)
-        #expect(BuildWatchRequest.Kind.allCases.map(\.rawValue) == ["ask-fix", "debug-back", "dismiss-build"])
+        #expect(BuildWatchRequest.Kind.allCases.map(\.rawValue) == ["ask-fix", "debug-back", "dismiss-build", "ask-start"])
     }
 
     /// The version is read before the rest, so a file of another version is told apart from a broken one; a file or
@@ -122,11 +122,6 @@ struct ContractTests {
         #expect(paths.request(for: "abc", at: 12, nonce: "x9").path == "/r/AppSupport/build-watch/requests/abc/12-x9.json")
         #expect(paths.heartbeat.path == "/r/AppSupport/build-watch/niche.json")
         #expect(paths.learnedDeviceIDs.path == "/r/AppSupport/phones/device-ids.json")
-        #expect(paths.servers.path == "/r/AppSupport/build-watch/servers")
-        #expect(paths.ownerMarker(port: 8083).path == "/r/AppSupport/build-watch/servers/8083.owner")
-        #expect(paths.serverLog(port: 8083).path == "/r/AppSupport/build-watch/servers/8083.log")
-        // Read, never written, for one release: where older plugins left the marker.
-        #expect(BuildWatchPaths.legacyOwnerMarker(port: 8083).path == "/tmp/build-watch-metro-8083.owner")
     }
 
     @Test func fixturesAreAsExtracted() {

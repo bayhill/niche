@@ -143,31 +143,6 @@ ControlCe 500 alex 9u IPv4 0x4 0t0 TCP *:8085 (LISTEN)
 
 """#
 
-    /// `psTable` plus a server Start it began from 39236 and left under launchd: npm exec 50010, node 50011.
-    static let psTableStartedServer = #"""
-    1     0 /sbin/launchd
- 7001     1 /Applications/Visual Studio Code.app/Contents/MacOS/Code
- 7034  7001 /Applications/Visual Studio Code.app/Contents/Frameworks/Code Helper (Plugin).app/Contents/MacOS/Code Helper (Plugin)
- 7367  7034 /Users/alex/.vscode/extensions/anthropic.claude-code-2.1.334-darwin-arm64/resources/native-binary/claude
-39236  7034 /Users/alex/.vscode/extensions/anthropic.claude-code-2.1.334-darwin-arm64/resources/native-binary/claude
- 9444  7367 /bin/zsh
- 9445  9444 npm exec react-native start --reset-cache
- 9465  9445 node
-40589 39236 /bin/zsh
-40590 40589 npm exec react-native start --port 8082 --reset-cache
-40618 40590 node
-50000     1 node
-50010     1 npm exec react-native start --port 8083
-50011 50010 node
-
-"""#
-
-    /// `servers/8083.owner`: `"<metroPid> <claudePid>"`.
-    static let ownerMarker = #"""
-50010 39236
-
-"""#
-
     /// `xcrun devicectl device info apps --json-output`, trimmed: the project `harbour-app` is `harbourApp`; `@acme/maps` is `com.apple.x`.
     static let devicectlApps = #"""
 {"apps":[{"bundleIdentifier" : "com.apple.x", "name" : "Maps"},{"bundleIdentifier" : "harbourApp", "name" : "Harbour"}]}
@@ -249,8 +224,6 @@ let fixtureLengths: [(String, Int)] = [
     ("lsofEstablishedByName", 121),
     ("lsofListen", 219),
     ("psTable", 672),
-    ("psTableStartedServer", 741),
-    ("ownerMarker", 12),
     ("devicectlApps", 120),
     ("adbPackageList", 58),
     ("dumpsysRelease", 70),
@@ -279,8 +252,6 @@ let fixtureValues: [String: String] = [
     "lsofEstablishedByName": Fixtures.lsofEstablishedByName,
     "lsofListen": Fixtures.lsofListen,
     "psTable": Fixtures.psTable,
-    "psTableStartedServer": Fixtures.psTableStartedServer,
-    "ownerMarker": Fixtures.ownerMarker,
     "devicectlApps": Fixtures.devicectlApps,
     "adbPackageList": Fixtures.adbPackageList,
     "dumpsysRelease": Fixtures.dumpsysRelease,

@@ -333,7 +333,7 @@ private struct PhoneRowView: View {
     }
 }
 
-/// The app servers in one line, or the session that has none, with Start one.
+/// The app servers in one line, or the session that has none, with Ask Claude to Start It.
 private struct ServerLineView: View {
     let line: PhonesCardModel.ServerLine
     /// One on the card, where the line has a fixed place; two on the page, which has the room.
@@ -496,11 +496,11 @@ struct PhonesPageContent: View {
             .frame(height: 30)
             .accessibilityElement(children: .contain)
         }
-        ForEach(Array(page.starts.enumerated()), id: \.offset) { _, line in
-            // Two lines: beside its button, one cuts "didn't start" from the reason.
+        ForEach(Array(page.noServer.enumerated()), id: \.offset) { _, line in
+            // Two lines: beside its button, a window's long name would cut short.
             ServerLineView(line: line, lines: 2, perform: perform)
         }
-        if page.servers.isEmpty, page.starts.isEmpty {
+        if page.servers.isEmpty, page.noServer.isEmpty {
             Text(PhonesCopy.noServer).notchStyle(.caption).fixedSize(horizontal: false, vertical: true)
         }
         if let note = page.pluginNote {

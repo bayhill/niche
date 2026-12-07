@@ -42,8 +42,8 @@ public final class PhonesModule: NotchModule {
     var connects: [String: ConnectRecord] = [:]
     /// The last server each phone was sent to, kept after its Connect settles: the row is held against it.
     var sentTo: [String: SentRecord] = [:]
-    /// The last Start one per session id, until its server answers.
-    var starts: [String: StartRecord] = [:]
+    /// When Ask Claude to Start It was sent, per session id, until a server serves the session.
+    var askedToStart: [String: Date] = [:]
     /// The last Reload on All Devices per port, for its brief confirmation.
     var reloads: [Int: ReloadRecord] = [:]
     /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
@@ -64,8 +64,6 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored let appEnvironment: [String: String]
     @ObservationIgnored let home: URL
     @ObservationIgnored let ownPID: Int32
-    /// Where plugins before the per-user `servers/` folder left owner markers: `/tmp` in the app. Only read.
-    @ObservationIgnored let legacyMarkers: URL
     /// Fixture mode: sample data, no commands, no files.
     @ObservationIgnored let isFixture: Bool
     @ObservationIgnored var log: Logger?
@@ -80,7 +78,7 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var heartbeatTask: Task<Void, Never>?
     /// Ticks the wing on each turn while two or more builds take turns (`updateActivity`); `nil` otherwise.
     @ObservationIgnored var turnTask: Task<Void, Never>?
-    /// The Connects, reloads and Start Ones under way (`runAction(_:)`), cancelled by `stop()`.
+    /// The Connects and reloads under way (`runAction(_:)`), cancelled by `stop()`.
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
 
     // What one round keeps for the next.
@@ -118,7 +116,7 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var loggedVersions: Set<Int> = []
 
     /// - Parameters:
-    ///   - runner: runs devicectl, adb, lsof, git, scutil, npx (`ProcessCommandRunner` in the app).
+    ///   - runner: runs devicectl, adb, lsof, git, scutil (`ProcessCommandRunner` in the app).
     ///   - now: the clock, for the freshness of session files, timers and elapsed build time.
     ///   - sleep: waits between readings; `nil` sleeps on the real clock (see `RealClock`), tests hand in their own.
     ///   - directories: the roots the contract's files live under.
@@ -132,7 +130,7 @@ public final class PhonesModule: NotchModule {
             runner: runner, now: now, sleep: sleep, directories: directories, metro: URLSessionMetro(),
             processes: SystemProcessTable(), rules: .standard, isExecutable: { ToolPaths.isExecutableFile($0) },
             environment: ProcessInfo.processInfo.environment, ownPID: getpid(),
-            legacyMarkers: URL(filePath: "/tmp", directoryHint: .isDirectory), readProject: { PhonesModule.readProject(folder: $0) }
+            readProject: { PhonesModule.readProject(folder: $0) }
         )
     }
 
@@ -140,14 +138,14 @@ public final class PhonesModule: NotchModule {
     init(
         runner: any CommandRunning, now: @escaping @Sendable () -> Date, sleep: (@Sendable (Duration) async throws -> Void)?,
         directories: AppDirectories, metro: any MetroReading, processes: any ProcessTableReading, rules: PhonesRules,
-        isExecutable: @escaping @Sendable (String) -> Bool, environment: [String: String], ownPID: Int32, legacyMarkers: URL,
+        isExecutable: @escaping @Sendable (String) -> Bool, environment: [String: String], ownPID: Int32,
         readProject: @escaping @Sendable (String) -> String? = { _ in nil }
     ) {
         self.runner = runner; self.now = now; self.sleep = sleep
         self.paths = BuildWatchPaths(directories: directories)
         self.home = directories.home
         self.metro = metro; self.processes = processes; self.rules = rules; self.isExecutable = isExecutable
-        self.appEnvironment = environment; self.ownPID = ownPID; self.legacyMarkers = legacyMarkers
+        self.appEnvironment = environment; self.ownPID = ownPID
         self.readProject = readProject
         self.isFixture = false
         self.snapshot = .empty(at: now())
@@ -166,7 +164,6 @@ public final class PhonesModule: NotchModule {
         home = nowhere.home
         metro = NoMetro(); processes = NoProcesses(); self.rules = rules
         isExecutable = { _ in false }; readProject = { _ in nil }; appEnvironment = [:]; ownPID = 0
-        legacyMarkers = URL(filePath: "/nonexistent", directoryHint: .isDirectory)
         isFixture = true
         self.snapshot = snapshot
         self.connects = connects
@@ -196,8 +193,8 @@ public final class PhonesModule: NotchModule {
         context.log.notice("started")
     }
 
-    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once. A Connect, reload or
-    /// Start One under way is cancelled: it starts no further command and changes nothing it shows. A command already
+    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once. A Connect or reload
+    /// under way is cancelled: it starts no further command and changes nothing it shows. A command already
     /// running (a launch on a phone) is left to finish or time out.
     public func stop() {
         turnTask?.cancel(); turnTask = nil
@@ -286,7 +283,7 @@ public final class PhonesModule: NotchModule {
     /// What the card shows now.
     var card: PhonesCardModel {
         PhonesCardModel(
-            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
             windowNames: windowNames(), reloads: reloads
         )
     }
@@ -294,7 +291,7 @@ public final class PhonesModule: NotchModule {
     /// What the page shows now.
     var page: PhonesPageModel {
         PhonesPageModel(
-            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
             windowNames: windowNames(), reloads: reloads
         )
     }

@@ -5,10 +5,10 @@ import NotchCore
 // together with the plugin. Reading is lenient (unknown fields are ignored, missing optional ones take their
 // defaults); writing is literal (every key is written, `null` included).
 //
-// Still version 1 with three additions, each optional so either side may be older: a session file's `builds` (an
+// Still version 1 with four additions, each optional so either side may be older: a session file's `builds` (an
 // iOS and an Android build at once, at most one per platform; `build` stays for older readers), a request's
-// `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), and a
-// request's `version`.
+// `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), a
+// request's `version`, and the request kind `ask-start` (a plugin that does not know a kind ignores the request).
 //
 // The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
 // version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
@@ -20,14 +20,14 @@ import NotchCore
 //   sessions/<sessionId>.json            written by the plugin, one per Claude Code session (`SessionFile`)
 //   requests/<sessionId>/<ms>-<rand>.json written by Niche, read and deleted by that session's plugin (`BuildWatchRequest`)
 //   niche.json                           Niche's heartbeat (`NicheHeartbeat`)
-//   servers/<port>.owner                 "<starter pid> <claude pid>", written by whoever starts an app server
-//   servers/<port>.log                   that server's output
+//
+// Neither side starts an app server: a request can ask the session's Claude to start one (`ask-start`), in words the
+// plugin writes itself.
 //
 // Folders are 0700 and the files Niche writes 0600. The plugin writes only while `<appSupport>` exists.
 //
 // Niche tidies up after both sides: a session file over a day old, a temporary file (`*.tmp`) over a day old in
-// `sessions/` or a request folder, a request folder whose session file is gone, and a server's `.owner` and `.log`
-// once nothing listens on its port and both are over a day old (never while something listens there).
+// `sessions/` or a request folder, and a request folder whose session file is gone.
 //
 // Milliseconds since 1970 are `Double` where the plugin writes them, so a fractional value from JavaScript cannot
 // void a whole file, and `Int64` where Niche writes them.
@@ -71,25 +71,6 @@ public struct BuildWatchPaths: Sendable, Equatable {
     /// The app ids learned for each phone (`[udid or serial: [id]]`), kept between launches.
     public var learnedDeviceIDs: URL { moduleData.appending(path: "device-ids.json", directoryHint: .notDirectory) }
 
-    /// `servers/`: the owner marker and the output of each app server Niche or the plugin started.
-    public var servers: URL { root.appending(path: "servers", directoryHint: .isDirectory) }
-
-    /// `servers/<port>.owner`: `"<starter pid> <claude pid>"`, written by whoever starts a server.
-    public func ownerMarker(port: Int) -> URL {
-        servers.appending(path: "\(port).owner", directoryHint: .notDirectory)
-    }
-
-    /// `servers/<port>.log`: the output of a server Niche or the plugin started.
-    public func serverLog(port: Int) -> URL {
-        servers.appending(path: "\(port).log", directoryHint: .notDirectory)
-    }
-
-    /// Where plugins before the per-user folder left the owner marker: `<folder>/build-watch-metro-<port>.owner`,
-    /// `/tmp` in the app. Read only when `ownerMarker(port:)` is missing, so a server such a plugin started keeps its
-    /// owner while plugins update; drop it a release after the plugin writes `servers/`. Never written.
-    public static func legacyOwnerMarker(port: Int, in folder: URL = URL(filePath: "/tmp", directoryHint: .isDirectory)) -> URL {
-        folder.appending(path: "build-watch-metro-\(port).owner", directoryHint: .notDirectory)
-    }
 }
 
 // MARK: - Session file
@@ -324,6 +305,9 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
         case debugBack = "debug-back"
         /// Dismiss the session's finished or failed build (`platform`'s).
         case dismissBuild = "dismiss-build"
+        /// "Ask Claude to Start It": the session has no app server; its Claude is asked, in the plugin's own fixed
+        /// words, to start one for its folder.
+        case askStart = "ask-start"
     }
 
     /// The contract's version; a request without one reads as 1.

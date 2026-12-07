@@ -136,7 +136,7 @@ struct LogicDecidingTests {
         let parents = Self.parents(Fixtures.psTable)
         let sessions = [windowA, windowB]
         func owner(_ pid: Int32, folder: String? = nil) -> String? {
-            PhonesLogic.owner(server: Listener(port: 8081, pid: pid), folder: folder, parents: parents, markerClaudePID: nil, sessions: sessions)
+            PhonesLogic.owner(server: Listener(port: 8081, pid: pid), folder: folder, parents: parents, sessions: sessions)
         }
         #expect(owner(9465) == "a")
         #expect(owner(40618) == "b")
@@ -146,25 +146,6 @@ struct LogicDecidingTests {
         #expect(owner(40618, folder: Self.clone) == "b")
     }
 
-    @Test func aServerStartItBeganIsTheSessionsItsMarkerNamesWhileThatSessionIsOpen() {
-        let parents = Self.parents(Fixtures.psTableStartedServer)
-        let sessions = [windowA, windowB]
-        func owner(_ pid: Int32, marker: String?, sessions: [SessionFile] = sessions) -> String? {
-            PhonesLogic.owner(server: Listener(port: 8083, pid: pid), folder: nil, parents: parents, marker: marker, sessions: sessions)
-        }
-        #expect(PhonesLogic.ownerMarker(Fixtures.ownerMarker) == OwnerMarker(starterPID: 50010, claudePID: 39236))
-        #expect(owner(50011, marker: Fixtures.ownerMarker) == "b")
-        // Another server on that port later, not under the starter: the old marker says nothing.
-        #expect(owner(50000, marker: Fixtures.ownerMarker) == nil)
-        // The session has closed.
-        #expect(owner(50011, marker: "50010 11111\n") == nil)
-        #expect(owner(50011, marker: Fixtures.ownerMarker, sessions: [windowA]) == nil)
-        #expect(owner(50011, marker: nil) == nil)
-        #expect(owner(50011, marker: "garbage") == nil)
-        // The frozen form takes the Claude pid as already checked.
-        #expect(PhonesLogic.owner(server: Listener(port: 8083, pid: 50011), folder: nil, parents: parents, markerClaudePID: 39236, sessions: sessions) == "b")
-    }
-
     @Test func startedElsewhereTheClosestSessionFolderHoldingTheServersDecides() {
         let parents = Self.parents(Fixtures.psTable)
         let root = SessionFile(sessionID: "root", cwd: "/Users/alex/mono/", updatedAt: 1)
@@ -172,7 +153,7 @@ struct LogicDecidingTests {
         let sibling = SessionFile(sessionID: "sibling", cwd: "/Users/alex/mono/apps/phone-2", updatedAt: 1)
         let sessions = [root, app, sibling]
         func owner(_ folder: String?) -> String? {
-            PhonesLogic.owner(server: Listener(port: 8081, pid: 50000), folder: folder, parents: parents, markerClaudePID: nil, sessions: sessions)
+            PhonesLogic.owner(server: Listener(port: 8081, pid: 50000), folder: folder, parents: parents, sessions: sessions)
         }
         #expect(owner("/Users/alex/mono/apps/phone") == "app")
         #expect(owner("/Users/alex/mono/apps/phone/") == "app")
@@ -184,21 +165,15 @@ struct LogicDecidingTests {
         let newer = SessionFile(sessionID: "z", cwd: "/Users/alex/mono/apps/phone", updatedAt: 2)
         let earlier = SessionFile(sessionID: "a", cwd: "/Users/alex/mono/apps/phone", updatedAt: 1)
         #expect(PhonesLogic.owner(server: Listener(port: 8081, pid: 50000), folder: "/Users/alex/mono/apps/phone", parents: parents,
-                                  markerClaudePID: nil, sessions: [newer, earlier]) == "a")
+                                  sessions: [newer, earlier]) == "a")
     }
 
     @Test func aLoopInTheParentsEnds() {
         let parents: [Int32: Int32] = [10: 11, 11: 10]
-        #expect(PhonesLogic.owner(server: Listener(port: 8081, pid: 10), folder: nil, parents: parents, markerClaudePID: nil, sessions: [windowA]) == nil)
+        #expect(PhonesLogic.owner(server: Listener(port: 8081, pid: 10), folder: nil, parents: parents, sessions: [windowA]) == nil)
     }
 
     // MARK: Words
-
-    @Test func startItTakesTheFirstFreePortFrom8081To8099() {
-        #expect(PhonesLogic.nextPort(taken: [8081, 8082]) == 8083)
-        #expect(PhonesLogic.nextPort(taken: [8082]) == 8081)
-        #expect(PhonesLogic.nextPort(taken: Set(8081...8099)) == nil)
-    }
 
     @Test func namesABranchByItsTicket() {
         #expect(PhonesLogic.shortBranch("HB-1205-tidy-the-settings-screen") == "HB-1205")

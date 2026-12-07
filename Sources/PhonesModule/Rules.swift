@@ -27,12 +27,9 @@ struct PhonesRules: Sendable {
     ) -> [String: [String]]
     var targetOwners: @Sendable (_ byPhone: [String: [String]]) -> [String: String]
     var phones: @Sendable (_ apple: [AppleDevice], _ android: [AndroidDevice], _ usb: Set<PhoneKind>) -> [Phone]
-    /// `PhonesLogic.owner(server:folder:parents:marker:sessions:)`, from the owner marker's text.
-    var owner: @Sendable (
-        _ server: Listener, _ folder: String?, _ parents: [Int32: Int32], _ marker: String?, _ sessions: [SessionFile]
-    ) -> String?
+    /// `PhonesLogic.owner(server:folder:parents:sessions:)`.
+    var owner: @Sendable (_ server: Listener, _ folder: String?, _ parents: [Int32: Int32], _ sessions: [SessionFile]) -> String?
     var buildTarget: @Sendable (_ platform: SessionFile.Build.Platform, _ target: String?, _ phones: [Phone]) -> Phone?
-    var nextPort: @Sendable (_ taken: Set<Int>) -> Int?
     var shortBranch: @Sendable (_ branch: String?) -> String
     var state: @Sendable (_ phone: Phone, _ myPort: Int?, _ connect: ConnectRecord?, _ now: Date) -> PhoneState
 
@@ -58,9 +55,8 @@ struct PhonesRules: Sendable {
         learnIDs: { PhonesLogic.learnIDs(byPhone: $0, pending: $1, targetsByPort: $2, phones: $3) },
         targetOwners: { PhonesLogic.targetOwners($0) },
         phones: { PhonesLogic.phones(apple: $0, android: $1, usb: $2) },
-        owner: { PhonesLogic.owner(server: $0, folder: $1, parents: $2, marker: $3, sessions: $4) },
+        owner: { PhonesLogic.owner(server: $0, folder: $1, parents: $2, sessions: $3) },
         buildTarget: { PhonesLogic.buildTarget(platform: $0, target: $1, phones: $2) },
-        nextPort: { PhonesLogic.nextPort(taken: $0) },
         shortBranch: { PhonesLogic.shortBranch($0) },
         state: { PhonesLogic.state(of: $0, myPort: $1, connect: $2, now: $3) }
     )

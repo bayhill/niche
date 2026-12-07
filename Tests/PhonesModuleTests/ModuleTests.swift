@@ -190,25 +190,10 @@ struct PhonesModuleTests {
         #expect(FileManager.default.fileExists(atPath: rig.paths.session("two").path))
     }
 
-    /// A stopped server's owner marker and log go once a day old; a listening one's never, however old.
-    @Test func aStoppedServersFilesAreRemovedADayLater() async throws {
+    /// Leftover temporary files in a request folder go a day later; the folder stays while its session does.
+    @Test func leftoverRequestTemporaryFilesAreRemovedADayLater() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let fm = FileManager.default, now = rig.clock.now
-        try fm.createDirectory(at: rig.paths.servers, withIntermediateDirectories: true)
-        func write(_ port: Int, age: TimeInterval) throws {
-            for url in [rig.paths.ownerMarker(port: port), rig.paths.serverLog(port: port)] {
-                try Data("1 2\n".utf8).write(to: url)
-                try fm.setAttributes([.modificationDate: now.addingTimeInterval(-age)], ofItemAtPath: url.path)
-            }
-        }
-        try write(8081, age: 2 * 86_400)  // still listening
-        try write(8082, age: 2 * 86_400)  // stopped a while ago
-        try write(8083, age: 60)  // just started, not listening yet
-        await PhonesModule.pruneServers(paths: rig.paths, listening: [8081], now: now)
-        let left = try fm.contentsOfDirectory(atPath: rig.paths.servers.path).sorted()
-        #expect(left == ["8081.log", "8081.owner", "8083.log", "8083.owner"])
-
-        // Leftover temporary files in a request folder go a day later too; the folder stays while its session does.
         try rig.write(SessionFile(sessionID: "s1", cwd: "/w/s1", updatedAt: ms(now)))
         let folder = rig.paths.requests(for: "s1")
         try fm.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -262,108 +247,6 @@ struct PhonesModuleTests {
         rig.module.cardDisappeared()
         try await Task.sleep(for: .milliseconds(50))
         #expect(readings() == 3 && rig.module.deviceInterval == .seconds(15))
-    }
-
-    // MARK: Ownership
-
-    @Test func aServerStartedForASessionBelongsToItByItsMarker() async throws {
-        let tools = Tools()
-        tools.answer(listenLsof, "node 50011 alex 15u IPv6 0x1 0t0 TCP *:8083 (LISTEN)\n")
-        let processes = FakeProcesses(ps: Fixtures.psTableStartedServer, folders: [50011: "/elsewhere"])
-        let rig = try Rig(tools: tools, metro: FakeMetro([8083: "[]"]), processes: processes); defer { rig.cleanUp() }
-        for session in sessions(at: rig.clock.now) { try rig.write(session) }
-        try FileManager.default.createDirectory(at: rig.paths.servers, withIntermediateDirectories: true)
-        try Fixtures.ownerMarker.write(to: rig.paths.ownerMarker(port: 8083), atomically: true, encoding: .utf8)
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        #expect(rig.module.snapshot.servers.first?.ownerSessionID == "s2")
-
-        // A marker from an earlier server on the port, whose starter is not this server's ancestor, says nothing.
-        try "4444 39236\n".write(to: rig.paths.ownerMarker(port: 8083), atomically: true, encoding: .utf8)
-        await rig.module.refreshDevices()
-        #expect(rig.module.snapshot.servers.first?.ownerSessionID == nil)
-    }
-
-    @Test func aMarkerAnOlderPluginLeftInTmpStillCountsWhileTheNewOneIsMissing() async throws {
-        let tools = Tools()
-        tools.answer(listenLsof, "node 50011 alex 15u IPv6 0x1 0t0 TCP *:8083 (LISTEN)\n")
-        let processes = FakeProcesses(ps: Fixtures.psTableStartedServer, folders: [50011: "/elsewhere"])
-        let rig = try Rig(tools: tools, metro: FakeMetro([8083: "[]"]), processes: processes); defer { rig.cleanUp() }
-        for session in sessions(at: rig.clock.now) { try rig.write(session) }
-        let legacy = BuildWatchPaths.legacyOwnerMarker(port: 8083, in: rig.legacyMarkers)
-        #expect(legacy.lastPathComponent == "build-watch-metro-8083.owner")
-        try Fixtures.ownerMarker.write(to: legacy, atomically: true, encoding: .utf8)
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        #expect(rig.module.snapshot.servers.first?.ownerSessionID == "s2")
-
-        // The per-user marker wins over the old one.
-        try FileManager.default.createDirectory(at: rig.paths.servers, withIntermediateDirectories: true)
-        try "4444 39236\n".write(to: rig.paths.ownerMarker(port: 8083), atomically: true, encoding: .utf8)
-        await rig.module.refreshDevices()
-        #expect(rig.module.snapshot.servers.first?.ownerSessionID == nil)
-    }
-
-    @Test func startOneRunsTheServerDetachedAndNotesItsOwner() async throws {
-        let tools = Tools()
-        tools.answer(listenLsof, Fixtures.lsofListen)
-        let rig = try Rig(tools: tools, metro: FakeMetro([8081: "[]", 8082: "[]"])); defer { rig.cleanUp() }
-        for session in sessions(at: rig.clock.now) { try rig.write(session) }
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        let s1 = try #require(rig.module.snapshot.sessions.first)
-
-        await rig.module.startServer(for: s1)
-        let call = try #require(tools.calls.last)
-        let marker = rig.paths.ownerMarker(port: 8083).path
-        let log = rig.paths.serverLog(port: 8083).path
-        #expect(marker.hasSuffix("/AppSupport/build-watch/servers/8083.owner") && log.hasSuffix("/AppSupport/build-watch/servers/8083.log"))
-        #expect(posixMode(rig.paths.servers) == 0o700)
-        #expect(call.executable.path == "/bin/sh")
-        #expect(Array(call.arguments.dropFirst(2)) == ["sh", folderA, "8083", "7367", marker, "/fake/bin/npx", log])
-        #expect(call.arguments[1].hasPrefix("umask 077; "))
-        #expect(call.arguments[1].contains(#"nohup "$5" --no-install react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#))
-        #expect(call.environment?["PATH"] == "/fake/bin:/usr/bin")
-        #expect(rig.module.starts["s1"]?.port == 8083)
-
-        // A second press for the other session takes the next port.
-        await rig.module.startServer(for: rig.module.snapshot.sessions[1])
-        #expect(rig.module.starts["s2"]?.port == 8084)
-    }
-
-    /// The start script itself, run by the real shell in a temporary folder, with `/usr/bin/true` standing in for npx:
-    /// a folder without React Native installed is refused before npx runs (so npx can never download it), one with it
-    /// installed in a folder above (a workspace) starts.
-    @Test func startScriptRefusesAFolderWithoutReactNativeInstalled() async throws {
-        let env = try TestEnvironment(); defer { env.cleanUp() }
-        let fm = FileManager.default
-        let workspace = env.root.appending(path: "workspace", directoryHint: .isDirectory)
-        let app = workspace.appending(path: "packages/app", directoryHint: .isDirectory)
-        try fm.createDirectory(at: app, withIntermediateDirectories: true)
-        let marker = env.root.appending(path: "8083.owner"), log = env.root.appending(path: "8083.log")
-        func start() async -> CommandResult {
-            await ProcessCommandRunner().run(
-                URL(filePath: "/bin/sh"),
-                arguments: ["-c", PhonesModule.startScript, "sh", app.path, "8083", "7367", marker.path, "/usr/bin/true", log.path],
-                timeout: .seconds(10)
-            )
-        }
-
-        let refused = await start()
-        #expect(refused.status == 4)
-        #expect(PhonesModule.startError(status: refused.status) == PhonesCopy.StartError.notInstalled)
-        #expect(!fm.fileExists(atPath: log.path) && !fm.fileExists(atPath: marker.path))
-
-        let bin = workspace.appending(path: "node_modules/.bin", directoryHint: .isDirectory)
-        try fm.createDirectory(at: bin, withIntermediateDirectories: true)
-        let cli = bin.appending(path: "react-native")
-        try Data("#!/bin/sh\n".utf8).write(to: cli)
-        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: cli.path)
-        let started = await start()
-        #expect(started.succeeded)
-        await waitFor { fm.fileExists(atPath: marker.path) }
-        #expect((try? String(contentsOf: marker, encoding: .utf8))?.hasSuffix(" 7367\n") == true)
-        #expect(PhonesModule.startError(status: 3) == PhonesCopy.StartError.folder)
     }
 
     // MARK: Connect
@@ -542,6 +425,34 @@ struct PhonesModuleTests {
         #expect(rig.module.send(.askFix, to: "../x", serial: nil, port: nil) == nil)
     }
 
+    /// Ask Claude to Start It leaves an ask-start request for the session, carrying no text, at most once a minute,
+    /// and only while no server serves it. Niche starts nothing itself.
+    @Test func askClaudeToStartItLeavesARequestForTheSession() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        let now = rig.clock.now
+        rig.module.snapshot = Snapshot(sessions: sessions(at: now), checkedAt: now)
+        rig.module.perform(.askStart(sessionID: "s1"))
+        let folder = rig.paths.requests(for: "s1")
+        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
+        #expect(names.count == 1)
+        let request = try BuildWatchJSON.decodeRequest(Data(contentsOf: folder.appending(path: try #require(names.first))))
+        #expect(request == BuildWatchRequest(kind: .askStart, at: now.milliseconds))
+        #expect(rig.module.askedToStart["s1"] == now)
+        #expect(rig.module.card.servers?.text.hasPrefix("Asked Claude to start a dev server") == true)
+
+        // Pressed again within the minute: nothing more is sent.
+        rig.module.perform(.askStart(sessionID: "s1"))
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
+        #expect(tools(rig).isEmpty)
+
+        // Once a server serves the session, the line goes.
+        let served = AppServer(port: 8082, pid: 40618, folder: folderA, branch: "HB-1205-tidy-the-settings", ownerSessionID: "s1")
+        rig.module.settleAsked(servers: [served], sessions: rig.module.snapshot.sessions)
+        #expect(rig.module.askedToStart["s1"] == nil)
+    }
+
+    private func tools(_ rig: Rig) -> [String] { rig.tools.lines }
+
     @Test func dismissingAFailedBuildClearsTheWingAndTellsTheSession() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let now = rig.clock.now
@@ -573,9 +484,9 @@ struct PhonesModuleTests {
         tools.answer("zsh -lic", "__NICHE__/usr/bin:/fake/bin\n__NICHE__/fake/sdk\n")
         let found = await ToolPaths.resolve(
             runner: tools.runner, home: URL(filePath: "/fake/home"), appEnvironment: [:],
-            isExecutable: { ["/fake/sdk/platform-tools/adb", "/fake/bin/npx"].contains($0) }
+            isExecutable: { $0 == "/fake/sdk/platform-tools/adb" }
         )
-        #expect(found.adb?.path == "/fake/sdk/platform-tools/adb" && found.npx?.path == "/fake/bin/npx")
+        #expect(found.adb?.path == "/fake/sdk/platform-tools/adb")
         #expect(found.git.path == "/usr/bin/git")
 
         let silent = Tools()

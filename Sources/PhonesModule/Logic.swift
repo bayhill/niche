@@ -97,17 +97,14 @@ public enum PhonesLogic {
         decidePhones(apple: apple, android: android, usb: usb)
     }
 
-    /// `claudeAncestor` + `markerOwner` + folder match: which session owns a server. `parents` maps pid → parent pid.
-    /// Order: the server's ancestor chain reaches a session's `pid`; else the owner marker's Claude pid is a session's;
-    /// else the session whose `cwd` is the server's folder or the longest parent of it.
+    /// `claudeAncestor` + folder match: which session owns a server. `parents` maps pid → parent pid. Order: the
+    /// server's ancestor chain reaches a session's `pid`; else the session whose `cwd` is the server's folder or the
+    /// longest parent of it.
     public nonisolated static func owner(
-        server: Listener, folder: String?, parents: [Int32: Int32], markerClaudePID: Int32?, sessions: [SessionFile]
+        server: Listener, folder: String?, parents: [Int32: Int32], sessions: [SessionFile]
     ) -> String? {
-        decideOwner(server: server, folder: folder, parents: parents, markerClaudePID: markerClaudePID, sessions: sessions)
+        decideOwner(server: server, folder: folder, parents: parents, sessions: sessions)
     }
-
-    /// `nextPort`: the first port from 8081 to 8099 not taken, or nil.
-    public nonisolated static func nextPort(taken: Set<Int>) -> Int? { serverPortRange.first { !taken.contains($0) } }
 
     /// `shortBranch`: "HB-1205-tidy-the-sett…" → "HB-1205"; others cut to 24 characters with an ellipsis.
     public nonisolated static func shortBranch(_ branch: String?) -> String { decideShortBranch(branch) }

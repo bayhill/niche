@@ -3,19 +3,6 @@ import NotchCore
 
 // What the card and the wing show, worked out from one reading. Pure: the view only draws `PhonesCardModel`.
 
-/// A Start one sent for a session: the port it went to, and when.
-struct StartRecord: Sendable, Equatable {
-    /// `nil` when no port could be picked.
-    var port: Int?
-    var at: Date
-    /// Where the server's output goes, kept for the card's help text when it does not start.
-    var log: String?
-    /// Why it could not be started, in the card's words, when that was known at once.
-    var error: String?
-    /// Something listens on `port` but has not answered yet (Metro bundles before its first answer).
-    var isListening = false
-}
-
 /// The server a Connect sent a phone to, and when it got there.
 struct SentRecord: Sendable, Equatable {
     var port: Int
@@ -45,8 +32,8 @@ enum PhonesTimers {
     static let connect: TimeInterval = 30
     /// A failed Connect says so this long, then the row goes back to where the phone stands.
     static let failedConnect: TimeInterval = 120
-    /// A server started from the card that does not answer by then did not start.
-    static let start: TimeInterval = 60
+    /// After Ask Claude to Start It, the line says so this long, and the button stays away.
+    static let askedStart: TimeInterval = 60
     /// After an install the app restarts and reconnects: no "not live" note until then.
     static let reconnectGrace: TimeInterval = 15
     /// A finished build stays on the card this long.
@@ -197,8 +184,8 @@ enum PhonesCopy {
         static func ready(_ servers: [String]) -> String {
             "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
         }
-        static func start(_ code: String) -> String {
-            "Starts Metro, React Native's dev server, in the project of \(code), so a phone can run its code."
+        static func askStart(_ code: String) -> String {
+            "Asks Claude, in the \(code) window, to start Metro, React Native's dev server, for its project, so a phone can run its code."
         }
         /// Stale: the server restarted under the app.
         static func stale(_ code: String, phone: String, via: String) -> String {
@@ -268,20 +255,14 @@ enum PhonesCopy {
     /// The page's servers column with nothing in it: the next action.
     static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
-    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here and a dev server can be started from this page."
+    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here, and Claude can be asked to start a dev server from this page."
 
-    /// Why Start one could not start a server, after "didn't start · ".
-    enum StartError {
-        static let folder = "its folder can't be opened"
-        static let ports = "the ports in use couldn't be read"
-        static let noPort = "no free port from 8081 to 8099"
-        static let noNpx = "npx wasn't found"
-        /// The folder's packages are not installed: npx would otherwise download React Native.
-        static let notInstalled = "run npm install in its folder first"
-        static let failed = "the command failed"
-        /// Nothing listens after the minute: the reason is in the server's output.
-        static let seeLog = "see its log"
-    }
+    /// A session's line while no dev server serves it.
+    static func noServer(for name: String) -> String { "No dev server for \(name)" }
+    /// The same line for a minute after Ask Claude to Start It.
+    static func askedStart(for name: String) -> String { "Asked Claude to start a dev server for \(name)" }
+    /// The button on that line.
+    static let askStart = "Ask Claude to Start It"
 
     static func link(_ link: PhoneLink) -> String {
         switch link {
@@ -307,7 +288,8 @@ enum CardAction: Sendable, Equatable, Hashable {
     case askFix(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Dismiss the session's build on `platform` (`nil`: its most recent one).
     case dismissBuild(sessionID: String, platform: SessionFile.Build.Platform?)
-    case startServer(sessionID: String)
+    /// Ask the session's Claude to start a dev server for its folder.
+    case askStart(sessionID: String)
     /// Reload every app on the server on `port` (`POST /reload`).
     case reload(port: Int)
 }
@@ -393,7 +375,8 @@ struct PhonesCardModel: Sendable, Equatable {
 struct PhonesReading {
     let snapshot: Snapshot
     let connects: [String: ConnectRecord]
-    let starts: [String: StartRecord]
+    /// When Ask Claude to Start It was sent, per session id.
+    let asked: [String: Date]
     let now: Date
     let rules: PhonesRules
     let sentTo: [String: SentRecord]
@@ -410,11 +393,11 @@ struct PhonesReading {
     let builds: [SessionBuild]
 
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], starts: [String: StartRecord], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord], windowNames: [String: String] = [:],
         reloads: [Int: ReloadRecord] = [:]
     ) {
-        self.snapshot = snapshot; self.connects = connects; self.starts = starts; self.now = now; self.rules = rules
+        self.snapshot = snapshot; self.connects = connects; self.asked = asked; self.now = now; self.rules = rules
         self.sentTo = sentTo; self.windowNames = windowNames; self.reloads = reloads
         appSessions = snapshot.sessions.filter(\.isAppFolder)
         servers = snapshot.servers.sorted { $0.port < $1.port }
@@ -649,26 +632,16 @@ struct PhonesReading {
     /// that server.
     var unserved: [SessionFile] { appSessions.filter { s in !servers.contains { PhonesLogic.serves($0, s) } } }
 
-    /// The line for a session with no server: Start one, starting, or why it didn't start.
-    func startLine(_ s: SessionFile) -> PhonesCardModel.ServerLine {
+    /// The line for a session with no server: Ask Claude to Start It, or, for a minute after, that it was asked.
+    func noServerLine(_ s: SessionFile) -> PhonesCardModel.ServerLine {
         typealias Card = PhonesCardModel
         let name = windowNames[s.sessionID].flatMap { $0.isEmpty ? nil : $0 } ?? rules.shortBranch(s.branch)
-        let tryAgain = Card.Button(title: "Try Again", action: .startServer(sessionID: s.sessionID))
-        if let start = starts[s.sessionID], let error = start.error {
-            return Card.ServerLine(text: "The dev server for \(name) didn't start · \(error)", tone: .problem, button: tryAgain)
-        } else if let start = starts[s.sessionID], start.isListening || now.timeIntervalSince(start.at) < PhonesTimers.start {
-            return Card.ServerLine(
-                text: "Starting a dev server for \(name) · \(PhonesCopy.clock(now.timeIntervalSince(start.at)))", tone: .working
-            )
-        } else if let start = starts[s.sessionID] {
-            return Card.ServerLine(
-                text: "The dev server for \(name) didn't start · \(PhonesCopy.StartError.seeLog)", tone: .problem,
-                button: tryAgain, help: start.log.map { "Its output: \($0)" }
-            )
+        if let at = asked[s.sessionID], now.timeIntervalSince(at) < PhonesTimers.askedStart {
+            return Card.ServerLine(text: PhonesCopy.askedStart(for: name), tone: .working)
         }
         return Card.ServerLine(
-            text: "No dev server for \(name)", tone: .other,
-            button: Card.Button(title: "Start One", action: .startServer(sessionID: s.sessionID), help: PhonesCopy.Help.start(name))
+            text: PhonesCopy.noServer(for: name), tone: .other,
+            button: Card.Button(title: PhonesCopy.askStart, action: .askStart(sessionID: s.sessionID), help: PhonesCopy.Help.askStart(name))
         )
     }
 }
@@ -676,16 +649,16 @@ struct PhonesReading {
 extension PhonesCardModel {
     /// - Parameters:
     ///   - connects: the last Connect per phone id.
-    ///   - starts: the last Start one per session id.
+    ///   - asked: when Ask Claude to Start It was sent, per session id.
     ///   - dismissed: build keys dismissed on the card.
     ///   - sentTo: the last server each phone was sent to.
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], starts: [String: StartRecord], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
         reloads: [Int: ReloadRecord] = [:]
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
         let reachable = snapshot.phones.filter { $0.link != .off }
@@ -711,7 +684,7 @@ extension PhonesCardModel {
         if !roomForServers {
             self.servers = nil
         } else if let s = reading.unserved.first {
-            self.servers = reading.startLine(s)
+            self.servers = reading.noServerLine(s)
         } else if !reading.servers.isEmpty {
             // By name alone: a port says nothing on a card, and the pointer gives it.
             let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
@@ -730,7 +703,7 @@ extension PhonesCardModel {
 }
 
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
-/// with its branch and its session, and Start one for each session without one. The columns scroll; nothing is cut
+/// with its branch and its session, and Ask Claude to Start It for each session without one. The columns scroll; nothing is cut
 /// for room.
 struct PhonesPageModel: Sendable, Equatable {
     /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
@@ -755,8 +728,9 @@ struct PhonesPageModel: Sendable, Equatable {
     var phones: [PhonesCardModel.Row]
     var builds: [Build]
     var servers: [Server]
-    /// Sessions with no app server: Start one, starting, or why not.
-    var starts: [PhonesCardModel.ServerLine]
+    /// Sessions with no app server: Ask Claude to Start It, or that it was asked.
+    /// A line per app-folder session no server serves.
+    var noServer: [PhonesCardModel.ServerLine]
     /// Shown when no phone is known at all, with what a phone gets once it is there.
     var emptyTitle: String?
     var emptyMessage: String?
@@ -770,12 +744,12 @@ struct PhonesPageModel: Sendable, Equatable {
     var isFirstRun: Bool
 
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], starts: [String: StartRecord], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
         reloads: [Int: ReloadRecord] = [:]
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, starts: starts, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
         // Reachable phones first, each group in the order the tools list them.
@@ -803,7 +777,7 @@ struct PhonesPageModel: Sendable, Equatable {
                 tone: failed ? .problem : live.isEmpty ? .off : .live, reload: reading.reloadButton(for: server)
             )
         }
-        self.starts = reading.unserved.map(reading.startLine)
+        noServer = reading.unserved.map(reading.noServerLine)
         let empty = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title
         emptyMessage = empty?.message
@@ -811,7 +785,7 @@ struct PhonesPageModel: Sendable, Equatable {
         let phones = snapshot.phones.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
-        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && self.starts.isEmpty
+        isFirstRun = snapshot.phones.isEmpty && reading.servers.isEmpty && builds.isEmpty && noServer.isEmpty
     }
 }
 

@@ -28,10 +28,13 @@ extension PhonesModule {
         case .dismissBuild(let sessionID, let platform):
             dismissBuild(of: sessionID, platform: platform)
             send(.dismissBuild, to: sessionID, serial: nil, port: nil, platform: platform)
-        case .startServer(let sessionID):
+        case .askStart(let sessionID):
+            // Only for a session no server serves, and once a minute at most: the line says it was asked meanwhile.
             guard let session = snapshot.sessions.first(where: { $0.sessionID == sessionID }),
-                  !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }) else { return }
-            runAction { await $0.startServer(for: session) }
+                  !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }),
+                  askedToStart[sessionID].map({ now().timeIntervalSince($0) >= PhonesTimers.askedStart }) ?? true,
+                  send(.askStart, to: sessionID, serial: nil, port: nil) != nil else { return }
+            askedToStart[sessionID] = now()
         case .reload(let port):
             runAction { await $0.reloadServer(port) }
         }
@@ -258,63 +261,6 @@ extension PhonesModule {
             autoConnected.insert(key)
             log?.info("connecting after an iOS install, port \(port, privacy: .public)")
             runAction { await $0.connect(phone, to: port, for: session) }
-        }
-    }
-
-    // MARK: Start one
-
-    /// Starts `npx --no-install react-native start` in the session's folder on the next free port, detached, its output
-    /// in `servers/<port>.log`, and notes the session as its owner in `servers/<port>.owner` (both private to the user).
-    /// The ports in use are read afresh; when they cannot be, no port is guessed. A folder whose React Native is not
-    /// installed (no `node_modules/.bin/react-native` there or in a folder above) is refused at once: npx would
-    /// otherwise fetch the latest `react-native` from npm and run it, unasked.
-    func startServer(for session: SessionFile) async {
-        let id = session.sessionID
-        func fail(_ reason: String, port: Int? = nil) {
-            log?.notice("starting an app server failed: \(reason, privacy: .public)")
-            starts[id] = StartRecord(port: port, at: now(), error: reason)
-        }
-        let tools = await resolvedTools()
-        let lsof = await runner.run(ToolPaths.lsof, arguments: Self.listenArguments, timeout: Self.commandTimeout)
-        guard !Task.isCancelled else { return }
-        guard PhonesLogic.lsofAnswered(status: lsof.status, output: lsof.text, timedOut: lsof.timedOut) else {
-            return fail(PhonesCopy.StartError.ports)
-        }
-        let taken = PhonesLogic.listeningPorts(lsof: lsof.text)
-            .union(serverFacts.map(\.listener.port))
-            .union(starts.filter { $0.key != id && $0.value.error == nil }.compactMap(\.value.port))
-        guard let port = rules.nextPort(taken) else { return fail(PhonesCopy.StartError.noPort) }
-        guard let npx = tools.npx else { return fail(PhonesCopy.StartError.noNpx, port: port) }
-        let marker = paths.ownerMarker(port: port)
-        let logFile = paths.serverLog(port: port)
-        do { try PrivateFiles.makeFolder(paths.servers) } catch { return fail(PhonesCopy.StartError.failed, port: port) }
-        starts[id] = StartRecord(port: port, at: now())
-        let script = Self.startScript
-        let result = await runner.run(
-            ToolPaths.shell,
-            arguments: ["-c", script, "sh", session.cwd, String(port), String(session.pid ?? 0), marker.path, npx.path, logFile.path],
-            environment: tools.environment(base: appEnvironment), timeout: .seconds(10)
-        )
-        guard starts[id]?.port == port else { return }  // Started again meanwhile.
-        if result.succeeded {
-            starts[id]?.log = logFile.path
-        } else {
-            log?.error("starting an app server on \(port, privacy: .public) failed: \(String(decoding: result.stderr, as: UTF8.self), privacy: .public)")
-            fail(Self.startError(status: result.status), port: port)
-        }
-    }
-
-    /// The shell that starts a server: `$1` folder, `$2` port, `$3` owner pid, `$4` marker, `$5` npx, `$6` log. Exit 3:
-    /// the folder could not be entered; exit 4: no `react-native` installed for it. Neither makes a log. umask: the log
-    /// and the marker are the user's. `--no-install`, so npx never downloads a package.
-    nonisolated static let startScript = #"umask 077; cd "$1" 2>/dev/null || exit 3; d=$PWD; until [ -x "$d/node_modules/.bin/react-native" ]; do [ "$d" = / ] && exit 4; d=$(dirname "$d"); done; nohup "$5" --no-install react-native start --port "$2" > "$6" 2>&1 < /dev/null & echo "$! $3" > "$4""#
-
-    /// The card's words for the start script's exit status.
-    nonisolated static func startError(status: Int32) -> String {
-        switch status {
-        case 3: PhonesCopy.StartError.folder
-        case 4: PhonesCopy.StartError.notInstalled
-        default: PhonesCopy.StartError.failed
         }
     }
 

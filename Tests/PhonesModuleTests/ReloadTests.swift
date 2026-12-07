@@ -31,7 +31,7 @@ struct ReloadTests {
 
     @Test func aReloadIsOfferedOnlyWhileAnAppIsOnTheServer() {
         func page(apps: Int, phones: [Phone] = []) -> PhonesPageModel {
-            PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers(apps: apps), checkedAt: now), connects: [:], starts: [:],
+            PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers(apps: apps), checkedAt: now), connects: [:], asked: [:],
                             dismissed: [], now: now, rules: .standard)
         }
         #expect(page(apps: 0).servers[0].reload == nil)
@@ -40,7 +40,7 @@ struct ReloadTests {
         let live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
         #expect(page(apps: 0, phones: [live]).servers[0].reload?.action == .reload(port: 8081))
         // The tab's alone: on a card each phone has its own Restart App.
-        let one = PhonesCardModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], starts: [:], dismissed: [],
+        let one = PhonesCardModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], asked: [:], dismissed: [],
                                   now: now, rules: .standard)
         #expect(one.servers != nil && one.servers?.button == nil)
     }
@@ -49,7 +49,7 @@ struct ReloadTests {
         let stale = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081, needsReload: true)
         let live = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
         func server(_ phones: [Phone]) -> PhonesPageModel.Server {
-            PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers(), checkedAt: now), connects: [:], starts: [:],
+            PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers(), checkedAt: now), connects: [:], asked: [:],
                             dismissed: [], now: now, rules: .standard).servers[0]
         }
         #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
@@ -59,7 +59,7 @@ struct ReloadTests {
 
     @Test func aSentReloadSaysSoBrieflyAndOneNotTakenSaysSoOnItsLine() {
         func server(_ record: ReloadRecord, after seconds: TimeInterval) -> PhonesPageModel.Server {
-            PhonesPageModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], starts: [:], dismissed: [],
+            PhonesPageModel(snapshot: Snapshot(servers: servers(), checkedAt: now), connects: [:], asked: [:], dismissed: [],
                             now: now.addingTimeInterval(seconds), rules: .standard, reloads: [8081: record]).servers[0]
         }
         let sent = ReloadRecord(at: now, outcome: .sent)

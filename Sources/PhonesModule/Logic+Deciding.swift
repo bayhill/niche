@@ -1,16 +1,8 @@
 import Foundation
 
 // Deciding who is live where, whose a server is, and what a phone's row says. Ports of register.tsx's
-// `isDeviceLive`, `learnIds`, the device list in `checkDevices`, `claudeAncestor` + `markerOwner` (in place of
-// `isMineServer`), `shortBranch` and `connectState`.
-
-/// `servers/<port>.owner` (`BuildWatchPaths.ownerMarker(port:)`): the process that started a server, and the Claude
-/// process it started it for.
-public struct OwnerMarker: Sendable, Equatable {
-    public var starterPID: Int32
-    public var claudePID: Int32
-    public init(starterPID: Int32, claudePID: Int32) { self.starterPID = starterPID; self.claudePID = claudePID }
-}
+// `isDeviceLive`, `learnIds`, the device list in `checkDevices`, `claudeAncestor` (in place of `isMineServer`),
+// `shortBranch` and `connectState`.
 
 extension PhonesLogic {
     /// After a Connect restarts the app, how long it has to reach the app server before the row says it failed.
@@ -144,14 +136,6 @@ extension PhonesLogic {
 
     // MARK: Whose a server is
 
-    /// The owner marker's text, `"<starterPid> <claudePid>"`.
-    public nonisolated static func ownerMarker(_ text: String?) -> OwnerMarker? {
-        guard let m = TextPattern.first(#"^([0-9]+)\s+([0-9]+)"#, in: text ?? ""),
-              let starter = m[1].flatMap({ Int32($0) }), let claude = m[2].flatMap({ Int32($0) })
-        else { return nil }
-        return OwnerMarker(starterPID: starter, claudePID: claude)
-    }
-
     /// The process and its ancestors, up to (not including) launchd, stopping at a loop or an unknown parent.
     nonisolated static func ancestry(of pid: Int32, parents: [Int32: Int32]) -> [Int32] {
         var chain: [Int32] = []
@@ -165,35 +149,16 @@ extension PhonesLogic {
         return chain
     }
 
-    /// `markerOwner`'s check: the marker's Claude pid counts only for a server that descends from the marker's
-    /// starter, so an old note says nothing about a later server on the same port.
-    public nonisolated static func markerClaudePID(_ marker: OwnerMarker?, server: Listener, parents: [Int32: Int32]) -> Int32? {
-        guard let marker, marker.claudePID > 1, ancestry(of: server.pid, parents: parents).contains(marker.starterPID) else { return nil }
-        return marker.claudePID
-    }
-
-    /// `owner(server:…markerClaudePID:…)` from the marker file's text, checked as `markerOwner` checks it.
-    public nonisolated static func owner(
-        server: Listener, folder: String?, parents: [Int32: Int32], marker: String?, sessions: [SessionFile]
-    ) -> String? {
-        let claude = markerClaudePID(ownerMarker(marker), server: server, parents: parents)
-        return owner(server: server, folder: folder, parents: parents, markerClaudePID: claude, sessions: sessions)
-    }
-
-    /// The parent chain, then the marker, then the folder. Where several sessions tie (two windows on one folder, a reused pid), the lowest session id wins:
+    /// The parent chain, then the folder. Where several sessions tie (two windows on one folder, a reused pid), the lowest session id wins:
     /// not the most recently updated, which would trade a server between two windows every time either writes its file.
     /// Every session passed counts; which ones to pass (app folders only, say) is the caller's choice.
     nonisolated static func decideOwner(
-        server: Listener, folder: String?, parents: [Int32: Int32], markerClaudePID: Int32?, sessions: [SessionFile]
+        server: Listener, folder: String?, parents: [Int32: Int32], sessions: [SessionFile]
     ) -> String? {
         let ordered = sessions.sorted { $0.sessionID < $1.sessionID }
         // Started under a session's Claude process.
         for pid in ancestry(of: server.pid, parents: parents) {
             if let session = ordered.first(where: { $0.pid == pid }) { return session.sessionID }
-        }
-        // Started for a session (Start it), and left running outside it.
-        if let claude = markerClaudePID, claude > 1, let session = ordered.first(where: { $0.pid == claude }) {
-            return session.sessionID
         }
         // Started anywhere else: the session whose folder holds the server's, the closest one.
         guard let folder = folder.map(trimmedPath), !folder.isEmpty else { return nil }
@@ -206,7 +171,7 @@ extension PhonesLogic {
     }
 
     /// Whether `server` already serves `session`: it is the session's, or it runs in the session's folder or a folder
-    /// above it (two windows in one folder share one server). Such a session is never offered Start one.
+    /// above it (two windows in one folder share one server). Such a session is never offered Ask Claude to Start It.
     public nonisolated static func serves(_ server: AppServer, _ session: SessionFile) -> Bool {
         if server.ownerSessionID == session.sessionID { return true }
         guard let folder = server.folder else { return false }

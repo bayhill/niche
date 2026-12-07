@@ -5,7 +5,7 @@ import Synchronization
 import Testing
 @testable import PhonesModule
 
-// How the readings hold up when a tool is slow or silent, how often they run, and what a Connect or Start one does
+// How the readings hold up when a tool is slow or silent, how often they run, and what a Connect does
 // over time.
 
 private let udid = "00008130-0019A4E23C58802E"
@@ -61,71 +61,6 @@ struct PollingTests {
         }
         await rig.module.refreshDevices()
         #expect(rig.module.snapshot.servers.isEmpty && rig.module.snapshot.phones.first?.livePort == nil)
-    }
-
-    @Test func noPortIsPickedWhenTheTakenOnesCannotBeRead() async throws {
-        let tools = Tools()
-        tools.answer(listenLsof, CommandResult(status: -1, timedOut: true))
-        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
-        try rig.write(session(at: rig.clock.now))
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        await rig.module.startServer(for: rig.module.snapshot.sessions[0])
-        #expect(tools.lines("sh").isEmpty)
-        let line = try #require(rig.module.card.servers)
-        #expect(line.text.contains("didn't start") && line.button?.title == "Try Again")
-    }
-
-    // MARK: C2c: Start one
-
-    @Test func aStartIsDoneWhenAnythingAnswersOnItsPort() async throws {
-        let tools = Tools()
-        let metro = FakeMetro()
-        let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
-        try rig.write(session(at: rig.clock.now))
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        await rig.module.startServer(for: rig.module.snapshot.sessions[0])
-        #expect(rig.module.starts["s1"]?.port == 8081)
-        // A server comes up on the port, run from a folder no session holds: the start is over all the same.
-        tools.answer(listenLsof, "node 50000 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        metro.set(8081, "[]")
-        await rig.module.refreshDevices()
-        #expect(rig.module.starts["s1"] == nil)
-    }
-
-    @Test func aStartThatListensButDoesNotAnswerYetIsStillStarting() async throws {
-        let tools = Tools()
-        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
-        try rig.write(session(at: rig.clock.now))
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        await rig.module.startServer(for: rig.module.snapshot.sessions[0])
-        // Something listens on the port, bundling, past the minute.
-        tools.answer(listenLsof, "node 50000 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        rig.clock.advance(61)
-        try rig.write(session(at: rig.clock.now))
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        #expect(rig.module.card.servers?.text.hasPrefix("Starting a dev server for HB-1205") == true)
-        // Nothing listens any more: it didn't start.
-        tools.answer(listenLsof, CommandResult(status: 1))
-        await rig.module.refreshDevices()
-        #expect(rig.module.card.servers?.text.contains("didn't start") == true)
-    }
-
-    @Test func aFolderThatCannotBeOpenedIsSaidAtOnce() async throws {
-        let tools = Tools()
-        tools.fail("sh -c", status: 3)
-        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
-        try rig.write(session(at: rig.clock.now))
-        await rig.module.readSessions()
-        await rig.module.refreshDevices()
-        await rig.module.startServer(for: rig.module.snapshot.sessions[0])
-        let line = try #require(rig.module.card.servers)
-        #expect(line.text.contains("didn't start") && line.text.contains("folder"))
-        #expect(!line.text.contains(".log") && !line.text.contains("/"))
-        #expect(line.button?.title == "Try Again")
     }
 
     // MARK: C3: a relaunch does not reconnect

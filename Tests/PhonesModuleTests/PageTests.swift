@@ -43,7 +43,7 @@ struct PhonesPageTests {
     }
 
     @Test func thePageListsEveryPhoneBuildAndServer() {
-        let page = PhonesPageModel(snapshot: busy(), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+        let page = PhonesPageModel(snapshot: busy(), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         // Every phone, the one out of reach last and with no buttons.
         #expect(page.phones.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B", "iPad"])
         #expect(page.phones[3].detail == PhonesCopy.unreachable && page.phones[3].buttons.isEmpty)
@@ -62,7 +62,8 @@ struct PhonesPageTests {
         #expect(page.servers[1].detail == "Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082" && page.servers[1].tone == .live)
         #expect(page.servers[2].detail == "On no phone yet · lighthouse · port 8085" && page.servers[2].tone == .off)
         // s3 has no server.
-        #expect(page.starts.map(\.text) == ["No dev server for HB-1210"])
+        #expect(page.noServer.map(\.text) == ["No dev server for HB-1210"])
+        #expect(page.noServer.first?.button?.title == "Ask Claude to Start It")
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
         #expect(page.phoneCount == "4 devices" && page.serverCount == "3 dev servers")
     }
@@ -75,20 +76,20 @@ struct PhonesPageTests {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/harbour-app", branch: "main", projectName: "harbour-app")]
         let release = ["R1": ConnectRecord(phoneID: "R1", status: .failed, port: 8081, at: now, error: PhonesCopy.releaseCopy, isRelease: true)]
         let page = PhonesPageModel(
-            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, starts: [:], dismissed: [],
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, asked: [:], dismissed: [],
             now: now, rules: .standard
         )
         #expect(page.pluginNote == PhonesCopy.pluginNote)
-        #expect(page.builds.isEmpty && page.starts.isEmpty)
+        #expect(page.builds.isEmpty && page.noServer.isEmpty)
         // A release copy: only a session's plugin can put the debug build back, so no button offers it.
         #expect(page.phones[1].detail == PhonesCopy.releaseCopy && page.phones[1].buttons.isEmpty)
         let card = PhonesCardModel(
-            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, starts: [:], dismissed: [],
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, asked: [:], dismissed: [],
             now: now, rules: .standard
         )
         #expect(card.rows[1].buttons.isEmpty)
 
-        let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], starts: [:], dismissed: [], now: now, rules: .standard)
+        let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.phones.isEmpty && empty.servers.isEmpty)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
     }

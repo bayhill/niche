@@ -28,8 +28,6 @@ struct ServerFacts: Sendable, Equatable {
     var project: String?
     /// `pid → parent` for the server and its ancestors.
     var parents: [Int32: Int32]
-    /// The owner marker's text (`"<starter pid> <claude pid>"`), when there is one for the port.
-    var marker: String?
     /// Metro answered `/json/list` lately: it is an app server, not some other node process.
     var answers: Bool
 }
@@ -64,8 +62,6 @@ struct RoundInput: Sendable {
     /// Connects still waiting, whose new app id is learned as their phone's.
     var pending: [ConnectRecord]
     var paths: BuildWatchPaths
-    /// Where older plugins left owner markers (`/tmp`), read when `servers/<port>.owner` is missing.
-    var legacyMarkers: URL
     /// A folder's React Native app name.
     var readProject: @Sendable (String) -> String?
     /// When the round runs.
@@ -99,8 +95,6 @@ struct RoundResult: Sendable {
     var presence: [String: [Int: Presence]]
     /// With `livePort`, `needsReload` and `cameBack` set.
     var phones: [Phone]
-    /// The ports something listens on, as lsof answered this round; `nil` when it did not answer.
-    var listening: Set<Int>? = nil
 }
 
 extension PhonesModule {
@@ -127,7 +121,7 @@ extension PhonesModule {
             tools: tools, lastListeners: serverFacts.map(\.listener), folders: folders, memory: metroMemory, lastUSB: lastUSB,
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
-            legacyMarkers: legacyMarkers, readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
+            readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
             reloadedAt: reloadedAt, androidPackages: androidPackages()
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
@@ -158,30 +152,6 @@ extension PhonesModule {
             saveLearned()
         }
         apply(phones: round.phones, macName: round.macName ?? snapshot.macName)
-        if let listening = round.listening { await Self.pruneServers(paths: paths, listening: listening, now: at) }
-    }
-
-    /// Removes a port's `servers/<port>.owner` and `.log` once nothing listens on the port and both are over a day
-    /// old: a server that stopped. Never while something listens there (its owner is read from the marker, and a quiet
-    /// server's log is old), nor for a server just started (its files are new). `listening` must be lsof's answer
-    /// this round, never a guess.
-    @concurrent nonisolated static func pruneServers(paths: BuildWatchPaths, listening: Set<Int>, now: Date) async {
-        let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: paths.servers.path) else { return }
-        let ports = Set(names.compactMap { name -> Int? in
-            guard name.hasSuffix(".owner") || name.hasSuffix(".log") else { return nil }
-            return Int(name.split(separator: ".").first ?? "")
-        })
-        for port in ports where !listening.contains(port) {
-            let files = [paths.ownerMarker(port: port), paths.serverLog(port: port)]
-            let isOld = files.allSatisfy { url in
-                guard let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date else {
-                    return !fm.fileExists(atPath: url.path)
-                }
-                return now.timeIntervalSince(modified) > PhonesTimers.sessionKeep
-            }
-            if isOld { for url in files { try? fm.removeItem(at: url) } }
-        }
     }
 
     /// Port → the Android packages the app its server runs may be: the session's stored one, and any found on an
@@ -315,20 +285,15 @@ extension PhonesModule {
 
         let servers = listeners.map { listener in
             let facts = folders[listener.pid]
-            // The per-user marker first; else one an older plugin left in /tmp (kept for one release while plugins
-            // update: a server started then keeps its owner).
-            let marker = (try? String(contentsOf: input.paths.ownerMarker(port: listener.port), encoding: .utf8))
-                ?? legacyMarker(BuildWatchPaths.legacyOwnerMarker(port: listener.port, in: input.legacyMarkers))
             return ServerFacts(
                 listener: listener, folder: facts?.folder, branch: facts?.branch, project: facts?.project,
-                parents: processes.ancestry(of: listener.pid),
-                marker: marker, answers: targetsByPort[listener.port] != nil
+                parents: processes.ancestry(of: listener.pid), answers: targetsByPort[listener.port] != nil
             )
         }
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
-            presence: presence, phones: phones, listening: listenRead ? Set(listeners.map(\.port)) : nil
+            presence: presence, phones: phones
         )
     }
 
@@ -394,25 +359,15 @@ extension PhonesModule {
             phones: phones, servers: servers(sessions: snapshot.sessions), sessions: snapshot.sessions,
             macName: macName, missingTools: missingTools, checkedAt: at
         )
-        settleStarts(servers: next.servers, sessions: next.sessions)
+        settleAsked(servers: next.servers, sessions: next.sessions)
         publish(next)
     }
 
-    /// Start one is over when anything answers on its port, or once the session is served; until then it notes
-    /// whether anything listens there yet (a server bundling for its first answer).
-    func settleStarts(servers: [AppServer], sessions: [SessionFile]) {
-        for (sessionID, start) in starts {
-            let session = sessions.first { $0.sessionID == sessionID }
-            let isServed = session.map { s in servers.contains { PhonesLogic.serves($0, s) } } ?? false
-            guard let port = start.port, start.error == nil else {
-                if isServed { starts[sessionID] = nil }
-                continue
-            }
-            if isServed || serverFacts.contains(where: { $0.listener.port == port && $0.answers }) {
-                starts[sessionID] = nil
-            } else {
-                starts[sessionID]?.isListening = serverFacts.contains { $0.listener.port == port }
-            }
+    /// Ask Claude to Start It is answered once the session is served: its line goes, and a later stop offers it again.
+    func settleAsked(servers: [AppServer], sessions: [SessionFile]) {
+        for sessionID in askedToStart.keys {
+            guard let session = sessions.first(where: { $0.sessionID == sessionID }) else { continue }
+            if servers.contains(where: { PhonesLogic.serves($0, session) }) { askedToStart[sessionID] = nil }
         }
     }
 
@@ -422,7 +377,7 @@ extension PhonesModule {
         return serverFacts.filter(\.answers).map { facts in
             AppServer(
                 port: facts.listener.port, pid: facts.listener.pid, folder: facts.folder, branch: facts.branch,
-                ownerSessionID: rules.owner(facts.listener, facts.folder, facts.parents, facts.marker, sessions),
+                ownerSessionID: rules.owner(facts.listener, facts.folder, facts.parents, sessions),
                 projectName: facts.project, apps: targetsByPort[facts.listener.port]?.count ?? 0
             )
         }
@@ -434,14 +389,6 @@ extension PhonesModule {
         same.checkedAt = snapshot.checkedAt
         if same == snapshot { snapshot.checkedAt = next.checkedAt; return }
         Motion.animate(Motion.morph) { snapshot = next }
-    }
-
-    /// An owner marker an older plugin left in the shared /tmp, only when this user wrote it: anyone can make a file
-    /// there.
-    nonisolated static func legacyMarker(_ url: URL) -> String? {
-        guard let owner = (try? FileManager.default.attributesOfItem(atPath: url.path))?[.ownerAccountID] as? NSNumber,
-              owner.uint32Value == getuid() else { return nil }
-        return try? String(contentsOf: url, encoding: .utf8)
     }
 
     /// The folder's branch, or `nil` (detached, not a repository, no folder).
@@ -461,7 +408,7 @@ extension PhonesModule {
         let found = await ToolPaths.resolve(runner: runner, home: home, appEnvironment: appEnvironment, isExecutable: isExecutable)
         tools = found
         let shell = found.shellTimedOut ? ", the login shell timed out" : ""
-        log?.info("adb \(found.adb == nil ? "not found" : "found", privacy: .public), npx \(found.npx == nil ? "not found" : "found", privacy: .public)\(shell, privacy: .public)")
+        log?.info("adb \(found.adb == nil ? "not found" : "found", privacy: .public)\(shell, privacy: .public)")
         return found
     }
 
@@ -522,7 +469,7 @@ extension PhonesModule {
             next.sessions = sessions
             next.servers = servers(sessions: sessions)
             Motion.animate(Motion.morph) { snapshot = next }
-            settleStarts(servers: next.servers, sessions: sessions)
+            settleAsked(servers: next.servers, sessions: sessions)
             readSoonerIfDue()
         }
         updateActivity()

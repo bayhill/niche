@@ -174,8 +174,6 @@ struct Rig {
     let tools: Tools
     let metro: FakeMetro
     let clock: PhonesTestClock
-    /// Stands in for /tmp, where older plugins left owner markers.
-    let legacyMarkers: URL
     let module: PhonesModule
 
     init(
@@ -185,14 +183,12 @@ struct Rig {
     ) throws {
         env = try TestEnvironment()
         self.tools = tools; self.metro = metro; self.clock = clock
-        legacyMarkers = env.root.appending(path: "tmp", directoryHint: .isDirectory)
-        try FileManager.default.createDirectory(at: legacyMarkers, withIntermediateDirectories: true)
         module = PhonesModule(
             runner: runner ?? tools.runner, now: clock.function,
             sleep: sleeps.sleep,
             directories: env.directories, metro: metro, processes: processes, rules: rules,
             isExecutable: { $0.hasPrefix("/fake/bin/") || $0.hasPrefix("/fake/sdk/") },
-            environment: ["PATH": "/usr/bin", "HOME": "/fake/home"], ownPID: 4242, legacyMarkers: legacyMarkers,
+            environment: ["PATH": "/usr/bin", "HOME": "/fake/home"], ownPID: 4242,
             readProject: readProject
         )
     }
