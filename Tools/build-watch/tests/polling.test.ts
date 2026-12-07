@@ -1,5 +1,5 @@
 import { expect, mock, test } from 'claude-code/testing'
-import { isQuietBuild, pollPace } from '../hooks/register'
+import { METRO_MAX_BODY, isQuietBuild, pollPace, readCapped } from '../hooks/register'
 import { memoryState } from './state'
 import type { TestBody } from 'claude-code/testing'
 
@@ -261,4 +261,42 @@ test('an ask-start from Niche is answered once a minute at most, and never while
   requests.set('4.json', askStart(clock.now()))
   await clock.advance(2_000)
   expect(sent.length).toBe(2)
+})
+
+test("Metro's list is read up to half a megabyte, as Niche reads it, and no further", async () => {
+  let pulled = 0
+  async function* pieces(sizes: number[], char = 'a') {
+    for (const size of sizes) {
+      pulled++
+      yield { text: char.repeat(size) }
+    }
+  }
+  expect(METRO_MAX_BODY).toBe(512 * 1024)
+  expect(await readCapped(pieces([10, 20]), 100)).toBe('a'.repeat(30))
+  expect(await readCapped(pieces([100]), 100)).toBe('a'.repeat(100))
+  // Past the cap the loop is left: the pieces after it are never pulled.
+  pulled = 0
+  expect(await readCapped(pieces([60, 60, 60, 60]), 100)).toBeNull()
+  expect(pulled).toBe(2)
+  // Counted in bytes, as Swift counts them: 40 two-byte characters are 80 bytes, 60 are 120.
+  expect(await readCapped(pieces([40], 'é'), 100)).toBe('é'.repeat(40))
+  expect(await readCapped(pieces([60], 'é'), 100)).toBeNull()
+  expect(await readCapped(pieces([20], '😀'), 100)).toBe('😀'.repeat(20))
+  expect(await readCapped(pieces([30], '😀'), 100)).toBeNull()
+})
+
+test('a server whose list runs past the cap counts as not answering', async ($, on) => {
+  const { clock, state } = rig(on, {
+    isNicheUp: false,
+    state: { askedStart: NOW },
+    answer: command => {
+      if (command === LISTEN) return 'node    50011 test   23u  IPv6 0x1      0t0  TCP *:8081 (LISTEN)\n'
+      if (command === 'lsof -a -p 50011 -d cwd -Fn') return 'p50011\nfcwd\nn/w/notes-app\n'
+      return undefined
+    },
+  })
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: `[${' '.repeat(METRO_MAX_BODY)}]` } }))
+  await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
+  await clock.advance(10_000)
+  expect(state.get('askedStart')).toBe(NOW)
 })

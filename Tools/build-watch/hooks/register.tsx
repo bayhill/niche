@@ -592,15 +592,51 @@ async function refreshSlow($: EngineInterface): Promise<void> {
   }
 }
 
+/** The most of `/json/list` read: a few kilobytes per app, so far more than any real list (Swift's `maxBody`). */
+export const METRO_MAX_BODY = 512 * 1024
+
+/**
+ * A body read piece by piece, or null as soon as it runs past `limit` bytes: the loop is left there, which cancels
+ * the request, so the rest is never read.
+ */
+export async function readCapped(pieces: AsyncIterable<{ text?: string }>, limit: number): Promise<string | null> {
+  let text = ''
+  let bytes = 0
+  for await (const piece of pieces) {
+    const t = piece.text ?? ''
+    bytes += utf8Length(t)
+    if (bytes > limit) return null
+    text += t
+  }
+  return text
+}
+
+/** How many bytes a string takes in UTF-8. */
+function utf8Length(text: string): number {
+  let n = 0
+  for (let i = 0; i < text.length; i++) {
+    const c = text.charCodeAt(i)
+    if (c < 0x80) n += 1
+    else if (c < 0x800) n += 2
+    // A surrogate pair is one character of four bytes: two here, two for its other half.
+    else if (c >= 0xd800 && c <= 0xdfff) n += 2
+    else n += 3
+  }
+  return n
+}
+
 async function metroTargets($: EngineInterface, port: number): Promise<Target[] | null> {
   try {
-    // A server that hangs must not hold the round up: past 1.5 s it counts as not answering.
-    const res = await Promise.race([
-      $.http.fetch(`http://localhost:${port}/json/list`),
-      $.clock.sleep(1500).then(() => null),
-    ])
-    // A list past half a megabyte is no app server's: a few kilobytes per app.
-    return res !== null && res.ok && res.text.length <= 512 * 1024 ? liveTargets(res.text) : null
+    // A server that hangs must not hold the round up: past 1.5 s it counts as not answering, and the request ends.
+    const feed = $.http.stream(`http://localhost:${port}/json/list`, { timeoutMs: 1500 })
+    // Rejects when the loop is left early: that is the cap at work, not an error.
+    feed.result.catch(() => undefined)
+    const read = async () => {
+      const text = await readCapped(feed, METRO_MAX_BODY)
+      if (text === null) return null
+      return (await feed.result).ok ? liveTargets(text) : null
+    }
+    return await Promise.race([read().catch(() => null), $.clock.sleep(1500).then(() => null)])
   } catch {
     return null
   }
