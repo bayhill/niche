@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
-import type { Build, Connect, Device } from '../types'
+import type { Build, Connect, Device, Starting } from '../types'
 
 // The build before an iOS and an Android build could run side by side: read once, then moved into `builds`.
 const build = atom({ plugin: 'build-watch', key: 'build' } as const, null)
@@ -45,8 +45,13 @@ async function setBuild($: EngineInterface, platform: Platform, change: (b: Buil
 // After Start it, how long the app server has to answer before we say it didn't start.
 const START_WAIT_MS = 60_000
 
+// The device rounds: every second while something is under way, every few seconds while idle in an app's folder.
 const FAST_POLL_MS = 1000
+const IDLE_POLL_MS = 5000
+// devicectl and the branches, read at most this often.
 const SLOW_POLL_MS = 10_000
+// A finished build's row stays this long, with its phone's state beside it.
+const DONE_SHOWN_MS = 2 * 60_000
 // After an install the app restarts and reconnects: give it this long before saying it is not live.
 const RECONNECT_GRACE_MS = 15_000
 // After Connect restarts the app, how long it has to reach the app server before we say it failed.
@@ -584,6 +589,7 @@ let myBranch: string | null = null
 let myClaude: number | null = null
 // The session's folder, when it holds a React Native app; null in any other window.
 let appFolder: { cwd: string; name: string } | null = null
+// The device rounds are armed: a timer is set, or a round runs.
 let isPolling = false
 const bundleIds = new Map<string, string>()
 let lastUsb = ''
@@ -604,7 +610,6 @@ async function refreshSlow($: EngineInterface): Promise<void> {
   try {
     const list = await run($, ['xcrun', 'devicectl', 'list', 'devices'])
     if (list !== null) apple = iosDevices(list)
-    if (sessionCwd !== null) myBranch = (await run($, ['git', '-C', sessionCwd, 'branch', '--show-current']))?.trim() || null
     // A folder can change branch under a running app server: read each one's again.
     for (const [pid, info] of serverInfo) {
       if (info.cwd === null) continue
@@ -654,21 +659,37 @@ async function adbList($: EngineInterface): Promise<string | null> {
   return null
 }
 
-/** The fast round, every FAST_POLL_MS: about 80 ms of work. */
+let branchReadAt = -Infinity
+
+/**
+ * What the session file and the rounds say about this window: its Claude process, read once, and its folder's
+ * branch, at most every SLOW_POLL_MS. Read whether or not the device rounds run, so Niche always gets them.
+ */
+async function readIdentity($: EngineInterface): Promise<void> {
+  if (sessionCwd === null) sessionCwd = await $.session.cwd()
+  if (myClaude === null) {
+    const table = processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '')
+    // The shell this runs in is a child of the window's own Claude process.
+    const shell = Number((await run($, ['sh', '-c', 'echo $PPID']))?.trim())
+    if (Number.isFinite(shell) && shell > 1) myClaude = claudeAncestor(shell, table)
+  }
+  const now = await $.clock.now()
+  if (now - branchReadAt >= SLOW_POLL_MS) {
+    branchReadAt = now
+    myBranch = (await run($, ['git', '-C', sessionCwd, 'branch', '--show-current']))?.trim() || null
+  }
+}
+
+/** One device round: about 80 ms of work. */
 async function checkDevices($: EngineInterface): Promise<void> {
   if (isChecking) return
   isChecking = true
   try {
+    await readIdentity($)
     const listeners = serverPorts((await run($, ['lsof', '-nP', '-iTCP', '-sTCP:LISTEN'])) ?? '')
     const ports = listeners.map(l => l.port)
-    if (sessionCwd === null) sessionCwd = await $.session.cwd()
-    const unknown = listeners.some(l => !serverInfo.has(l.pid)) || myClaude === null
+    const unknown = listeners.some(l => !serverInfo.has(l.pid))
     const table = unknown ? processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '') : null
-    if (myClaude === null && table !== null) {
-      // The shell this runs in is a child of the window's own Claude process.
-      const shell = Number((await run($, ['sh', '-c', 'echo $PPID']))?.trim())
-      if (Number.isFinite(shell) && shell > 1) myClaude = claudeAncestor(shell, table)
-    }
     for (const pid of serverInfo.keys()) if (!listeners.some(l => l.pid === pid)) serverInfo.delete(pid)
     for (const { pid, port } of listeners) {
       if (serverInfo.has(pid)) continue
@@ -842,6 +863,7 @@ export async function connectDevice($: EngineInterface, d: Device, port: number)
   const at = await $.clock.now()
   const set = (c: Connect) => update($, connects, all => ({ ...all, [deviceKey(d)]: c }))
   await set({ status: 'connecting', port, at, error: null, detail: null })
+  startPolling($)
   const ds = await read($, devices)
   const host = ds?.macName ?? null
   if (d.udid === null || host === null) {
@@ -903,6 +925,7 @@ async function connectAndroid($: EngineInterface, d: Device, port: number): Prom
   const at = await $.clock.now()
   const set = (c: Connect) => update($, connects, all => ({ ...all, [deviceKey(d)]: c }))
   await set({ status: 'connecting', port, at, error: null, detail: null })
+  startPolling($)
   const adb = adbPath
   if (d.udid === null || adb === null) {
     await set({ status: 'failed', port, at, error: "The Mac can't reach your phone. Plug it in, then try again.", detail: null })
@@ -991,6 +1014,7 @@ async function startServer($: EngineInterface, ports: number[]): Promise<void> {
   }
   const at = await $.clock.now()
   await update($, starting, () => ({ port, at }))
+  startPolling($)
   const log = serverFile(home, port, 'log')
   let exitCode = 1
   try {
@@ -1074,21 +1098,86 @@ export function connectState(
   return 'off'
 }
 
-// The device rounds' timers: one pair per module, started once.
-let devicePoll: { cancel: () => void } | null = null
-let slowPoll: { cancel: () => void } | null = null
+export type Pace = 'off' | 'fast' | 'idle'
 
-/** Watch the phones and app servers: from the start in an app's folder, else once a build runs. */
+/**
+ * How often to read the phones and app servers. Never while Niche is up: it reads them itself, and shows them in
+ * place of the band. Every second while something is under way (a build, the minute after one, a Connect, a Start
+ * it); every few seconds while idle in an app's folder, or while a finished build's or Start it's row still shows;
+ * else not at all.
+ */
+export function pollPace(x: {
+  isNicheUp: boolean
+  isAppFolder: boolean
+  now: number
+  builds: Array<Pick<Build, 'status' | 'endedAt'>>
+  connects: Array<Pick<Connect, 'status' | 'at'>>
+  starting: Starting | null
+}): Pace {
+  if (x.isNicheUp) return 'off'
+  const since = (at: number | null) => (at === null ? Infinity : x.now - at)
+  const isBusy =
+    x.builds.some(b => b.status === 'running' || since(b.endedAt) < RECONNECT_GRACE_MS + CONNECT_WAIT_MS) ||
+    x.connects.some(c => c.status === 'connecting' && since(c.at) < CONNECT_WAIT_MS) ||
+    (x.starting !== null && x.starting.error == null && since(x.starting.at) < START_WAIT_MS)
+  if (isBusy) return 'fast'
+  const isShown =
+    x.builds.some(b => since(b.endedAt) < DONE_SHOWN_MS) || (x.starting !== null && since(x.starting.at) < DONE_SHOWN_MS)
+  if (x.isAppFolder || isShown) return 'idle'
+  return 'off'
+}
+
+async function currentPace($: EngineInterface): Promise<Pace> {
+  const now = await $.clock.now()
+  const pending = [...pendingIds.values()].map(p => ({ status: 'connecting' as const, at: p.at }))
+  return pollPace({
+    isNicheUp,
+    isAppFolder: appFolder !== null,
+    now,
+    builds: await allBuilds($),
+    connects: [...Object.values(await read($, connects)), ...pending],
+    starting: await read($, starting),
+  })
+}
+
+// The next device round, while the rounds are armed.
+let pollTimer: { cancel: () => void } | null = null
+let slowReadAt = -Infinity
+
+/** Stop the device rounds. Outside an app's folder, forget the phones too, so the band draws none. */
+async function stopPolling($: EngineInterface): Promise<void> {
+  pollTimer?.cancel()
+  pollTimer = null
+  if (!isPolling) return
+  isPolling = false
+  if (appFolder === null && (await read($, devices)) !== null) await update($, devices, () => null)
+}
+
+/** One device round, then the next one armed at the pace things are at, or none. */
+async function pollRound($: EngineInterface): Promise<void> {
+  if ((await currentPace($)) === 'off') return stopPolling($)
+  const now = await $.clock.now()
+  if (now - slowReadAt >= SLOW_POLL_MS) {
+    slowReadAt = now
+    // devicectl answers in under a second: the round after it draws what it found.
+    await refreshSlow($)
+  }
+  await checkDevices($)
+  const pace = await currentPace($)
+  pollTimer?.cancel()
+  if (pace === 'off') return stopPolling($)
+  pollTimer = $.clock.after(pace === 'fast' ? FAST_POLL_MS : IDLE_POLL_MS, () => void pollRound($))
+}
+
+/**
+ * Watch the phones and app servers now, and from here on at the pace things are at: from the start in an app's
+ * folder, else once a build runs; again when a Connect or Start it is pressed, or when Niche goes away.
+ */
 function startPolling($: EngineInterface): void {
-  if (isPolling) return
+  pollTimer?.cancel()
+  pollTimer = null
   isPolling = true
-  devicePoll?.cancel()
-  slowPoll?.cancel()
-  // devicectl answers in under a second: draw now, and again once it lands.
-  void refreshSlow($).then(() => checkDevices($))
-  void checkDevices($)
-  devicePoll = $.clock.every(FAST_POLL_MS, () => checkDevices($))
-  slowPoll = $.clock.every(SLOW_POLL_MS, () => refreshSlow($))
+  void pollRound($)
 }
 
 // ─── Hooks ─────────────────────────────────────────────────────────────────
@@ -1322,7 +1411,9 @@ let lastSessionAt = 0
 async function nicheRound($: EngineInterface): Promise<void> {
   const root = await nicheRoot($)
   if (root === null || !(await $.fs.exists(root))) {
+    const wasUp = isNicheUp
     isNicheUp = false
+    if (wasUp) startPolling($)
     if (await read($, nicheUp)) await update($, nicheUp, () => false)
     return
   }
@@ -1335,7 +1426,11 @@ async function nicheRound($: EngineInterface): Promise<void> {
     beat = null
   }
   const pid = heartbeatPid(beat, now)
+  const wasUp = isNicheUp
   isNicheUp = pid !== null && ((await run($, ['ps', '-p', String(pid), '-o', 'pid=']))?.trim() ?? '') !== ''
+  // Niche went away: the band and its phones are this plugin's again.
+  if (wasUp && !isNicheUp) startPolling($)
+  await readIdentity($)
   // Against the stored value: a reload starts the module's copy over, and the stored one could stay stuck on.
   if ((await read($, nicheUp)) !== isNicheUp) await update($, nicheUp, () => isNicheUp)
 
@@ -1363,10 +1458,14 @@ async function nicheRound($: EngineInterface): Promise<void> {
   const body = text.replace(/"updatedAt":\d+,/, '')
   if (body !== lastSession || now - lastSessionAt > 10_000) {
     const path = `${dir}/sessions/${sessionId}.json`
-    await $.fs.write(`${path}.tmp`, text)
-    await $.fs.rename(`${path}.tmp`, path)
-    lastSession = body
-    lastSessionAt = now
+    try {
+      await $.fs.write(`${path}.tmp`, text)
+      await $.fs.rename(`${path}.tmp`, path)
+      lastSession = body
+      lastSessionAt = now
+    } catch {
+      // Tried again on the next round.
+    }
   }
 
   // Presses in Niche that only this session can answer.
@@ -1438,11 +1537,10 @@ export const register: Register = (on, options) => {
         name = ''
       }
       appFolder = { cwd, name }
-      startPolling($)
     } else {
       appFolder = null
-      devicePoll?.cancel()
-      slowPoll?.cancel()
+      pollTimer?.cancel()
+      pollTimer = null
       await update($, devices, () => null)
     }
     // Builds still running when the plugin reloaded: read on from their output, found again if need be.
@@ -1458,6 +1556,9 @@ export const register: Register = (on, options) => {
         await setBuild($, b.platform, x => (x === null ? x : { ...x, isLost: true }))
       }
     }
+    // Whether Niche is up first: while it is, the device rounds never start.
+    await nicheRound($)
+    startPolling($)
     return result
   })
 
@@ -1465,7 +1566,6 @@ export const register: Register = (on, options) => {
     const found = detectBuild(e.command)
     if (found === null) return next(e)
     const portOfBuild = buildPort(e.command)
-    startPolling($)
 
     const startedAt = await $.clock.now()
     const remembered = await $.store.get(`last-${found.platform}`)
@@ -1484,6 +1584,7 @@ export const register: Register = (on, options) => {
       explained: null,
       logPath: null,
     }))
+    startPolling($)
 
     // Only when the person turned it on: an iOS build writes the Mac's .local name into the app, not an address the
     // network may block. The rewrite happens before Claude Code's permission check, which sees the rewritten command.
@@ -1577,7 +1678,8 @@ export const register: Register = (on, options) => {
 
     // ── The app server and the phones ──
     if (ds === null) {
-      rows.push(row({ key: 'checking', mark: '◌', tone: 'claude', title: 'Looking for your phone…' }))
+      // Outside an app's folder the rounds stop a while after a build: the build's row then stands alone.
+      if (isPolling) rows.push(row({ key: 'checking', mark: '◌', tone: 'claude', title: 'Looking for your phone…' }))
     } else {
       const servers = ds.servers ?? []
       const my = servers.find(s => s.isMine) ?? null

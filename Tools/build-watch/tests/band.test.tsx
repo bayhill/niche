@@ -178,6 +178,7 @@ test('a release copy on Android offers the debug build back, on key 1', async ($
 
 test("Start it in a folder whose packages aren't installed says so, and never asks npx to download", async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
   const state = memoryState(on, { devices: devices({ servers: [{ port: 8081, branch: 'APP-41-review', isMine: false }] }) })
   on('session.cwd', () => ({ value: '/w/notes-app' }))
   const runs: string[][] = []

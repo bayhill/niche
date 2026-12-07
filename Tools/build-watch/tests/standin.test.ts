@@ -12,7 +12,7 @@ const HOME = "/Users/o'test user"
 
 /** The session around one build command: what runs, what the permission check and the tool are handed. */
 function rig(on: On) {
-  mock.clock(on, { now: NOW })
+  const clock = mock.clock(on, { now: NOW })
   mock.store(on)
   memoryState(on, {})
   on('fs.exists', () => ({ value: false }))
@@ -35,20 +35,24 @@ function rig(on: On) {
     ran.push((e as { command: string }).command)
     return { result: { stdout: '', stderr: '', backgroundOutputPath: '/tmp/ios.output' } }
   })
-  return { runs, checked, ran }
+  // The device rounds the build started: let the one under way end before the test does.
+  const settle = () => clock.advance(0)
+  return { runs, checked, ran, settle }
 }
 
 test('the stand-in is off by default: the build command runs as Claude wrote it, and no file is written', async ($, on) => {
-  const { runs, checked, ran } = rig(on)
+  const { runs, checked, ran, settle } = rig(on)
   await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
+  await settle()
   expect(ran).toEqual([BUILD])
   expect(checked).toEqual([BUILD])
   expect(runs.some(r => r.argv[2] === WRITE_SHIM)).toBe(false)
 })
 
 test('turned on, an iOS build runs with the stand-in first on its PATH, and the permission check sees that', { options: { ipconfigStandIn: true } }, async ($, on) => {
-  const { runs, checked, ran } = rig(on)
+  const { runs, checked, ran, settle } = rig(on)
   await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
+  await settle()
   const dir = `${HOME}/.claude/build-watch/bin`
   const expected = `export PATH='/Users/o'\\''test user/.claude/build-watch/bin':"$PATH"; ${BUILD}`
   expect(withShim(BUILD, dir)).toBe(expected)
@@ -61,8 +65,9 @@ test('turned on, an iOS build runs with the stand-in first on its PATH, and the 
 })
 
 test('turned on, an Android build is left as it is', { options: { ipconfigStandIn: true } }, async ($, on) => {
-  const { ran } = rig(on)
+  const { ran, settle } = rig(on)
   await $.tool.call({ tool: 'Bash', command: '(cd android && ./gradlew :app:installDebug)', description: 'Build', run_in_background: true })
+  await settle()
   expect(ran).toEqual(['(cd android && ./gradlew :app:installDebug)'])
 })
 
