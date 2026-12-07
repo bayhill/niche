@@ -260,6 +260,8 @@ public final class NotchController: NotchControlling {
             model.layout = layout
         }
         if before.state == .expanded, machine.state != .expanded { relinquishKeyFocus() }
+        // Level with the status items (`NotchPanel.level`), one made since could sit over the open panel.
+        if machine.state == .expanded, before.state != .expanded { panel?.orderFrontRegardless() }
         updatePointer(NSEvent.mouseLocation)
     }
 

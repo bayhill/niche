@@ -9,7 +9,7 @@ final class NotchPanel: NSPanel {
         isFloatingPanel = true
         becomesKeyOnlyIfNeeded = true
         hidesOnDeactivate = false
-        level = .mainMenu + 3
+        level = Self.level
         isOpaque = false
         backgroundColor = .clear
         hasShadow = false
@@ -24,6 +24,15 @@ final class NotchPanel: NSPanel {
         // Stay up when the app is hidden ("Hide Others"); the controller also unhides on didHide.
         canHide = false
     }
+
+    /// One above the menu bar, level with the status items, and below the window that reveals a full-screen app's
+    /// title bar. On a notched display a full-screen app keeps an invisible "mouse detection" window at
+    /// `.mainMenu + 2` over the menu-bar row, grown over the title bar while that is down; its tracking area shows
+    /// and hides the title bar. A panel above it that takes the pointer there makes the app miss the pointer
+    /// leaving, as it still finds it inside, and the title bar stays down. Below it, the app's tracking is never cut.
+    /// A status item made later could sit over the open panel at this level, so the controller brings the panel to
+    /// the front each time it opens.
+    static let level: NSWindow.Level = .mainMenu + 1
 
     // Key only for text input inside a module (becomesKeyOnlyIfNeeded); never main.
     override var canBecomeKey: Bool { true }
