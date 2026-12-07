@@ -983,8 +983,22 @@ export const WRITE_SHIM =
   'umask 077; mkdir -p "$1" && tmp=$(/usr/bin/mktemp "$1/.ipconfig.XXXXXX") || exit 1; ' +
   'if /bin/cat > "$tmp" && /bin/chmod 700 "$tmp" && /bin/mv -f "$tmp" "$1/ipconfig"; then exit 0; fi; /bin/rm -f "$tmp"; exit 1'
 
-/** Whether the person turned the stand-in on (`ipconfigStandIn` in the plugin's options); off by default. */
-let standInOn = false
+/** Whether the stand-in was on when the plugin registered (`ipconfigStandIn` in its options); off by default. */
+let standInAtStart = false
+
+/**
+ * Whether the person has the stand-in on now: its `/config` row, read at each iOS build, so turning it off takes
+ * effect at the next build, not at the next start. The value it registered with only when the row can't be read.
+ */
+async function isStandInOn($: EngineInterface): Promise<boolean> {
+  try {
+    const row = (await $.config.list()).find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))
+    if (row !== undefined) return row.value === true
+  } catch {
+    // Read as it registered, below.
+  }
+  return standInAtStart
+}
 
 /** The folder the stand-in lives in, written once per session; null when it can't be. */
 let shimDir: string | null | undefined
@@ -1517,7 +1531,7 @@ function startNiche($: EngineInterface): void {
 }
 
 export const register: Register = (on, options) => {
-  standInOn = options.ipconfigStandIn === true
+  standInAtStart = options.ipconfigStandIn === true
   on('session.start', async ($, e, next) => {
     const result = await next(e)
     isPolling = false
@@ -1593,7 +1607,7 @@ export const register: Register = (on, options) => {
 
     // Only when the person turned it on: an iOS build writes the Mac's .local name into the app, not an address the
     // network may block. The rewrite happens before Claude Code's permission check, which sees the rewritten command.
-    const shim = found.platform === 'iOS' && standInOn ? await ensureShim($) : null
+    const shim = found.platform === 'iOS' && (await isStandInOn($)) ? await ensureShim($) : null
     const ran = await next(shim === null ? e : { ...e, command: withShim(e.command, shim) })
     if (ran.deny !== undefined) {
       await setBuild($, found.platform, () => null)

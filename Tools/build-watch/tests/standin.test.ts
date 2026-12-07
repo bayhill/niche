@@ -79,3 +79,37 @@ test('the stand-in answers only getifaddr, by full paths, and is written atomica
   expect(WRITE_SHIM).not.toContain('cat > "$1/ipconfig"')
   expect(shellQuote("a'b")).toBe(`'a'\\''b'`)
 })
+
+/** The `/config` rows as the person has them now, the stand-in's among them. */
+function configRows(on: On, isOn: boolean) {
+  on('config.list', () => ({
+    value: [
+      { key: 'theme', label: 'Theme', kind: 'choice', value: 'dark', provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
+      {
+        key: 'build-watch.ipconfigStandIn',
+        label: "Build iOS apps with the Mac's .local name",
+        kind: 'boolean',
+        value: isOn,
+        provider: { plugin: 'build-watch', tier: 'user' },
+        isLocked: false,
+      },
+    ],
+  }))
+}
+
+test('turned off after the plugin started, the next iOS build runs as Claude wrote it', { options: { ipconfigStandIn: true } }, async ($, on) => {
+  const { runs, ran, settle } = rig(on)
+  configRows(on, false)
+  await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
+  await settle()
+  expect(ran).toEqual([BUILD])
+  expect(runs.some(r => r.argv[2] === WRITE_SHIM)).toBe(false)
+})
+
+test('turned on after the plugin started, the next iOS build gets the stand-in', async ($, on) => {
+  const { ran, settle } = rig(on)
+  configRows(on, true)
+  await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
+  await settle()
+  expect(ran).toEqual([`export PATH='/Users/o'\\''test user/.claude/build-watch/bin':"$PATH"; ${BUILD}`])
+})
