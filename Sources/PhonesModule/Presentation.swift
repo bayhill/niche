@@ -180,7 +180,6 @@ enum PhonesCopy {
             "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
         }
         static let noServer = "A phone runs code from a React Native project's dev server (Metro). Start one in the project, and it shows here to run."
-        static let unreachable = "The Mac knows this device but can't reach it. Unlock it, then plug it in or join the Mac's Wi‑Fi. An iPhone or iPad may ask to trust this Mac."
         static let approval = "Android asks once for each Mac whether to allow USB debugging. With no prompt on its screen, unplug it and plug it in again."
         static let releaseCopy = "A release build has live changes turned off. A debug build, installed from the project, shows them."
         static func ready(_ servers: [String]) -> String {
@@ -248,8 +247,17 @@ enum PhonesCopy {
     /// A Connect whose dev server stopped before the app opened on it.
     static let serverStopped = "The dev server stopped before the app could open."
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
-    /// A phone the Mac knows but can't reach now (the page lists it; the card leaves it out).
-    static let unreachable = "Out of reach · unlock it, or plug it in"
+    /// The page's group of devices the Mac reaches now.
+    static let connected = "Connected"
+    /// The page's group of devices the Mac knows but can't reach now (the card leaves them out), and the one hint under
+    /// its heading, for all of them.
+    enum OutOfReach {
+        static let title = "Out of reach"
+        static let hint = "Unlock it, or plug it in. An iPhone or iPad may ask to trust this Mac."
+    }
+    /// The page's empty state while every device it knows is out of reach: a fact, not an action, since the hint
+    /// under the Out of reach group below it says what to do.
+    static let noneConnected = "No device connected"
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
@@ -535,14 +543,13 @@ struct PhonesReading {
     }
 
     /// One phone's row: the project it runs live, an opening under way or failed, a release build, or nothing; and
-    /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach, or one that
-    /// has not allowed it yet, has no buttons.
+    /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach is its name alone,
+    /// under the page's Out of reach hint; one that has not allowed the Mac yet has no buttons.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
         typealias Card = PhonesCardModel
         guard phone.link != .off else {
             return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.unreachable, buttons: [],
-                help: PhonesCopy.Help.unreachable
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: "", buttons: []
             )
         }
         let via = PhonesCopy.link(phone.link)
@@ -731,13 +738,19 @@ struct PhonesPageModel: Sendable, Equatable {
         var id: String { "\(line.sessionID)/\(line.platform.rawValue)" }
     }
 
-    var phones: [PhonesCardModel.Row]
+    /// The devices the Mac reaches now, each with where it stands and what it can run.
+    var connected: [PhonesCardModel.Row]
+    /// The devices the Mac knows but can't reach: their names alone, under `outOfReachHint`.
+    var outOfReach: [PhonesCardModel.Row]
+    /// The one hint for the whole Out of reach group, `nil` while it is empty.
+    var outOfReachHint: String?
     var builds: [Build]
     var servers: [Server]
     /// Sessions with no app server: Ask Claude to Start It, or that it was asked. A line per app-folder session no server
     /// serves, on the page's own tab only: Home leaves them out.
     var noServer: [PhonesCardModel.ServerLine]
-    /// Shown when no phone is known at all, with what a phone gets once it is there.
+    /// Shown while no device is connected: with none known at all, the next action and what a device needs to be
+    /// listed; with some out of reach, only that none is connected, the group's hint saying the rest.
     var emptyTitle: String?
     var emptyMessage: String?
     /// What the Claude Code plugin would add, shown while no session file is there.
@@ -759,9 +772,10 @@ struct PhonesPageModel: Sendable, Equatable {
             snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames, reloads: reloads
         )
-        // Reachable phones first, each group in the order the tools list them.
-        let ordered = snapshot.phones.filter { $0.link != .off } + snapshot.phones.filter { $0.link == .off }
-        phones = ordered.map { reading.phoneRow($0) }
+        // Two groups, each in the order the tools list them.
+        connected = snapshot.phones.filter { $0.link != .off }.map { reading.phoneRow($0) }
+        outOfReach = snapshot.phones.filter { $0.link == .off }.map { reading.phoneRow($0) }
+        outOfReachHint = outOfReach.isEmpty ? nil : PhonesCopy.OutOfReach.hint
         builds = reading.builds.map { pair in
             let s = pair.session, b = pair.build
             let parts = reading.build(s, b, rowID: "build-\(s.sessionID)-\(b.platform.rawValue)")
@@ -787,7 +801,7 @@ struct PhonesPageModel: Sendable, Equatable {
         let unserved = reading.unserved
         noServer = onHome ? [] : unserved.map(reading.noServerLine)
         let empty = snapshot.phones.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
-        emptyTitle = empty?.title
+        emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
         emptyMessage = empty?.message
         pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
         let phones = snapshot.phones.count, servers = reading.servers.count

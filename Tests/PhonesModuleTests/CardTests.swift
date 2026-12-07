@@ -195,7 +195,8 @@ struct PhonesCardTests {
     @Test func theCardsWordsKeepToTheCopyRules() {
         var texts = BuildErrorKind.allCases.map(PhonesCopy.buildError)
         texts += [PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
-                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy, PhonesCopy.unreachable,
+                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy, PhonesCopy.connected,
+                  PhonesCopy.OutOfReach.title, PhonesCopy.OutOfReach.hint, PhonesCopy.noneConnected,
                   PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.approval, PhonesCopy.notLive, PhonesCopy.nothingToRun]
         for missing in [[], [.xcode], [.adb], [.xcode, .adb]] as [Set<PhoneTool>] {
             texts += [PhonesCopy.empty(missing: missing).title, PhonesCopy.empty(missing: missing).message]
@@ -204,7 +205,7 @@ struct PhonesCardTests {
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
-                  PhonesCopy.Help.noServer, PhonesCopy.Help.unreachable, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
+                  PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
                   PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"), PhonesCopy.Help.reloadAll("develop"),
                   PhonesCopy.reloadAll, PhonesCopy.reloadSent, PhonesCopy.reloadNotSent, PhonesCopy.stale("develop"),
                   PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,

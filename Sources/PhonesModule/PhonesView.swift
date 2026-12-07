@@ -453,16 +453,34 @@ struct PhonesPageContent: View {
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
+    /// Connected, then Out of reach, each under its heading and left out while empty. With nothing connected, the
+    /// empty state stands in for the first group: the whole column with nothing else listed, else only its own height,
+    /// so the Out of reach group shows under it.
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
             StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
-                .frame(maxWidth: .infinity, minHeight: emptyHeight)
+                .frame(maxWidth: .infinity, minHeight: page.outOfReach.isEmpty ? emptyHeight : nil)
                 .notchHero(.phones, if: !heroIsBuild)
                 .transition(.opacity)
         }
-        ForEach(Array(page.phones.enumerated()), id: \.element.id) { index, row in
-            PagePhoneRow(row: row, isHero: !heroIsBuild && page.emptyTitle == nil && index == 0, perform: perform)
-                .motionAppear(min(index, 6))
+        if !page.connected.isEmpty {
+            SectionHeader(PhonesCopy.connected)
+            ForEach(Array(page.connected.enumerated()), id: \.element.id) { index, row in
+                PagePhoneRow(row: row, isHero: !heroIsBuild && index == 0, perform: perform)
+                    .motionAppear(min(index, 6))
+            }
+        }
+        if let hint = page.outOfReachHint {
+            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                SectionHeader(PhonesCopy.OutOfReach.title)
+                // Once for the group: its rows are names alone.
+                Text(hint).notchStyle(.caption).fixedSize(horizontal: false, vertical: true)
+            }
+            .padding(.top, page.connected.isEmpty ? 0 : Tokens.Spacing.s)
+            ForEach(Array(page.outOfReach.enumerated()), id: \.element.id) { index, row in
+                PagePhoneRow(row: row, isHero: false, perform: perform)
+                    .motionAppear(min(page.connected.count + index, 6))
+            }
         }
     }
 
@@ -533,8 +551,11 @@ private struct PagePhoneRow: View {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
                 }
-                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
+                // An out-of-reach device has none: its group's hint says it once for all.
+                if !row.detail.isEmpty {
+                    Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
                 if hasButtonLine {
                     // As many buttons as fit beside the menu and Restart App, and last the first one alone, its title
                     // cut short ("Run" and a long branch), so the line never runs past the column's edge.

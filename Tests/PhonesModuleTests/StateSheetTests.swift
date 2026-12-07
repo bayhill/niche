@@ -46,9 +46,11 @@ struct PhonesStateSheetTests {
         #expect(page([.xcode]).emptyTitle == plugIn && page([.adb]).emptyTitle == plugIn)
         // Each case says something of its own under the title.
         #expect(Set([page([]), page([.xcode]), page([.adb]), page([.xcode, .adb])].map(\.emptyMessage)).count == 4)
-        // A phone listed: no empty state, whatever is missing.
+        // A phone listed: not the empty list's state, whatever is missing.
         let listed = page([.adb], phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)])
-        #expect(listed.emptyTitle == nil && listed.emptyMessage == nil)
+        #expect(listed.emptyTitle == PhonesCopy.noneConnected && listed.emptyMessage == nil)
+        let connected = page([.adb], phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable)])
+        #expect(connected.emptyTitle == nil && connected.emptyMessage == nil)
     }
 
     @Test func howItWorksOpensUnaskedOnlyWhileNothingIsListed() {

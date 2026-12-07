@@ -44,11 +44,11 @@ struct PhonesPageTests {
 
     @Test func thePageListsEveryPhoneBuildAndServer() {
         let page = PhonesPageModel(snapshot: busy(), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        // Every phone, the one out of reach last and with no buttons.
-        #expect(page.phones.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B", "iPad"])
-        #expect(page.phones[3].detail == PhonesCopy.unreachable && page.phones[3].buttons.isEmpty)
+        // Every phone: those in reach in one group, the one out of reach in another, with no buttons.
+        #expect(page.connected.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B"])
+        #expect(page.outOfReach.map(\.title) == ["iPad"] && page.outOfReach[0].buttons.isEmpty)
         // A phone on none of three servers: one Show menu of all three, however many there are.
-        #expect(page.phones[2].buttons.isEmpty && page.phones[2].choices.map(\.title) == ["develop", "HB-1204", "main"])
+        #expect(page.connected[2].buttons.isEmpty && page.connected[2].choices.map(\.title) == ["develop", "HB-1204", "main"])
         // Each session's build, the failed one first, with its reason and its buttons.
         #expect(page.builds.map(\.id) == ["s2/Android", "s1/iOS"])
         #expect(page.builds[0].line.state == .failed && page.builds[0].row?.detail == PhonesCopy.buildError(.phoneFull))
@@ -82,7 +82,7 @@ struct PhonesPageTests {
         #expect(page.pluginNote == PhonesCopy.pluginNote)
         #expect(page.builds.isEmpty && page.noServer.isEmpty)
         // A release copy: only a session's plugin can put the debug build back, so no button offers it.
-        #expect(page.phones[1].detail == PhonesCopy.releaseCopy && page.phones[1].buttons.isEmpty)
+        #expect(page.connected[1].detail == PhonesCopy.releaseCopy && page.connected[1].buttons.isEmpty)
         let card = PhonesCardModel(
             snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, dismissed: [],
             now: now, rules: .standard
@@ -90,8 +90,63 @@ struct PhonesPageTests {
         #expect(card.rows[1].buttons.isEmpty)
 
         let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.phones.isEmpty && empty.servers.isEmpty)
+        #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.connected.isEmpty && empty.outOfReach.isEmpty)
+        #expect(empty.servers.isEmpty && empty.outOfReachHint == nil)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
+    }
+
+    // MARK: Connected and Out of reach
+
+    private func page(_ phones: [Phone]) -> PhonesPageModel {
+        PhonesPageModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+    }
+
+    private let inReach = [
+        Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable),
+        Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi),
+    ]
+    private let away = [
+        Phone(name: "Spare iPad", kind: .iPad, id: "U2", link: .off),
+        Phone(name: "Old iPhone", kind: .iPhone, id: "U3", link: .off),
+    ]
+
+    @Test func connectedAndOutOfReachAreTwoGroups() {
+        let both = page([away[0], inReach[0], away[1], inReach[1]])
+        // Each group in the order the tools list them.
+        #expect(both.connected.map(\.title) == ["Test iPhone", "Pixel 8"])
+        #expect(both.outOfReach.map(\.title) == ["Spare iPad", "Old iPhone"])
+        // A connected row is as it always was: how the Mac reaches it, and where it stands.
+        #expect(both.connected.map(\.link) == ["cable", "Wi‑Fi"] && both.connected.allSatisfy { !$0.detail.isEmpty })
+        #expect(both.outOfReachHint == PhonesCopy.OutOfReach.hint)
+        #expect(both.emptyTitle == nil && both.phoneCount == "4 devices")
+    }
+
+    @Test func withEveryDeviceInReachThereIsNoOutOfReachGroup() {
+        let only = page(inReach)
+        #expect(only.connected.count == 2 && only.outOfReach.isEmpty && only.outOfReachHint == nil)
+        #expect(only.emptyTitle == nil)
+    }
+
+    @Test func withNothingConnectedTheEmptyStateSitsAboveTheOutOfReachGroup() {
+        let only = page(away)
+        #expect(only.connected.isEmpty && only.outOfReach.count == 2)
+        // The empty state says only that none is connected; what to do is the group's hint, said once.
+        #expect(only.emptyTitle == PhonesCopy.noneConnected && only.emptyMessage == nil)
+        #expect(only.outOfReachHint == PhonesCopy.OutOfReach.hint)
+        let words = { (text: String) in Set(text.lowercased().split { !$0.isLetter }.map(String.init)) }
+        #expect(words(only.emptyTitle ?? "").isDisjoint(with: ["unlock", "plug"]))
+        // Not the empty list's state: that is for no device known at all.
+        #expect(only.emptyTitle != page([]).emptyTitle)
+    }
+
+    @Test func theOutOfReachHintIsNotRepeatedOnEachRow() {
+        let rows = page(inReach + away).outOfReach
+        #expect(rows.count == 2)
+        for row in rows {
+            // The name and the off dot alone: no detail, no help, no link, nothing to press.
+            #expect(row.mark == .dot(.off, pulsing: false) && row.detail.isEmpty && row.help == nil && row.link == nil)
+            #expect(row.buttons.isEmpty && row.choices.isEmpty && row.restart == nil)
+        }
     }
 
     // MARK: Without the plugin
