@@ -175,6 +175,7 @@ enum FeatureSummary {
         case .colour: "Picks any colour on screen and copies it as hex, RGB, OKLCH or Display P3."
         case .devServers: "Lists the servers running on this Mac, to open, copy or stop."
         case .builds: "Shows the latest GitHub Actions run for the repositories you choose."
+        case .pullRequests: "Your pull requests and review requests from GitHub, grouped as in GitHub's Inbox."
         case .phones: "Shows which project's code each test device runs, and runs another's on it."
         default: ""
         }

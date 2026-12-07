@@ -32,6 +32,12 @@ Glass.
   Show QR Code, in a server's menu, opens it on a phone on the same network. Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
+- **Pull requests** — your open pull requests on GitHub and those waiting for your review, each with one status
+  ("Checks failed", "Ready to merge"), through the GitHub CLI that is already signed in. They are grouped as
+  GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
+  review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
+  the tab. When one changes in a way that matters it says so beside the notch, never with a banner or a sound. Off
+  until turned on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
@@ -72,7 +78,7 @@ with the name above. The app is signed with the hardened runtime either way.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
   has a page there, with its one on/off switch at the top.
-- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are off until turned on at the top of their page
+- **Clipboard, Screenshots, Dev servers, Builds, Pull requests and Test devices** are off until turned on at the top of their page
   in Settings. Any feature can be turned off the same way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
@@ -84,7 +90,7 @@ with the name above. The app is signed with the hardened runtime either way.
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
-  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds, Pull requests.
 - **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
   to three rows. Every widget can be 1×1 except Test devices, which starts at 2×1 or 1×2. A bigger widget shows
   more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
@@ -129,7 +135,7 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 | `Sources/NotchUI` | The notch window: shape, states, hover, drag and drop, the expanded panel |
 | `Sources/ImageEngine`, `Sources/webpify` | Decode, normalise and encode to WebP; the command-line tool |
 | `Sources/GitHubSupport` | What the features that read GitHub through `gh` share: finding and running `gh`, GitHub's dates, "Updated …" |
-| `Sources/*Module` | One target per module; each depends on `NotchCore` (`ConvertModule` also on `ImageEngine`, `BuildsModule` on `GitHubSupport`) |
+| `Sources/*Module` | One target per module; each depends on `NotchCore` (`ConvertModule` also on `ImageEngine`, `BuildsModule` and `PullRequestsModule` on `GitHubSupport`) |
 | `Sources/NicheApp` | The app: wires modules together, Settings, launch at login |
 | `Sources/NotchCoreTesting`, `Sources/NotchPlayground` | Fakes and off-screen rendering for tests; the notch layer as a stand-alone program |
 | `Tests` | One test target per source target (Swift Testing) |
@@ -141,10 +147,13 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 
 ## Privacy
 
-Niche has no telemetry and no accounts. It makes two kinds of network request, both optional: when Now Playing
+Niche has no telemetry and no accounts. It makes three kinds of network request, all optional: when Now Playing
 falls back to AppleScript for Spotify, it downloads the album artwork from the address Spotify reports (over https,
-without keeping a copy on disk); and when
-Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings.
+without keeping a copy on disk); when
+Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and when
+Pull requests is turned on, it runs `gh api graphql` against github.com for your open pull requests and those waiting
+for your review, and between those asks `gh api notifications` whether anything changed, reading only the answer's
+headers; `gh` makes those calls itself, with its own sign-in.
 
 What it reads:
 
@@ -161,6 +170,14 @@ What it reads:
 - **Builds** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
   Enterprise tokens and `GH_HOST` in the environment are not passed on to `gh`, and a repository whose remote is on a
   host other than github.com is added only after that host is confirmed in Settings.
+- **Pull requests** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
+  To say what changed while Niche was closed, it keeps a small file,
+  `~/Library/Application Support/Niche/PullRequests/memory.json`: for each pull request its id, number, repository, the
+  list it is in, its state and status and when it last changed, and a hash of your login (SHA-256, unsalted: it tells
+  one account from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older
+  than a week is deleted when read, and one of another account is replaced by the first answer. Turning Pull requests
+  off deletes it, and leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show
+  titles beside the notch is turned off in its Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
 - **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
