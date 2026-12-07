@@ -460,6 +460,7 @@ private struct BandView: View {
     /// How far right of the body's centre the notch is: non-zero while the arranged panel sits off-centre.
     var notchOffset: CGFloat = 0
     @Namespace private var selection
+    @State private var tooltips = BandTooltips()
 
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
@@ -518,9 +519,10 @@ private struct BandView: View {
     }
 
     private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
-        HStack(spacing: 0) {
+        let tooltips = tooltips
+        return HStack(spacing: 0) {
             HStack(spacing: BandLayout.spacing) {
-                BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection) {
+                BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection, tooltipEdge: .leading) {
                     model.onSelectPage(nil)
                 }
                 .motionAppear(0)
@@ -544,7 +546,7 @@ private struct BandView: View {
                     .motionAppear(pages.count + 1)
                 }
                 BandButton(
-                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection
+                    symbol: "gearshape", label: "Niche Settings", selected: false, selection: selection, tooltipEdge: .trailing
                 ) {
                     model.onOpenSettings()
                 }
@@ -553,6 +555,7 @@ private struct BandView: View {
             .padding(.trailing, PanelLayout.contentInsets.trailing)
             .frame(width: side)
         }
+        .environment(tooltips)
     }
 
     private func tabs(_ pages: [PageEntry], from first: Int) -> some View {
@@ -617,20 +620,97 @@ private struct BandButton: View {
     let label: String
     let selected: Bool
     let selection: Namespace.ID
+    /// Which edge of the button its tooltip lines up with: the outermost buttons keep theirs inside the panel.
+    var tooltipEdge: HorizontalAlignment = .center
     let action: () -> Void
+    @Environment(BandTooltips.self) private var tooltips
 
     var body: some View {
-        Button(action: action) { Label(label, systemImage: symbol) }
-            .buttonStyle(PlainIconButtonStyle(size: BandLayout.iconSize, tint: selected ? .primary : .secondary))
-            .background {
-                if selected {
-                    Circle().fill(Tokens.Colors.cardFill)
-                        .overlay { Circle().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
-                        .matchedGeometryEffect(id: "band.selection", in: selection)
-                }
+        Button {
+            tooltips.dismiss()
+            action()
+        } label: {
+            Label(label, systemImage: symbol)
+        }
+        .buttonStyle(PlainIconButtonStyle(size: BandLayout.iconSize, tint: selected ? .primary : .secondary))
+        .background {
+            if selected {
+                Circle().fill(Tokens.Colors.cardFill)
+                    .overlay { Circle().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
+                    .matchedGeometryEffect(id: "band.selection", in: selection)
             }
-            .help(label)
-            .accessibilityAddTraits(selected ? .isSelected : [])
+        }
+        .onHover { inside in tooltips.hover(label, inside: inside) }
+        // Below the button, hanging over the page rather than the icons beside it.
+        .overlay(alignment: Alignment(horizontal: tooltipEdge, vertical: .top)) {
+            if tooltips.shown == label {
+                BandTooltip(text: label)
+                    .offset(y: BandLayout.iconSize + BandTooltip.gap)
+                    .transition(.opacity)
+            }
+        }
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+}
+
+/// The band's tooltips, drawn by Niche because the system's never show here: the panel does not take focus from the
+/// app in front, and AppKit shows tooltips only in the active app. They behave as the system's do: the first appears
+/// after a rest of a second, the next at once while one has just been showing, and a click puts it away.
+@MainActor @Observable
+final class BandTooltips {
+    /// The label of the button whose tooltip shows.
+    private(set) var shown: String?
+    @ObservationIgnored private var pending: Task<Void, Never>?
+    /// Until when the next tooltip shows without the rest, as the system's do while moving along a toolbar.
+    @ObservationIgnored private var warmUntil = Date.distantPast
+
+    static let rest: Duration = .seconds(1)
+    static let warmth: TimeInterval = 0.6
+
+    func hover(_ label: String, inside: Bool) {
+        pending?.cancel()
+        if inside {
+            if Date() < warmUntil {
+                shown = label
+                return
+            }
+            pending = Task { [weak self] in
+                try? await Task.sleep(for: Self.rest)
+                guard !Task.isCancelled else { return }
+                withAnimation(.easeOut(duration: 0.12)) { self?.shown = label }
+            }
+        } else if shown == label {
+            shown = nil
+            warmUntil = Date().addingTimeInterval(Self.warmth)
+        }
+    }
+
+    func dismiss() {
+        pending?.cancel()
+        shown = nil
+        warmUntil = .distantPast
+    }
+}
+
+/// The system tooltip's look: its font, a small rounded box of the dark appearance's tooltip grey with a hairline
+/// edge, and a soft shadow.
+private struct BandTooltip: View {
+    let text: String
+    nonisolated static let gap: CGFloat = 8
+
+    var body: some View {
+        Text(text)
+            .font(Font(NSFont.toolTipsFont(ofSize: 0)))
+            .foregroundStyle(Color(white: 0.92))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 6)
+            .padding(.vertical, 3)
+            .background(Color(white: 0.19), in: .rect(cornerRadius: 5))
+            .overlay { RoundedRectangle(cornerRadius: 5).strokeBorder(Color(white: 1, opacity: 0.14), lineWidth: 0.5) }
+            .shadow(color: .black.opacity(0.35), radius: 4, y: 2)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 
