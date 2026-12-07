@@ -470,13 +470,9 @@ struct PhonesPageContent: View {
                     .motionAppear(min(index, 6))
             }
         }
-        if let hint = page.outOfReachHint {
-            VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
-                SectionHeader(PhonesCopy.OutOfReach.title)
-                // Once for the group: its rows are names alone.
-                Text(hint).notchStyle(.caption).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.top, page.connected.isEmpty ? 0 : Tokens.Spacing.s)
+        if !page.outOfReach.isEmpty {
+            SectionHeader(PhonesCopy.OutOfReach.title)
+                .padding(.top, page.connected.isEmpty ? 0 : Tokens.Spacing.s)
             ForEach(Array(page.outOfReach.enumerated()), id: \.element.id) { index, row in
                 PagePhoneRow(row: row, isHero: false, perform: perform)
                     .motionAppear(min(page.connected.count + index, 6))
@@ -551,7 +547,7 @@ private struct PagePhoneRow: View {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
                 }
-                // An out-of-reach device has none: its group's hint says it once for all.
+                // An out-of-reach device has none: its group's heading says where it stands.
                 if !row.detail.isEmpty {
                     Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)

@@ -261,14 +261,12 @@ enum PhonesCopy {
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
     /// The page's group of devices the Mac reaches now.
     static let connected = "Connected"
-    /// The page's group of devices the Mac knows but can't reach now (the card leaves them out), and the one hint under
-    /// its heading, for all of them.
+    /// The page's group of devices the Mac knows but can't reach now (the card leaves them out). The heading says it
+    /// all: how to bring a device back is well known, and a line saying so under it was clutter.
     enum OutOfReach {
         static let title = "Out of reach"
-        static let hint = "Unlock it, or plug it in. An iPhone or iPad may ask to trust this Mac."
     }
-    /// The page's empty state while every device it knows is out of reach: a fact, not an action, since the hint
-    /// under the Out of reach group below it says what to do.
+    /// The page's empty state while every device it knows is out of reach: a fact, with the Out of reach group below.
     static let noneConnected = "No device connected"
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
@@ -771,10 +769,8 @@ struct PhonesPageModel: Sendable, Equatable {
 
     /// The devices the Mac reaches now, each with where it stands and what it can run.
     var connected: [PhonesCardModel.Row]
-    /// The devices the Mac knows but can't reach: their names alone, under `outOfReachHint`.
+    /// The devices the Mac knows but can't reach: their names alone, under the Out of reach heading.
     var outOfReach: [PhonesCardModel.Row]
-    /// The one hint for the whole Out of reach group, `nil` while it is empty.
-    var outOfReachHint: String?
     var builds: [Build]
     var servers: [Server]
     /// Sessions with no app server: Ask Claude to Start It, or that it was asked. A line per app-folder session no server
@@ -808,7 +804,6 @@ struct PhonesPageModel: Sendable, Equatable {
         let visible = snapshot.phones.filter { !hidden.contains($0.id) }
         connected = visible.filter { $0.link != .off }.map { reading.phoneRow($0) }
         outOfReach = visible.filter { $0.link == .off }.map { reading.phoneRow($0) }
-        outOfReachHint = outOfReach.isEmpty ? nil : PhonesCopy.OutOfReach.hint
         builds = reading.builds.map { pair in
             let s = pair.session, b = pair.build
             let parts = reading.build(s, b, rowID: "build-\(s.sessionID)-\(b.platform.rawValue)")

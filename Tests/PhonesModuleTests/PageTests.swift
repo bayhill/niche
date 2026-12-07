@@ -91,7 +91,7 @@ struct PhonesPageTests {
 
         let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
         #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.connected.isEmpty && empty.outOfReach.isEmpty)
-        #expect(empty.servers.isEmpty && empty.outOfReachHint == nil)
+        #expect(empty.servers.isEmpty)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
     }
 
@@ -117,24 +117,20 @@ struct PhonesPageTests {
         #expect(both.outOfReach.map(\.title) == ["Spare iPad", "Old iPhone"])
         // A connected row is as it always was: how the Mac reaches it, and where it stands.
         #expect(both.connected.map(\.link) == ["cable", "Wi‑Fi"] && both.connected.allSatisfy { !$0.detail.isEmpty })
-        #expect(both.outOfReachHint == PhonesCopy.OutOfReach.hint)
         #expect(both.emptyTitle == nil && both.phoneCount == "4 devices")
     }
 
     @Test func withEveryDeviceInReachThereIsNoOutOfReachGroup() {
         let only = page(inReach)
-        #expect(only.connected.count == 2 && only.outOfReach.isEmpty && only.outOfReachHint == nil)
+        #expect(only.connected.count == 2 && only.outOfReach.isEmpty)
         #expect(only.emptyTitle == nil)
     }
 
     @Test func withNothingConnectedTheEmptyStateSitsAboveTheOutOfReachGroup() {
         let only = page(away)
         #expect(only.connected.isEmpty && only.outOfReach.count == 2)
-        // The empty state says only that none is connected; what to do is the group's hint, said once.
+        // The empty state says only that none is connected, with the Out of reach group below it.
         #expect(only.emptyTitle == PhonesCopy.noneConnected && only.emptyMessage == nil)
-        #expect(only.outOfReachHint == PhonesCopy.OutOfReach.hint)
-        let words = { (text: String) in Set(text.lowercased().split { !$0.isLetter }.map(String.init)) }
-        #expect(words(only.emptyTitle ?? "").isDisjoint(with: ["unlock", "plug"]))
         // Not the empty list's state: that is for no device known at all.
         #expect(only.emptyTitle != page([]).emptyTitle)
     }

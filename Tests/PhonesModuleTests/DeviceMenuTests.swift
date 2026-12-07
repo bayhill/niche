@@ -43,7 +43,7 @@ struct PhonesDeviceMenuTests {
         module.apply(phones: [iPad, pixel], macName: nil)
         module.perform(.hide(phoneID: iPad.id))
         // Off the tab, its count and Settings' list; the rest stays.
-        #expect(module.page.outOfReach.isEmpty && module.page.outOfReachHint == nil)
+        #expect(module.page.outOfReach.isEmpty)
         #expect(module.page.connected.map(\.title) == ["Pixel 8"] && module.page.phoneCount == "1 device")
         #expect(rig.env.settings.get(PhonesModule.hiddenKey) == [iPad.id])
         // Still out of reach: still hidden.
