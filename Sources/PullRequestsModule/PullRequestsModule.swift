@@ -169,7 +169,6 @@ public final class PullRequestsModule: NotchModule {
     /// How often the feed may be asked, from its last answer.
     @ObservationIgnored private var feedInterval = PullRequestFeed.minimumInterval
     /// When the feed was last asked, so opening the panel never asks it sooner than `feedInterval`.
-    @ObservationIgnored private var lastFeedPoll: Date?
     /// When opening the panel last asked anything, so opening it again within `PullRequestSchedule.freshOnOpen` does
     /// nothing even when the feed said nothing new.
     @ObservationIgnored private var lastOpenCheck: Date?
@@ -317,7 +316,6 @@ public final class PullRequestsModule: NotchModule {
         savedMemory = nil
         feedETag = nil
         feedInterval = PullRequestFeed.minimumInterval
-        lastFeedPoll = nil
         lastOpenCheck = nil
         rateLimit = nil
         nextAttempt = nil
@@ -340,9 +338,9 @@ public final class PullRequestsModule: NotchModule {
     /// shows; a moment later its marks count as seen.
     ///
     /// With the last answer older than `PullRequestSchedule.freshOnOpen`, it runs the query, as the notifications feed
-    /// never shows your own pull requests changing (`PullRequestSchedule.onOpen`). Nothing while backing off or waiting
-    /// out the rate limit, nothing again within those 30 seconds, and in Low Power Mode only the feed before the
-    /// cadence is due. While gh is missing or signed out it
+    /// never shows your own pull requests changing (`PullRequestSchedule.queriesOnOpen`). Nothing while backing off or waiting
+    /// out the rate limit, and nothing again within those 30 seconds. Low Power Mode does not hold it back: opening the
+    /// panel is someone asking to see it. While gh is missing or signed out it
     /// asks at once, since there is no "Try Again": opening the panel is the retry.
     public func pageAppeared() {
         viewers += 1
@@ -353,21 +351,13 @@ public final class PullRequestsModule: NotchModule {
             return
         }
         let at = now()
-        guard let step = PullRequestSchedule.onOpen(
+        guard PullRequestSchedule.queriesOnOpen(
             sinceAnswer: lastFetched.map { at.timeIntervalSince($0) },
             sinceOpenCheck: lastOpenCheck.map { at.timeIntervalSince($0) }, failures: failures,
-            lowPower: isLowPower(), rateLimit: rateLimit, now: at, overdue: fullDue.map { $0 <= at } ?? false,
-            feed: feedOnOpen(at: at)
+            rateLimit: rateLimit, now: at
         ) else { return }
         lastOpenCheck = at
-        restartLoop(step: step)
-    }
-
-    /// Whether opening the panel may ask the feed now.
-    private func feedOnOpen(at: Date) -> PullRequestSchedule.FeedOnOpen {
-        guard usesFeed(), feedETag != nil else { return .unavailable }
-        if let lastFeedPoll, at.timeIntervalSince(lastFeedPoll) < feedInterval.timeInterval { return .recentlyAsked }
-        return .ready
+        restartLoop()
     }
 
     /// The page or the widget left the screen.
@@ -420,14 +410,14 @@ public final class PullRequestsModule: NotchModule {
         }
     }
 
-    /// Takes `step` (after `first`, if given), then waits as `PullRequestSchedule` says, and again. Between queries
+    /// Runs the query (after `first`, if given), then waits as `PullRequestSchedule` says, and again. Between queries
     /// it may ask the notifications feed, and queries at once when that changed.
-    private func restartLoop(after first: Duration? = nil, step firstStep: PullRequestSchedule.Step = .full) {
+    private func restartLoop(after first: Duration? = nil) {
         loopTask?.cancel()
         let sleep = self.sleep
         loopTask = Task { [weak self] in
             var wait = first
-            var step = firstStep
+            var step = PullRequestSchedule.Step.full
             while !Task.isCancelled {
                 if let wait {
                     do { try await RealClock.sleep(wait, using: sleep) } catch { return }
@@ -489,7 +479,6 @@ public final class PullRequestsModule: NotchModule {
     private func pollFeed() async -> Bool {
         guard running, !isFixture, let fetcher else { return false }
         let asked = feedETag
-        lastFeedPoll = now()
         let answer = await fetcher.notifications(etag: asked)
         guard running else { return false }
         switch answer {

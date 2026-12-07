@@ -391,8 +391,8 @@ final class Harness {
         #expect(h.module.nextAttempt == h.clock.now.addingTimeInterval(300))
     }
 
-    /// In Low Power Mode, opening the panel asks nothing before the usual cadence is due.
-    @Test func openingThePanelInLowPowerWaitsForTheCadence() async throws {
+    /// Low Power Mode slows the loop, not opening the panel: someone opening it wants to see it now.
+    @Test func openingThePanelInLowPowerStillAsks() async throws {
         let h = try Harness(); defer { h.cleanUp() }
         h.outside.lowPower = true
         h.gh.list(authored: [PRJSON(number: 1)])
@@ -400,13 +400,10 @@ final class Harness {
         await h.waitForSleep()
         h.clock.advance(60)
         h.module.pageAppeared()
-        await settle()
-        #expect(h.gh.calls.count == 1)
+        await waitUntil { h.gh.listCalls.count == 2 && h.sleeper.pending == 1 && !h.module.isFetching }
+        #expect(h.gh.listCalls.count == 2)
+        #expect(h.gh.feedCalls.isEmpty, "Low Power Mode never asks the feed")
         h.module.pageDisappeared()
-        h.clock.advance(300)
-        h.module.pageAppeared()
-        await waitUntil { h.gh.listCalls.count == 2 && h.sleeper.pending == 1 }
-        #expect(h.gh.listCalls.count == 2, "due: asked")
     }
 
     /// Between queries the loop asks the notifications feed every minute; a `304` costs nothing and asks nothing more,
