@@ -116,6 +116,26 @@ struct PhonesDeviceMenuTests {
         #expect(rig.module.snapshot.phones.map(\.id) == ["RF8T1"])
     }
 
+    @Test func aPhonePairedByWirelessDebuggingCanBeDisconnectedByItsMDNSName() async throws {
+        // A made-up serial, shaped like the name adb gives a phone it found by mDNS.
+        let serial = "adb-TEST0001-AbCdEf._adb-tls-connect._tcp"
+        let tools = Tools()
+        tools.answer("adb devices -l", "List of devices attached\n\(serial) device model:Pixel_8\n\n")
+        let rig = try Rig(tools: tools); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        let phone = try #require(rig.module.snapshot.phones.first { $0.id == serial })
+        #expect(phone.link == .wifi)
+        let page = PhonesPageModel(snapshot: rig.module.snapshot, connects: [:], asked: [:], dismissed: [], now: Date(), rules: .standard)
+        #expect(page.connected.first { $0.title == "Pixel 8" }?.deviceMenu.map(\.action)
+            == [.hide(phoneID: serial), .disconnect(phoneID: serial)])
+
+        tools.answer("adb devices -l", "List of devices attached\n\n")
+        rig.module.perform(.disconnect(phoneID: serial))
+        await waitFor { !rig.module.snapshot.phones.contains { $0.id == serial } }
+        // The name goes to adb as one argument, as it came.
+        #expect(tools.lines("adb disconnect") == ["adb disconnect \(serial)"])
+    }
+
     @Test func aRefusedDisconnectStillReadsAgain() async throws {
         let tools = Tools()
         tools.fail("adb disconnect", stderr: "error: no such device '10.10.100.5:5555'")

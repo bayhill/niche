@@ -21,6 +21,10 @@ export type Build = {
   port?: number | null
   /** A reload of the plugin lost the build's output: its progress can't be read. */
   isLost?: boolean
+  /** When a background build's output last grew; absent until it has printed anything. */
+  outputAt?: number
+  /** How long its output was then, in bytes: the next read tells growth from standing still by it. */
+  outputBytes?: number
 }
 
 /** One real phone or tablet the Mac knows. */

@@ -50,9 +50,15 @@ extension PhonesLogic {
                   !serial.hasPrefix("emulator-")  // Emulators are never listed (`Phone`).
             else { return nil }
             let model = TextPattern.first(#"model:(\S+)"#, in: m[3] ?? "")?[1]?.replacingOccurrences(of: "_", with: " ")
-            // The plugin's rule: adb names a device on Wi‑Fi by its address and port.
-            return AndroidDevice(serial: serial, model: model ?? serial, state: state, isUSB: !serial.contains(":"))
+            return AndroidDevice(serial: serial, model: model ?? serial, state: state, isUSB: !isWiFiSerial(serial))
         }
+    }
+
+    /// Whether adb reaches a device over Wi‑Fi, by its serial (the plugin's `isWifiSerial`): an address and port
+    /// (`adb connect`), or the mDNS name adb gives a phone paired by Wireless debugging
+    /// (`adb-<id>._adb-tls-connect._tcp`, or `._adb._tcp` for one found the older way). Any other serial is a cable's.
+    nonisolated static func isWiFiSerial(_ serial: String) -> Bool {
+        serial.contains(":") || TextPattern.matches(#"\._adb(-tls-connect)?\._tcp\.?$"#, serial)
     }
 
     /// `usbKinds`.

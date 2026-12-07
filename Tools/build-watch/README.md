@@ -26,8 +26,9 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - **Watches the phones and dev servers**, only while Niche isn't running: the dev servers on ports 8081–8099
   (`lsof`), which window's folder and branch each serves (`ps`, `git`), and the iPhones, iPads and Android devices
   (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on. Every second while something is
-  under way (a build, the 45 seconds after it, a Connect); every five seconds while idle in a folder that
-  holds a React Native app, or while a finished build's row still shows; elsewhere not at all. `devicectl` and the
+  under way (a build that still prints, the 45 seconds after it, a Connect); every five seconds while idle in a
+  folder that holds a React Native app, while a finished build's row still shows, or while a running build has
+  printed nothing for five minutes (it may have been stopped without saying so); elsewhere not at all. `devicectl` and the
   branches are read at most every ten seconds. Niche counts as running while its heartbeat, `niche.json`, is under
   15 seconds old and its process is alive (checked every two seconds); when it quits, the plugin takes over again.
 - **Connects a phone.** Restarts the app on a phone pointed at this window's dev server (`devicectl … process launch`,
@@ -38,7 +39,8 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   with no button, so it is never asked twice. The plugin itself starts nothing.
 - **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Ask Claude to Start It, Put the
   Debug Build Back, Dismiss) and acts on those that are recent, of a known kind and carry no free text; all but
-  Dismiss become a prompt in the session, in the plugin's own words.
+  Dismiss become a prompt in the session, in the plugin's own words. Ask Claude to Start It is held to the button's
+  limits where it arrives: once a minute at most, and not while a server serves the window, read afresh then.
 
 ## What it changes on the Mac
 
@@ -77,12 +79,16 @@ no shell file is touched. Android builds are left as they are.
 
     "pluginConfigs": { "build-watch": { "options": { "ipconfigStandIn": true } } }
 
-Turning it off again stops the rewrite at once; the script stays in `~/.claude/build-watch/bin/` until you remove
-it, and nothing runs it without the rewrite.
+The plugin reads the setting at each iOS build, so turning it off again stops the rewrite from the next build on,
+with no restart; the script stays in `~/.claude/build-watch/bin/` until you remove it, and nothing runs it without
+the rewrite.
 
 ## Tests
 
     claude plugin test Tools/build-watch
+
+They need Claude Code 2.1.335 or later: the test of Niche's requests answers `fs.remove`, which the test kit of
+2.1.331 does not know, and fails there. The rest pass on 2.1.331 too.
 
 The `ipconfig` stand-in, a shell script these tests cannot run, is run by the real shell in Niche's suite
 (`swift test --filter StandInScriptTests`), from this folder's source.
