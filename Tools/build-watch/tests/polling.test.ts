@@ -31,9 +31,9 @@ test('the pace: never while Niche is up, every second while something is under w
  * A session in an app's folder (or `cwd`, which is none), with Niche installed, running or not. Counts what runs.
  * `logs` are background builds' output, by path.
  */
-function rig(on: On, o: { isNicheUp: boolean; cwd?: string; logs?: Record<string, string> }) {
+function rig(on: On, o: { isNicheUp: boolean; cwd?: string; logs?: Record<string, string>; ownStore?: boolean }) {
   const clock = mock.clock(on, { now: NOW })
-  mock.store(on)
+  if (o.ownStore !== true) mock.store(on)
   const state = memoryState(on, {})
   const cwd = o.cwd ?? '/w/notes-app'
   const isApp = o.cwd === undefined
@@ -74,8 +74,23 @@ test('in an app folder with Niche up, the plugin reads no phones: Niche does', a
   await clock.advance(30_000)
   expect(rounds()).toBe(0)
   expect(runs.some(r => r.startsWith('ioreg') || r.startsWith('ifconfig') || r.includes('devicectl'))).toBe(false)
-  // The session file still gets its branch, read now and then.
+  // The session file still gets its branch, read now and then; the Claude process, not found here, is looked for
+  // at most every ten seconds.
   expect(runs.filter(r => r.startsWith('git -C /w/notes-app branch')).length).toBeGreaterThan(0)
+  expect(runs.filter(r => r.startsWith('ps -A')).length).toBeLessThanOrEqual(4)
+})
+
+test('a round that fails is tried again: one error never ends the rounds', async ($, on) => {
+  const { clock, rounds } = rig(on, { isNicheUp: false, ownStore: true })
+  let failures = 2
+  on('store.get', () => {
+    if (failures-- > 0) throw new Error('store unavailable')
+    return { value: undefined }
+  })
+  on('store.set', () => ({ value: undefined }))
+  await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
+  await clock.advance(30_000)
+  expect(rounds()).toBeGreaterThanOrEqual(5)
 })
 
 test('in an app folder without Niche, idle, a round every five seconds rather than every second', async ($, on) => {

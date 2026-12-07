@@ -660,13 +660,17 @@ async function adbList($: EngineInterface): Promise<string | null> {
   return null
 }
 
-let branchReadAt = -Infinity
+let identityReadAt = -Infinity
 
 /**
- * What the session file and the rounds say about this window: its Claude process, read once, and its folder's
- * branch, at most every SLOW_POLL_MS. Read whether or not the device rounds run, so Niche always gets them.
+ * What the session file and the rounds say about this window: its Claude process, until found, and its folder's
+ * branch, while it is an app's folder or the rounds run; both at most every SLOW_POLL_MS. Read whether or not the
+ * device rounds run, so Niche always gets them.
  */
 async function readIdentity($: EngineInterface): Promise<void> {
+  const now = await $.clock.now()
+  if (now - identityReadAt < SLOW_POLL_MS) return
+  identityReadAt = now
   if (sessionCwd === null) sessionCwd = await $.session.cwd()
   if (myClaude === null) {
     const table = processTable((await run($, ['ps', '-A', '-o', 'pid=,ppid=,comm='])) ?? '')
@@ -674,9 +678,8 @@ async function readIdentity($: EngineInterface): Promise<void> {
     const shell = Number((await run($, ['sh', '-c', 'echo $PPID']))?.trim())
     if (Number.isFinite(shell) && shell > 1) myClaude = claudeAncestor(shell, table)
   }
-  const now = await $.clock.now()
-  if (now - branchReadAt >= SLOW_POLL_MS) {
-    branchReadAt = now
+  // Niche shows only app folders' sessions, and the band names the branch only while it shows phones.
+  if (appFolder !== null || isPolling) {
     myBranch = (await run($, ['git', '-C', sessionCwd, 'branch', '--show-current']))?.trim() || null
   }
 }
@@ -1156,15 +1159,24 @@ async function stopPolling($: EngineInterface): Promise<void> {
 
 /** One device round, then the next one armed at the pace things are at, or none. */
 async function pollRound($: EngineInterface): Promise<void> {
-  if ((await currentPace($)) === 'off') return stopPolling($)
-  const now = await $.clock.now()
-  if (now - slowReadAt >= SLOW_POLL_MS) {
-    slowReadAt = now
-    // devicectl answers in under a second: the round after it draws what it found.
-    await refreshSlow($)
+  try {
+    if ((await currentPace($)) === 'off') return stopPolling($)
+    const now = await $.clock.now()
+    if (now - slowReadAt >= SLOW_POLL_MS) {
+      slowReadAt = now
+      // devicectl answers in under a second: the round after it draws what it found.
+      await refreshSlow($)
+    }
+    await checkDevices($)
+  } catch {
+    // A round that failed is tried again at the next: one error never ends the rounds.
   }
-  await checkDevices($)
-  const pace = await currentPace($)
+  let pace: Pace = 'idle'
+  try {
+    pace = await currentPace($)
+  } catch {
+    pace = 'idle'
+  }
   pollTimer?.cancel()
   if (pace === 'off') return stopPolling($)
   pollTimer = $.clock.after(pace === 'fast' ? FAST_POLL_MS : IDLE_POLL_MS, () => void pollRound($))
@@ -1578,7 +1590,11 @@ export const register: Register = (on, options) => {
       }
     }
     // Whether Niche is up first: while it is, the device rounds never start.
-    await nicheRound($)
+    try {
+      await nicheRound($)
+    } catch {
+      // Read again in two seconds; the rounds start meanwhile.
+    }
     startPolling($)
     return result
   })
