@@ -1,6 +1,7 @@
 import AppKit
 import NotchCore
 import SwiftUI
+import Updates
 
 /// What the Settings sidebar can show.
 enum SettingsPane: Hashable {
@@ -17,9 +18,11 @@ final class SettingsModel {
     let settings: SettingsStore
     /// Extra controls contributed by the notch layer (hover, shortcut).
     let notchSettings: AnyView?
+    /// `nil` when this copy was not bundled from a git checkout: there is nothing to update from.
+    let updater: Updater?
 
-    init(modules: [any NotchModule], settings: SettingsStore, notchSettings: AnyView?) {
-        self.modules = modules; self.settings = settings; self.notchSettings = notchSettings
+    init(modules: [any NotchModule], settings: SettingsStore, notchSettings: AnyView?, updater: Updater?) {
+        self.modules = modules; self.settings = settings; self.notchSettings = notchSettings; self.updater = updater
     }
 }
 
@@ -52,14 +55,16 @@ private struct SettingsRoot: View {
     }
 }
 
-/// Niche's name and version beside its icon, as the first-party apps show who they are in Settings.
+/// Niche's name and version beside its icon, as the first-party apps show who they are in Settings, and under them
+/// what an update would bring, with its button.
 private struct AboutRow: View {
+    let updater: Updater?
     /// `nil` where the bundle has none (`swift run`): the line is left out rather than reading "Version".
     private let version = (Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         .flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 }
 
     var body: some View {
-        HStack(spacing: 12) {
+        HStack(alignment: .top, spacing: 12) {
             Image(nsImage: NSApp.applicationIconImage)
                 .resizable()
                 .frame(width: 40, height: 40)
@@ -69,9 +74,79 @@ private struct AboutRow: View {
                 if let version {
                     Text("Version \(version)").foregroundStyle(.secondary)
                 }
+                if let updater, updater.isOn { UpdateLines(updater: updater) }
+            }
+            .accessibilityElement(children: .combine)
+            Spacer(minLength: 12)
+            if let updater, updater.isOn { UpdateButtons(updater: updater) }
+        }
+    }
+}
+
+/// What the last check found, in a few lines under the version: how many updates, their titles, why there is no
+/// Update button when there is none, and what Update costs a copy that has no signing identity.
+private struct UpdateLines: View {
+    let updater: Updater
+    /// Titles shown before "and N more".
+    static let shownTitles = 3
+
+    var body: some View {
+        switch updater.phase {
+        case .updating:
+            Text("Updating. Niche reopens when the new copy is built.").foregroundStyle(.secondary)
+        case .failed:
+            Text("The update did not finish. The log says why.").foregroundStyle(.secondary)
+        case .idle:
+            if updater.isChecking, updater.notice == nil {
+                Text("Checking for updates…").foregroundStyle(.secondary)
+            } else if updater.notice == nil, let line = updater.lastQuiet?.line {
+                Text(line).foregroundStyle(.secondary)
+            }
+            if let notice = updater.notice {
+                Text("\(notice.countText) since this copy was built:").padding(.top, 6)
+                ForEach(notice.merges.prefix(Self.shownTitles)) { merge in
+                    Text("• \(merge.title)").lineLimit(1).truncationMode(.tail)
+                }
+                if notice.merges.count > Self.shownTitles {
+                    Text("and \(notice.merges.count - Self.shownTitles) more").foregroundStyle(.secondary)
+                }
+                if let line = notice.path.reason ?? notice.path.note {
+                    Text(line).foregroundStyle(.secondary).padding(.top, 2)
+                }
+                if let line = updater.signingNote {
+                    Text(line).foregroundStyle(.secondary).padding(.top, 2)
+                }
             }
         }
-        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Update when one click can do it, Check Now when it cannot, and the log after a failure.
+private struct UpdateButtons: View {
+    let updater: Updater
+    private var isUpdating: Bool {
+        if case .updating = updater.phase { true } else { false }
+    }
+
+    private var helpText: String {
+        updater.notice?.path == .withBranch
+            ? "Merges the newest main into your branch in Niche's own copy of the code, builds it and reopens Niche. Your clone is not changed."
+            : "Builds the newest main in a copy of the code kept for updating, and reopens Niche"
+    }
+
+    var body: some View {
+        HStack {
+            if updater.phase == .failed, updater.logFile != nil {
+                Button("Show Log") { updater.showLog() }
+            }
+            if updater.canUpdate {
+                Button("Update") { updater.update() }
+                    .help(helpText)
+            } else if !isUpdating {
+                Button("Check Now") { updater.checkNow() }
+                    .disabled(updater.isChecking)
+            }
+        }
     }
 }
 
@@ -91,7 +166,13 @@ private struct GeneralPane: View {
                 Section("Notch") { notch }
             }
             Section {
-                AboutRow()
+                AboutRow(updater: model.updater)
+                if model.updater != nil {
+                    Toggle(isOn: model.settings.binding(UpdateSettings.check)) {
+                        Text("Check for updates")
+                        Text("When Niche opens, when your Mac wakes and once a day, Niche asks your copy of the code whether main has new changes.")
+                    }
+                }
                 // Niche has no Dock icon, and its menu bar icon can be hidden or sit behind the notch, so Quit stays here.
             } footer: {
                 Text("Each feature is turned on or off at the top of its own page.")
@@ -189,8 +270,14 @@ final class SettingsWindowController {
     private let model: SettingsModel
     private var window: NSWindow?
 
-    init(modules: [any NotchModule], settings: SettingsStore, notchSettings: AnyView?) {
-        model = SettingsModel(modules: modules, settings: settings, notchSettings: notchSettings)
+    init(modules: [any NotchModule], settings: SettingsStore, notchSettings: AnyView?, updater: Updater?) {
+        model = SettingsModel(modules: modules, settings: settings, notchSettings: notchSettings, updater: updater)
+    }
+
+    /// Opens General, where the update is described and its button is.
+    func showGeneral() {
+        model.selection = .general
+        show()
     }
 
     func show(pane module: ModuleID? = nil) {
