@@ -260,17 +260,14 @@ public struct StatusDot: View {
     private let tint: TintRole
     private let pulsing: Bool
     private let size: CGFloat
-    private let symbol: String
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    /// - Parameter symbol: a filled circular SF Symbol to show in place of the plain dot, such as
-    ///   `hourglass.circle.fill`, at the same size and tint.
-    public init(_ tint: TintRole, pulsing: Bool = false, size: CGFloat = 7, symbol: String = "circle.fill") {
-        self.tint = tint; self.pulsing = pulsing; self.size = size; self.symbol = symbol
+    public init(_ tint: TintRole, pulsing: Bool = false, size: CGFloat = 7) {
+        self.tint = tint; self.pulsing = pulsing; self.size = size
     }
 
     public var body: some View {
-        Image(systemName: symbol)
+        Image(systemName: "circle.fill")
             .resizable()
             .frame(width: size, height: size)
             .foregroundStyle(tint.color)
