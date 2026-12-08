@@ -463,16 +463,16 @@ private struct BandView: View {
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
         let pages = PanelContent.pages(model.modules)
-        // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
-        let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
-        let leading = Array(pages.prefix(leadingCount))
-        let trailing = Array(pages.dropFirst(leadingCount))
+        // The trailing side holds Settings and, on Home, Arrange; the leading side Home, as many tabs as fit and "More".
+        let split = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
+        let leading = Array(pages.prefix(split.shown))
+        let more = Array(pages.dropFirst(split.shown))
         if model.welcoming {
             welcoming(side: side)
         } else if model.editing {
             editing(leading: max(0, side + notchOffset), trailing: max(0, side - notchOffset))
         } else {
-            browsing(side: side, pages: pages, leading: leading, trailing: trailing)
+            browsing(side: side, pages: pages, leading: leading, more: more)
         }
     }
 
@@ -523,7 +523,7 @@ private struct BandView: View {
         }
     }
 
-    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
+    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], more: [PageEntry]) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: BandLayout.spacing) {
                 BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection) {
@@ -531,6 +531,10 @@ private struct BandView: View {
                 }
                 .motionAppear(0)
                 tabs(leading, from: 1)
+                if !more.isEmpty {
+                    MoreTabsMenu(pages: more, model: model, selection: selection)
+                        .motionAppear(leading.count + 1)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.leading, PanelLayout.contentInsets.leading)
@@ -540,9 +544,6 @@ private struct BandView: View {
 
             HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
-                tabs(trailing, from: leading.count + 1)
-                // The panel's own buttons stand apart from the tabs.
-                if !trailing.isEmpty { Color.clear.frame(width: BandLayout.groupGap) }
                 if model.page == nil {
                     BandButton(symbol: "rectangle.3.group", label: "Arrange Home", selected: false, selection: selection) {
                         model.onEditHome(true)
@@ -567,6 +568,39 @@ private struct BandView: View {
             .motionAppear(first + index)
         }
     }
+}
+
+/// The tabs that do not fit the band's leading side, in a native menu behind an ellipsis at its end. While one of them
+/// is the page on screen, the ellipsis is the selected tab, and the menu ticks which.
+private struct MoreTabsMenu: View {
+    let pages: [PageEntry]
+    let model: NotchViewModel
+    let selection: Namespace.ID
+
+    var body: some View {
+        let selected = pages.contains { $0.id == model.page }
+        GlassIconMenuButton("ellipsis", label: Self.title, kind: .plain, size: BandLayout.iconSize, tint: selected ? .primary : .secondary) {
+            ForEach(pages) { page in
+                Toggle(isOn: Binding(
+                    get: { model.page == page.id },
+                    set: { _ in AfterMenu.perform { model.onSelectPage(page.id) } }
+                )) {
+                    Label(page.title, systemImage: page.symbol)
+                }
+            }
+        }
+        .background {
+            if selected {
+                Circle().fill(Tokens.Colors.cardFill)
+                    .overlay { Circle().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
+                    .matchedGeometryEffect(id: "band.selection", in: selection)
+            }
+        }
+        .help(Self.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static let title = "More Tabs"
 }
 
 /// The band's "+" while arranging: a native menu of every feature not on Home, by its own symbol and name. A pick puts
