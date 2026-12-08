@@ -134,7 +134,7 @@ public struct PullRequestRecall: Sendable, Equatable {
 
     /// What changed, by the same rules the tracker follows while running: a merge or a close by someone else, a
     /// headline of yours that turned to one in Needs action or to Ready to merge (not from Open, which only means
-    /// GitHub had not yet worked out whether it merges), a review request that is new and not on one of yours.
+    /// GitHub had not yet worked out whether it merges, nor from No reviewer yet without an approval), a review request that is new and not on one of yours.
     /// Nothing for another account, or for a list that was off then or is off now.
     /// - Parameters:
     ///   - tracker: after the first answer was observed.
@@ -158,7 +158,8 @@ public struct PullRequestRecall: Sendable, Equatable {
                 if PullRequestStatus.group(headline, isDraft: pr.isDraft) == .needsAction {
                     recall.needsAction += 1
                     recall.ids.insert(pr.id)
-                } else if headline == .readyToMerge, before.headline != .open {
+                } else if headline == .readyToMerge, before.headline != .open,
+                          before.headline != .noReviewer || pr.review == .approved {
                     recall.readyToMerge += 1
                     recall.ids.insert(pr.id)
                 }

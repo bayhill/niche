@@ -74,6 +74,17 @@ import Testing
         #expect(kinds([yours(makePR(checks: .passed, review: .approved)), yours(makePR(checks: .passed, review: .approved))]) == [])
     }
 
+    /// From "No reviewer yet" to ready without an approval (a comment-only review, or a timeline grown past what is
+    /// read) is no news: it was as ready before. An approval still speaks.
+    @Test func leavingNoReviewerYetIsNotReadyNews() {
+        let unreviewed = yours(makePR(review: .none, unreviewed: true))
+        #expect(kinds([unreviewed, yours(makePR(review: .none))]) == [])
+        #expect(kinds([unreviewed, yours(makePR(review: .approved))]) == [.readyToMerge])
+        // Asking for a review, or that request going, is your own doing: quiet.
+        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true))]) == [])
+        #expect(kinds([yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true)), unreviewed]) == [])
+    }
+
     /// GitHub works `mergeable` out lazily: "unknown" is never a change, either way.
     @Test func anUnknownMergeableIsNoChange() {
         let ready = makePR(review: .approved, mergeable: .mergeable)

@@ -116,6 +116,10 @@ import Testing
         let ready = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none)])), savedAt: now)
         #expect(PullRequestRecall.changes(since: ready, now: unreviewed, left: []).isEmpty)
         #expect(!PullRequestMemory(unreviewed, savedAt: now).entries.isEmpty)
+        // Leaving it without an approval is no news either; an approval is.
+        let before = PullRequestMemory(unreviewed, savedAt: now)
+        #expect(PullRequestRecall.changes(since: before, now: tracker(snapshot(authored: [makePR(1, review: .none)])), left: []).isEmpty)
+        #expect(PullRequestRecall.changes(since: before, now: tracker(snapshot(authored: [makePR(1, review: .approved)])), left: []).summary == "1 ready to merge")
     }
 
     /// Fixes pushed while Niche was closed are your own doing: quiet, as they are while it runs. Another round of
