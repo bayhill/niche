@@ -28,7 +28,8 @@ public struct BackgroundTask: Sendable, Equatable {
         return !Self.endedStatuses.contains(status)
     }
 
-    /// A subagent or an agent-team teammate, which the card counts as agents; every other type is a task.
+    /// A subagent or an agent-team teammate, which the card counts as agents. A workflow is not one: a backgrounded
+    /// workflow never wakes the session.
     public var isAgent: Bool {
         switch type?.lowercased() {
         case "subagent", "teammate": true

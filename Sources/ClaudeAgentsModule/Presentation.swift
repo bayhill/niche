@@ -34,9 +34,8 @@ public enum SessionPresentation {
         }
     }
 
-    /// "Waiting on 3 agents", "Waiting on a build", "Waiting on tests", "Waiting on CI", "Waiting on a background
-    /// task", "Waiting on 2 agents and a build", "Waiting on 2 agents, a build and CI". Kinds come in a fixed order
-    /// (agents, builds, tests, CI, tasks); with more than three, the first two are named and the rest is "more", so
+    /// "Waiting on 3 agents", "Waiting on a build", "Waiting on tests", "Waiting on CI", "Waiting on 2 agents and a
+    /// build", "Waiting on 2 agents, a build and CI". Kinds come in a fixed order (agents, builds, tests, CI); with more than three, the first two are named and the rest is "more", so
     /// the line still fits a card row.
     public static func waitingLine(for work: BackgroundWork) -> String {
         func counted(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? one : "\(n) \(many)" }
@@ -45,10 +44,7 @@ public enum SessionPresentation {
         if work.builds > 0 { parts.append(counted(work.builds, "a build", "builds")) }
         if work.tests > 0 { parts.append("tests") }
         if work.ci > 0 { parts.append("CI") }
-        if work.tasks > 0 || parts.isEmpty {
-            let n = max(work.tasks, 1)
-            parts.append(parts.isEmpty ? counted(n, "a background task", "background tasks") : counted(n, "a task", "tasks"))
-        }
+        if parts.isEmpty { parts.append("background work") }
         if parts.count > 3 { parts = Array(parts.prefix(2)) + ["more"] }
         let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
         return "Waiting on \(list)"

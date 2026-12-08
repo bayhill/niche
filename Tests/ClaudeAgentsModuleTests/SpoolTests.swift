@@ -190,6 +190,8 @@ import Testing
         for (event, extra, expected) in [
             ("SubagentStop", tasks, [["id": "a1", "type": "subagent", "status": "running"], ["id": "b2", "type": "shell", "status": "running"]]),
             ("Stop", #","background_tasks":[]"#, []),
+            ("Stop", #","background_tasks":[{"id":"e1","type":"shell","status":"Completed"},{"id":"e2","type":"subagent","status":"killed"},{"id":"r1","type":"shell","status":"running"}]"#,
+             [["id": "r1", "type": "shell", "status": "running"]]),
             ("Stop", "", nil),
             ("PostToolUse", tasks, nil),
         ] as [(String, String, [[String: String]]?)] {
@@ -243,6 +245,13 @@ import Testing
             ("shell", "sleep 120", "Wait, then build", nil),
             ("subagent", "swift build", nil, nil),
             ("workflow", nil, "swift build", nil),
+            ("shell", "make clean", nil, nil),
+            ("shell", "make lint", nil, nil),
+            ("shell", "make test", nil, "tests"),
+            ("shell", "cd ios && make release", nil, "build"),
+            ("shell", nil, "Make sure the server is up", nil),
+            ("shell", "./gradlew build -x test", nil, "build"),
+            ("shell", "gradle check --exclude-task lint", nil, "tests"),
         ]
         let list = cases.enumerated().map { i, c -> [String: String] in
             var entry = ["id": "t\(i)", "type": c.type, "status": "running"]
@@ -251,7 +260,7 @@ import Testing
             return entry
         }
         // The script keeps at most 20 entries, so the cases go in two events.
-        for chunk in [Array(0..<13), Array(13..<cases.count)] {
+        for chunk in stride(from: 0, to: cases.count, by: 13).map({ Array($0..<min($0 + 13, cases.count)) }) {
             let (home, spool) = try makeSpool()
             defer { try? FileManager.default.removeItem(at: home) }
             let json = try JSONSerialization.data(withJSONObject: [
@@ -269,6 +278,31 @@ import Testing
                 #expect(Set(entry.keys).isSubset(of: ["id", "type", "status", "kind"]))
             }
         }
+    }
+
+    /// The script leaves ended tasks out with the statuses the app reads as ended, so the two never disagree.
+    @Test func theScriptsEndedStatusesAreTheApps() throws {
+        let text = try String(contentsOf: script, encoding: .utf8)
+        let line = try #require(text.split(separator: "\n").first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("ended=\"") })
+        let words = line.split(separator: "\"")[1].split(separator: " ").map(String.init)
+        #expect(Set(words) == BackgroundTask.endedStatuses)
+        #expect(words.count == BackgroundTask.endedStatuses.count)
+    }
+
+    /// The event's time is when the script started: a Stop with many tasks takes a while to write, and its file's
+    /// time is set back to the start, so it sorts before an event that came after it. Nothing else is left behind.
+    @Test func theEventTimeIsWhenTheScriptStarted() throws {
+        let (home, spool) = try makeSpool()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let tasks = (0..<20).map { #"{"id":"t\#($0)","type":"shell","status":"running","command":"swift build"}"# }.joined(separator: ",")
+        let start = Date()
+        _ = try run(home: home, input: Fixture.hook("Stop", extra: #","background_tasks":["# + tasks + "]"))
+        let took = Date().timeIntervalSince(start)
+        let names = try FileManager.default.contentsOfDirectory(atPath: spool.path)
+        #expect(names.count == 1 && names[0].hasSuffix(".json"), "no stamp left: \(names)")
+        let at = try #require(try spool.appending(path: names[0]).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        #expect(at.timeIntervalSince(start) < took / 2, "stamped at the start (\(at.timeIntervalSince(start)) of \(took) s)")
+        #expect(at >= start.addingTimeInterval(-1))
     }
 
     @Test func skipsWhenNobodyDrains() throws {

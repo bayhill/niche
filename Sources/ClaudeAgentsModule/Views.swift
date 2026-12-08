@@ -47,11 +47,8 @@ struct SessionStateMark: View {
 
     var body: some View {
         if case .waitingOnBackground = state {
-            Image(systemName: SessionPresentation.symbol(for: state))
-                .font(.system(size: 9, weight: .semibold))
-                .foregroundStyle(SessionPresentation.tint(for: state).color)
-                .frame(width: 7, height: 7)
-                .accessibilityHidden(true)
+            // A glyph reads at 9 points where a plain dot needs 7; centred on the same point.
+            StatusDot(SessionPresentation.tint(for: state), size: 9, symbol: SessionPresentation.symbol(for: state))
         } else {
             StatusDot(SessionPresentation.tint(for: state), pulsing: state.needsUser)
         }
@@ -231,7 +228,7 @@ struct ClaudeSettingsView: View {
             }
             Section {
                 SettingsDisclosure("What this changes") {
-                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
+                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche, and when a turn ends, each background task still running by its id, type, status and kind (build, tests or CI); prompts, tool input and tool output, and what a background task runs, are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
                         .foregroundStyle(.secondary)
                     if let plan = module.plan {
                         AlertsPlanDetails(plan: plan)

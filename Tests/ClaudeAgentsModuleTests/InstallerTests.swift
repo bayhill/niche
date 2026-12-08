@@ -219,14 +219,71 @@ import Testing
         _ = await installer.install()
         let script = s.paths.installedPlugin.appending(path: "plugins/niche-bridge/scripts/forward.sh")
         try Data("old".utf8).write(to: script)
-        installer.prepare()
+        _ = await installer.prepare()
         #expect(HookInstaller.sameContents(s.paths.bundledPlugin!, s.paths.installedPlugin))
         #expect(!FileManager.default.fileExists(atPath: s.paths.spool.path), "prepare never switches alerts on")
 
         let fresh = try Setup()
         defer { fresh.cleanUp() }
-        fresh.installer(RecordingRunner(settings: fresh.settings)).prepare()
+        _ = await fresh.installer(RecordingRunner(settings: fresh.settings)).prepare()
         #expect(!FileManager.default.fileExists(atPath: fresh.paths.installedPlugin.path), "not installed: prepare touches nothing")
+    }
+
+    /// Claude Code runs its own copy of the plugin, at the version it installed: an older one is updated through the
+    /// CLI. The same version, or nothing registered, runs nothing.
+    @Test func prepareUpdatesWhatClaudeCodeRunsWhenItsVersionDiffers() async throws {
+        let s = try Setup()
+        defer { s.cleanUp() }
+        let runner = RecordingRunner(settings: s.settings)
+        let installer = s.installer(runner)
+        _ = await installer.install()
+        let installedCalls = await runner.calls.count
+        let bundled = try #require(HookInstaller.pluginVersion(in: s.paths.bundledPlugin!))
+
+        func register(_ version: String?) throws {
+            let registry = s.paths.claudeInstalledPlugins
+            try FileManager.default.createDirectory(at: registry.deletingLastPathComponent(), withIntermediateDirectories: true)
+            let entry = version.map { #"[{"scope":"user","installPath":"/x/\#($0)","version":"\#($0)"}]"# } ?? "[]"
+            try Data(#"{"version":2,"plugins":{"niche-bridge@niche-local":\#(entry)}}"#.utf8).write(to: registry)
+        }
+
+        #expect(await installer.prepare().isEmpty, "no installed_plugins.json: nothing to compare, nothing run")
+        try register(nil)
+        #expect(await installer.prepare().isEmpty)
+        try register(bundled)
+        #expect(await installer.prepare().isEmpty, "already at the bundled version")
+        #expect(await runner.calls.count == installedCalls)
+
+        try register("1.0.1")
+        let log = await installer.prepare()
+        let calls = await runner.calls.dropFirst(installedCalls).map(\.arguments)
+        #expect(calls == [
+            ["plugin", "marketplace", "update", "niche-local"],
+            ["plugin", "update", "niche-bridge@niche-local", "--scope", "user"],
+        ])
+        #expect(await runner.calls.last?.executable == s.cli)
+        #expect(log.first == "Claude Code runs niche-bridge 1.0.1, the app has \(bundled): updating")
+        #expect(log.count == 4, "both commands and what Claude Code has now")
+    }
+
+    @Test func prepareStopsAtAFailedUpdateAndWithoutTheCLI() async throws {
+        let s = try Setup()
+        defer { s.cleanUp() }
+        let runner = RecordingRunner(settings: s.settings, failOn: "update")
+        let installer = s.installer(runner)
+        _ = await installer.install()
+        let before = await runner.calls.count
+        let registry = s.paths.claudeInstalledPlugins
+        try FileManager.default.createDirectory(at: registry.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(#"{"plugins":{"niche-bridge@niche-local":[{"scope":"user","version":"1.0.1"}]}}"#.utf8).write(to: registry)
+        let log = await installer.prepare()
+        #expect(await runner.calls.count == before + 1, "the marketplace failed: the plugin is not updated")
+        #expect(log.last?.contains("exit 1") == true)
+
+        try FileManager.default.removeItem(at: s.cli)
+        let without = await installer.prepare()
+        #expect(await runner.calls.count == before + 1)
+        #expect(without.last?.hasSuffix("but the claude CLI was not found") == true)
     }
 
     @Test func missingSettingsFileIsFine() throws {

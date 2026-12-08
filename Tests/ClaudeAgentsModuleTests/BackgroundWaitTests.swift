@@ -11,7 +11,9 @@ import Testing
 
     static let agent = BackgroundTask(id: "a1", type: "subagent")
     static let otherAgent = BackgroundTask(id: "a2", type: "subagent")
-    static let shell = BackgroundTask(id: "b1", type: "shell")
+    static let shell = BackgroundTask(id: "b1", type: "shell", kind: "build")
+    /// A shell the bridge did not recognise, such as a dev server: it may run for good.
+    static let devServer = BackgroundTask(id: "d1", type: "shell")
 
     func event(_ kind: HookEvent.Kind, at offset: TimeInterval, agent: String? = nil, tasks: [BackgroundTask]? = nil) -> HookEvent {
         HookEvent(sessionID: "s1", kind: kind, at: at(offset), cwd: "/Users/dev/projects/demo", agentID: agent, backgroundTasks: tasks)
@@ -28,8 +30,11 @@ import Testing
 
     @Test func stopWithWorkInFlightWaitsAndWithNoneFinishes() {
         let ended = BackgroundTask(id: "x", type: "shell", status: "completed")
-        #expect(state([prompt, event(.stop, at: 10, tasks: [Self.agent, Self.otherAgent, Self.shell, ended])], now: 11)
-            == .waitingOnBackground(BackgroundWork(agents: 2, tasks: 1)))
+        #expect(state([prompt, event(.stop, at: 10, tasks: [Self.agent, Self.otherAgent, Self.shell, Self.devServer, ended])], now: 11)
+            == .waitingOnBackground(BackgroundWork(agents: 2, builds: 1)))
+        // Work that may never end, and never wakes the session, does not hold off Done.
+        let unending = [Self.devServer, BackgroundTask(id: "m1", type: "monitor"), BackgroundTask(id: "c1", type: "cloud session")]
+        #expect(state([prompt, event(.stop, at: 10, tasks: unending)], now: 11) == .finished(at: at(10)))
         #expect(state([prompt, event(.stop, at: 10, tasks: [])], now: 11) == .finished(at: at(10)))
         #expect(state([prompt, event(.stop, at: 10, tasks: [ended])], now: 11) == .finished(at: at(10)), "only ended work")
         #expect(state([prompt, event(.stop, at: 10)], now: 11) == .finished(at: at(10)), "older Claude Code: as before")
@@ -40,11 +45,13 @@ import Testing
         let waiting = [prompt, event(.stop, at: 10, tasks: [Self.agent, Self.otherAgent, Self.shell])]
         // The stopping subagent may still be listed; its own entry is left out.
         #expect(state(waiting + [event(.subagentStop, at: 20, agent: "a1", tasks: [Self.agent, Self.otherAgent, Self.shell])], now: 21)
-            == .waitingOnBackground(BackgroundWork(agents: 1, tasks: 1)))
+            == .waitingOnBackground(BackgroundWork(agents: 1, builds: 1)))
         #expect(state(waiting + [event(.subagentStop, at: 20, agent: "a1", tasks: [Self.shell])], now: 21)
-            == .waitingOnBackground(BackgroundWork(agents: 0, tasks: 1)))
+            == .waitingOnBackground(BackgroundWork(builds: 1)))
         #expect(state(waiting + [event(.subagentStop, at: 20, agent: "a1", tasks: [])], now: 21)
-            == .waitingOnBackground(BackgroundWork(agents: 2, tasks: 1)), "nothing left: about to wake, so no change")
+            == .waitingOnBackground(BackgroundWork(agents: 2, builds: 1)), "nothing left: about to wake, so no change")
+        #expect(state(waiting + [event(.subagentStop, at: 20, agent: "a1", tasks: [Self.devServer])], now: 21)
+            == .waitingOnBackground(BackgroundWork(agents: 2, builds: 1)), "only unending work left: the same")
         #expect(state([prompt, event(.subagentStop, at: 5, agent: "f1", tasks: [Self.shell])], now: 6) == .working, "a foreground subagent")
         #expect(state([prompt, event(.stop, at: 10, tasks: []), event(.subagentStop, at: 12, agent: "", tasks: [Self.shell])], now: 13)
             == .finished(at: at(10)), "an internal agent after the turn")
@@ -79,17 +86,46 @@ import Testing
         r.apply(event(.stop, at: 10, tasks: [Self.shell]))
         // Busy → idle reads as a finished turn, and the registry's time can be later than the hook's.
         r.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "idle", at: 11)], available: true))
-        #expect(r.sessions(now: at(12)).first?.state == .waitingOnBackground(BackgroundWork(tasks: 1)))
+        #expect(r.sessions(now: at(12)).first?.state == .waitingOnBackground(BackgroundWork(builds: 1)))
         r.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "idle", at: 11)], available: true))
-        #expect(r.sessions(now: at(20)).first?.state == .waitingOnBackground(BackgroundWork(tasks: 1)))
+        #expect(r.sessions(now: at(20)).first?.state == .waitingOnBackground(BackgroundWork(builds: 1)))
         r.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "busy", at: 30)], available: true))
         #expect(r.sessions(now: at(31)).first?.state == .working, "a newer busy still wins")
     }
 
+    /// The registry is watched and sees a turn end at once, while the bridge writes its Stop only after reading the
+    /// background work: for a moment the turn reads as working, not Done, so Done never flashes before Waiting.
+    @Test func doneWaitsAMomentForTheStop() {
+        func reducer() -> SessionReducer {
+            var r = SessionReducer()
+            r.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "busy", at: 0)], available: true))
+            r.apply(prompt)
+            r.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "idle", at: 10)], available: true))
+            return r
+        }
+        let grace = SessionReducer.Config().stopGrace
+        var r = reducer()
+        #expect(r.sessions(now: at(10.5)).first?.state == .working, "its Stop is on its way")
+        r.apply(event(.stop, at: 11, tasks: [Self.shell]))
+        #expect(r.sessions(now: at(11.5)).first?.state == .waitingOnBackground(BackgroundWork(builds: 1)), "never Done in between")
+
+        let quiet = reducer()
+        #expect(quiet.sessions(now: at(10 + grace + 0.1)).first?.state == .finished(at: at(10)), "no Stop came: Done, from the turn's end")
+
+        var stopped = reducer()
+        stopped.apply(event(.stop, at: 9.8, tasks: []))
+        #expect(stopped.sessions(now: at(10.5)).first?.state == .finished(at: at(10)), "the Stop is in: Done at once")
+
+        var noHooks = SessionReducer()
+        noHooks.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "busy", at: 0)], available: true))
+        noHooks.applyRegistry(RegistrySnapshot(records: [Fixture.record(status: "idle", at: 10)], available: true))
+        #expect(noHooks.sessions(now: at(10.5)).first?.state == .finished(at: at(10)), "without alerts: as before")
+    }
+
     @Test func aLongSilenceEndsTheWait() {
         let limit = SessionReducer.Config().waitingTimeout
-        let waiting = [prompt, event(.stop, at: 10, tasks: [BackgroundTask(id: "w1", type: "workflow")])]
-        #expect(state(waiting, now: 10 + limit - 1) == .waitingOnBackground(BackgroundWork(tasks: 1)))
+        let waiting = [prompt, event(.stop, at: 10, tasks: [Self.agent])]
+        #expect(state(waiting, now: 10 + limit - 1) == .waitingOnBackground(BackgroundWork(agents: 1)))
         #expect(state(waiting, now: 10 + limit + 1) == .idle(since: at(10)))
         let lively = [prompt, event(.stop, at: 10, tasks: [Self.agent]), event(.postToolUse(tool: "Read"), at: 1000, agent: "a1")]
         #expect(state(lively, now: 10 + limit + 1) == .waitingOnBackground(BackgroundWork(agents: 1)), "the subagent's calls are signs of life")
@@ -112,16 +148,10 @@ import Testing
     }
 
     @Test func labelsSymbolAndTint() {
-        func line(_ agents: Int, _ tasks: Int) -> String {
-            SessionPresentation.stateLine(for: .waitingOnBackground(BackgroundWork(agents: agents, tasks: tasks)))
-        }
-        #expect(line(1, 0) == "Waiting on an agent")
-        #expect(line(3, 0) == "Waiting on 3 agents")
-        #expect(line(0, 1) == "Waiting on a background task")
-        #expect(line(0, 2) == "Waiting on 2 background tasks")
-        #expect(line(2, 1) == "Waiting on 2 agents and a task")
-        #expect(line(1, 3) == "Waiting on an agent and 3 tasks")
         func line(_ work: BackgroundWork) -> String { SessionPresentation.stateLine(for: .waitingOnBackground(work)) }
+        #expect(line(BackgroundWork(agents: 1)) == "Waiting on an agent")
+        #expect(line(BackgroundWork(agents: 3)) == "Waiting on 3 agents")
+        #expect(line(BackgroundWork()) == "Waiting on background work", "never made, but says something")
         #expect(line(BackgroundWork(builds: 1)) == "Waiting on a build")
         #expect(line(BackgroundWork(builds: 2)) == "Waiting on 2 builds")
         #expect(line(BackgroundWork(tests: 1)) == "Waiting on tests")
@@ -129,8 +159,8 @@ import Testing
         #expect(line(BackgroundWork(ci: 2)) == "Waiting on CI")
         #expect(line(BackgroundWork(agents: 2, builds: 1)) == "Waiting on 2 agents and a build")
         #expect(line(BackgroundWork(agents: 2, builds: 1, ci: 1)) == "Waiting on 2 agents, a build and CI")
-        #expect(line(BackgroundWork(tests: 1, tasks: 2)) == "Waiting on tests and 2 tasks")
-        #expect(line(BackgroundWork(agents: 1, builds: 2, tests: 1, ci: 1, tasks: 1)) == "Waiting on an agent, 2 builds and more")
+        #expect(line(BackgroundWork(tests: 1, ci: 1)) == "Waiting on tests and CI")
+        #expect(line(BackgroundWork(agents: 1, builds: 2, tests: 1, ci: 1)) == "Waiting on an agent, 2 builds and more")
         let state = SessionState.waitingOnBackground(BackgroundWork(agents: 1))
         #expect(SessionPresentation.symbol(for: state) == "hourglass.circle.fill")
         #expect(NSImage(systemSymbolName: SessionPresentation.symbol(for: state), accessibilityDescription: nil) != nil)
@@ -145,14 +175,16 @@ import Testing
             BackgroundTask(type: "monitor", status: "pending"), BackgroundTask(type: "MCP task", status: "Killed"),
             BackgroundTask(type: "shell", status: "failed"), BackgroundTask(type: nil, status: "something new"),
         ]
-        #expect(BackgroundWork(list) == BackgroundWork(agents: 2, tasks: 2))
+        #expect(BackgroundWork(list) == BackgroundWork(agents: 2), "an unrecognised monitor or type does not count")
+        #expect(BackgroundWork([BackgroundTask(type: "shell"), BackgroundTask(type: "MCP task"), BackgroundTask(type: "workflow")]) == nil,
+                "nothing that wakes the session")
         let kinds = [
             BackgroundTask(type: "shell", kind: "build"), BackgroundTask(type: "monitor", kind: "ci"),
             BackgroundTask(type: "shell", kind: "tests"), BackgroundTask(type: "shell", kind: "tests"),
             BackgroundTask(type: "shell", kind: "something new"), BackgroundTask(type: "subagent", kind: "build"),
             BackgroundTask(type: "shell", status: "completed", kind: "build"),
         ]
-        #expect(BackgroundWork(kinds) == BackgroundWork(agents: 1, builds: 1, tests: 2, ci: 1, tasks: 1))
+        #expect(BackgroundWork(kinds) == BackgroundWork(agents: 1, builds: 1, tests: 2, ci: 1))
     }
 }
 

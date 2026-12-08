@@ -13,7 +13,7 @@ to 200 characters:
 | `SessionStart` | `source` |
 | `SessionEnd` | `reason` |
 | `StopFailure` | `error` |
-| `Stop`, `SubagentStop` | `background_tasks`, at most 20 entries, each cut to its `id`, `type` (such as `subagent` or `shell`) and `status`, plus for `shell` and `monitor` tasks a `kind`: `build`, `tests` or `ci` |
+| `Stop`, `SubagentStop` | `background_tasks` still in flight (an ended status leaves an entry out), at most 20, each cut to its `id`, `type` (such as `subagent` or `shell`) and `status`, plus for `shell` and `monitor` tasks a `kind`: `build`, `tests` or `ci` |
 
 `session_title` is the session's title when it has one, which can be a summary of the first prompt. `message` is
 Claude Code's notification text, such as which tool needs permission or what input is wanted. Prompts, tool input,
@@ -23,7 +23,7 @@ for a failed tool call it can hold the command's output.
 
 A background task's `kind` is worked out in memory from its command (or its description when there is no command):
 the script matches the program and its subcommand as whole words, such as `swift build`, `xcodebuild`, `npm run
-build` or `make` for `build`, `swift test`, `pytest` or `cargo test` for `tests`, and `gh run watch` or `gh pr checks
+build` or a bare `make` for `build` (not `make clean` or `make lint`, and a task Gradle skips with `-x` is ignored), `swift test`, `pytest` or `cargo test` for `tests`, and `gh run watch` or `gh pr checks
 --watch` for `ci`. Only that one word is written; the command and description are not.
 
 The script prints nothing, never blocks a session, and does nothing while that folder is missing (Niche not running,

@@ -127,8 +127,9 @@ public protocol HookInstalling: Sendable {
     func plan() -> InstallPlan
     func install() async -> InstallResult
     func uninstall() async -> InstallResult
-    /// Called at start: when installed, refresh the plugin copy from the app bundle and make sure the spool exists.
-    func prepare()
+    /// Called at start: when installed, refresh the plugin copy from the app bundle, and have Claude Code take up a
+    /// newer version. Returns what it did, for the log; empty when nothing needed doing.
+    func prepare() async -> [String]
 }
 
 // MARK: - Installer
@@ -153,6 +154,11 @@ public struct HookInstaller: HookInstalling {
         public var claudeSettings: URL
         /// Where to look for the `claude` executable, in order.
         public var cliCandidates: [URL]
+        /// `~/.claude/plugins/installed_plugins.json`: the version of each plugin Claude Code runs, from its own copy
+        /// in its cache, not from `installedPlugin`. Read only.
+        public var claudeInstalledPlugins: URL {
+            claudeSettings.deletingLastPathComponent().appending(path: "plugins/installed_plugins.json")
+        }
 
         public init(bundledPlugin: URL?, installedPlugin: URL, spool: URL, backups: URL, claudeSettings: URL, cliCandidates: [URL]) {
             self.bundledPlugin = bundledPlugin; self.installedPlugin = installedPlugin; self.spool = spool
@@ -340,13 +346,59 @@ public struct HookInstaller: HookInstalling {
 
     /// Refreshes the installed plugin copy from the app bundle when the plugin is registered and the copy differs.
     /// Never creates the spool: that is the module's job, and only while alerts are enabled.
-    public func prepare() {
-        guard status() == .installed else { return }
+    ///
+    /// Claude Code runs the plugin from its own copy in its cache, at the version it installed, so a refreshed folder
+    /// alone changes nothing. When the version Claude Code has registered differs from the bundled one, the
+    /// marketplace is re-read and the plugin updated through the `claude` CLI, as install does; open sessions take it
+    /// up when they next start. Nothing registered, or no CLI: left as it is, and said in the log.
+    public func prepare() async -> [String] {
+        guard status() == .installed else { return [] }
         let fm = FileManager.default
+        var log: [String] = []
         if let source = paths.bundledPlugin, fm.fileExists(atPath: source.path),
            !Self.sameContents(source, paths.installedPlugin) {
-            try? copyPlugin(from: source)
+            do {
+                try copyPlugin(from: source)
+                log.append("refreshed the plugin copy from the app")
+            } catch {
+                log.append("could not refresh the plugin copy: \(error.localizedDescription)")
+            }
         }
+        guard let bundled = paths.bundledPlugin.flatMap(Self.pluginVersion(in:)),
+              let registered = registeredVersion(), registered != bundled
+        else { return log }
+        guard let cli = locateCLI() else {
+            log.append("Claude Code runs \(Self.plugin) \(registered), the app has \(bundled), but the claude CLI was not found")
+            return log
+        }
+        log.append("Claude Code runs \(Self.plugin) \(registered), the app has \(bundled): updating")
+        for command in [
+            PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "update", Self.marketplace]),
+            PlannedCommand(executable: cli, arguments: ["plugin", "update", Self.pluginID, "--scope", "user"]),
+        ] {
+            guard let result = await run(command, log: &log), result.status == 0 else { return log }
+        }
+        log.append("Claude Code now has \(Self.plugin) \(registeredVersion() ?? "at an unknown version")")
+        return log
+    }
+
+    /// The version in a plugin folder's `plugins/niche-bridge/.claude-plugin/plugin.json`.
+    static func pluginVersion(in root: URL) -> String? {
+        let manifest = root.appending(path: "plugins/\(plugin)/.claude-plugin/plugin.json")
+        guard let data = try? Data(contentsOf: manifest),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
+        return json["version"] as? String
+    }
+
+    /// The version of the plugin Claude Code has installed for the user, from `installed_plugins.json`; `nil` when the
+    /// file, the entry or its version is missing.
+    func registeredVersion() -> String? {
+        guard let data = try? Data(contentsOf: paths.claudeInstalledPlugins),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let entries = (json["plugins"] as? [String: Any])?[Self.pluginID] as? [[String: Any]]
+        else { return nil }
+        let entry = entries.first { $0["scope"] as? String == "user" } ?? entries.first
+        return entry?["version"] as? String
     }
 
     /// How many settings.json backups to keep.

@@ -185,7 +185,12 @@ public final class ClaudeAgentsModule: NotchModule {
             activator = HostAppActivator(inspector: inspector, locks: locks)
         }
         if let installer {
-            hookStatus = await Task.detached { installer.prepare(); return installer.status() }.value
+            let (status, log) = await Task.detached { () async -> (HookInstallStatus, [String]) in
+                let log = await installer.prepare()
+                return (installer.status(), log)
+            }.value
+            hookStatus = status
+            for line in log { context.log.notice("plugin: \(line, privacy: .public)") }
         }
         guard running else { return }  // stopped while starting
         syncSpool()
@@ -440,7 +445,7 @@ public final class ClaudeAgentsModule: NotchModule {
 /// Canned installer for `sample()`: a believable plan, and install/uninstall that change nothing.
 struct SampleHookInstaller: HookInstalling {
     func status() -> HookInstallStatus { .notInstalled }
-    func prepare() {}
+    func prepare() async -> [String] { [] }
     func plan() -> InstallPlan {
         let cli = URL(filePath: "/Users/dev/.local/bin/claude")
         let root = "/Users/dev/Library/Application Support/Niche/claude-plugin"

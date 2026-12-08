@@ -1,34 +1,34 @@
 import Foundation
 import NotchCore
 
-/// What a session still waits on after its turn ended: agents (subagents and teammates), builds, test runs and CI
-/// watches (shell and monitor tasks the bridge recognised by their command), and other background tasks. Never empty.
+/// What a session still waits on after its turn ended: work that will wake it again when it ends. That is agents
+/// (subagents and teammates), and builds, test runs and CI watches (shell and monitor tasks the bridge
+/// recognised by their command). Anything else in the background, a dev server, a `tail -f` or a workflow, may run
+/// for good or never wake it, so it never holds off Done. Never empty.
 public struct BackgroundWork: Sendable, Equatable {
     public var agents: Int
     public var builds: Int
     public var tests: Int
     public var ci: Int
-    public var tasks: Int
 
-    public init(agents: Int = 0, builds: Int = 0, tests: Int = 0, ci: Int = 0, tasks: Int = 0) {
-        self.agents = agents; self.builds = builds; self.tests = tests; self.ci = ci; self.tasks = tasks
+    public init(agents: Int = 0, builds: Int = 0, tests: Int = 0, ci: Int = 0) {
+        self.agents = agents; self.builds = builds; self.tests = tests; self.ci = ci
     }
 
-    /// The in-flight entries of `list`, leaving out the one named `excluded` (the subagent a SubagentStop reports on,
-    /// which may still be listed as it stops). `nil` when nothing is in flight.
+    /// The in-flight entries of `list` that will wake the session, leaving out the one named `excluded` (the subagent
+    /// a SubagentStop reports on, which may still be listed as it stops). `nil` when there are none.
     public init?(_ list: [BackgroundTask], excluding excluded: String? = nil) {
-        let running = list.filter { $0.isInFlight && (excluded == nil || $0.id != excluded) }
-        guard !running.isEmpty else { return nil }
         self.init()
-        for task in running {
+        for task in list where task.isInFlight && (excluded == nil || task.id != excluded) {
             switch (task.isAgent, task.kind) {
             case (true, _): agents += 1
             case (false, "build"?): builds += 1
             case (false, "tests"?): tests += 1
             case (false, "ci"?): ci += 1
-            default: tasks += 1
+            default: break
             }
         }
+        if agents + builds + tests + ci == 0 { return nil }
     }
 }
 
@@ -121,7 +121,8 @@ public struct ClaudeSession: Sendable, Equatable, Identifiable {
 /// - `Notification(elicitation_dialog|elicitation_url_dialog|agent_needs_input)` → needsInput(message).
 /// - `Notification(idle_prompt)` → idle; other notifications only refresh `lastEvent`.
 /// - `Stop`, `StopFailure` → finished, shown as idle after `finishedDecay`.
-/// - `Stop` whose `background_tasks` lists work in flight → waiting on background work. While waiting, events from
+/// - `Stop` whose `background_tasks` lists work in flight that will wake the session (`BackgroundWork`) → waiting on
+///   background work; anything else in flight, a dev server say, is as good as nothing. While waiting, events from
 ///   inside a subagent (`agent_id` set) that would mean working are that background work, so the session keeps
 ///   waiting; `SubagentStop` refreshes the count from its (session-scoped) list and otherwise changes nothing. Any event
 ///   of the main agent moves the session on as usual, and a later `Stop` with nothing in flight finishes it. Waiting
@@ -146,9 +147,12 @@ public struct SessionReducer: Sendable {
         public var finishedDecay: TimeInterval = 300
         /// How long a session may wait on background work without any hook event before it is shown as idle. Most
         /// background work wakes the session when it ends, and a running subagent's own tool calls count as signs of
-        /// life; a backgrounded workflow never wakes it, and a lost event could leave it waiting, so an hour of
-        /// silence ends the wait.
+        /// life; a killed agent or a lost event could leave it waiting, so an hour of silence ends the wait.
         public var waitingTimeout: TimeInterval = 3600
+        /// How long a turn the registry saw end (busy → idle) still reads as working in a session with hook events,
+        /// for its `Stop` to arrive: the registry is watched and lands at once, while the bridge writes a `Stop` only
+        /// once it has read the background work, so Done could flash before Waiting.
+        public var stopGrace: TimeInterval = 2
         public var hookOnlyGrace: TimeInterval = 120
         public var attentionGrace: TimeInterval = 3600
         public var hookOnlyTTL: TimeInterval = 12 * 3600
@@ -187,6 +191,8 @@ public struct SessionReducer: Sendable {
         /// The waiting observation while the main agent's turn is over and background work runs, kept while a
         /// background subagent asks for permission so its next tool call can return the session to waiting.
         var background: Observation?
+        /// The main agent's last turn ended with a `Stop` or `StopFailure` that has arrived; a new turn's work clears it.
+        var hasEndedTurn = false
     }
 
     public var config: Config
@@ -273,6 +279,12 @@ public struct SessionReducer: Sendable {
             signal = .waiting(work)
         }
         guard let signal else { return }
+        if event.agentID == nil {
+            switch event.kind {
+            case .stop, .stopFailure: track.hasEndedTurn = true
+            default: if signal == .working { track.hasEndedTurn = false }
+            }
+        }
         if event.agentID != nil, signal == .working, let waiting = track.background {
             // A background subagent at work: the main agent's turn is still over.
             track.observation = waiting
@@ -330,7 +342,11 @@ public struct SessionReducer: Sendable {
             case .idle?: state = .idle(since: merged!.at); since = merged!.at
             case .finished?:
                 let at = merged!.at
-                state = now.timeIntervalSince(at) > config.finishedDecay ? .idle(since: at) : .finished(at: at)
+                if let hook, merged == reg?.observation, !hook.hasEndedTurn, now.timeIntervalSince(at) < config.stopGrace {
+                    state = .working  // its Stop is likely on its way
+                } else {
+                    state = now.timeIntervalSince(at) > config.finishedDecay ? .idle(since: at) : .finished(at: at)
+                }
                 since = at
             case .waiting(let work)?:
                 let at = merged!.at

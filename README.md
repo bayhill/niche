@@ -23,9 +23,10 @@ Glass.
   For a call the reminder comes two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
   Copy Link, in a meeting's menu, copies its call link.
 - **Claude Code sessions** — which sessions are running and which one is waiting; the header counts those waiting
-  for you. With alerts on, a session whose turn ended while its background agents or tasks still run says what it
-  is waiting on ("Waiting on 2 agents") and stays with the working ones until that work is done. Read from Claude
-  Code's own session files; alerts beside the notch are a separate opt-in.
+  for you. With alerts on, a session whose turn ended while work that will wake it still runs (agents, builds,
+  tests or CI) says what it is waiting on ("Waiting on 2 agents") and stays with the working ones until that work is
+  done; a dev server or a log left running in the background does not hold it. Read from Claude Code's own
+  session files; alerts beside the notch are a separate opt-in.
 - **Screenshots** — the last day's screenshots as they are taken: drag one out, convert it to WebP or put it on the
   Shelf. Copy Text copies the words in a screenshot, read on this Mac. Off until turned on in Settings; read from
   the folder macOS saves them in, never moved or deleted.
@@ -149,7 +150,7 @@ What it reads:
   launch Niche also checks whether `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
-  tool input or tool output, and of background work only its kind and status; a session title, which Claude Code may
+  tool input or tool output, and of background work still running only each task's id, type, status and kind; a session title, which Claude Code may
   derive from the prompt, is one of them), and the app deletes each event after reading it.
 - **Builds** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
   Enterprise tokens and `GH_HOST` in the environment are not passed on to `gh`, and a repository whose remote is on a
