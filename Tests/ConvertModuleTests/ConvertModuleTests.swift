@@ -48,12 +48,8 @@ final class Gate: Sendable {
 /// parallel on a loaded machine, the main actor can be held off for many seconds, and 10 s was reached by tests that
 /// pass.
 @MainActor
-func eventually(_ what: String = "condition", timeout: Duration = .seconds(60), _ condition: () -> Bool) async {
-    let clock = ContinuousClock(), deadline = clock.now + timeout
-    while !condition() {
-        if clock.now > deadline { Issue.record("timed out waiting for \(what)"); return }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
+func eventually(_ what: String = "condition", timeout: Duration = .seconds(60), _ condition: @MainActor () -> Bool) async {
+    if await !poll(for: timeout, until: condition) { Issue.record("timed out waiting for \(what)") }
 }
 
 func result(_ job: ConversionJob, input: Int64, output: Int64) -> ConversionResult {
