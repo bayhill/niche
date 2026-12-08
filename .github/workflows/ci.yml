@@ -23,8 +23,11 @@ jobs:
         run: |
           swift --version
           echo "CPUs: $(sysctl -n hw.ncpu)"
-      # Warnings are errors here: the project's rule is zero warnings. The whole suite runs in one step: the tests
-      # that cancel a real encode hold a small one mid-way rather than race a large image, so they keep none of the
-      # runner's few pool threads busy for long.
+      # Warnings are errors here: the project's rule is zero warnings. The tests that cancel a real encode hold a small
+      # one mid-way rather than race a large image, so they keep none of the runner's few pool threads busy for long.
+      # The updater's tests start git, bash and codesign and wait for them on pool threads, which on the runner's few
+      # cores starves the rest of the suite's wall-clock waits: they run on their own, after the rest.
       - name: Build and test
-        run: swift test -Xswiftc -warnings-as-errors
+        run: swift test -Xswiftc -warnings-as-errors --skip '^UpdatesTests\.'
+      - name: Test the updater
+        run: swift test -Xswiftc -warnings-as-errors --filter '^UpdatesTests\.'
