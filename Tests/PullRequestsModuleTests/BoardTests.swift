@@ -48,6 +48,24 @@ import Testing
         return tracker
     }
 
+    /// Only yours with checks running hurry the loop: a review request's checks change nothing on its row.
+    @Test func onlyYourRunningChecksHurryTheLoop() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(authored: [makePR(1)], toReview: [makePR(2, author: "sam", checks: .running)]), left: [])
+        #expect(!PullRequestBoard.hasRunningChecks(tracker))
+        _ = tracker.observe(snapshot(authored: [makePR(1, checks: .running)], toReview: [makePR(2, author: "sam")]), left: [])
+        #expect(PullRequestBoard.hasRunningChecks(tracker))
+    }
+
+    /// A list asked for must be in the answer; one not asked for need not be.
+    @Test func aListAskedForMustBeAnswered() {
+        let both = snapshot(authored: [], toReview: [])
+        #expect(PullRequestBoard.answersWhatWasAsked(both, authored: true, toReview: true))
+        #expect(!PullRequestBoard.answersWhatWasAsked(snapshot(authored: [], toReview: nil), authored: true, toReview: true))
+        #expect(!PullRequestBoard.answersWhatWasAsked(snapshot(authored: nil, toReview: []), authored: true, toReview: false))
+        #expect(PullRequestBoard.answersWhatWasAsked(snapshot(authored: [], toReview: nil), authored: true, toReview: false))
+    }
+
     @Test func recentlyMergedIsTheLastDayRolling() {
         let recent = PullRequestBoard.sections(leftAt(.merged(by: "sam"), hoursAgo: 23), unseen: [], now: now)
         #expect(recent.map(\.group) == [.recentlyMerged], "merged 23 hours ago")

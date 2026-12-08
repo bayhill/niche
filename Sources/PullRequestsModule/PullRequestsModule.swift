@@ -341,16 +341,19 @@ public final class PullRequestsModule: NotchModule {
     /// never shows your own pull requests changing (`PullRequestSchedule.queriesOnOpen`). Nothing while backing off or waiting
     /// out the rate limit, and nothing again within those 30 seconds. Low Power Mode does not hold it back: opening the
     /// panel is someone asking to see it. While gh is missing or signed out it
-    /// asks at once, since there is no "Try Again": opening the panel is the retry.
+    /// asks at once, since there is no "Try Again": opening the panel is the retry; but no more than once in those 30
+    /// seconds either, as each try runs gh.
     public func pageAppeared() {
         viewers += 1
         if viewers == 1 { scheduleSeen() }
         guard running, !isFixture, !isFetching else { return }
+        let at = now()
         if problem == .ghMissing || problem == .signedOut {
+            if let lastOpenCheck, at.timeIntervalSince(lastOpenCheck) <= PullRequestSchedule.freshOnOpen { return }
+            lastOpenCheck = at
             restartLoop()
             return
         }
-        let at = now()
         guard PullRequestSchedule.queriesOnOpen(
             sinceAnswer: lastFetched.map { at.timeIntervalSince($0) },
             sinceOpenCheck: lastOpenCheck.map { at.timeIntervalSince($0) }, failures: failures,
@@ -520,8 +523,15 @@ public final class PullRequestsModule: NotchModule {
         guard current == generation else { return }
         let snapshot: PullRequestSnapshot
         switch listed {
-        case .success(let value):
+        case .success(let value) where PullRequestBoard.answersWhatWasAsked(value, authored: authored, toReview: toReview):
             snapshot = value
+        case .success:
+            // GraphQL can put `errors` beside `data` with a search `null`: that list is not empty, it is unknown.
+            // Taken as "not asked for", its rows and baseline would go for a round, and the next good answer would be
+            // a silent baseline, losing whatever changed in between.
+            log?.info("a list that was asked for came back null")
+            fail(.unreadable)
+            return
         case .failure(let failure):
             fail(failure)
             return

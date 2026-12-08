@@ -127,11 +127,44 @@ final class Harness {
         h.module.copyCommand("gh auth login")
         #expect(h.outside.copied == ["gh auth login"])
 
+        // Opened again within 30 seconds: gh is not run again.
         h.gh.list(authored: [PRJSON(number: 1)])
+        let calls = h.gh.calls.count
+        h.module.pageDisappeared()
+        h.module.pageAppeared()
+        await h.waitForSleep()
+        #expect(h.gh.calls.count == calls, "once in 30 seconds")
+        #expect(h.module.status == .signedOut)
+
+        h.clock.advance(31)
         h.module.pageDisappeared()
         h.module.pageAppeared()
         await waitUntil { h.module.status == .ready }
         #expect(h.module.rows.map(\.id) == ["PR_1"])
+    }
+
+    /// A list asked for that comes back `null` beside GraphQL's `errors` (gh exits 1) is a failed round: the rows
+    /// stay, and what changes meanwhile is said, rather than the next answer being taken as a silent baseline.
+    @Test func aListThatComesBackNullIsAFailure() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true  // no feed: every command is the list or a lookup
+        h.gh.list(authored: [PRJSON(number: 1)], toReview: [PRJSON(number: 2, author: "sam")])
+        await h.start()
+        await h.waitForSleep()
+        #expect(Set(h.module.rows.map(\.id)) == ["PR_1", "PR_2"])
+
+        let partial = GraphQL.list(viewer: "you", authored: [PRJSON(number: 1)], toReview: nil)
+            .replacingOccurrences(of: #"{"data":{"#, with: #"{"errors":[{"message":"Something went wrong"}],"data":{"toReview":null,"#)
+        h.gh.list(CommandResult(status: 1, stdout: Data(partial.utf8)))
+        await h.nextRound()
+        #expect(h.module.problem == .unreadable)
+        #expect(Set(h.module.rows.map(\.id)) == ["PR_1", "PR_2"], "the review request stays")
+        #expect(h.gh.lookupCalls.isEmpty, "nothing is taken to have left")
+
+        h.gh.list(authored: [PRJSON(number: 1)], toReview: [PRJSON(number: 2, author: "sam"), PRJSON(number: 3, author: "kim")])
+        await h.nextRound()
+        #expect(h.module.problem == nil)
+        #expect(h.module.liveActivity?.trailingText == "Review requested", "not a silent baseline")
     }
 
     @Test func aFailedRoundKeepsTheRowsAndBacksOff() async throws {

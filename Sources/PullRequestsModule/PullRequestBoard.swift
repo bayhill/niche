@@ -90,9 +90,18 @@ public enum PullRequestBoard {
         return a.id < b.id
     }
 
-    /// Any listed pull request with checks running: the loop asks again sooner.
+    /// Whether an answer has each list that was asked for. One asked for but `nil` (GraphQL's `errors` beside a
+    /// search that came back `null`) is a failed round, not a list switched off.
+    public static func answersWhatWasAsked(_ snapshot: PullRequestSnapshot, authored: Bool, toReview: Bool) -> Bool {
+        (!authored || snapshot.authored != nil) && (!toReview || snapshot.toReview != nil)
+    }
+
+    /// One of yours with checks running: the loop asks again sooner. Only yours: a row you are asked to review says
+    /// "Review requested" whatever its checks do, so asking every minute for them would change nothing on screen,
+    /// and in a busy organisation some review request nearly always has checks running, which would keep the loop
+    /// at a minute and off the notifications feed for good.
     public static func hasRunningChecks(_ tracker: PullRequestTracker) -> Bool {
-        tracker.lists.values.joined().contains { $0.checks == .running }
+        (tracker.lists[.authored] ?? []).contains { $0.checks == .running }
     }
 }
 
