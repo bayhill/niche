@@ -67,6 +67,10 @@ public protocol NotchModule: NudgeSource {
 
     /// Settings pane content, or `nil` for none. Standard macOS `Form` controls bound to `SettingsStore`.
     func settingsView() -> AnyView?
+    /// A note above the settings pane, or `nil` for none. Unlike the pane it stays usable while the module is off, so
+    /// it can say what turning the module off left to do by hand, with a link to do it. Called whether or not the
+    /// module has started, so it reads what it needs from `settings`.
+    func settingsNotice(_ settings: SettingsStore) -> AnyView?
 }
 
 public extension NotchModule {
@@ -86,4 +90,5 @@ public extension NotchModule {
     func performNudgeAction(_ id: Nudge.ID) {}
     func dismissNudge(_ id: Nudge.ID) {}
     func settingsView() -> AnyView? { nil }
+    func settingsNotice(_ settings: SettingsStore) -> AnyView? { nil }
 }

@@ -21,6 +21,9 @@ struct PullRequestsPage: View {
             if let line = module.problemLine {
                 Text(line).notchStyle(.footnote).lineLimit(1).transition(.opacity)
             }
+            if let line = module.restrictionText, !(onHome ? module.homeSections : module.sections).isEmpty {
+                Text(line).notchStyle(.footnote).lineLimit(2).transition(.opacity)
+            }
 
             ZStack {
                 if let prompt = onHome ? module.homePrompt : module.prompt {
@@ -212,9 +215,41 @@ struct PullRequestMark: View {
     }
 }
 
-/// Settings pane: which lists, what is said beside the notch, and the account.
+/// Settings pane: which lists, what is said beside the notch, the account, and a token for when gh is not installed.
+/// Above the Pull requests settings, whether the feature is on or off: the tokens Niche removed that GitHub still
+/// honours, and where to revoke them, as Niche cannot.
+struct PullRequestsRevokeNotice: View {
+    let settings: SettingsStore
+
+    var body: some View {
+        let kinds = PullRequestsModule.revokeReminders(in: settings)
+        GroupBox {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "key.slash").foregroundStyle(.secondary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    if kinds.contains(.signedIn) {
+                        Text("Niche removed its GitHub sign-in, but GitHub still lets it in until you revoke it under Settings → Applications → Authorized OAuth Apps.")
+                        Link("Open Authorized OAuth Apps", destination: PullRequestsAuth.applicationsURL)
+                    }
+                    if kinds.contains(.pasted) {
+                        Text("Niche removed its token, but the token still works until you delete it on GitHub.")
+                        Link("Open Tokens on GitHub", destination: PullRequestsAuth.tokensURL)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Hide") { PullRequestsModule.hideRevokeReminders(in: settings) }
+            }
+            .padding(4)
+        }
+    }
+}
+
 struct PullRequestsSettings: View {
     let module: PullRequestsModule
+    /// The token as it is typed; never kept anywhere but the Keychain once saved.
+    @State private var draft = ""
+    @State private var refused = false
 
     var body: some View {
         Form {
@@ -250,23 +285,107 @@ struct PullRequestsSettings: View {
             } footer: {
                 Text(accountFooter)
             }
+            if module.canSignIn {
+                Section {
+                    signInRows
+                } header: {
+                    Text("Sign in with GitHub")
+                } footer: {
+                    Text(
+                        "Only used when the GitHub CLI is not installed. GitHub asks you to allow read and write access "
+                            + "to your private repositories, as it has no read-only choice for them; Niche only reads. "
+                            + "The sign-in is kept in the Keychain."
+                    )
+                }
+            }
+            Section {
+                if module.hasToken {
+                    LabeledContent("Token", value: "Saved in the Keychain")
+                    if module.pastedTokenIsClassic {
+                        Label(
+                            "This is a classic token, which can reach every repository its scopes allow. A fine-grained token with read-only access to pull requests is safer.",
+                            systemImage: "exclamationmark.triangle"
+                        )
+                        .foregroundStyle(.secondary)
+                    }
+                    Button("Remove Token") { Task { await module.removeToken() } }
+                } else {
+                    SecureField("Token", text: $draft)
+                        .onSubmit(save)
+                    Button("Save Token", action: save)
+                        .disabled(draft.isEmpty)
+                }
+            } header: {
+                Text("GitHub token")
+            } footer: {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
+                    Text(
+                        refused
+                            ? "That does not look like a GitHub token, or the Keychain did not keep it."
+                            : "Only used when the GitHub CLI is not installed. Create a fine-grained token with read-only "
+                                + "access to pull requests, then paste it here. It is kept in the Keychain."
+                    )
+                    Link("Create a Token on GitHub", destination: PullRequestsAuth.newTokenURL)
+                }
+            }
         }
         .formStyle(.grouped)
     }
 
-    /// How it reads, and what it keeps.
+    @ViewBuilder private var signInRows: some View {
+        switch module.signIn {
+        case .asking:
+            LabeledContent("GitHub", value: "Asking for a code")
+        case .waiting(let code, let url):
+            LabeledContent("Enter this code on GitHub") {
+                Text(code).notchStyle(.numeric).textSelection(.enabled)
+            }
+            HStack {
+                Button("Copy Code") { module.copySignInCode() }
+                Link("Open GitHub", destination: url)
+                Spacer()
+                Button("Cancel") { module.cancelSignIn() }
+            }
+        case .idle, .failed:
+            if module.isSignedIn {
+                LabeledContent("GitHub", value: "Signed in")
+                Button("Sign Out") { Task { await module.signOut() } }
+            } else {
+                if case .failed(let failure) = module.signIn { Text(failure.message) }
+                Button("Sign In with GitHub") { module.startSignIn() }
+            }
+        }
+    }
+
+    private func save() {
+        let pasted = draft
+        Task {
+            let saved = await module.saveToken(pasted)
+            refused = !saved
+            if saved { draft = "" }
+        }
+    }
+
+    /// Which way it reads, in the order it tries them (`PullRequestsSource`), and what it keeps.
     private var accountFooter: String {
-        "Read with the GitHub CLI (gh) and its own sign-in, from github.com only. "
+        let without = module.canSignIn
+            ? "Without it, with Sign In with GitHub, else with the token below, from api.github.com. "
+            : "Without it, with the token below, from api.github.com. "
+        return "Read with the GitHub CLI (gh) and its own sign-in when it is installed, from github.com. " + without
             + "To say what changed while Niche was closed, it keeps each pull request's number, repository and status "
             + "on this Mac, never its title."
     }
 
     private var accountLine: String {
         if let viewer = module.viewer {
-            return "Signed in as \(viewer) through the GitHub CLI"
+            if !module.usesToken { return "Signed in as \(viewer) through the GitHub CLI" }
+            return module.isSignedIn ? "Signed in as \(viewer) with GitHub" : "Signed in as \(viewer) with a GitHub token"
         }
         switch module.status {
-        case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal."
+        case .signedOut where module.usesToken && module.isSignedIn:
+            return "GitHub no longer accepts the sign-in. Sign out and sign in again below."
+        case .signedOut where module.usesToken: return "GitHub refused the saved token. Paste a new one below."
+        case .ghMissing: return "The GitHub CLI is not installed. Run \(GitHubCLI.installCommand) in Terminal, or paste a token below."
         case .signedOut: return "Not signed in. Run \(PullRequestsCLI.signInCommand) in Terminal."
         default: return "Not checked yet"
         }

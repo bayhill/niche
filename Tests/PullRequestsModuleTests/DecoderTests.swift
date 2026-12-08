@@ -41,6 +41,20 @@ import Testing
     }
 
     /// The shapes not seen in the owner's data.
+    /// An organisation restricting OAuth apps leaves its pull requests out and names itself in `errors`; the rest is
+    /// read as usual, and other errors name nobody.
+    @Test func namesTheOrganisationsThatRestrictOAuthApps() throws {
+        let snapshot = try PullRequestDecoder.snapshot(Data(GraphQL.restricted(["globex", "acme", "acme"], authored: [PRJSON(number: 1)]).utf8))
+        #expect(snapshot.restrictedOrganizations == ["acme", "globex"])
+        #expect(snapshot.authored?.pullRequests.map(\.number) == [1])
+
+        let saml = #"{"data":{"viewer":{"login":"you"}},"errors":[{"type":"FORBIDDEN","message":"Resource protected by organization SAML enforcement. You must grant your OAuth token access to this organization."}]}"#
+        #expect(try PullRequestDecoder.snapshot(Data(saml.utf8)).restrictedOrganizations.isEmpty)
+        let otherType = #"{"data":{"viewer":{"login":"you"}},"errors":[{"type":"NOT_FOUND","message":"the `acme` organization has enabled OAuth App access restrictions"}]}"#
+        #expect(try PullRequestDecoder.snapshot(Data(otherType.utf8)).restrictedOrganizations.isEmpty)
+        #expect(try PullRequestDecoder.snapshot(Data(Recorded.list.utf8)).restrictedOrganizations.isEmpty)
+    }
+
     @Test func readsTheUnobservedShapes() throws {
         let snapshot = try PullRequestDecoder.snapshot(Data(Recorded.list.utf8))
         let pr = try #require(snapshot.toReview?.pullRequests.first)

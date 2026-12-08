@@ -15,6 +15,8 @@ final class Harness {
     let installed = Installed(true)
     let gate = Gate()
     let outside = Outside()
+    let tokens = FakeTokenStore()
+    let web = FakeTransport()
     let module: PullRequestsModule
 
     @MainActor final class Outside {
@@ -23,7 +25,7 @@ final class Harness {
         var lowPower = false
     }
 
-    init(seenDelay: Duration = .seconds(60), environment: [String: String] = ["HOME": "/Users/example"]) throws {
+    init(seenDelay: Duration = .seconds(60), environment: [String: String] = ["HOME": "/Users/example"], oauthClientID: String = "") throws {
         env = try TestEnvironment()
         let sleeper = sleeper, clock = clock, installed = installed, outside = outside
         module = PullRequestsModule(
@@ -35,7 +37,10 @@ final class Harness {
             openURL: { outside.opened.append($0) },
             copy: { outside.copied.append($0) },
             isLowPower: { outside.lowPower },
-            seenDelay: seenDelay
+            seenDelay: seenDelay,
+            tokens: tokens,
+            transport: web,
+            oauthClientID: oauthClientID
         )
     }
 

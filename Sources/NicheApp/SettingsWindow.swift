@@ -200,6 +200,10 @@ private struct ModulePane: View {
                 )
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
+                if let notice = module.settingsNotice(model.settings) {
+                    // Outside the pane, so it stays usable while the feature is off.
+                    notice.padding(.horizontal, 20).padding(.top, 12)
+                }
                 if let view = module.settingsView() {
                     view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .disabled(!on)

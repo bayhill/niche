@@ -8,8 +8,9 @@ import SwiftUI
 /// The open pull requests you opened and those waiting for your review, through the user's own `gh` login, and a
 /// word beside the notch when one changes in a way that matters.
 ///
-/// It runs the GitHub CLI the user already signed in to, never installs it, never signs in with it and never holds a
-/// token. What it learns stays in memory, apart from a minimal memory on disk (`PullRequestMemory`: ids,
+/// It runs the GitHub CLI the user already signed in to, never installs it and never signs in with it. Only when gh is
+/// not installed does it use a token: from "Sign In with GitHub", else one pasted in Settings, both kept in the
+/// Keychain (`PullRequestsSource`). What it learns stays in memory, apart from a minimal memory on disk (`PullRequestMemory`: ids,
 /// numbers, repositories, states and headlines, no titles or names), so the first answer after a launch can say in one
 /// note what changed while Niche was closed.
 ///
@@ -26,6 +27,9 @@ public final class PullRequestsModule: NotchModule {
     public static let showBesideNotchKey = SettingsKey<Bool>("pullRequests.showBesideNotch", default: true)
     /// Name the pull request beside the notch. Off shows a glyph and a count, for people who share their screen:
     /// a private repository's title is as private as a Claude session's name.
+    /// The tokens Niche removed that GitHub may still honour, by `GitHubTokenKind`, so Settings keeps saying where to
+    /// revoke them, after a relaunch too, until signing in, saving a token, or Hide.
+    public static let revokeRemindersKey = SettingsKey<[String]>("pullRequests.revokeReminders", default: [])
     public static let showTitlesInNotchKey = SettingsKey<Bool>("pullRequests.showTitlesInNotch", default: true)
     static let activityID = "pullRequests.changed"
 
@@ -65,7 +69,9 @@ public final class PullRequestsModule: NotchModule {
 
     /// What the page and the widget say in place of rows; `nil` when they list them.
     var prompt: PullRequestsPrompt? {
-        PullRequestsPrompt(status, isEmpty: sections.isEmpty, retry: retryText)
+        PullRequestsPrompt(
+            status, isEmpty: sections.isEmpty, retry: retryText, viaToken: usesToken, viaSignIn: isSignedIn, hidden: restrictionText
+        )
     }
 
     /// The page's groups, most urgent first (`PullRequestBoard.sections`).
@@ -82,7 +88,9 @@ public final class PullRequestsModule: NotchModule {
 
     /// What the widget says in place of rows: with only merged ones, "No open pull requests".
     var homePrompt: PullRequestsPrompt? {
-        PullRequestsPrompt(status, isEmpty: homeSections.isEmpty, retry: retryText)
+        PullRequestsPrompt(
+            status, isEmpty: homeSections.isEmpty, retry: retryText, viaToken: usesToken, viaSignIn: isSignedIn, hidden: restrictionText
+        )
     }
 
     /// "Showing 30 of 42 of yours" when a search was cut short; `nil` when every one is shown.
@@ -103,6 +111,34 @@ public final class PullRequestsModule: NotchModule {
     public private(set) var nextAttempt: Date?
     /// True for a moment after "Copy Command", while its button says "Copied".
     public private(set) var commandCopied = false
+    /// A pasted token is saved in the Keychain, as far as can be told without reading it.
+    public private(set) var hasToken = false
+    /// A token from "Sign In with GitHub" is saved.
+    public private(set) var isSignedIn = false
+    /// The pasted token in use is a classic one (GitHub named its scopes), not the fine-grained, read-only kind
+    /// Settings asks for: Settings says so.
+    public private(set) var pastedTokenIsClassic = false
+    /// Signed out since the last sign-in: Settings says where on GitHub to revoke Niche's access, which Sign Out
+    /// cannot do (`revokeRemindersKey`).
+    public var showsRevokeHint: Bool { settings.map { Self.revokeReminders(in: $0).contains(.signedIn) } ?? false }
+    /// Organisations whose pull requests the last answer left out because they restrict OAuth apps
+    /// (`PullRequestSnapshot.restrictedOrganizations`).
+    public private(set) var restrictedOrganizations: [String] = []
+    /// A token is the way in: one is saved and gh is not installed.
+    public var usesToken: Bool { (isSignedIn || hasToken) && !ghInstalled() }
+    /// Where "Sign In with GitHub" stands.
+    public private(set) var signIn: SignInState = .idle
+    /// "Sign In with GitHub" is offered: there is an OAuth app to sign in with (`PullRequestsAuth.oauthClientID`).
+    public var canSignIn: Bool { !oauthClientID.isEmpty && tokens != nil && transport != nil && !isFixture }
+
+    public enum SignInState: Sendable, Equatable {
+        case idle
+        /// Asking GitHub for a code.
+        case asking
+        /// The code is shown, and GitHub is polled until it is entered.
+        case waiting(userCode: String, url: URL)
+        case failed(PullRequestDeviceFlow.Failure)
+    }
     /// True when the app can open Settings on this module's pane.
     public var canOpenSettings: Bool { context?.services.openSettings != nil }
 
@@ -130,6 +166,18 @@ public final class PullRequestsModule: NotchModule {
         )
     }
 
+    /// "acme hides its pull requests from Niche: …", while Sign In with GitHub is the way in and an organisation
+    /// restricts OAuth apps; `nil` otherwise. With gh or a pasted token the restriction is not Niche's to name.
+    var restrictionText: String? {
+        guard usesToken, isSignedIn, !restrictedOrganizations.isEmpty else { return nil }
+        let names = restrictedOrganizations.count < 3
+            ? restrictedOrganizations.joined(separator: " and ")
+            : restrictedOrganizations.dropLast().joined(separator: ", ") + " and " + restrictedOrganizations.last!
+        let one = restrictedOrganizations.count == 1
+        return "\(names) \(one ? "hides its" : "hide their") pull requests from Niche: \(one ? "it restricts" : "they restrict") "
+            + "OAuth apps. An owner can approve Niche, or use gh or a token."
+    }
+
     /// A failed refresh with rows still shown: "GitHub did not answer. Tries again in 2 min."
     var problemLine: String? {
         guard status == .ready, let problem, problem != .ghMissing, problem != .signedOut else { return nil }
@@ -143,6 +191,12 @@ public final class PullRequestsModule: NotchModule {
     private var context: ModuleContext?
 
     @ObservationIgnored private let fetcher: (any PullRequestFetching)?
+    /// Where a pasted token is kept; `nil` in the sample.
+    @ObservationIgnored private let tokens: (any GitHubTokenStoring)?
+    @ObservationIgnored private let ghInstalled: @Sendable () -> Bool
+    @ObservationIgnored private let transport: (any HTTPTransport)?
+    @ObservationIgnored private let oauthClientID: String
+    @ObservationIgnored private var signInTask: Task<Void, Never>?
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: (@Sendable (Duration) async throws -> Void)?
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
@@ -218,6 +272,10 @@ public final class PullRequestsModule: NotchModule {
     ///   - seenDelay: how long the page or the widget is on screen before its marks count as seen.
     ///   - newsDuration: how long good news stays beside the notch.
     ///   - needsYouDuration: how long something that needs you stays beside the notch.
+    ///   - tokens: where a pasted token is kept, used only while gh is not installed. None by default, so a test never
+    ///     reaches the Keychain; `live()` hands in the Keychain.
+    ///   - transport: sends the requests made with that token, and those of "Sign In with GitHub".
+    ///   - oauthClientID: the OAuth app to sign in with; empty hides the button.
     public convenience init(
         runner: any CommandRunning = ProcessCommandRunner(),
         isExecutable: @escaping @Sendable (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) },
@@ -233,17 +291,23 @@ public final class PullRequestsModule: NotchModule {
         wakeDelay: Duration = .seconds(5),
         seenDelay: Duration = .milliseconds(1500),
         newsDuration: Duration = .seconds(8),
-        needsYouDuration: Duration = .seconds(30)
+        needsYouDuration: Duration = .seconds(30),
+        tokens: any GitHubTokenStoring = NoTokenStore(),
+        transport: any HTTPTransport = URLSessionTransport(),
+        oauthClientID: String = PullRequestsAuth.oauthClientID
     ) {
         let log = Log.logger(for: .pullRequests)
         let cli = GitHubCLIFetcher(runner: runner, isExecutable: isExecutable, environment: environment) { message in
             log.info("GitHub answered with an error: \(message, privacy: .private)")
         }
+        let store = CachedTokenStore(tokens)
         self.init(
-            fetcher: cli, now: now, sleep: sleep,
+            fetcher: PullRequestsSource(cli: cli, tokens: store, transport: transport), now: now, sleep: sleep,
             openURL: openURL, copy: copy, isLowPower: isLowPower,
             activeInterval: activeInterval, idleInterval: idleInterval, gapAfter: gapAfter,
-            wakeDelay: wakeDelay, seenDelay: seenDelay, newsDuration: newsDuration, needsYouDuration: needsYouDuration
+            wakeDelay: wakeDelay, seenDelay: seenDelay, newsDuration: newsDuration, needsYouDuration: needsYouDuration,
+            tokens: store, ghInstalled: { GitHubCLI.locate(isExecutable: isExecutable) != nil },
+            transport: transport, oauthClientID: oauthClientID
         )
     }
 
@@ -254,10 +318,12 @@ public final class PullRequestsModule: NotchModule {
         copy: @escaping @MainActor (String) -> Void, isLowPower: @escaping @MainActor () -> Bool,
         activeInterval: Duration, idleInterval: Duration, gapAfter: TimeInterval,
         wakeDelay: Duration, seenDelay: Duration, newsDuration: Duration, needsYouDuration: Duration,
+        tokens: (any GitHubTokenStoring)? = nil, ghInstalled: @escaping @Sendable () -> Bool = { true },
+        transport: (any HTTPTransport)? = nil, oauthClientID: String = "",
         fixture: PullRequestTracker? = nil
     ) {
-        self.fetcher = fetcher; self.now = now
-        self.sleep = sleep; self.openURL = openURL; self.copyText = copy
+        self.fetcher = fetcher; self.tokens = tokens; self.ghInstalled = ghInstalled; self.now = now
+        self.transport = transport; self.oauthClientID = oauthClientID; self.sleep = sleep; self.openURL = openURL; self.copyText = copy
         self.isLowPower = isLowPower; self.activeInterval = activeInterval; self.idleInterval = idleInterval
         self.gapAfter = gapAfter; self.wakeDelay = wakeDelay; self.seenDelay = seenDelay
         self.newsDuration = newsDuration; self.needsYouDuration = needsYouDuration
@@ -268,9 +334,10 @@ public final class PullRequestsModule: NotchModule {
         }
     }
 
-    /// The module the app runs: the user's gh, the browser, the general pasteboard and Low Power Mode.
+    /// The module the app runs: the user's gh, the browser, the general pasteboard, Low Power Mode, and the Keychain
+    /// for a pasted token.
     public static func live() -> PullRequestsModule {
-        PullRequestsModule(copy: GeneralPasteboard.copy)
+        PullRequestsModule(copy: GeneralPasteboard.copy, tokens: KeychainTokenStore())
     }
 
     /// Invented pull requests in every state, already showing. Runs no command.
@@ -293,6 +360,8 @@ public final class PullRequestsModule: NotchModule {
         settings = context.settings
         log = context.log
         if !isFixture {
+            hasToken = tokens?.hasToken(.pasted) ?? false
+            isSignedIn = tokens?.hasToken(.signedIn) ?? false
             let url = PullRequestFiles.storeURL(in: context.directories)
             memoryURL = url
             savedMemory = PullRequestFiles.load(from: url, now: now())
@@ -306,7 +375,8 @@ public final class PullRequestsModule: NotchModule {
     }
 
     /// Cancels the loop and the note beside the notch, and forgets every baseline: the next start is silent. Turned
-    /// off in Settings, rather than stopped as Niche quits, it also deletes the memory on disk.
+    /// off in Settings, rather than stopped as Niche quits, it also deletes the memory on disk and removes both tokens
+    /// from the Keychain, so off leaves nothing behind; Settings then says where to revoke them on GitHub.
     public func stop() {
         running = false
         generation += 1
@@ -314,6 +384,7 @@ public final class PullRequestsModule: NotchModule {
         announceTask?.cancel(); announceTask = nil
         seenTask?.cancel(); seenTask = nil
         copiedTask?.cancel(); copiedTask = nil
+        cancelSignIn()
         if let wakeObserver { NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver) }
         wakeObserver = nil
         commandCopied = false
@@ -331,14 +402,16 @@ public final class PullRequestsModule: NotchModule {
         rateLimit = nil
         nextAttempt = nil
         wokeSinceAnswer = false
-        if !isFixture, let settings, let memoryURL, !CoreSettings.isEnabled(id, in: settings) {
-            PullRequestFiles.remove(at: memoryURL)
+        if !isFixture, let settings, !CoreSettings.isEnabled(id, in: settings) {
+            if let memoryURL { PullRequestFiles.remove(at: memoryURL) }
+            removeTokens()
         }
         if !isFixture {
             tracker = PullRequestTracker()
             lastFetched = nil
             problem = nil
             failures = 0
+            restrictedOrganizations = []
         }
     }
 
@@ -576,6 +649,12 @@ public final class PullRequestsModule: NotchModule {
         }
         failures = 0
         rateLimit = snapshot.rateLimit
+        restrictedOrganizations = snapshot.restrictedOrganizations
+        if let scopes = snapshot.pastedTokenScopes {
+            let broad = !scopes.isEmpty
+            if broad != pastedTokenIsClassic { pastedTokenIsClassic = broad }
+            if broad { log?.notice("the pasted token is a classic one with scopes: \(scopes.joined(separator: " "), privacy: .public)") }
+        }
         wokeSinceAnswer = false
         lastFetched = at
         for event in events {
@@ -728,6 +807,159 @@ public final class PullRequestsModule: NotchModule {
         if running { restartLoop() }
     }
 
+    /// Saves a pasted token in the Keychain and asks again with it. `false`, and nothing stored, when it does not look
+    /// like a GitHub token or the Keychain refused it. Off the main actor, as the Keychain may ask macOS first.
+    @discardableResult
+    public func saveToken(_ pasted: String) async -> Bool {
+        guard !isFixture, let tokens, let token = PullRequestsAuth.cleaned(pasted) else { return false }
+        let saved = await Task.detached { (try? tokens.save(token, as: .pasted)) != nil }.value
+        if !saved { log?.error("the Keychain did not keep the token") }
+        hasToken = tokens.hasToken(.pasted)
+        if saved {
+            setRevokeReminder(.pasted, false)
+            pastedTokenIsClassic = false
+        }
+        if saved, running { restartLoop() }
+        return saved
+    }
+
+    /// "Remove Token": removes it from the Keychain, and the memory on disk when the token was the way in. GitHub
+    /// keeps the token valid until it is deleted there, so Settings says where (`revokeRemindersKey`).
+    public func removeToken() async {
+        guard !isFixture, let tokens else { return }
+        let wayIn = usesToken && !isSignedIn
+        let removed = await Task.detached { (try? tokens.remove(.pasted)) != nil }.value
+        if !removed { log?.error("the Keychain did not remove the token") }
+        hasToken = tokens.hasToken(.pasted)
+        if removed {
+            setRevokeReminder(.pasted, true)
+            pastedTokenIsClassic = false
+        }
+        if wayIn { forgetMemory() }
+        if running { restartLoop() }
+    }
+
+    // MARK: Sign in with GitHub
+
+    /// "Sign In with GitHub": asks GitHub for a code, shows it, opens GitHub's page for it, and polls until it is
+    /// entered (`PullRequestDeviceFlow`). The token is kept as the pasted one is, and used the same way.
+    public func startSignIn() {
+        guard canSignIn, let transport, let tokens else { return }
+        signInTask?.cancel()
+        setRevokeReminder(.signedIn, false)
+        let clientID = oauthClientID, sleep = self.sleep
+        signIn = .asking
+        signInTask = Task { [weak self] in
+            let answer = try? await transport.send(PullRequestDeviceFlow.codeRequest(clientID: clientID))
+            guard let self, !Task.isCancelled else { return }
+            guard let data = answer?.0, let code = PullRequestDeviceFlow.code(data, now: self.now()) else {
+                self.signIn = .failed(.noCode)
+                return
+            }
+            self.signIn = .waiting(userCode: code.userCode, url: code.verificationURL)
+            self.openURL(code.verificationURL)
+            var polling = PullRequestDeviceFlow.Polling(code)
+            var wait = code.interval
+            while true {
+                do { try await RealClock.sleep(wait, using: sleep) } catch { return }
+                guard !Task.isCancelled else { return }
+                let request = PullRequestDeviceFlow.tokenRequest(clientID: clientID, deviceCode: code.deviceCode)
+                // No answer at all (offline) is waited out like a pending one, until the code expires.
+                let poll = (try? await transport.send(request)).map { PullRequestDeviceFlow.poll($0.0) } ?? .pending
+                guard !Task.isCancelled else { return }
+                switch polling.next(after: poll, at: self.now()) {
+                case .wait(let next):
+                    wait = next
+                case .failed(let failure):
+                    self.log?.notice("sign-in ended: \(String(describing: failure), privacy: .public)")
+                    self.signIn = .failed(failure)
+                    return
+                case .signedIn(let token):
+                    let saved = await Task.detached { (try? tokens.save(token, as: .signedIn)) != nil }.value
+                    // Before the cancel check: a token saved is in use, and needs its Sign Out button.
+                    self.isSignedIn = tokens.hasToken(.signedIn)
+                    guard !Task.isCancelled else { return }
+                    self.signIn = saved ? .idle : .failed(.refused)
+                    if saved, self.running { self.restartLoop() }
+                    return
+                }
+            }
+        }
+    }
+
+    /// Stops waiting for the code to be entered.
+    public func cancelSignIn() {
+        signInTask?.cancel(); signInTask = nil
+        if signIn != .idle { signIn = .idle }
+    }
+
+    /// "Copy Code": the code to enter on GitHub.
+    public func copySignInCode() {
+        guard case .waiting(let code, _) = signIn else { return }
+        copyText(code)
+        Haptics.tick()
+    }
+
+    /// "Sign Out": deletes the token from "Sign In with GitHub", and the memory on disk when that sign-in was the way
+    /// in. A pasted token, if any, is used again. GitHub still lists Niche among your authorised apps: revoking it
+    /// takes the client secret, so Settings says where to do it (`showsRevokeHint`).
+    public func signOut() async {
+        cancelSignIn()
+        guard !isFixture, let tokens else { return }
+        let wayIn = usesToken && isSignedIn
+        let removed = await Task.detached { (try? tokens.remove(.signedIn)) != nil }.value
+        if !removed { log?.error("the Keychain did not remove the sign-in") }
+        isSignedIn = tokens.hasToken(.signedIn)
+        if removed { setRevokeReminder(.signedIn, true) }
+        if wayIn { forgetMemory() }
+        if running { restartLoop() }
+    }
+
+    /// Removes both tokens from the Keychain, when the feature is turned off, and remembers which there were, for
+    /// Settings to say where to revoke them. On the main actor, unlike Sign Out: `stop` cannot wait, and removing asks
+    /// macOS nothing.
+    private func removeTokens() {
+        guard let tokens else { return }
+        for kind in GitHubTokenKind.allCases where tokens.hasToken(kind) {
+            if (try? tokens.remove(kind)) != nil {
+                setRevokeReminder(kind, true)
+            } else {
+                log?.error("the Keychain did not remove the \(kind.rawValue, privacy: .public) token")
+            }
+        }
+        hasToken = tokens.hasToken(.pasted)
+        isSignedIn = tokens.hasToken(.signedIn)
+        pastedTokenIsClassic = false
+    }
+
+    /// The tokens Settings reminds you to revoke on GitHub.
+    public static func revokeReminders(in settings: SettingsStore) -> Set<GitHubTokenKind> {
+        Set(settings.get(revokeRemindersKey).compactMap(GitHubTokenKind.init(rawValue:)))
+    }
+
+    /// "Hide" on the reminder: it is not said again.
+    public static func hideRevokeReminders(in settings: SettingsStore) {
+        settings.set(revokeRemindersKey, [])
+    }
+
+    private func setRevokeReminder(_ kind: GitHubTokenKind, _ on: Bool) {
+        guard let settings else { return }
+        var kinds = Self.revokeReminders(in: settings)
+        if on { kinds.insert(kind) } else { kinds.remove(kind) }
+        let names = kinds.map(\.rawValue).sorted()
+        if names != settings.get(Self.revokeRemindersKey) { settings.set(Self.revokeRemindersKey, names) }
+    }
+
+    /// Deletes the memory on disk, and what was read from it: the account it belongs to is no longer the one in use.
+    private func forgetMemory() {
+        guard let memoryURL else { return }
+        PullRequestFiles.remove(at: memoryURL)
+        savedMemory = nil
+        recalled = nil
+        recallFailures = 0
+        restoring = nil
+    }
+
     public func setShowsBesideNotch(_ on: Bool) { settings?.set(Self.showBesideNotchKey, on) }
 
     public func setShowsTitlesInNotch(_ on: Bool) { settings?.set(Self.showTitlesInNotchKey, on) }
@@ -744,5 +976,10 @@ public final class PullRequestsModule: NotchModule {
     public func settingsView() -> AnyView? {
         guard settings != nil else { return nil }
         return AnyView(PullRequestsSettings(module: self))
+    }
+
+    public func settingsNotice(_ settings: SettingsStore) -> AnyView? {
+        guard !isFixture, !Self.revokeReminders(in: settings).isEmpty else { return nil }
+        return AnyView(PullRequestsRevokeNotice(settings: settings))
     }
 }

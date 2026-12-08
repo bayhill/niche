@@ -95,7 +95,7 @@ enum PullRequestsCLI {
             + variables.booleans.flatMap { ["-F", "\($0.name)=\($0.value)"] }
     }
 
-    /// The list query's variables, by type: `-f` for the strings, `-F` for the booleans.
+    /// The list query's variables, the one source for gh's arguments and for the JSON body sent with a token.
     static func listVariables(
         authored: Bool, toReview: Bool, mergedSince: Date
     ) -> (strings: [(name: String, value: String)], booleans: [(name: String, value: Bool)]) {
