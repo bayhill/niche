@@ -187,6 +187,23 @@ struct UpdateScriptTests {
         #expect(setup.launcher.status() == .running)
     }
 
+    @Test func anUpdateThatWasKilledReadsAsFailed() throws {
+        let setup = try Setup()
+        try FileManager.default.createDirectory(at: setup.launcher.log.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "running".write(to: setup.launcher.statusFile, atomically: true, encoding: .utf8)
+        #expect(setup.launcher.status() == .running, "not yet holding the lock")
+
+        let lock = URL(filePath: setup.launcher.statusFile.path + ".lock", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
+        try "\(ProcessInfo.processInfo.processIdentifier)".write(to: lock.appending(path: "pid"), atomically: true, encoding: .utf8)
+        #expect(setup.launcher.status() == .running)
+
+        // A pid no process has: pid_t's largest.
+        try "\(Int32.max)".write(to: lock.appending(path: "pid"), atomically: true, encoding: .utf8)
+        #expect(setup.launcher.status() == .failed)
+        #expect(setup.launcher.statusChanged() != nil)
+    }
+
     // MARK: install.sh
 
     /// A tiny signed Niche.app at `dir`, marked so a test can tell copies apart.

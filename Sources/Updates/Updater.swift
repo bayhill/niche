@@ -10,14 +10,17 @@ public enum UpdateSettings {
     static let answered = SettingsKey<[String]>("updates.answered", default: [])
     /// How many answered ids are kept.
     static let answeredLimit = 20
+    /// When the user last answered an update nudge; the next one waits a day from then.
+    static let lastAnswered = SettingsKey<Date?>("updates.lastAnswered", default: nil)
 }
 
 /// The one shared update state: the notch's nudge, the line under the version in Settings › General and the menu bar
 /// icon's "Update Niche…" all read it.
 ///
-/// It checks a short while after launch and a short while after each wake from sleep, while "Check for updates" is
-/// on: the moments someone comes back to the Mac, so nothing polls in between. It never updates
-/// on its own: only `update()`, from an Update button, starts the updater.
+/// It checks a short while after launch, a short while after each wake from sleep, and once a day for a Mac that
+/// never sleeps, while "Check for updates" is on. It never updates on its own: only `update()`, from an Update button,
+/// starts the updater. The notch is told about an update only when one click can install it, and at most once a day;
+/// Settings and the menu always say what there is.
 @MainActor
 @Observable
 public final class Updater: NudgeSource {
@@ -37,11 +40,19 @@ public final class Updater: NudgeSource {
     /// How the last check that found nothing to install ended, for Settings' line under the version: `.upToDate` or
     /// `.couldNotCheck`; `nil` before the first check and while there is a notice.
     public private(set) var lastQuiet: UpdateCheckResult?
+    /// When the last check finished. Read by `nudge`, so a nudge held back for the day is looked at again by the next
+    /// check even when that check finds the same notice.
+    private var lastChecked: Date?
 
     /// The id the notch's nudges are published under.
     public static let source: ModuleID = "updates"
     /// How long "Updating Niche" stays beside the notch.
     static let updatingNudgeDuration: TimeInterval = 20
+    /// How long after an answered update nudge the next one waits.
+    static let nudgeInterval: TimeInterval = 24 * 60 * 60
+    /// How old a failed update may be and still be shown when Niche opens: one that failed after quitting Niche
+    /// reopens it at once.
+    static let recentFailure: TimeInterval = 10 * 60
 
     @ObservationIgnored private let checker: any UpdateChecking
     @ObservationIgnored private let launcher: (any UpdateLaunching)?
@@ -49,9 +60,13 @@ public final class Updater: NudgeSource {
     @ObservationIgnored private let launchDelay: Duration
     @ObservationIgnored private let wakes: @MainActor () -> AsyncStream<Void>
     @ObservationIgnored private let statusPoll: Duration
+    @ObservationIgnored private let dailyCheck: Duration
+    /// Long enough for a first update, which makes the updater's copy of the code and builds everything.
+    @ObservationIgnored private let updateTimeout: Duration
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let openFile: @MainActor (URL) -> Void
     @ObservationIgnored private var loop: Task<Void, Never>?
+    @ObservationIgnored private var daily: Task<Void, Never>?
     @ObservationIgnored private var watch: Task<Void, Never>?
     @ObservationIgnored private var running = false
     @ObservationIgnored private let log = Log.logger("updates")
@@ -59,12 +74,14 @@ public final class Updater: NudgeSource {
     public init(
         checker: any UpdateChecking, launcher: (any UpdateLaunching)?, settings: SettingsStore,
         launchDelay: Duration = .seconds(20), wakes: @escaping @MainActor () -> AsyncStream<Void> = Updater.systemWakes,
-        statusPoll: Duration = .seconds(2),
+        statusPoll: Duration = .seconds(2), dailyCheck: Duration = .seconds(24 * 60 * 60),
+        updateTimeout: Duration = .seconds(60 * 60),
         now: @escaping @MainActor () -> Date = { Date() },
         openFile: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
         self.checker = checker; self.launcher = launcher; self.settings = settings
         self.launchDelay = launchDelay; self.wakes = wakes; self.statusPoll = statusPoll
+        self.dailyCheck = dailyCheck; self.updateTimeout = updateTimeout
         self.now = now; self.openFile = openFile
     }
 
@@ -95,13 +112,23 @@ public final class Updater: NudgeSource {
     public func start() {
         guard !running else { return }
         running = true
+        showRecentFailure()
         followSetting()
     }
 
     public func stop() {
         running = false
         loop?.cancel(); loop = nil
+        daily?.cancel(); daily = nil
         watch?.cancel(); watch = nil
+    }
+
+    /// An update that failed after quitting Niche reopened it: say so, as the copy that started it would have.
+    private func showRecentFailure() {
+        guard let launcher, launcher.status() == .failed, let at = launcher.statusChanged(),
+              now().timeIntervalSince(at) < Self.recentFailure
+        else { return }
+        phase = .failed
     }
 
     /// Each wake of the Mac from sleep, as the workspace announces it.
@@ -134,8 +161,16 @@ public final class Updater: NudgeSource {
                     await self?.check()
                 }
             }
+            daily = Task { [weak self, dailyCheck] in
+                while !Task.isCancelled {
+                    try? await Task.sleep(for: dailyCheck)
+                    guard !Task.isCancelled else { return }
+                    await self?.check()
+                }
+            }
         } else if !on {
             loop?.cancel(); loop = nil
+            daily?.cancel(); daily = nil
             notice = nil
             lastQuiet = nil
         }
@@ -154,11 +189,13 @@ public final class Updater: NudgeSource {
         defer { isChecking = false }
         let result = await checker.check()
         guard isOn else { return }
+        lastChecked = now()
         lastQuiet = result.notice == nil ? result : nil
         let found = result.notice
         guard found != notice else { return }
-        // A failure was about the merges known then; newer ones start afresh.
-        if phase == .failed, found?.newestMerge != notice?.newestMerge { phase = .idle }
+        // A failure was about the merges known then; newer ones start afresh. One shown when Niche opened came before
+        // any notice, and stays until a later check finds something newer.
+        if phase == .failed, let shown = notice, found?.newestMerge != shown.newestMerge { phase = .idle }
         notice = found
         if let found {
             let oneClick = found.canInstall
@@ -174,15 +211,21 @@ public final class Updater: NudgeSource {
         phase = .updating(since: now())
         log.notice("update started")
         watch?.cancel()
-        watch = Task { [weak self, statusPoll] in
+        watch = Task { [weak self, statusPoll, updateTimeout] in
             guard await launcher.launch() else {
                 self?.fail()
                 return
             }
+            let deadline = ContinuousClock.now.advanced(by: updateTimeout)
             while !Task.isCancelled {
                 try? await Task.sleep(for: statusPoll)
                 switch launcher.status() {
-                case .running: continue
+                case .running:
+                    guard ContinuousClock.now < deadline else {
+                        self?.fail()
+                        return
+                    }
+                    continue
                 // Installed: the updater quits this copy any moment now.
                 case .installed: return
                 case .failed, nil:
@@ -206,6 +249,8 @@ public final class Updater: NudgeSource {
 
     public var nudge: Nudge? {
         guard isOn, let notice else { return nil }
+        // Telling about an update the notch cannot install only interrupts: Settings says why instead.
+        if phase == .idle, !canUpdate || answeredRecently { return nil }
         let candidate = Self.nudge(for: notice, phase: phase)
         return settings.get(UpdateSettings.answered).contains(candidate.id) ? nil : candidate
     }
@@ -222,7 +267,15 @@ public final class Updater: NudgeSource {
 
     public func dismissNudge(_ id: Nudge.ID) { answer(id) }
 
+    /// Whether an update nudge was answered less than a day ago.
+    private var answeredRecently: Bool {
+        _ = lastChecked
+        guard let last = settings.get(UpdateSettings.lastAnswered) else { return false }
+        return now().timeIntervalSince(last) < Self.nudgeInterval
+    }
+
     private func answer(_ id: Nudge.ID) {
+        if phase == .idle { settings.set(UpdateSettings.lastAnswered, now()) }
         var answered = settings.get(UpdateSettings.answered).filter { $0 != id }
         answered.append(id)
         settings.set(UpdateSettings.answered, Array(answered.suffix(UpdateSettings.answeredLimit)))

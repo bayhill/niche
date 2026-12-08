@@ -18,6 +18,7 @@ final class FakeCheck: UpdateChecking {
 final class FakeLauncher: UpdateLaunching {
     let launches = Mutex(0)
     let current = Mutex<UpdateRunStatus?>(nil)
+    let changed = Mutex<Date?>(nil)
     let starts: Bool
     let log = URL(filePath: "/tmp/niche-tests/update.log")
     init(starts: Bool = true) { self.starts = starts }
@@ -27,10 +28,17 @@ final class FakeLauncher: UpdateLaunching {
         return starts
     }
     func status() -> UpdateRunStatus? { current.withLock { $0 } }
+    func statusChanged() -> Date? { changed.withLock { $0 } }
 }
 
 @MainActor
 final class OpenedFiles { var urls: [URL] = [] }
+
+@MainActor
+final class FakeClock {
+    var now = Date(timeIntervalSince1970: 2_000_000_000)
+    func advance(hours: Double) { now = now.addingTimeInterval(hours * 3600) }
+}
 
 @MainActor
 @Suite("Updater")
@@ -46,6 +54,7 @@ struct UpdaterTests {
     let checker = FakeCheck()
     let launcher = FakeLauncher()
     let opened = OpenedFiles()
+    let clock = FakeClock()
 
     let wake: AsyncStream<Void>.Continuation
     let wakeStream: AsyncStream<Void>
@@ -54,12 +63,16 @@ struct UpdaterTests {
         (wakeStream, wake) = AsyncStream.makeStream(of: Void.self)
     }
 
-    func makeUpdater(launcher: FakeLauncher? = nil) -> Updater {
+    func makeUpdater(
+        launcher: FakeLauncher? = nil, dailyCheck: Duration = .seconds(3600), updateTimeout: Duration = .seconds(3600)
+    ) -> Updater {
         let opened = self.opened
         let wakeStream = self.wakeStream
+        let clock = self.clock
         return Updater(
             checker: checker, launcher: launcher ?? self.launcher, settings: settings, launchDelay: .zero,
-            wakes: { wakeStream }, statusPoll: .milliseconds(10), openFile: { url in opened.urls.append(url) }
+            wakes: { wakeStream }, statusPoll: .milliseconds(10), dailyCheck: dailyCheck, updateTimeout: updateTimeout,
+            now: { clock.now }, openFile: { url in opened.urls.append(url) }
         )
     }
 
@@ -83,18 +96,22 @@ struct UpdaterTests {
 
         checker.answer.withLock { $0 = Self.notice(["m3", "m2", "m1"]) }
         await updater.check()
-        #expect(updater.nudge?.id == "updates.m3")
+        #expect(updater.nudge == nil, "at most one update nudge a day")
+        #expect(updater.canUpdate)
+
+        clock.advance(hours: 25)
+        await updater.check()
+        #expect(updater.nudge?.id == "updates.m3", "the same notice is looked at again a day later")
         #expect(updater.nudge?.title == "Niche has 3 updates")
         #expect(launcher.launches.withLock { $0 } == 0, "nothing runs without a click")
     }
 
-    @Test func aBuildThatCannotUpdateIsToldWhyWithNoButton() async {
+    @Test func aBuildThatCannotUpdateIsNotNudgedAndHasNoButton() async {
         let updater = makeUpdater()
         checker.answer.withLock { $0 = Self.notice(["m1"], path: .builtFromBranch) }
         await updater.check()
-        #expect(updater.nudge?.title == "Niche has an update")
-        #expect(updater.nudge?.message == "Built from a branch; update it from your copy of the code.")
-        #expect(updater.nudge?.actionTitle == nil)
+        #expect(updater.notice?.path.reason == "Built from a branch; update it from your copy of the code.", "Settings says why")
+        #expect(updater.nudge == nil, "the notch only tells about an update it can install")
         #expect(!updater.canUpdate)
         updater.update()
         #expect(updater.phase == .idle)
@@ -121,11 +138,51 @@ struct UpdaterTests {
         #expect(opened.urls == [launcher.log])
         #expect(updater.nudge == nil)
 
-        // A newer merge starts afresh.
+        // A newer merge starts afresh, told once the day since Update was clicked has passed.
         checker.answer.withLock { $0 = Self.notice(["m2", "m1"]) }
         await updater.check()
         #expect(updater.phase == .idle)
+        #expect(updater.nudge == nil)
+        clock.advance(hours: 25)
+        await updater.check()
         #expect(updater.nudge?.id == "updates.m2")
+    }
+
+    @Test func anUpdateThatTakesTooLongIsAFailure() async throws {
+        let updater = makeUpdater(updateTimeout: .milliseconds(50))
+        checker.answer.withLock { $0 = Self.notice(["m1"]) }
+        await updater.check()
+        updater.update()
+        try await waitUntil { updater.phase == .failed }
+    }
+
+    @Test func aFailureThatReopenedNicheIsShownAndOutlivesTheFirstCheck() async throws {
+        launcher.current.withLock { $0 = .failed }
+        launcher.changed.withLock { [now = clock.now] in $0 = now.addingTimeInterval(-60) }
+        checker.answer.withLock { $0 = Self.notice(["m1"]) }
+        let updater = makeUpdater()
+        updater.start()
+        #expect(updater.phase == .failed)
+        try await waitUntil { updater.notice != nil }
+        #expect(updater.phase == .failed)
+        #expect(updater.nudge?.id == "updates.failed.m1")
+        updater.stop()
+    }
+
+    @Test func anOldFailureIsNotShownAgain() {
+        launcher.current.withLock { $0 = .failed }
+        launcher.changed.withLock { [now = clock.now] in $0 = now.addingTimeInterval(-3600) }
+        let updater = makeUpdater()
+        updater.start()
+        #expect(updater.phase == .idle)
+        updater.stop()
+    }
+
+    @Test func aMacThatNeverSleepsIsCheckedDaily() async throws {
+        let updater = makeUpdater(dailyCheck: .milliseconds(50))
+        updater.start()
+        try await waitUntil { checker.calls.withLock { $0 } >= 3 }
+        updater.stop()
     }
 
     @Test func anUpdaterThatDoesNotStartIsAFailure() async throws {
@@ -201,6 +258,7 @@ struct UpdaterTests {
         checker.answer.withLock { $0 = Self.notice(["m1"]) }
         await updater.check()
         #expect(!updater.canUpdate)
+        #expect(updater.nudge == nil)
     }
 
     @Test func titlesReadAsOneLine() {

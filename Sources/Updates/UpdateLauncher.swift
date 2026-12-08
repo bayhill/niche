@@ -7,6 +7,8 @@ public protocol UpdateLaunching: Sendable {
     func launch() async -> Bool
     /// How the last update ended, or that it is still going; `nil` when none has run.
     func status() -> UpdateRunStatus?
+    /// When `status()` last changed; `nil` when none has run.
+    func statusChanged() -> Date?
     /// What the updater wrote, for a person to read when it failed.
     var log: URL { get }
 }
@@ -78,8 +80,26 @@ public struct ScriptUpdateLauncher: UpdateLaunching {
         return result.succeeded
     }
 
+    /// "running" is believed while the update's lock names a live process, or before it has taken the lock; an
+    /// update that was killed leaves "running" behind and a dead process in its lock, and that reads as failed.
     public func status() -> UpdateRunStatus? {
-        guard let text = try? String(contentsOf: statusFile, encoding: .utf8) else { return nil }
-        return UpdateRunStatus(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        guard let text = try? String(contentsOf: statusFile, encoding: .utf8),
+              let status = UpdateRunStatus(rawValue: text.trimmingCharacters(in: .whitespacesAndNewlines))
+        else { return nil }
+        guard status == .running, let pid = lockHolder else { return status }
+        return kill(pid, 0) == 0 || errno == EPERM ? .running : .failed
+    }
+
+    public func statusChanged() -> Date? {
+        try? statusFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    /// The process `update.sh` wrote into its lock; `nil` while there is no lock.
+    var lockHolder: pid_t? {
+        let pidFile = URL(filePath: statusFile.path + ".lock/pid")
+        guard let text = try? String(contentsOf: pidFile, encoding: .utf8),
+              let pid = pid_t(text.trimmingCharacters(in: .whitespacesAndNewlines)), pid > 0
+        else { return nil }
+        return pid
     }
 }
