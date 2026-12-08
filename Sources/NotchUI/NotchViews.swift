@@ -710,11 +710,6 @@ private struct PageContainer: View {
         .onChange(of: model.editing) { _, editing in arrange(editing) }
     }
 
-    /// How long after `Motion.morph` is logically complete Home hands its boxes over to arranging. The spring is then
-    /// still 0.9% past its end, some 3 pt for one widget going from the whole width to one cell, which would show as
-    /// a twitch; this much later it is within 0.2%.
-    private static let settle: Duration = .milliseconds(120)
-
     /// To arranging and back (`showsEditor`). Each press is one movement on `Motion.morph`, the curve the panel makes
     /// and takes back the room around the grid with, so a quick second press turns everything back from wherever the
     /// first had got to. What a press leaves for later is dropped when another has come since (`run`).
@@ -726,21 +721,22 @@ private struct PageContainer: View {
         // are the same boxes in the same place, so that is not seen.
         if editing {
             // One movement: the boxes go to their cells and take arranging's look as the grid fades in around them.
-            withAnimation(morph, completionCriteria: .logicallyComplete) {
+            // Home hands over when the spring is over and gone (`.removed`), not when it is logically complete: it is
+            // then still some 1% past its end, 3 pt or so for one widget going from the whole width to a cell, which
+            // would show as a twitch. Timed in a window, that is 0.33 to 0.54 s after the press, later the further
+            // the boxes go; the boxes take no clicks until then.
+            withAnimation(morph, completionCriteria: .removed) {
                 showsHome = true
                 showsEditor = true
                 editorLeaving = false
                 filled = false
             } completion: {
-                Task {
-                    if !reduceMotion { try? await Task.sleep(for: Self.settle) }
-                    // The boxes are in their cells, looking as arranging's own do: those are there instead.
-                    guard press == run else { return }
-                    showsHome = false
-                }
+                // The boxes are in their cells, looking as arranging's own do: those are there instead.
+                guard press == run else { return }
+                showsHome = false
             }
         } else {
-            withAnimation(morph, completionCriteria: .logicallyComplete) {
+            withAnimation(morph, completionCriteria: .removed) {
                 showsHome = true
                 editorLeaving = true
                 filled = true
