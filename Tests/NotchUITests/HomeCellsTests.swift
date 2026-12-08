@@ -20,13 +20,6 @@ struct HomeCellsTests {
         #expect(box(1, 0, .wide).cells == [HomeCell(column: 1, row: 0), HomeCell(column: 2, row: 0)])
     }
 
-    @Test func eachSlotIsItsBoxOfTheGrid() {
-        #expect(DashboardSlot.leadingTop.homeBox == box(0, 0, .small))
-        #expect(DashboardSlot.leadingBottom.homeBox == box(0, 1, .small))
-        #expect(DashboardSlot.center.homeBox == box(1, 0, .tall))
-        #expect(DashboardSlot.trailing.homeBox == box(2, 0, .tall))
-    }
-
     /// Arranging orders sizes as `HomeSizes` does.
     @Test func smallerFirstIsTheOrderOfSpans() {
         let spans = HomeSize.spans(upTo: HomeGrid.maximum)

@@ -198,7 +198,9 @@ final class NoPreview: ShelfPreviewing {
 
 /// Gives the keyboard back, when Quick Look closes, to the app that had it before. The rest of the panel never takes
 /// the keyboard, but Quick Look's panel is an ordinary one: showing it, or a click on it, makes Niche the active app,
-/// and Niche stays active after the panel goes. Injected so tests never activate an app.
+/// and Niche stays active after the panel goes. Niche is an accessory app, so with no window of its own open, what the
+/// user types next would go nowhere. The shelf asks for it only then (`ShelfModule.hasOwnWindowOpen`): with Settings
+/// open, Niche keeps the keyboard. Injected so tests never activate an app.
 @MainActor
 public protocol ShelfFocusReturning: AnyObject {
     /// Quick Look is about to open: notes the app in front, unless it is Niche.
@@ -306,7 +308,8 @@ final class ShelfKeyView: NSView {
 
     /// Lets the notch's window give up the keyboard, if this view took it, by ordering it out and in again (as the
     /// notch does after editing). The window is non-activating, so that alone gives the keyboard back when Quick
-    /// Look never made Niche active; when it did, the module's `ShelfFocusReturning` brings the previous app back.
+    /// Look never made Niche active; when it did, the module's `ShelfFocusReturning` brings the previous app back,
+    /// unless Niche has a window of its own open (`quickLookEnded`).
     /// While Quick Look itself has the keyboard this waits: its closing calls this again (`quickLookEnded`).
     func releaseKeys() {
         guard let window = heldWindow else { return }
