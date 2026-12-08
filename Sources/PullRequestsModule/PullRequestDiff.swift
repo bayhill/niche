@@ -5,8 +5,8 @@ import NotchCore
 public struct PullRequestEvent: Sendable, Equatable {
     /// Ranked: when several happen to one pull request in one round, the highest speaks for it.
     public enum Kind: Int, Sendable, Comparable, CaseIterable {
-        // Mark the row only.
-        case botComment, fellBehind, draftChanged, checksStarted, firstSeen
+        // Mark the row only, if that.
+        case botComment, fellBehind, draftChanged, checksStarted, newCommits, reviewed, firstSeen
         // Good news, beside the notch for a few seconds.
         case comment, closed, merged, checksPassed, approved
         // Asks something of you, beside the notch for longer.
@@ -17,6 +17,18 @@ public struct PullRequestEvent: Sendable, Equatable {
         /// Said beside the notch, not only marked on the row.
         public var announces: Bool { self >= .comment }
         public var needsYou: Bool { self >= .readyToMerge }
+        /// Something happened on the pull request that you have not seen since you last opened it: its row is unread
+        /// (`PullRequestTracker.unread`). Not what you did yourself or what only GitHub worked out: a pull request of
+        /// yours first seen, checks starting, a draft turned ready, a base that moved on, conflicts, a bot's comment.
+        public var marksUnread: Bool {
+            switch self {
+            case .comment, .reviewed, .approved, .changesRequested, .newCommits, .checksPassed, .checksFailed,
+                 .readyToMerge, .reviewRequested, .merged, .closed:
+                true
+            case .botComment, .fellBehind, .draftChanged, .checksStarted, .firstSeen, .conflicts:
+                false
+            }
+        }
 
         /// The headline this event leaves its pull request with, when it names one: the wing's mark for a pull
         /// request with no row to read it from.
@@ -37,6 +49,8 @@ public struct PullRequestEvent: Sendable, Equatable {
         public var label: String {
             switch self {
             case .botComment, .comment: "New comment"
+            case .newCommits: "New commits"
+            case .reviewed: "Reviewed"
             case .fellBehind: "Behind its base"
             case .draftChanged: "Draft changed"
             case .checksStarted: "Checks running"
@@ -81,16 +95,47 @@ public struct PullRequestTracker: Sendable, Equatable {
     /// Per pull request, the time of the newest comment or review already accounted for. A time rather than an id,
     /// so a deleted comment or one that scrolled past the last ten never reads as new.
     private var commentsUpTo: [String: Date] = [:]
-    /// Yours with a comment or review from a person other than you that has not been seen: in Needs action, headed
-    /// "New comment", until `markCommentsRead()`. A bot's comment only marks the row.
+    /// Yours with a comment from a person other than you that has not been seen: in Needs action, headed "New comment",
+    /// until `markCommentsRead()`. A bot's comment only marks the row; a review that approved or asked for changes
+    /// shows as that.
     public private(set) var unreadComments: Set<String> = []
+    /// The pull requests with something new on them (`PullRequestEvent.Kind.marksUnread`) since you last opened one
+    /// from its row (`markRead(_:)`): a blue dot at the start of the row. A first answer marks none; a relaunch takes
+    /// them back from the memory (`restore(from:)`).
+    public private(set) var unread: Set<String> = []
     /// Per pull request, the commit whose failed checks were already said or first seen failed.
     private var failedCommits: [String: String] = [:]
+    /// Review requests already seen, newest last, at most `seenRequestsLimit`, so one that leaves To review and comes
+    /// back is not announced again: search can miss one for a round, and with more than 30 requests they move in and
+    /// out of the first 30. Kept on disk with the memory (ids and GitHub's times only), and never dropped when one
+    /// leaves the list, as coming back is the case it is for.
+    public private(set) var seenRequests: [SeenRequest] = []
     /// The pull requests missing from the last answer and kept for that one round. Missing again, they go quietly: a
     /// row the search no longer returns (more than 30 open) would otherwise stay forever, frozen as last seen.
     private var heldOver: Set<String> = []
 
     public init() {}
+
+    /// A review request as last seen: its pull request, and when you last commented on or reviewed it, from its
+    /// timeline. One that comes back after you reviewed it since is asked again, and new; one that comes back without
+    /// is the same request.
+    public struct SeenRequest: Codable, Sendable, Equatable {
+        public var id: String
+        public var yoursUpTo: Date?
+
+        public init(id: String, yoursUpTo: Date?) { self.id = id; self.yoursUpTo = yoursUpTo }
+    }
+
+    /// How many review requests `seenRequests` keeps: more than a search ever lists, few enough to stay small.
+    public static let seenRequestsLimit = 200
+
+    /// Whether a pull request in To review is a request not seen before: never seen, or seen before you last
+    /// commented on or reviewed it, which took the old request away.
+    public static func isNewRequest(_ pr: PullRequest, seen: SeenRequest?, viewer: String) -> Bool {
+        guard let seen else { return true }
+        let since = seen.yoursUpTo ?? .distantPast
+        return pr.comments.contains { $0.author.lowercased() == viewer.lowercased() && $0.at > since }
+    }
 
     /// The pull requests with a baseline that are not in the new answer's list: these are looked up, to tell
     /// merged from closed from no longer yours to review.
@@ -134,20 +179,29 @@ public struct PullRequestTracker: Sendable, Equatable {
             totals[list] = page.total
             guard let old else {
                 current.forEach { remember($0) }
+                if list == .toReview { current.forEach { noteRequest($0, viewer: me) } }
                 lists[list] = current
                 continue
             }
 
             for pr in current {
                 if let previous = oldByID[pr.id] {
-                    if list == .authored, let kind = change(from: previous, to: pr, viewer: me) { events.append(PullRequestEvent(kind, pr)) }
+                    let kinds = list == .authored ? changes(from: previous, to: pr, viewer: me) : reviewChanges(from: previous, to: pr)
+                    if let kind = kinds.max() { events.append(PullRequestEvent(kind, pr)) }
+                    if kinds.contains(where: \.marksUnread) { unread.insert(pr.id) }
                 } else if list == .toReview {
-                    // Your own pull request is never a review request of yours, whatever the search returns.
-                    if !pr.isAuthored(by: me) { events.append(PullRequestEvent(.reviewRequested, pr)) }
+                    // Your own pull request is never a review request of yours, whatever the search returns; nor is
+                    // one already seen, back after the search missed it.
+                    let seen = seenRequests.first { $0.id == pr.id }
+                    if !pr.isAuthored(by: me), Self.isNewRequest(pr, seen: seen, viewer: me) {
+                        events.append(PullRequestEvent(.reviewRequested, pr))
+                        unread.insert(pr.id)
+                    }
                 } else {
                     events.append(PullRequestEvent(.firstSeen, pr))
                 }
                 remember(pr)
+                if list == .toReview { noteRequest(pr, viewer: me) }
             }
 
             var kept = current
@@ -169,7 +223,10 @@ public struct PullRequestTracker: Sendable, Equatable {
                     holdOver(pr)
                 case .merged(let by) where list == .authored:
                     finish(pr, mergedAt: found?.mergedAt)
-                    if by != me { events.append(PullRequestEvent(.merged, pr)) }
+                    if by != me {
+                        events.append(PullRequestEvent(.merged, pr))
+                        unread.insert(pr.id)
+                    }
                 case .closed(let by) where list == .authored:
                     forget(pr.id)
                     if by != me { events.append(PullRequestEvent(.closed, pr)) }
@@ -197,8 +254,24 @@ public struct PullRequestTracker: Sendable, Equatable {
         if list == .authored { merged = [] }
     }
 
-    /// The rows were seen: their comments are read, and each goes back to its own group and headline.
+    /// The rows were seen: their comments are read, and each goes back to its own group and headline. The rows stay
+    /// unread until opened.
     public mutating func markCommentsRead() { unreadComments = [] }
+
+    /// The pull request was opened from its row: nothing on it is new any more.
+    public mutating func markRead(_ id: String) {
+        unread.remove(id)
+        unreadComments.remove(id)
+    }
+
+    /// Marks these pull requests unread, those listed or recently merged: what changed while Niche was closed
+    /// (`PullRequestRecall`), and the sample's.
+    public mutating func markUnread(_ ids: Set<String>) {
+        unread.formUnion(ids.intersection(listedIDs))
+    }
+
+    /// Every pull request listed or in Recently merged.
+    var listedIDs: Set<String> { Set(lists.values.joined().map(\.id) + merged.map(\.id)) }
 
     /// Forgets the pull requests merged before `cutoff`: they have left Recently merged.
     public mutating func dropMerged(before cutoff: Date) {
@@ -207,8 +280,15 @@ public struct PullRequestTracker: Sendable, Equatable {
 
     // MARK: Deciding
 
-    /// The highest-ranked change to one pull request of yours that stayed in the list, or `nil` for none.
-    private mutating func change(from old: PullRequest, to new: PullRequest, viewer: String) -> PullRequestEvent.Kind? {
+    /// A pull request you are asked to review that stayed in the list: new commits on it mark it unread, quietly.
+    /// The rest is the author's business, and its row says "Review requested" whatever happens.
+    private func reviewChanges(from old: PullRequest, to new: PullRequest) -> [PullRequestEvent.Kind] {
+        !old.headCommit.isEmpty && !new.headCommit.isEmpty && old.headCommit != new.headCommit ? [.newCommits] : []
+    }
+
+    /// The changes to one pull request of yours that stayed in the list; the highest-ranked speaks for it. Its new
+    /// commits are not among them: on yours, they are most likely your own.
+    private mutating func changes(from old: PullRequest, to new: PullRequest, viewer: String) -> [PullRequestEvent.Kind] {
         var kinds: [PullRequestEvent.Kind] = []
         // Once per commit: a re-run that fails again is quiet; a new commit that fails speaks again.
         if new.checks == .failed, failedCommits[new.id] != new.headCommit { kinds.append(.checksFailed) }
@@ -228,13 +308,19 @@ public struct PullRequestTracker: Sendable, Equatable {
         if new.isBehind, !old.isBehind { kinds.append(.fellBehind) }
         let since = commentsUpTo[new.id] ?? .distantPast
         let fresh = new.comments.filter { $0.at > since && $0.author != viewer }
-        if fresh.contains(where: { !$0.isBot }) {
+        // A review that approved or asked for changes speaks as its state, above; only what a person wrote as a
+        // comment (a review that only commented included) is "New comment".
+        if fresh.contains(where: { !$0.isBot && !$0.isVerdict }) {
             kinds.append(.comment)
             unreadComments.insert(new.id)
+        } else if fresh.contains(where: { !$0.isBot }) {
+            // A person's approval or request for changes that left the review's state as it was (a second approval):
+            // nothing to say, but something to read.
+            kinds.append(.reviewed)
         } else if !fresh.isEmpty {
             kinds.append(.botComment)
         }
-        return kinds.max()
+        return kinds
     }
 
     private mutating func remember(_ pr: PullRequest) {
@@ -242,6 +328,26 @@ public struct PullRequestTracker: Sendable, Equatable {
             commentsUpTo[pr.id] = max(commentsUpTo[pr.id] ?? .distantPast, newest)
         }
         if pr.checks == .failed { failedCommits[pr.id] = pr.headCommit }
+    }
+
+    /// Notes a review request as seen now, newest last, keeping at most `seenRequestsLimit`.
+    private mutating func noteRequest(_ pr: PullRequest, viewer: String) {
+        let earlier = seenRequests.first { $0.id == pr.id }?.yoursUpTo
+        let yours = pr.comments.filter { $0.author.lowercased() == viewer.lowercased() }.map(\.at).max()
+        seenRequests.removeAll { $0.id == pr.id }
+        seenRequests.append(SeenRequest(id: pr.id, yoursUpTo: [earlier, yours].compactMap { $0 }.max()))
+        if seenRequests.count > Self.seenRequestsLimit { seenRequests.removeFirst(seenRequests.count - Self.seenRequestsLimit) }
+    }
+
+    /// Takes what the memory carries over a relaunch, when it is this account's: the review requests seen before, as
+    /// the first answer after one is a baseline and a request it missed that comes back later is still not new; and
+    /// the rows that were unread, those still listed.
+    public mutating func restore(from memory: PullRequestMemory) {
+        guard let viewer, memory.account == PullRequestMemory.accountHash(viewer) else { return }
+        let listed = Set(seenRequests.map(\.id))
+        seenRequests = (memory.requests ?? []).filter { !listed.contains($0.id) } + seenRequests
+        if seenRequests.count > Self.seenRequestsLimit { seenRequests.removeFirst(seenRequests.count - Self.seenRequestsLimit) }
+        markUnread(Set(memory.unread ?? []))
     }
 
     /// - Parameter mergedAt: when GitHub says it was merged; without that, its last update as last seen.
@@ -252,6 +358,7 @@ public struct PullRequestTracker: Sendable, Equatable {
     }
 
     private mutating func forget(_ id: String) {
+        unread.remove(id)
         unreadComments.remove(id)
         commentsUpTo[id] = nil
         failedCommits[id] = nil

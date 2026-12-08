@@ -187,7 +187,7 @@ struct PullRequestsBoxContent: View {
             } else {
                 let heroID = layout.heroID(rows: rows, announced: module.announcedID)
                 // No gap: each row's own 4 pt above and below keeps rows apart. Sideways the rows' hover fill bleeds
-                // into the card's margin, so their marks line up with the header's.
+                // into the card's margin, so their unread dots' column lines up with the header's symbol.
                 let list = VStack(spacing: 0) {
                     ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                         PullRequestRowView(row: row, isHero: row.id == heroID, compact: layout.compactRows, module: module)

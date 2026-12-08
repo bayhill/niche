@@ -38,8 +38,9 @@ Glass.
   with GitHub or a read-only token you paste in Settings. They are grouped as
   GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
   review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
-  the tab. When one changes in a way that matters it says so beside the notch, never with a banner or a sound. Off
-  until turned on in Settings.
+  the tab. A blue dot marks a row with something new on it (a comment, a review, new commits on one you review,
+  checks finishing, a request, a merge) until you open it. When one changes in a way that matters it says so beside
+  the notch, never with a banner or a sound. Off until turned on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
@@ -54,6 +55,9 @@ The panel opens on the tab that was used last; a setting in General makes it alw
 - macOS 26 on a Mac with a notch. On a display without one, a virtual notch appears when there is something to
   show (an activity, a drag, the hotkey) and is invisible otherwise. Niche lives on one display at a time.
 - The Xcode 26 or later command-line toolchain (Swift 6.2+). There is no Xcode project; everything builds with SwiftPM.
+- For Builds, the GitHub CLI (`gh`), signed in. Pull requests uses it too when it is installed, and then needs gh
+  2.21.0 or later, the first whose `gh api` sends a list (`-f 'ids[]=…'`), which it uses to look up pull requests
+  that left a list; without gh it uses Sign In with GitHub or a pasted token instead.
 
 ## Build and install
 
@@ -185,9 +189,10 @@ What it reads:
   repositories (`repo read:org`), as it has no read-only choice, but Niche only reads. An organisation that restricts
   OAuth apps hides its pull requests from Sign In with GitHub until an owner approves Niche; the page names it. To say what changed
   while Niche was closed, it keeps a small file, `~/Library/Application Support/Niche/PullRequests/memory.json`: for
-  each pull request its id, number, repository, the list it is in, its state and status and when it last changed,
-  and a hash of your login (SHA-256, unsalted: it tells one account from another, but anyone who guesses your login
-  can check it). No titles, no descriptions. A file older than a week is deleted when read, one of another account
+  each pull request its id, number, repository, the list it is in, its state and status and when it last changed; the
+  review requests already seen, by id, with the time of your own last comment or review on each, so one is not
+  announced twice; which rows are unread, by id; and a hash of your login (SHA-256, unsalted: it tells one account
+  from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older than a week is deleted when read, one of another account
   is replaced by the first answer, and signing out or removing the token that was in use deletes it. Turning Pull
   requests off deletes it too, so with `gh` it leaves nothing behind; a saved token stays in the Keychain until Sign
   Out or Remove Token. A pull request's title shows beside the notch when it changes, unless Show titles beside the

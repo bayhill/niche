@@ -4,12 +4,18 @@ import Foundation
 public struct PullRequestRow: Identifiable, Equatable, Sendable {
     public var pullRequest: PullRequest
     public var headline: Headline
-    /// Changed since the page or the widget was last on screen: a small dot.
-    public var isUnseen: Bool
+    /// Something new on it since you last opened it from its row (`PullRequestTracker.unread`): a blue dot at the
+    /// start of the row.
+    public var isUnread: Bool
 
     public var id: String { pullRequest.id }
     /// The words under the title, which VoiceOver reads too (`PullRequestStatus.label`).
     public var label: String { PullRequestStatus.label(headline, for: pullRequest) }
+    /// What VoiceOver reads for the row: "Unread" first when it is, as Mail says it, then the title, where it is and
+    /// the words under the title.
+    public var accessibilityLabel: String {
+        (isUnread ? "Unread, " : "") + "\(pullRequest.title), \(pullRequest.reference), \(label)"
+    }
     public var group: PullRequestGroup {
         PullRequestStatus.group(headline, isDraft: pullRequest.isDraft, isTeamReviewRequest: pullRequest.isTeamReviewRequest)
     }
@@ -37,17 +43,18 @@ public enum PullRequestBoard {
     /// The groups in `PullRequestGroup`'s order; an empty group is left out. In a group: checks running first, then
     /// the most recently changed; in Recently merged the newest merge first, and only those merged within
     /// `recentlyMergedWindow` of `now`. A pull request in both searches shows once, as yours; one of yours in To review
-    /// alone (yours turned off) is not shown as a review request.
-    public static func sections(_ tracker: PullRequestTracker, unseen: Set<String>, now: Date) -> [PullRequestSection] {
+    /// alone (yours turned off) is not shown as a review request. A row is unread as the tracker says.
+    public static func sections(_ tracker: PullRequestTracker, now: Date) -> [PullRequestSection] {
+        let unread = tracker.unread
         let authored = tracker.lists[.authored] ?? []
         let yours = Set(authored.map(\.id))
         let viewer = tracker.viewer ?? ""
         let toReview = (tracker.lists[.toReview] ?? []).filter { !yours.contains($0.id) && !$0.isAuthored(by: viewer) }
-        let open = toReview.map { row($0, .toReview, unseen, unread: []) }
-            + authored.map { row($0, .authored, unseen, unread: tracker.unreadComments) }
+        let open = toReview.map { row($0, .toReview, unread, comments: []) }
+            + authored.map { row($0, .authored, unread, comments: tracker.unreadComments) }
         let cutoff = now.addingTimeInterval(-recentlyMergedWindow)
         let merged = tracker.merged.filter { $0.mergedAt >= cutoff }.sorted { $0.mergedAt > $1.mergedAt }.map { merged in
-            PullRequestRow(pullRequest: merged.pullRequest, headline: .merged, isUnseen: unseen.contains(merged.id))
+            PullRequestRow(pullRequest: merged.pullRequest, headline: .merged, isUnread: unread.contains(merged.id))
         }
         let rows = open.sorted(by: order) + merged
         return PullRequestGroup.allCases.compactMap { group in
@@ -74,12 +81,12 @@ public enum PullRequestBoard {
     }
 
     private static func row(
-        _ pullRequest: PullRequest, _ list: PullRequestList, _ unseen: Set<String>, unread: Set<String>
+        _ pullRequest: PullRequest, _ list: PullRequestList, _ unread: Set<String>, comments: Set<String>
     ) -> PullRequestRow {
         PullRequestRow(
             pullRequest: pullRequest,
-            headline: PullRequestStatus.headline(pullRequest, in: list, unreadComment: unread.contains(pullRequest.id)),
-            isUnseen: unseen.contains(pullRequest.id)
+            headline: PullRequestStatus.headline(pullRequest, in: list, unreadComment: comments.contains(pullRequest.id)),
+            isUnread: unread.contains(pullRequest.id)
         )
     }
 
@@ -90,9 +97,18 @@ public enum PullRequestBoard {
         return a.id < b.id
     }
 
-    /// Any listed pull request with checks running: the loop asks again sooner.
+    /// Whether an answer has each list that was asked for. One asked for but `nil` (GraphQL's `errors` beside a
+    /// search that came back `null`) is a failed round, not a list switched off.
+    public static func answersWhatWasAsked(_ snapshot: PullRequestSnapshot, authored: Bool, toReview: Bool) -> Bool {
+        (!authored || snapshot.authored != nil) && (!toReview || snapshot.toReview != nil)
+    }
+
+    /// One of yours with checks running: the loop asks again sooner. Only yours: a row you are asked to review says
+    /// "Review requested" whatever its checks do, so asking every minute for them would change nothing on screen,
+    /// and in a busy organisation some review request nearly always has checks running, which would keep the loop
+    /// at a minute and off the notifications feed for good.
     public static func hasRunningChecks(_ tracker: PullRequestTracker) -> Bool {
-        tracker.lists.values.joined().contains { $0.checks == .running }
+        (tracker.lists[.authored] ?? []).contains { $0.checks == .running }
     }
 }
 

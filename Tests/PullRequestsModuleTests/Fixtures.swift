@@ -5,7 +5,7 @@ import Foundation
 /// with changes requested, and one with checks passing waiting for review. The rest are shapes that were not seen in
 /// the owner's data and follow GitHub's schema: a `null` node, an issue (`{}`), a To review node with a status context
 /// failing, a bot's comment, an approval with no review decision, an address that is not https, and review requests
-/// read with their reviewers (one to a person, one to a team, checked against the schema on 2026-12-07).
+/// read with their reviewers by type and login (one to a person, one to a team, checked against the schema on 2026-12-07).
 enum Recorded {
     static let list = #"""
     {
@@ -130,6 +130,8 @@ struct PRJSON {
     var head = "c0ffee"
     var reviewDecision: String? = "REVIEW_REQUIRED"
     var mergeable = "MERGEABLE"
+    /// GitHub's `mergeStateStatus`: `CLEAN` unless a test says, as for a base with no rules.
+    var mergeState = "CLEAN"
     var rollup: String? = "SUCCESS"
     /// Check run counts by state; `SUCCESS: 1` by default.
     var runs: [String: Int] = ["SUCCESS": 1]
@@ -140,9 +142,6 @@ struct PRJSON {
     var reviews: [(String, String, String?)] = []
     /// Review requests: a login for a person, `nil` for a team.
     var requested: [String?] = []
-    /// Display names by login, for the people among `requested`; a team's name, for the teams.
-    var names: [String: String] = [:]
-    var teamName: String?
     /// Reviews in the timeline, after the comments: (author, state).
     var timelineReviews: [(String, String)] = []
     /// The timeline's `filteredCount`; `nil` leaves it out, as an answer from before it was asked.
@@ -174,16 +173,12 @@ struct PRJSON {
             return #"{"state":"\#(state)","author":{"login":"\#(login)"},"commit":\#(oid)}"#
         }.joined(separator: ",")
         let requests = requested.map { login in
-            guard let login else {
-                return #"{"requestedReviewer":{"__typename":"Team","name":\#(teamName.map { #""\#($0)""# } ?? "null")}}"#
-            }
-            let name = names[login].map { #""\#($0)""# } ?? "null"
-            return #"{"requestedReviewer":{"__typename":"User","login":"\#(login)","name":\#(name)}}"#
+            login.map { #"{"requestedReviewer":{"__typename":"User","login":"\#($0)"}}"# } ?? #"{"requestedReviewer":{"__typename":"Team"}}"#
         }.joined(separator: ",")
         return #"""
         {"id":"\#(id)","number":\#(number),"title":"\#(title)","url":"https://github.com/acme/widget/pull/\#(number)",\#
         "isDraft":\#(isDraft),"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
-        "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"BLOCKED",\#
+        "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeState)",\#
         "reviewRequests":{"totalCount":\#(requested.count),"nodes":[\#(requests)]},"latestOpinionatedReviews":{"nodes":[\#(opinions)]},\#
         "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollupJSON)}}]},"timelineItems":\#(timeline)}
         """#

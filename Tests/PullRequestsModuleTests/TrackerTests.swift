@@ -81,11 +81,126 @@ import Testing
         #expect(kinds([unreviewed, yours(makePR(review: .none))]) == [])
         #expect(kinds([unreviewed, yours(makePR(review: .approved))]) == [.readyToMerge])
         // Asking for a review, or that request going, is your own doing: quiet.
-        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true))]) == [])
-        #expect(kinds([yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true)), unreviewed]) == [])
+        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, unreviewed: true))]) == [])
+        #expect(kinds([yours(makePR(review: .none, pending: 1, unreviewed: true)), unreviewed]) == [])
     }
 
     /// GitHub works `mergeable` out lazily: "unknown" is never a change, either way.
+    /// Unblocked (a conversation resolved, a required check added and passed), it is ready, and says so; blocked
+    /// while GitHub works the merge out again, it says nothing.
+    @Test func unblockedIsReadyNews() {
+        let blocked = yours(makePR(review: .approved, isBlocked: true))
+        #expect(kinds([blocked, yours(makePR(review: .approved))]) == [.readyToMerge])
+        #expect(kinds([blocked, yours(makePR(review: .approved, mergeable: .unknown))]) == [])
+    }
+
+    /// A review request is said once. One that leaves To review while still open (search missed it, or it moved out
+    /// of the first 30) and comes back is the same request, baseline or not; one that comes back after you reviewed
+    /// it was asked again, and is new.
+    @Test func aReviewRequestIsAnnouncedOnce() {
+        let theirs = makePR(2, author: "sam")
+        let open = [LeftPullRequest(id: "PR_2", outcome: .open)]
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(toReview: []), left: [])
+        #expect(tracker.observe(snapshot(toReview: [theirs]), left: []).map(\.kind) == [.reviewRequested])
+        #expect(tracker.observe(snapshot(toReview: []), left: open).isEmpty)
+        #expect(tracker.lists[.toReview]?.isEmpty == true, "gone at once, as before")
+        #expect(tracker.observe(snapshot(toReview: [theirs]), left: []).isEmpty, "back: not said again")
+
+        // In the baseline, and missed for a round after it.
+        var baseline = PullRequestTracker()
+        _ = baseline.observe(snapshot(toReview: [theirs]), left: [])
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [theirs]), left: []).isEmpty)
+
+        // You reviewed it, it left, and you were asked again: new.
+        let reviewed = makePR(2, author: "sam", comments: [comment("r1", by: "you", minute: 5)])
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [reviewed]), left: []).map(\.kind) == [.reviewRequested])
+        // Missed again with nothing more from you: the same request.
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [reviewed]), left: []).isEmpty)
+    }
+
+    /// The requests remembered are the newest `seenRequestsLimit`.
+    @Test func seenRequestsAreBounded() {
+        var tracker = PullRequestTracker()
+        let limit = PullRequestTracker.seenRequestsLimit
+        for start in stride(from: 1, through: limit + 50, by: 50) {
+            _ = tracker.observe(snapshot(toReview: (start..<start + 50).map { makePR($0, author: "sam") }), left: [])
+        }
+        #expect(tracker.seenRequests.count == limit)
+        #expect(tracker.seenRequests.last?.id == "PR_\(limit + 50)")
+        #expect(!tracker.seenRequests.contains { $0.id == "PR_1" }, "the oldest went first")
+    }
+
+    /// Unread: something new since the row was last opened. Each change below beside the same answer without it.
+    @Test func whatMakesARowUnread() {
+        func unread(_ answers: [PullRequestSnapshot], left: [LeftPullRequest] = []) -> Set<String> {
+            var tracker = PullRequestTracker()
+            for answer in answers { _ = tracker.observe(answer, left: left) }
+            return tracker.unread
+        }
+        let base = makePR(1, checks: .running, review: .required)
+        func yoursThen(_ pr: PullRequest) -> Set<String> { unread([yours(base), yours(pr)]) }
+        #expect(yoursThen(base).isEmpty, "nothing changed")
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, comments: [comment("c1", by: "sam", minute: 1)])) == ["PR_1"], "a comment")
+        #expect(yoursThen(makePR(1, checks: .running, review: .approved)) == ["PR_1"], "a review")
+        #expect(yoursThen(makePR(1, checks: .running, review: .changesRequested)) == ["PR_1"])
+        #expect(yoursThen(makePR(1, checks: .passed, review: .required)) == ["PR_1"], "checks passed")
+        #expect(yoursThen(makePR(1, checks: .failed, review: .required)) == ["PR_1"], "checks failed")
+        // A second approval leaves the state as it was, but is still something to read.
+        let approved = makePR(1, review: .approved)
+        #expect(unread([yours(approved), yours(makePR(1, review: .approved, comments: [comment("r1", by: "kim", minute: 1, verdict: true)]))]) == ["PR_1"])
+        // Not: your own comment, a bot's, a new commit of yours, checks starting, conflicts, a draft turned ready.
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, comments: [comment("c1", by: "you", minute: 1)])).isEmpty)
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, comments: [comment("c1", by: "ci", minute: 1, bot: true)])).isEmpty)
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, head: "pushed")).isEmpty)
+        #expect(unread([yours(makePR(1, checks: .passed)), yours(makePR(1, checks: .running))]).isEmpty)
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, mergeable: .conflicting)).isEmpty)
+        #expect(yoursThen(makePR(1, checks: .running, review: .required, isDraft: true)).isEmpty)
+        // One of yours first seen: you opened it.
+        #expect(unread([yours(), yours(base)]).isEmpty)
+
+        // Merged or closed by someone else; merged by you is not news.
+        #expect(unread([yours(base), yours()], left: [LeftPullRequest(id: "PR_1", outcome: .merged(by: "sam"))]) == ["PR_1"])
+        #expect(unread([yours(base), yours()], left: [LeftPullRequest(id: "PR_1", outcome: .merged(by: "you"))]).isEmpty)
+
+        // To review: a new request, and new commits on one; its checks are the author's business.
+        let theirs = makePR(2, author: "sam", head: "a")
+        #expect(unread([snapshot(toReview: []), snapshot(toReview: [theirs])]) == ["PR_2"])
+        #expect(unread([snapshot(toReview: [theirs]), snapshot(toReview: [makePR(2, author: "sam", head: "b")])]) == ["PR_2"])
+        #expect(unread([snapshot(toReview: [theirs]), snapshot(toReview: [makePR(2, author: "sam", checks: .failed, head: "a")])]).isEmpty)
+    }
+
+    /// The first answer is a baseline: nothing in it is unread, whatever state it is in.
+    @Test func theFirstAnswerIsNotUnread() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(
+            authored: [makePR(1, checks: .failed, review: .changesRequested, comments: [comment("c1", by: "sam", minute: 1)])],
+            toReview: [makePR(2, author: "sam")]
+        ), left: [])
+        #expect(tracker.unread.isEmpty)
+    }
+
+    /// Opening a row reads it, and its new comment with it; the rest stay unread. One that leaves the lists goes.
+    @Test func openingARowReadsIt() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(yours(makePR(1), makePR(2)), left: [])
+        let said = [comment("c1", by: "sam", minute: 1)]
+        _ = tracker.observe(yours(makePR(1, comments: said), makePR(2, review: .approved)), left: [])
+        #expect(tracker.unread == ["PR_1", "PR_2"])
+        #expect(tracker.unreadComments == ["PR_1"])
+        tracker.markRead("PR_1")
+        #expect(tracker.unread == ["PR_2"])
+        #expect(tracker.unreadComments.isEmpty)
+        // Seen on the page is not read.
+        tracker.markCommentsRead()
+        #expect(tracker.unread == ["PR_2"])
+        _ = tracker.observe(yours(makePR(1, comments: said)), left: [LeftPullRequest(id: "PR_2", outcome: .closed(by: "you"))])
+        #expect(tracker.unread.isEmpty)
+    }
+
     @Test func anUnknownMergeableIsNoChange() {
         let ready = makePR(review: .approved, mergeable: .mergeable)
         #expect(kinds([yours(ready), yours(makePR(review: .approved, mergeable: .unknown)), yours(ready)]) == [])
@@ -112,6 +227,22 @@ import Testing
         #expect(!Kind.botComment.announces && Kind.comment.announces)
         // The newest comment deleted, or an old one scrolled past the last ten, is no news.
         #expect(kinds([yours(makePR(comments: [comment("c1", by: "sam", minute: 1), comment("c2", by: "kim", minute: 2)])), yours(quiet)]) == [])
+    }
+
+    /// A review that approved or asked for changes shows as that, not as "New comment"; one that only commented is
+    /// a comment.
+    @Test func aVerdictIsItsReviewNotAComment() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(yours(makePR(1), makePR(2), makePR(3)), left: [])
+        let events = tracker.observe(yours(
+            makePR(1, review: .approved, comments: [comment("r1", by: "sam", minute: 1, verdict: true)]),
+            makePR(2, review: .changesRequested, comments: [comment("r2", by: "sam", minute: 1, verdict: true)]),
+            makePR(3, comments: [comment("r3", by: "sam", minute: 1)])
+        ), left: [])
+        #expect(events.map(\.kind) == [.readyToMerge, .changesRequested, .comment], "approved and passing: ready")
+        #expect(tracker.unreadComments == ["PR_3"])
+        let headlines = tracker.lists[.authored]?.map { PullRequestStatus.headline($0, in: .authored, unreadComment: tracker.unreadComments.contains($0.id)) }
+        #expect(headlines == [.readyToMerge, .changesRequested, .newComment])
     }
 
     /// A person's comment leaves the pull request unread until the rows are seen; a bot's, or your own, does not.

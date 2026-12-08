@@ -35,6 +35,52 @@ import Testing
         #expect(PullRequestFiles.load(from: url, now: now) == memory)
     }
 
+    /// The review requests seen are kept by id, and a relaunch takes them back: one the first answer after it
+    /// missed, coming back, is neither recalled nor announced; another account's are not taken.
+    @Test func seenRequestsOutliveARelaunch() throws {
+        let theirs = makePR(2, author: "sam")
+        let before = PullRequestMemory(tracker(snapshot(authored: [], toReview: [theirs])), savedAt: now)
+        #expect(before.requests == [PullRequestTracker.SeenRequest(id: "PR_2", yoursUpTo: nil)])
+
+        // After the relaunch the search misses it, then finds it again.
+        var after = tracker(snapshot(authored: [], toReview: []))
+        after.restore(from: before)
+        #expect(PullRequestRecall.changes(since: before, now: tracker(snapshot(authored: [], toReview: [theirs])), left: []).isEmpty)
+        #expect(after.observe(snapshot(authored: [], toReview: [theirs]), left: []).isEmpty)
+
+        var stranger = tracker(snapshot(viewer: "someone", authored: [], toReview: []))
+        stranger.restore(from: before)
+        #expect(stranger.seenRequests.isEmpty)
+
+        // An older file has none, and reads as before.
+        var old = before
+        old.requests = nil
+        let data = try JSONEncoder().encode(old)
+        #expect(try JSONDecoder().decode(PullRequestMemory.self, from: data).requests == nil)
+    }
+
+    /// Unread rows are kept by id and come back after a relaunch, those still listed; another account's do not.
+    @Test func unreadOutlivesARelaunch() throws {
+        var before = tracker(snapshot(authored: [makePR(1), makePR(2), makePR(3)]))
+        _ = before.observe(snapshot(authored: [makePR(1, review: .approved), makePR(2, review: .approved), makePR(3)]), left: [])
+        before.markRead("PR_1")
+        let memory = PullRequestMemory(before, savedAt: now)
+        #expect(memory.unread == ["PR_2"])
+        #expect(!memory.sameContent(as: PullRequestMemory(tracker(snapshot(authored: [makePR(1), makePR(2), makePR(3)])), savedAt: now)))
+
+        var after = tracker(snapshot(authored: [makePR(1, review: .approved), makePR(2, review: .approved), makePR(3)]))
+        #expect(after.unread.isEmpty, "the first answer after a launch is a baseline")
+        after.restore(from: memory)
+        #expect(after.unread == ["PR_2"])
+
+        var gone = tracker(snapshot(authored: [makePR(1)]))
+        gone.restore(from: memory)
+        #expect(gone.unread.isEmpty, "only what is still listed")
+        var stranger = tracker(snapshot(viewer: "someone", authored: [makePR(2)]))
+        stranger.restore(from: memory)
+        #expect(stranger.unread.isEmpty)
+    }
+
     /// A file that is there but ignored is deleted.
     @Test func missingCorruptOldOrForeignIsAFirstRun() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "pr-memory-\(UUID().uuidString)")
@@ -111,7 +157,7 @@ import Testing
     /// it, whether the request was withdrawn while Niche was closed or the memory is from before rows said it.
     @Test func noReviewerYetIsNotRecalled() {
         let unreviewed = tracker(snapshot(authored: [makePR(1, review: .none, unreviewed: true)]))
-        let asked = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none, pending: 1, reviewers: ["Emil"])])), savedAt: now)
+        let asked = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none, pending: 1)])), savedAt: now)
         #expect(PullRequestRecall.changes(since: asked, now: unreviewed, left: []).isEmpty)
         let ready = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none)])), savedAt: now)
         #expect(PullRequestRecall.changes(since: ready, now: unreviewed, left: []).isEmpty)

@@ -24,6 +24,10 @@ public enum Tokens {
         /// A literal like its neighbours, as the panel is always black: system red's dark-appearance value, rounded
         /// (about 6:1 on black).
         public static let failed = Color(red: 1.0, green: 0.26, blue: 0.27)
+        /// What was merged, as GitHub marks a merged pull request. Not a role: only a row's mark and words draw it, and
+        /// beside the notch merged takes `success`. A literal like `failed`, for the black panel: system purple's
+        /// dark-appearance value, rounded (about 5.8:1 on black).
+        public static let merged = Color(red: 0.86, green: 0.20, blue: 0.95)
         /// Tint mixed into the panel's Liquid Glass.
         public static let glassTint = Color.black.opacity(0.55)
         /// How dark the surface stays below the black cap (0 = pure glass, 1 = black).

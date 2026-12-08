@@ -72,7 +72,7 @@ public final class PullRequestsModule: NotchModule {
     }
 
     /// The page's groups, most urgent first (`PullRequestBoard.sections`).
-    public var sections: [PullRequestSection] { PullRequestBoard.sections(tracker, unseen: unseen, now: now()) }
+    public var sections: [PullRequestSection] { PullRequestBoard.sections(tracker, now: now()) }
 
     /// Every row, in the page's order.
     public var rows: [PullRequestRow] { sections.flatMap(\.rows) }
@@ -180,7 +180,6 @@ public final class PullRequestsModule: NotchModule {
     }
 
     private var tracker = PullRequestTracker()
-    private var unseen: Set<String> = []
     private var announcement: Announcement?
     private var settings: SettingsStore?
     private var context: ModuleContext?
@@ -222,8 +221,15 @@ public final class PullRequestsModule: NotchModule {
     @ObservationIgnored private var lastOpenCheck: Date?
     /// Where the memory is kept; `nil` before `start` and in fixture mode.
     @ObservationIgnored private var memoryURL: URL?
-    /// The memory from the last run, until what changed since has been said, or found to be nothing.
+    /// The memory from the last run, until what changed since has been said, or found to be nothing. While it is
+    /// here the file is not written over, so a lookup that fails, or Niche quitting first, loses nothing.
     @ObservationIgnored private var recalled: PullRequestMemory?
+    /// Lookups for the recall that failed in a row: after `recallTries` it is worked out without one.
+    @ObservationIgnored private var recallFailures = 0
+    static let recallTries = 3
+    /// The memory from the last run, until the first answer has been taken: what it carries over (the review
+    /// requests already seen) goes into the tracker then.
+    @ObservationIgnored private var restoring: PullRequestMemory?
     /// The memory as last written, so an unchanged one is not written every round.
     @ObservationIgnored private var savedMemory: PullRequestMemory?
     /// Only the first start in a run recalls: a later one is the feature turned back on, not Niche relaunched.
@@ -327,15 +333,13 @@ public final class PullRequestsModule: NotchModule {
 
     /// Invented pull requests in every state, already showing. Runs no command.
     public static func sample() -> PullRequestsModule {
-        let (tracker, unseen) = PullRequestsSamples.make(now: Date())
-        let module = PullRequestsModule(
+        let tracker = PullRequestsSamples.make(now: Date())
+        return PullRequestsModule(
             fetcher: nil, now: { Date() }, sleep: nil, openURL: { _ in }, copy: { _ in }, isLowPower: { false },
             activeInterval: .seconds(60), idleInterval: .seconds(300), gapAfter: 600,
             wakeDelay: .seconds(5), seenDelay: .milliseconds(1500), newsDuration: .seconds(8), needsYouDuration: .seconds(30),
             fixture: tracker
         )
-        module.unseen = unseen
-        return module
     }
 
     // MARK: Lifecycle
@@ -353,6 +357,7 @@ public final class PullRequestsModule: NotchModule {
             memoryURL = url
             savedMemory = PullRequestFiles.load(from: url, now: now())
             if !hasStarted { recalled = savedMemory }
+            restoring = savedMemory
             hasStarted = true
             restartLoop()
             observeWake()
@@ -377,6 +382,8 @@ public final class PullRequestsModule: NotchModule {
         isFetching = false
         fullDue = nil
         recalled = nil
+        recallFailures = 0
+        restoring = nil
         savedMemory = nil
         feedETag = nil
         feedInterval = PullRequestFeed.minimumInterval
@@ -389,7 +396,6 @@ public final class PullRequestsModule: NotchModule {
         }
         if !isFixture {
             tracker = PullRequestTracker()
-            unseen = []
             lastFetched = nil
             problem = nil
             failures = 0
@@ -400,22 +406,25 @@ public final class PullRequestsModule: NotchModule {
     // MARK: Being looked at
 
     /// The page or the widget came into view: the panel opened on it, or it was chosen. Nothing is announced while it
-    /// shows; a moment later its marks count as seen.
+    /// shows; a moment later its new comments count as seen. Its unread dots stay until each row is opened.
     ///
     /// With the last answer older than `PullRequestSchedule.freshOnOpen`, it runs the query, as the notifications feed
     /// never shows your own pull requests changing (`PullRequestSchedule.queriesOnOpen`). Nothing while backing off or waiting
     /// out the rate limit, and nothing again within those 30 seconds. Low Power Mode does not hold it back: opening the
     /// panel is someone asking to see it. While gh is missing or signed out it
-    /// asks at once, since there is no "Try Again": opening the panel is the retry.
+    /// asks at once, since there is no "Try Again": opening the panel is the retry; but no more than once in those 30
+    /// seconds either, as each try runs gh.
     public func pageAppeared() {
         viewers += 1
         if viewers == 1 { scheduleSeen() }
         guard running, !isFixture, !isFetching else { return }
+        let at = now()
         if problem == .ghMissing || problem == .signedOut {
+            if let lastOpenCheck, at.timeIntervalSince(lastOpenCheck) <= PullRequestSchedule.freshOnOpen { return }
+            lastOpenCheck = at
             restartLoop()
             return
         }
-        let at = now()
         guard PullRequestSchedule.queriesOnOpen(
             sinceAnswer: lastFetched.map { at.timeIntervalSince($0) },
             sinceOpenCheck: lastOpenCheck.map { at.timeIntervalSince($0) }, failures: failures,
@@ -441,10 +450,7 @@ public final class PullRequestsModule: NotchModule {
         seenTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.viewers > 0 else { return }
-            Motion.animate(Motion.quick) {
-                self.unseen = []
-                self.tracker.markCommentsRead()
-            }
+            Motion.animate(Motion.quick) { self.tracker.markCommentsRead() }
             // Seen on the page, it has no more to say beside the notch.
             self.announceTask?.cancel()
             self.announcement = nil
@@ -572,7 +578,6 @@ public final class PullRequestsModule: NotchModule {
         guard authored || toReview else {
             Motion.animate(Motion.morph) {
                 tracker = PullRequestTracker()
-                unseen = []
                 problem = nil
             }
             return
@@ -585,8 +590,15 @@ public final class PullRequestsModule: NotchModule {
         guard current == generation else { return }
         let snapshot: PullRequestSnapshot
         switch listed {
-        case .success(let value):
+        case .success(let value) where PullRequestBoard.answersWhatWasAsked(value, authored: authored, toReview: toReview):
             snapshot = value
+        case .success:
+            // GraphQL can put `errors` beside `data` with a search `null`: that list is not empty, it is unknown.
+            // Taken as "not asked for", its rows and baseline would go for a round, and the next good answer would be
+            // a silent baseline, losing whatever changed in between.
+            log?.info("a list that was asked for came back null")
+            fail(.unreadable)
+            return
         case .failure(let failure):
             fail(failure)
             return
@@ -609,16 +621,17 @@ public final class PullRequestsModule: NotchModule {
         let gap = wokeSinceAnswer || lastFetched.map { at.timeIntervalSince($0) > gapAfter } ?? false
         if let viewer = tracker.viewer, viewer != snapshot.viewer {
             log?.notice("GitHub answered for another account; starting again silently")
-            unseen = []
         }
         let showing = isOnScreen
         var next = tracker
         let events = next.observe(snapshot, left: left)
+        if let memory = restoring {
+            next.restore(from: memory)
+            restoring = nil
+        }
         next.dropMerged(before: at.addingTimeInterval(-PullRequestBoard.recentlyMergedWindow))
-        let ids = Set(next.lists.values.joined().map(\.id) + next.merged.map(\.id))
         Motion.animate(Motion.morph) {
             tracker = next
-            unseen = unseen.intersection(ids).union(events.map(\.pullRequest.id))
             problem = nil
         }
         failures = 0
@@ -639,9 +652,9 @@ public final class PullRequestsModule: NotchModule {
     }
 
     /// Writes the memory when it says something new, or has not been written for an hour, so its age says when Niche
-    /// last ran.
+    /// last ran. Not while the last run's is still to be recalled: it would be lost if the recall's lookup failed.
     private func remember(at: Date) {
-        guard let memoryURL, tracker.viewer != nil else { return }
+        guard let memoryURL, tracker.viewer != nil, recalled == nil else { return }
         let memory = PullRequestMemory(tracker, savedAt: at)
         if let savedMemory, memory.sameContent(as: savedMemory), at.timeIntervalSince(savedMemory.savedAt) < 3600 { return }
         do {
@@ -654,20 +667,29 @@ public final class PullRequestsModule: NotchModule {
 
     /// The first good answer after launch, against the memory: what changed while Niche was closed, as one note
     /// beside the notch, its rows marked. Those of yours that left the list are looked up first. Kept until it has
-    /// been said: a restart of the loop during the lookup leaves it for the next answer.
+    /// been said: a restart of the loop during the lookup, or a lookup that fails, leaves it for the next answer, and
+    /// the file keeps it meanwhile. After `recallTries` failed lookups it is said without them, as it was before.
     private func recall(_ memory: PullRequestMemory, fetcher: any PullRequestFetching, generation current: Int) async {
         let missing = PullRequestRecall.missing(memory, in: tracker)
         var left: [LeftPullRequest] = []
         if !missing.isEmpty {
-            if case .success(let found) = await fetcher.lookUp(missing) { left = found }
+            let found = await fetcher.lookUp(missing)
             guard current == generation else { return }
+            switch found {
+            case .success(let found): left = found
+            case .failure(let failure):
+                recallFailures += 1
+                log?.info("the recall's lookup failed: \(String(describing: failure), privacy: .public)")
+                guard recallFailures >= Self.recallTries else { return }
+            }
         }
         recalled = nil
+        recallFailures = 0
         let recall = PullRequestRecall.changes(since: memory, now: tracker, left: left)
+        if !recall.isEmpty { Motion.animate(Motion.quick) { tracker.markUnread(recall.ids) } }
+        remember(at: now())
         guard !recall.isEmpty else { return }
         log?.info("while Niche was closed: \(recall.summary, privacy: .public)")
-        let ids = Set(tracker.lists.values.joined().map(\.id) + tracker.merged.map(\.id))
-        Motion.animate(Motion.quick) { unseen.formUnion(recall.ids.intersection(ids)) }
         if isOnScreen {
             scheduleSeen()
         } else {
@@ -725,10 +747,14 @@ public final class PullRequestsModule: NotchModule {
 
     // MARK: User actions
 
-    /// Opens a pull request in the browser.
+    /// Opens a pull request in the browser, and marks its row read: its dot goes, and the file says so, so it stays
+    /// gone after a relaunch.
     public func open(_ row: PullRequestRow) {
         guard let url = row.pullRequest.url else { return }
         openURL(url)
+        guard tracker.unread.contains(row.id) || tracker.unreadComments.contains(row.id) else { return }
+        Motion.animate(Motion.quick) { tracker.markRead(row.id) }
+        remember(at: now())
     }
 
     /// "Copy Link": the pull request's address.
@@ -866,6 +892,8 @@ public final class PullRequestsModule: NotchModule {
         PullRequestFiles.remove(at: memoryURL)
         savedMemory = nil
         recalled = nil
+        recallFailures = 0
+        restoring = nil
     }
 
     public func setShowsBesideNotch(_ on: Bool) { settings?.set(Self.showBesideNotchKey, on) }

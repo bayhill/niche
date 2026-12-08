@@ -4,7 +4,7 @@ import NotchCore
 public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
     case merged
     case conflicts, checksFailed, newComment, changesPushed, changesRequested, noReviewer, checksRunning, checksCancelled
-    case reviewRequested, waitingForReReview, waitingForReview, readyToMerge, draft, open
+    case reviewRequested, waitingForReReview, waitingForReview, mergeBlocked, behind, readyToMerge, draft, open
 
     public var label: String {
         switch self {
@@ -20,6 +20,8 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .reviewRequested: "Review requested"
         case .waitingForReReview: "Waiting for re-review"
         case .waitingForReview: "Waiting for review"
+        case .mergeBlocked: "Merging blocked"
+        case .behind: "Behind its base"
         case .readyToMerge: "Ready to merge"
         case .draft: "Draft"
         case .open: "Open"
@@ -46,6 +48,11 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         // Red, as GitHub draws it, but its own shape and words: nothing ran to fail, so it waits rather than asks.
         case .checksCancelled: HeadlineMark(.symbol("slash.circle"), .failed)
         case .waitingForReview, .waitingForReReview: HeadlineMark(.symbol("clock"), .secondary)
+        // Approved and passing, but GitHub will not merge it yet: a rule of the branch (a required check, unresolved
+        // conversations) holds it, or the base moved on and the branch must be brought up to date. Grey, as it
+        // waits, in a shape of its own.
+        case .mergeBlocked: HeadlineMark(.symbol("lock.circle"), .secondary)
+        case .behind: HeadlineMark(.symbol("arrow.down.circle"), .secondary)
         case .readyToMerge: HeadlineMark(.symbol("checkmark.circle"), .success)
         case .draft: HeadlineMark(.symbol("pencil.circle"), .secondary)
         case .merged: HeadlineMark(.symbol("arrow.triangle.merge"), .merged)
@@ -73,8 +80,8 @@ struct HeadlineMark: Sendable, Equatable {
     init(_ shape: Shape, _ tint: MarkTint) { self.shape = shape; self.tint = tint }
 }
 
-/// A mark's colour: one of the kit's roles, or merged's purple, which only Pull requests uses and so is kept here
-/// rather than in the kit (`MarkTint.color`).
+/// A mark's colour: one of the kit's roles, or merged's purple (`Tokens.Colors.merged`), which is a colour of the kit
+/// but not a role, as beside the notch merged takes the green of success (`MarkTint.color`).
 enum MarkTint: Sendable, Equatable {
     case kit(TintRole)
     case merged
@@ -108,8 +115,8 @@ public enum PullRequestGroup: Sendable, Equatable, Hashable, CaseIterable {
     case needsAction
     /// Yours, approved or needing no review, checks passed or none, mergeable. Never a draft.
     case readyToMerge
-    /// Yours, waiting on reviewers (re-review after changes included), on running or cancelled checks, or on GitHub to
-    /// work out mergeability.
+    /// Yours, waiting on reviewers (re-review after changes included), on running or cancelled checks, on what blocks
+    /// the merge, or on GitHub to work out mergeability.
     case waiting
     /// Yours in draft, unless it needs action.
     case drafts
@@ -225,7 +232,8 @@ public enum PullRequestStatus {
     /// something of you; so does no reviewer yet (`PullRequest.isUnreviewed`, with no request outstanding), which
     /// outranks ready to merge too, as asking for a review comes before merging; a draft is never nagged for one.
     /// Waiting for re-review is a wait on reviewers like any other, so it comes after running and cancelled checks,
-    /// just before waiting for review.
+    /// just before waiting for review. Ready to merge is said only when GitHub would merge it: one its
+    /// `mergeStateStatus` holds back (`BLOCKED`, `BEHIND`) says why instead, and waits.
     /// - Parameter unreadComment: a person other than you commented or reviewed since the row was last seen
     ///   (`PullRequestTracker.unreadComments`).
     public static func headline(_ pullRequest: PullRequest, in list: PullRequestList, unreadComment: Bool = false) -> Headline {
@@ -243,33 +251,20 @@ public enum PullRequestStatus {
         // A pending request means waiting, whatever the branch rules say.
         if pr.review == .required || pr.pendingReviewRequests > 0 { return .waitingForReview }
         if pr.isDraft { return .draft }
-        if pr.review == .approved || pr.review == .none, pr.mergeable == .mergeable { return .readyToMerge }
+        if pr.review == .approved || pr.review == .none, pr.mergeable == .mergeable {
+            if pr.isBlocked { return .mergeBlocked }
+            if pr.isBehind { return .behind }
+            return .readyToMerge
+        }
         return .open
     }
 
-    /// The words under a row's title: the headline's, but for one of yours waiting on a review request to someone
-    /// GitHub names, who it is to, "Review requested from Emil", as GitHub says it of a requested reviewer. The row and
-    /// VoiceOver both read this.
+    /// The words under a row's title: the headline's, but "Review requested" for one of yours waiting on a request that
+    /// is outstanding, as GitHub says it of a pull request, so the row tells whether you asked. Never who it was asked
+    /// of: the notch shows while the screen is shared, and asking is all the row needs to say. The row and VoiceOver
+    /// both read this.
     public static func label(_ headline: Headline, for pullRequest: PullRequest) -> String {
-        guard headline == .waitingForReview,
-              let reviewers = reviewers(pullRequest.requestedReviewers, total: pullRequest.pendingReviewRequests)
-        else { return headline.label }
-        return "Review requested from \(reviewers)"
-    }
-
-    /// "Emil", "Emil and Anna", "Emil and 2 others": the named reviewers, with any GitHub gives no name for counted
-    /// among the others; `nil` with none named.
-    /// - Parameter total: how many requests there are, `reviewRequests.totalCount`; more than the names when some
-    ///   have none or the list was cut.
-    static func reviewers(_ names: [String], total: Int) -> String? {
-        guard let first = names.first else { return nil }
-        let count = max(total, names.count)
-        switch count {
-        case 1: return first
-        case 2 where names.count == 2: return "\(first) and \(names[1])"
-        case 2: return "\(first) and 1 other"
-        default: return "\(first) and \(count - 1) others"
-        }
+        headline == .waitingForReview && pullRequest.pendingReviewRequests > 0 ? "Review requested" : headline.label
     }
 
     /// The row's group, from its headline: the headline already ranks what a pull request needs, so the group follows

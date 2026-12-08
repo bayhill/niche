@@ -28,6 +28,7 @@ import Testing
         #expect(cancelled.mergeable == .mergeable)
         #expect(cancelled.pendingReviewRequests == 1)
         #expect(cancelled.comments.map(\.id) == ["PRR_kwAAAA01", "IC_kwAAAA02"])
+        #expect(cancelled.comments.map(\.isVerdict) == [true, false], "a review asking for changes is a verdict, a comment is not")
         #expect(cancelled.comments.map(\.author) == ["sam", "you"])
         #expect(PullRequestStatus.headline(cancelled, in: .authored) == .changesRequested)
 
@@ -115,29 +116,23 @@ import Testing
         #expect(try review(PRJSON(number: 1, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "COMMENTED", "old")], requested: ["sam"])) == .required)
     }
 
-    /// Who a review was asked of, by display name, else login, else a team's name; and whether anyone but you
-    /// reviewed, known only from a timeline read whole.
-    @Test func readsWhoIsAskedAndWhetherAnyoneReviewed() throws {
+    /// That a review was asked for, never of whom by name; and whether anyone but you reviewed, known only from a
+    /// timeline read whole.
+    @Test func readsThatAReviewIsAskedAndWhetherAnyoneReviewed() throws {
         func read(_ pr: PRJSON) throws -> PullRequest {
             let answer = GraphQL.list(viewer: "you", authored: [pr], toReview: nil)
             return try #require(try PullRequestDecoder.snapshot(Data(answer.utf8)).authored?.pullRequests.first)
         }
-        var asked = PRJSON(number: 1, reviewDecision: nil, requested: ["emil", "kim", nil], names: ["emil": "Emil Bergwik"], filteredCount: 0)
-        asked.teamName = "Design"
-        let requested = try read(asked)
-        #expect(requested.requestedReviewers == ["Emil Bergwik", "kim", "Design"])
+        let requested = try read(PRJSON(number: 1, reviewDecision: nil, requested: ["emil", "kim", nil], filteredCount: 0))
         #expect(requested.pendingReviewRequests == 3)
         #expect(requested.isUnreviewed, "no review yet: the request is what the row says")
         #expect(PullRequestStatus.headline(requested, in: .authored) == .waitingForReview)
-        #expect(PullRequestStatus.label(.waitingForReview, for: requested) == "Review requested from Emil Bergwik and 2 others")
-        #expect(PullRequestDecoder.requestedReviewers(try JSONDecoder().decode(
-            PullRequestDecoder.ReviewRequests.self,
-            from: Data(#"{"nodes":[{"requestedReviewer":{"__typename":"User","login":"sam","name":"  "}},{"requestedReviewer":{"__typename":"Bot","login":"copilot"}},{"requestedReviewer":null},null]}"#.utf8)
-        )) == ["sam"], "a blank name falls back to the login; a bot, a hidden reviewer and a null are not named")
+        #expect(PullRequestStatus.label(.waitingForReview, for: requested) == "Review requested")
+        #expect(!PullRequestsCLI.listQuery.contains("name }"), "no reviewer's name is asked for")
 
         let none = try read(PRJSON(number: 2, reviewDecision: nil, comments: [("IC_1", "sam", 5, false)], filteredCount: 1))
         #expect(none.isUnreviewed, "a comment is not a review")
-        #expect(none.requestedReviewers.isEmpty)
+        #expect(none.pendingReviewRequests == 0)
         #expect(PullRequestStatus.headline(none, in: .authored) == .noReviewer)
 
         let commented = try read(PRJSON(number: 3, reviewDecision: nil, timelineReviews: [("sam", "COMMENTED")], filteredCount: 1))
@@ -165,7 +160,7 @@ import Testing
         let pr = try #require(snapshot.authored?.pullRequests.first)
         #expect(pr.title == "" && pr.url == nil && pr.checks == ChecksState.none && pr.review == ReviewState.none)
         #expect(pr.mergeable == .unknown)
-        #expect(pr.requestedReviewers.isEmpty && !pr.isUnreviewed, "nothing read: no reviewer named, no nag")
+        #expect(pr.pendingReviewRequests == 0 && !pr.isUnreviewed, "nothing read: no request, no nag")
         #expect(snapshot.authored?.total == 1)
         #expect(snapshot.toReview == nil, "a list not asked for")
         #expect(snapshot.rateLimit == nil)
@@ -223,8 +218,8 @@ import Testing
         let since = Date(timeIntervalSince1970: 1_772_359_200)  // 2026-03-01T10:00:00Z
         let arguments = PullRequestsCLI.listArguments(authored: true, toReview: false, mergedSince: since)
         #expect(arguments.prefix(4) == ["api", "graphql", "--hostname", "github.com"])
-        #expect(arguments.contains("authored=is:pr is:open author:@me archived:false"))
-        #expect(arguments.contains("toReview=is:pr is:open review-requested:@me archived:false"))
+        #expect(arguments.contains("authored=is:pr is:open author:@me archived:false sort:updated-desc"))
+        #expect(arguments.contains("toReview=is:pr is:open review-requested:@me archived:false sort:updated-desc"))
         #expect(arguments.suffix(4) == ["-F", "withAuthored=true", "-F", "withToReview=false"])
         #expect(arguments.contains("merged=is:pr author:@me is:merged merged:>=2026-03-01T10:00:00Z"), "the date, never other text")
         #expect(arguments.contains("query=\(PullRequestsCLI.listQuery)"))

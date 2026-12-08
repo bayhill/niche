@@ -2,19 +2,19 @@ import Foundation
 
 /// Invented pull requests in every state for `sample()`: every name, number and address is made up.
 enum PullRequestsSamples {
-    /// A tracker that has seen two answers, the second after one was merged, and the rows marked as changed.
-    static func make(now: Date) -> (PullRequestTracker, Set<String>) {
+    /// A tracker that has seen two answers, the second after one was merged, and a few rows unread.
+    static func make(now: Date) -> PullRequestTracker {
         func pr(
             _ number: Int, _ repo: String, _ title: String, author: String = "you", minutesAgo: Double,
             checks: ChecksState = .passed, review: ReviewState = .none, isDraft: Bool = false, pending: Int = 0,
-            team: Bool = false, reviewers: [String] = [], unreviewed: Bool = false
+            team: Bool = false, unreviewed: Bool = false, blocked: Bool = false
         ) -> PullRequest {
             PullRequest(
                 id: "sample-\(repo)-\(number)", number: number, title: title,
                 url: URL(string: "https://github.com/acme/\(repo)/pull/\(number)"), repository: "acme/\(repo)", author: author,
                 isDraft: isDraft, updatedAt: now.addingTimeInterval(-minutesAgo * 60), headCommit: "sample-\(number)",
-                checks: checks, review: review, pendingReviewRequests: pending, isTeamReviewRequest: team,
-                requestedReviewers: reviewers, isUnreviewed: unreviewed
+                checks: checks, review: review, isBlocked: blocked, pendingReviewRequests: pending, isTeamReviewRequest: team,
+                isUnreviewed: unreviewed
             )
         }
 
@@ -27,7 +27,8 @@ enum PullRequestsSamples {
             pr(80, "docs", "Add a page on refunds", minutesAgo: 50, review: .changesPushed),
             pr(312, "mobile", "Remember the last tab opened", minutesAgo: 70, review: .reReviewRequested, pending: 1),
             pr(479, "storefront", "Cache product images at the edge", minutesAgo: 30, review: .approved),
-            pr(311, "mobile", "Add a dark theme to settings", minutesAgo: 140, review: .required, pending: 1, reviewers: ["Alex Morgan"]),
+            pr(483, "storefront", "Show stock levels on the product page", minutesAgo: 45, review: .approved, blocked: true),
+            pr(311, "mobile", "Add a dark theme to settings", minutesAgo: 140, review: .required, pending: 1),
             pr(1292, "api", "Log slow queries", minutesAgo: 20, unreviewed: true),
             pr(1288, "api", "Try a new search index", minutesAgo: 600, checks: .none, isDraft: true),
         ]
@@ -46,6 +47,7 @@ enum PullRequestsSamples {
             PullRequestSnapshot(viewer: "you", authored: PullRequestPage(authored), toReview: PullRequestPage(toReview)),
             left: [LeftPullRequest(id: merged.id, outcome: .merged(by: "alex"), mergedAt: now.addingTimeInterval(-10 * 60))]
         )
-        return (tracker, [failed.id, review.id, merged.id])
+        tracker.markUnread([failed.id, review.id, merged.id])
+        return tracker
     }
 }
