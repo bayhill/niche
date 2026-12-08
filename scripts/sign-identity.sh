@@ -37,8 +37,10 @@ resolve() {
   local wanted="$1" identities matches count
   # "<SHA-1> <name>" for each. An identity is a certificate with its private key; a certificate alone cannot sign. A
   # self-signed one is listed as not trusted, which is fine for running on this Mac, so the "valid only" filter is not
-  # used. One that is valid is listed twice, and counts once.
+  # used; one that has expired, been revoked or is not valid yet is left out, as codesign would refuse it after a whole
+  # build. One that is valid is listed twice, and counts once.
   identities="$(security find-identity -p codesigning 2>/dev/null \
+    | grep -v -E 'CSSMERR_TP_CERT_(EXPIRED|REVOKED|NOT_VALID_YET)' \
     | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "\(.*\)".*$/\1 \2/p' | sort -u)"
   if [[ "$wanted" =~ ^[0-9A-Fa-f]{40}$ ]]; then
     wanted="$(tr 'a-f' 'A-F' <<< "$wanted")"

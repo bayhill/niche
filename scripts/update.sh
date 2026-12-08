@@ -24,7 +24,8 @@
 # The new copy is signed as the installed one is: with the very certificate it was signed with, found by its SHA-1
 # rather than its name, and the build fails rather than sign with another or ad-hoc when that certificate is not in the
 # keychain, since macOS would then ask for every permission again. A copy that was signed ad-hoc has no certificate to
-# keep: it is updated all the same, and the log says that macOS will ask again.
+# keep: it is updated all the same, signed as bundle.sh signs by default (Niche Local Signing when the keychain has it,
+# else ad-hoc), and the log says which.
 # It detaches first, into a session of its own that ignores hangups, so quitting Niche does not stop it. The clone
 # gets only a fetch of main into origin/main, by the clone's own remote and its own SSH settings: its branches, its
 # checkout, its uncommitted work and its FETCH_HEAD are never touched, none of its hooks run and no tidying (gc,
@@ -236,7 +237,8 @@ main() {
       export NICHE_SIGN_IDENTITY="$identity" NICHE_SIGN_REQUIRED=1
     else
       echo "The installed copy is signed ad-hoc, with no certificate to keep: after this update macOS will ask for"
-      echo "Niche's permissions again, as it will after every update until Niche is built with a signing identity."
+      echo "Niche's permissions again. With 'Niche Local Signing' in the keychain this update is signed with it, and"
+      echo "later ones keep it; without it, each update is signed ad-hoc and macOS asks again every time."
     fi
   fi
 

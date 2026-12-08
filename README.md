@@ -58,8 +58,8 @@ of the old one and Niche reopens; when anything fails, the installed copy stays 
 The first update makes that copy and builds everything, so it takes a while. The new copy is signed with the very
 certificate the installed one was, found by its SHA-1 and not by its name, and the update stops when that certificate
 is not in the keychain rather than sign with another one or ad-hoc, which would make macOS ask for every permission
-again. A copy that was signed ad-hoc can be updated too, but macOS then asks again after each update; Settings says so
-beside the update.
+again. A copy that was signed ad-hoc can be updated too, and macOS then asks again; it keeps asking after each update
+unless "Niche Local Signing" is in the keychain, which the update then signs with. Settings says so beside the update.
 
 Update is offered whenever it loses nothing, and Niche then also says so beside the notch, at most once a day; that
 message's button, Review…, opens Settings › General, and nothing is built or installed until Update is clicked
@@ -166,9 +166,10 @@ Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
 `main` (`git ls-remote`) a little after launch, after each wake from sleep and once a day, and fetches `main` only
 when that has moved. For a clone of a repository on GitHub it asks github.com over https as nobody, with no SSH key,
-no credential helper and no keychain, so a check never makes an SSH agent or a password manager ask for approval;
-only a repository GitHub does not show to everyone, or a remote somewhere else, is asked the way the clone itself
-asks. Nothing is built until **Update** is clicked, which fetches through the clone's own remote.
+no credential helper and no keychain, so a check never makes an SSH agent or a password manager ask for approval.
+That includes an SSH remote under a host alias from `~/.ssh/config`, once `ssh -G` (which only reads the config and
+connects to nothing) says it stands for github.com. Only a repository GitHub does not show to everyone, or a remote
+somewhere else, is asked the way the clone itself asks. Nothing is built until **Update** is clicked, which fetches through the clone's own remote.
 
 What it reads:
 

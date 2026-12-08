@@ -177,7 +177,7 @@ struct UpdaterTests {
         checker.answer.withLock { $0 = Self.notice(["m1"]) }
         await adHoc.check()
         #expect(adHoc.canUpdate, "it is not held back")
-        #expect(adHoc.signingNote == "After each update, macOS will ask for Niche's permissions again, until Niche is built with a signing identity.")
+        #expect(adHoc.signingNote == "After an update, macOS will ask for Niche's permissions again, and after each one while the keychain has no \"Niche Local Signing\" certificate.")
         #expect(adHoc.nudge?.message == "Title m1", "the notch says nothing about it")
 
         let signed = makeUpdater()
