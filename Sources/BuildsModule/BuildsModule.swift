@@ -1,4 +1,5 @@
 import AppKit
+import GitHubSupport
 import NotchCore
 import Observation
 import os
@@ -77,7 +78,7 @@ public final class BuildsModule: NotchModule {
             id: Self.activityID, module: .builds, priority: .passive,
             leading: .symbol(glyph.symbol, tint: glyph.tint),
             leadingText: announcement.repository.name, trailingText: state.label,
-            expiresAt: announcement.at.addingTimeInterval(Self.seconds(activityDuration)),
+            expiresAt: announcement.at.addingTimeInterval(activityDuration.timeInterval),
             updatedAt: announcement.at,
             accessibilityLabel: "\(announcement.run.workflow) \(state.label.lowercased()) in \(announcement.repository.slug)"
         )
@@ -173,14 +174,7 @@ public final class BuildsModule: NotchModule {
     }
 
     /// The module the app runs: the user's gh, the real `.git` folders, the browser, the general pasteboard.
-    public static func live() -> BuildsModule { BuildsModule(copy: copyToGeneralPasteboard) }
-
-    /// The app's copy: replaces the general pasteboard's contents with the text.
-    public static func copyToGeneralPasteboard(_ text: String) {
-        let pasteboard = NSPasteboard.general
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
-    }
+    public static func live() -> BuildsModule { BuildsModule(copy: GeneralPasteboard.copy) }
 
     /// Invented repositories and runs, already showing. Runs no command and reads no file.
     public static func sample() -> BuildsModule {
@@ -346,11 +340,13 @@ public final class BuildsModule: NotchModule {
         }
     }
 
-    /// A check for a pass, a cross for anything else that finished.
+    /// As on the run's row: a check for a pass, a red cross for a failure, an amber exclamation mark for a run
+    /// held for approval. Anything else that finished (cancelled, skipped) gets a quiet outlined cross.
     static func finishedGlyph(_ state: BuildState) -> (symbol: String, tint: TintRole) {
         switch state {
         case .passed: ("checkmark.circle.fill", .success)
-        case .failed, .needsApproval: ("xmark.circle.fill", .warning)
+        case .failed: ("xmark.circle.fill", .failed)
+        case .needsApproval: ("exclamationmark.circle.fill", .warning)
         default: ("xmark.circle", .secondary)
         }
     }
@@ -452,11 +448,6 @@ public final class BuildsModule: NotchModule {
         addError = nil
         Motion.animate(Motion.morph) { outcomes[repository.id] = nil }
         if announcement?.repository.id == repository.id { announcement = nil }
-    }
-
-    private static func seconds(_ d: Duration) -> TimeInterval {
-        let c = d.components
-        return TimeInterval(c.seconds) + TimeInterval(c.attoseconds) / 1e18
     }
 
     // MARK: UI

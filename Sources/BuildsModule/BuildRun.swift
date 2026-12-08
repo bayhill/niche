@@ -1,4 +1,5 @@
 import Foundation
+import GitHubSupport
 
 /// One GitHub Actions workflow run, as `gh run list --json` reports it.
 public struct BuildRun: Sendable, Equatable, Identifiable {
@@ -109,13 +110,13 @@ public enum RunListDecoder {
         do { raw = try JSONDecoder().decode([RawRun].self, from: data) } catch { throw Failure() }
         return raw.compactMap { item in
             guard let id = item.databaseId else { return nil }
-            let created = item.createdAt.flatMap(parseDate)
-            let updated = item.updatedAt.flatMap(parseDate)
+            let created = item.createdAt.flatMap(GitHubDate.parse)
+            let updated = item.updatedAt.flatMap(GitHubDate.parse)
             let start = created ?? updated ?? .distantPast
             return BuildRun(
                 id: id, title: item.displayTitle ?? "", workflow: item.workflowName ?? "", branch: item.headBranch ?? "",
                 commit: item.headSha ?? "", status: item.status ?? "", conclusion: item.conclusion ?? "",
-                event: item.event ?? "", createdAt: start, startedAt: item.startedAt.flatMap(parseDate),
+                event: item.event ?? "", createdAt: start, startedAt: item.startedAt.flatMap(GitHubDate.parse),
                 updatedAt: max(updated ?? start, start),
                 url: item.url.flatMap(webURL)
             )
@@ -135,14 +136,6 @@ public enum RunListDecoder {
         var startedAt: String?
         var updatedAt: String?
         var url: String?
-    }
-
-    /// ISO 8601, with or without fractional seconds. GitHub's "zero" date (year 1) reads as unknown.
-    static func parseDate(_ text: String) -> Date? {
-        let date = (try? Date(text, strategy: .iso8601))
-            ?? (try? Date(text, strategy: Date.ISO8601FormatStyle(includingFractionalSeconds: true)))
-        guard let date, date > Date(timeIntervalSince1970: 0) else { return nil }
-        return date
     }
 
     /// Only web addresses are ever opened.

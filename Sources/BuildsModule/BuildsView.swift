@@ -1,3 +1,4 @@
+import GitHubSupport
 import NotchCore
 import SwiftUI
 
@@ -35,27 +36,6 @@ struct BuildsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { module.pageAppeared() }
-    }
-}
-
-/// "Updated 2m ago", kept fresh; "Checking" while a refresh runs.
-private struct UpdatedText: View {
-    let lastFetched: Date?
-    let fetching: Bool
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(text(at: context.date))
-                .notchStyle(.caption)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-        }
-    }
-
-    private func text(at date: Date) -> String {
-        if fetching || lastFetched == nil { return "Checking" }
-        let age = Format.age(seconds: date.timeIntervalSince(lastFetched ?? date))
-        return age == "now" ? "Updated just now" : "Updated \(age) ago"
     }
 }
 
@@ -163,7 +143,8 @@ struct BuildRowView: View {
         switch state {
         case .running: .accent
         case .passed: .success
-        case .failed, .needsApproval, .waiting: .warning
+        case .failed: .failed
+        case .needsApproval, .waiting: .warning
         case .queued, .cancelled, .skipped, .finished: .secondary
         }
     }
@@ -214,7 +195,7 @@ struct StatusMark: View {
         case .queued: StatusDot(.secondary, pulsing: true)
         case .waiting: StatusDot(.warning, pulsing: true)
         case .passed: symbol("checkmark.circle.fill", .success)
-        case .failed: symbol("xmark.circle.fill", .warning)
+        case .failed: symbol("xmark.circle.fill", .failed)
         case .needsApproval: symbol("exclamationmark.circle.fill", .warning)
         case .cancelled: symbol("slash.circle", .secondary)
         case .skipped, .finished: symbol("circle.dashed", .secondary)

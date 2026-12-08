@@ -1,0 +1,85 @@
+export type BuildStatus = 'running' | 'done' | 'failed'
+
+export type Build = {
+  platform: 'iOS' | 'Android'
+  target: string
+  phase: string
+  status: BuildStatus
+  startedAt: number
+  now: number
+  endedAt: number | null
+  estimateMs: number
+  /** The build's own error line, for whoever fixes it. */
+  error: string | null
+  /** What went wrong and what to do, in plain words. */
+  explained: string | null
+  /** The error as a short code, for Niche, which words it itself. */
+  errorKind?: string | null
+  /** Where the build's whole output is, when it ran in the background. */
+  logPath: string | null
+  /** The app-server port the build named, if any. */
+  port?: number | null
+  /** A reload of the plugin lost the build's output: its progress can't be read. */
+  isLost?: boolean
+  /** When a background build's output last grew; absent until it has printed anything. */
+  outputAt?: number
+  /** How long its output was then, in bytes: the next read tells growth from standing still by it. */
+  outputBytes?: number
+}
+
+/** One real phone or tablet the Mac knows. */
+export type Device = {
+  name: string
+  kind: 'iPhone' | 'iPad' | 'Android'
+  /** The iPhone or iPad's UDID, for devicectl; an Android device's adb serial. */
+  udid: string | null
+  /** How the Mac reaches it: by cable, over Wi-Fi, or not at all. */
+  link: 'cable' | 'wifi' | 'off'
+  /** The app on it is connected to the app server (Metro), so it gets live changes. */
+  isLive: boolean
+  /** The port of the app server it is live on, when it is. */
+  port: number | null
+}
+
+export type Devices = {
+  list: Device[]
+  /** The app servers that answer: their port, the branch of the folder each runs in, and
+   * whether that folder is this session's. */
+  servers: Array<{ port: number; branch: string | null; isMine: boolean }>
+  /** The Mac's Bonjour name (example-mac.local), which Connect points the app at. */
+  macName: string | null
+  /** The branch this window's folder is on. */
+  myBranch: string | null
+  /** When this was read, for a build's reconnect grace. */
+  checkedAt: number
+}
+
+/** The last Connect for one device: the app restarted, pointed at an app server. */
+export type Connect = {
+  status: 'connecting' | 'failed'
+  port: number
+  at: number
+  /** What went wrong and what to do, in plain words. */
+  error: string | null
+  /** The tool's own error line, for whoever fixes it. */
+  detail: string | null
+  /** The app on the phone is a release copy, which never asks an app server. */
+  isRelease?: boolean
+}
+
+declare module 'claude-code' {
+  interface PluginState {
+    'build-watch': {
+      /** The single build of the version before; moved into `builds` when the plugin starts. */
+      build: Build | null
+      /** One build per platform, so an iOS and an Android build run side by side. */
+      builds: Partial<Record<Build['platform'], Build>>
+      devices: Devices | null
+      connects: Record<string, Connect>
+      /** Niche, the notch app, is running and shows phones and builds: the band steps aside. */
+      nicheUp: boolean
+      /** When this window's Ask Claude to start it was pressed, until a server serves it. */
+      askedStart: number | null
+    }
+  }
+}

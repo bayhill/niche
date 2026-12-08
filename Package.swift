@@ -1,5 +1,6 @@
 // swift-tools-version: 6.2
-// One package, one target per layer or module. Modules depend on NotchCore only and never on each other.
+// One package, one target per layer or module. Modules depend on NotchCore, those that read GitHub on GitHubSupport
+// too, and never on each other.
 import PackageDescription
 
 let swift6: [SwiftSetting] = [.swiftLanguageMode(.v6)]
@@ -7,7 +8,9 @@ let swift6: [SwiftSetting] = [.swiftLanguageMode(.v6)]
 func module(_ name: String, deps: [Target.Dependency] = []) -> [Target] {
     [
         .target(name: name, dependencies: ["NotchCore"] + deps, swiftSettings: swift6),
-        .testTarget(name: "\(name)Tests", dependencies: [.target(name: name), "NotchCore", "NotchCoreTesting"], swiftSettings: swift6),
+        .testTarget(
+            name: "\(name)Tests", dependencies: [.target(name: name), "NotchCore", "NotchCoreTesting"] + deps, swiftSettings: swift6
+        ),
     ]
 }
 
@@ -22,7 +25,8 @@ let modules: [(name: String, deps: [Target.Dependency])] = [
     ("ScreenshotsModule", []),
     ("ColourModule", []),
     ("DevServersModule", []),
-    ("BuildsModule", []),
+    ("BuildsModule", ["GitHubSupport"]),
+    ("PhonesModule", []),
 ]
 
 // Built up in statements: one long chain of `+` is more than older compilers will type-check in a manifest.
@@ -31,6 +35,8 @@ var targets: [Target] = [
     .target(name: "NotchCore", swiftSettings: swift6),
     .target(name: "NotchCoreTesting", dependencies: ["NotchCore"], swiftSettings: swift6),
     .testTarget(name: "NotchCoreTests", dependencies: ["NotchCore", "NotchCoreTesting"], swiftSettings: swift6),
+    // What the features that read GitHub through gh share
+    .target(name: "GitHubSupport", dependencies: ["NotchCore"], swiftSettings: swift6),
 
     // The notch window layer
     .target(name: "NotchUI", dependencies: ["NotchCore"], swiftSettings: swift6),

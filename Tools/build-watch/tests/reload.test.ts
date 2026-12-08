@@ -1,0 +1,165 @@
+import { expect, mock, test } from 'claude-code/testing'
+import { memoryState } from './state'
+import type { TestBody } from 'claude-code/testing'
+
+type Engine = Parameters<TestBody>[0]
+type On = Parameters<TestBody>[1]
+
+const NOW = 1_000_000
+
+test('a build running when the plugin reloads is read on from its output, to its end', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  let log = '> Task :app:compileDebugKotlin\n'
+  on('fs.stat', () => ({ value: { kind: 'file', size: log.length, mtimeMs: NOW, isLink: false } }))
+  on('fs.read', (_, e) => {
+    const path = (e as { path: string }).path
+    if (!path.endsWith('.output')) throw new Error('not found')
+    return { value: log }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  on('session.start', (_, e) => ({ cwd: (e as { cwd: string }).cwd }))
+
+  // What the plugin stored before the reload: a build under way, and where its output goes.
+  const state = memoryState(on, {
+    build: {
+      platform: 'Android', target: '', phase: 'Compiling', status: 'running', startedAt: NOW - 23_000,
+      now: NOW, endedAt: null, estimateMs: 180_000, error: null, explained: null, logPath: '/tmp/b.output', port: null,
+    },
+  })
+  await $.session.start({ cwd: '/nowhere', surface: 'terminal', isInteractive: true })
+
+  log += '> Task :app:installDebug\nBUILD SUCCESSFUL in 2m\n[exited with code 0]\n'
+  await clock.advance(1500)
+  // The single build of the version before moved into the per-platform list, and was read to its end.
+  expect(state.get('build') ?? null).toBeNull()
+  expect((state.get('builds') as Record<string, { status: string }>).Android?.status).toBe('done')
+})
+
+test('a build refused before it ran leaves no failed build behind', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  // Beneath the plugin: the call errors with no output, as when a permission check stops it.
+  let seen: unknown = 'never'
+  on('tool.call', () => {
+    seen = (state.get('builds') as Record<string, unknown> | undefined)?.iOS ?? null
+    return { isError: true, result: 'The call was not reviewed.' }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' })
+  // The plugin took it for a build while it ran, and dropped it once it was refused.
+  expect((seen as { target?: string } | null)?.target).toBe('Test iPhone')
+  expect(state.get('builds')).toEqual({})
+  // Let the phone polling the call started settle before the test ends.
+  await clock.advance(0)
+})
+
+test('an Android build started while an iOS one runs leaves both running, each read to its own end', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  const logs: Record<string, string> = { '/tmp/ios.output': 'info Building\n', '/tmp/android.output': '> Task :app:compileDebugKotlin\n' }
+  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: (logs[(e as { path: string }).path] ?? '').length, mtimeMs: NOW, isLink: false } }))
+  on('fs.read', (_, e) => {
+    const text = logs[(e as { path: string }).path]
+    if (text === undefined) throw new Error('not found')
+    return { value: text }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', (_, e) => {
+    const isIos = (e as { command: string }).command.includes('ios')
+    return { result: { stdout: '', stderr: '', backgroundOutputPath: isIos ? '/tmp/ios.output' : '/tmp/android.output' } }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'iOS', run_in_background: true })
+  await $.tool.call({ tool: 'Bash', command: '(cd android && ./gradlew :app:assembleDebug)', description: 'Android', run_in_background: true })
+  const builds = () => state.get('builds') as Record<string, { status: string }>
+  expect(Object.keys(builds()).sort()).toEqual(['Android', 'iOS'])
+
+  logs['/tmp/android.output'] += 'BUILD SUCCESSFUL in 1m\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().Android?.status).toBe('done')
+  expect(builds().iOS?.status).toBe('running')
+
+  logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().iOS?.status).toBe('done')
+})
+
+/** A background iOS build under way, with its output in `logs`, and how often that output is looked at. */
+async function watchedBuild($: Engine, on: On) {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  const logs: Record<string, string> = { '/tmp/ios.output': 'info Building\n' }
+  let stats = 0
+  on('fs.stat', (_, e) => {
+    stats++
+    return { value: { kind: 'file', size: (logs[(e as { path: string }).path] ?? '').length, mtimeMs: NOW, isLink: false } }
+  })
+  on('fs.read', (_, e) => {
+    const text = logs[(e as { path: string }).path]
+    if (text === undefined) throw new Error('not found')
+    return { value: text }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', backgroundOutputPath: '/tmp/ios.output' } }))
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'iOS', run_in_background: true })
+  const builds = () => state.get('builds') as Record<string, { status: string }>
+  return { clock, logs, state, builds, stats: () => stats }
+}
+
+test('a dismissed build is no longer read: its output is not looked at again', async ($, on) => {
+  const { clock, state, stats } = await watchedBuild($, on)
+  await clock.advance(3000)
+  expect(stats()).toBeGreaterThan(0)
+  // Dismiss, as the band's button and Niche's request do it: the row goes.
+  state.set('builds', {})
+  await clock.advance(1500)
+  const after = stats()
+  await clock.advance(60_000)
+  expect(stats()).toBe(after)
+  expect(state.get('builds')).toEqual({})
+})
+
+test('a build that has finished is read no more, and its row stays until dismissed', async ($, on) => {
+  const { clock, logs, builds, stats } = await watchedBuild($, on)
+  logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().iOS?.status).toBe('done')
+  const after = stats()
+  await clock.advance(10 * 60_000)
+  expect(stats()).toBe(after)
+  expect(builds().iOS?.status).toBe('done')
+})
+
+test('a build gone quiet is read every five seconds, not every second, and still read to its end', async ($, on) => {
+  const { clock, logs, builds, stats } = await watchedBuild($, on)
+  // Nothing printed for five minutes: killed without an exit line, or Xcode compiling.
+  await clock.advance(5 * 60_000 + 1000)
+  const quiet = stats()
+  await clock.advance(60_000)
+  expect(stats() - quiet).toBeGreaterThanOrEqual(10)
+  expect(stats() - quiet).toBeLessThanOrEqual(13)
+  // It prints again: back to every second.
+  logs['/tmp/ios.output'] += 'info Installing the app\n'
+  await clock.advance(6000)
+  const printing = stats()
+  await clock.advance(10_000)
+  expect(stats() - printing).toBeGreaterThanOrEqual(9)
+  logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().iOS?.status).toBe('done')
+})
