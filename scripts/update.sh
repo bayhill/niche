@@ -7,6 +7,7 @@
 # copy was built from, adds the newest main to it with a merge, and builds that. When the two change the same lines it
 # stops before building, and the installed copy stays as it was. The installed copy's Info.plist says which commit it
 # was built from; one with nothing recorded there gets main.
+# A copy built with uncommitted changes is refused, since the update would replace them with what was committed.
 #   NICHE_GIT_DIR=<clone>/.git scripts/update.sh
 # Environment:
 #   NICHE_GIT_DIR         the clone's shared git directory (the app passes the one bundle.sh recorded); required
@@ -16,14 +17,17 @@
 #   NICHE_UPDATE_STATUS   one word: running, then installed or failed (default update.status beside the log)
 #   NICHE_RELAUNCH=0      do not open the new app
 #   NICHE_BUILD_COMMIT    the commit the installed copy was built from (default: what its Info.plist says)
+#   NICHE_BUILD_BRANCH    the name of the branch it was built from (default: what its Info.plist says)
+#   NICHE_FORCE=1         replace a copy built with uncommitted changes, which are not in the new copy
 # The new copy is signed as the installed one is: with the same identity when it was signed with one, and the build
 # fails rather than sign ad-hoc when that identity is missing, since macOS would then ask for every permission again.
 # It detaches first, into a session of its own that ignores hangups, so quitting Niche does not stop it. The clone
 # gets only a fetch of main into origin/main: its branches, its checkout and its uncommitted work are never touched,
 # so an update works whatever the clone is doing. The build records the clone, not the updater's copy, as where it came
-# from, so the next check still asks the clone, and a deleted updater's copy is simply made again. On any failure the
-# installed app is left as it was, and the log says why. It needs nothing on PATH beyond /usr/bin, /bin, /usr/sbin and
-# /sbin.
+# from, so the next check still asks the clone, and a deleted updater's copy is simply made again. In its own copy it
+# runs none of the user's git hooks and keeps no branches: it builds a commit, and tells the build the branch's name.
+# On any failure the installed app is left as it was, and the log says why. It needs nothing on PATH beyond /usr/bin,
+# /bin, /usr/sbin and /sbin.
 set -uo pipefail
 
 # The whole script is one function, read in full before anything runs: bash reads a script as it goes, and a checkout
@@ -36,6 +40,7 @@ main() {
   local status="${NICHE_UPDATE_STATUS:-$(dirname "$log")/update.status}"
   local install_dir="${NICHE_INSTALL_DIR:-$HOME/Applications}"
   local source="${NICHE_SOURCE_DIR:-$HOME/Library/Caches/Niche/source}"
+  local plist="$install_dir/Niche.app/Contents/Info.plist"
   LOCK="$status.lock"
   # Whether the update that holds the lock is still alive. (A pid of 0 would ask about this whole process group.)
   lock_held() {
@@ -48,6 +53,13 @@ main() {
     # A second update while one runs would wipe the first one's log and status: refuse before touching either.
     if lock_held; then
       echo "Another update is running; its log is $log." >&2
+      return 1
+    fi
+    # Uncommitted changes are in the installed copy and nowhere the updater can see: the new copy would not have
+    # them. The app offers no Update for such a copy, so this is a hand run, and is told here rather than in the log.
+    if [ "$(plutil -extract NicheBuildDirty raw -o - "$plist" 2>/dev/null)" = "true" ] && [ "${NICHE_FORCE:-}" != "1" ]; then
+      echo "The installed Niche was built with uncommitted changes, which an update would replace." >&2
+      echo "Build it again from your copy of the code, or run this with NICHE_FORCE=1 to update it anyway." >&2
       return 1
     fi
     mkdir -p "$(dirname "$log")" "$(dirname "$status")"
@@ -86,6 +98,9 @@ main() {
   echo $$ > "$LOCK/pid"
   trap 'rm -rf "$LOCK"' EXIT
 
+  # Git in the updater's copy. The user's own hooks (core.hooksPath) are for their work, not for this copy.
+  sgit() { git -C "$source" -c core.hooksPath=/dev/null "$@"; }
+
   # The updater's copy is reset and cleaned below, so it must be a folder of its own: empty when it is made, marked
   # as the updater's, and neither the clone nor inside it.
   mkdir -p "$source" || fail "The folder for the updater's copy of the code could not be made."
@@ -105,62 +120,78 @@ main() {
     || fail "Main could not be read."
 
   # What the installed copy was built from. A commit main does not have is a branch, which the update keeps.
-  local plist="$install_dir/Niche.app/Contents/Info.plist"
   local built="${NICHE_BUILD_COMMIT:-$(plutil -extract NicheBuildCommit raw -o - "$plist" 2>/dev/null || true)}"
   [[ "$built" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]] || built=""
-  local branch
-  branch="$(plutil -extract NicheBuildBranch raw -o - "$plist" 2>/dev/null || true)"
+  local branch="${NICHE_BUILD_BRANCH-$(plutil -extract NicheBuildBranch raw -o - "$plist" 2>/dev/null || true)}"
   git check-ref-format --branch "$branch" > /dev/null 2>&1 || branch=""
   local combine=0
   if [ -n "$built" ]; then
     git --git-dir="$git_dir" cat-file -e "$built^{commit}" 2>/dev/null \
-      || fail "The commit this copy was built from ($built) is no longer in the clone; update it from your copy of the code."
-    git --git-dir="$git_dir" merge-base --is-ancestor "$built" "$main_commit" || combine=1
+      || fail "The commit this copy was built from ($built) is no longer in your clone; build it again."
+    git --git-dir="$git_dir" merge-base --is-ancestor "$built" "$main_commit"
+    case $? in
+      0) ;;
+      1) combine=1 ;;
+      *) fail "Whether main has the commit this copy was built from could not be worked out." ;;
+    esac
   fi
 
   if [ ! -d "$source/.git" ]; then
     [ -z "$(ls -A "$source")" ] || fail "$source is not empty and is not the updater's copy of the code."
     echo "==> Making the updater's copy of the code in $source (the first update builds everything, so it takes a while)"
-    git clone --quiet --no-checkout "$git_dir" "$source" || fail "The updater's copy of the code could not be made."
-    git -C "$source" config niche.updater true
+    # No template: the hooks a template folder (init.templateDir) holds are not copied in.
+    git -c core.hooksPath=/dev/null clone --quiet --no-checkout --template= "$git_dir" "$source" \
+      || fail "The updater's copy of the code could not be made."
+    sgit config niche.updater true
   fi
-  [ "$(git -C "$source" config --get niche.updater)" = "true" ] \
+  [ "$(sgit config --get niche.updater)" = "true" ] \
     || fail "$source is a copy of the code the updater did not make; it is left alone."
-  git -C "$source" fetch --quiet --no-tags --no-recurse-submodules "$git_dir" \
+  # The build's own git calls run no hooks of the user's either.
+  sgit config core.hooksPath /dev/null
+  sgit fetch --quiet --no-tags --no-recurse-submodules "$git_dir" \
     "+refs/remotes/origin/main:refs/remotes/origin/main" || fail "The updater's copy of the code could not take main."
-  # Whatever an earlier update left half done, a merge that was stopped included, is put back first.
-  git -C "$source" reset --quiet --hard 2>/dev/null || true
+  # Whatever an earlier update left half done, a merge that was stopped included, is put back first. An update that
+  # was killed can leave git's own lock behind, which would stop every later one; this update holds the updater's
+  # lock, so no git of the updater's is running and the lock is nobody's.
+  rm -f "$source/.git/index.lock"
+  sgit reset --quiet --hard || fail "The updater's copy of the code could not be put back as it was."
+  # Always a commit and never a branch: the updater's copy keeps no branches of its own, so none can be in the way of
+  # one named differently later (fix, then fix/notch). The build is told the branch's name instead. Ignored files (the
+  # build folders) are kept, so later builds are quick.
   if [ "$combine" = "0" ]; then
-    # A branch named main, so the build records that it was made from main. Ignored files (the build folders) are
-    # kept, so later builds are quick.
-    git -C "$source" checkout --quiet --force -B main refs/remotes/origin/main || fail "Main could not be checked out."
-    git -C "$source" clean -ffdq || fail "Main could not be checked out cleanly."
+    sgit checkout --quiet --force --detach refs/remotes/origin/main || fail "Main could not be checked out."
+    sgit clean -ffdq || fail "Main could not be checked out cleanly."
     unset NICHE_BUILD_COMMIT NICHE_BUILD_MAIN
+    export NICHE_BUILD_BRANCH=main
   else
     # Always the commit the installed copy was built from, never an earlier update's merge: every update starts from
-    # what the clone knows, so a deleted copy of the code is simply made again. The branch keeps its name, so the build
-    # records it.
+    # what the clone knows, so a deleted copy of the code is simply made again.
     echo "==> Adding main to the branch this copy was built from${branch:+ ($branch)}"
-    git -C "$source" fetch --quiet --no-tags --no-recurse-submodules "$git_dir" "$built" \
+    # Asked for by its hash, which only protocol 2 answers for a commit no branch points at any more.
+    sgit -c protocol.version=2 fetch --quiet --no-tags --no-recurse-submodules "$git_dir" "$built" \
       || fail "The updater's copy of the code could not take the commit this copy was built from."
-    if [ -n "$branch" ]; then
-      git -C "$source" checkout --quiet --force -B "$branch" "$built" || fail "The branch could not be checked out."
-    else
-      git -C "$source" checkout --quiet --force --detach "$built" || fail "The commit could not be checked out."
-    fi
-    git -C "$source" clean -ffdq || fail "The branch could not be checked out cleanly."
-    # Who made the merge is the updater; the user's own git settings (signing, hooks) are not asked.
-    if ! git -C "$source" -c user.name="Niche updater" -c user.email="updater@niche.invalid" \
-      -c commit.gpgsign=false -c core.hooksPath=/dev/null \
+    sgit checkout --quiet --force --detach "$built" || fail "The commit this copy was built from could not be checked out."
+    sgit clean -ffdq || fail "The commit this copy was built from could not be checked out cleanly."
+    # Who made the merge is the updater; the user's own git settings (signing, and asking that what is merged be
+    # signed) are not asked.
+    if ! sgit -c user.name="Niche updater" -c user.email="updater@niche.invalid" \
+      -c commit.gpgsign=false -c merge.verifySignatures=false \
       merge --quiet --no-edit --no-ff -m "Add main to ${branch:-the build}" "$main_commit"; then
+      # Only files left unmerged mean the two changed the same lines; a merge can fail for other reasons.
+      local unmerged
+      unmerged="$(sgit diff --name-only --diff-filter=U 2>/dev/null)"
+      sgit merge --abort 2>/dev/null || sgit reset --quiet --hard 2>/dev/null || true
+      [ -n "$unmerged" ] || fail "Main could not be added to your branch."
       echo "Changed on both sides:"
-      git -C "$source" diff --name-only --diff-filter=U | sed 's/^/  /'
-      git -C "$source" merge --abort 2>/dev/null || git -C "$source" reset --quiet --hard 2>/dev/null || true
+      echo "$unmerged" | sed 's/^/  /'
       fail "Your branch and main change the same lines, so they could not be put together; update it from your copy of the code."
     fi
-    export NICHE_BUILD_COMMIT="$built" NICHE_BUILD_MAIN="$main_commit"
+    export NICHE_BUILD_COMMIT="$built" NICHE_BUILD_MAIN="$main_commit" NICHE_BUILD_BRANCH="$branch"
   fi
-  echo "Now at $(git -C "$source" log -1 --format='%h %s')"
+  # Branches an earlier updater made here, or the clone's when the copy was made: nothing reads them.
+  sgit for-each-ref --format='delete %(refname)' refs/heads | sgit update-ref --stdin \
+    || fail "The updater's copy of the code could not be tidied."
+  echo "Now at $(sgit log -1 --format='%h %s')"
 
   mkdir -p "$install_dir"
   [ "$(cd "$install_dir" && pwd -P)" != "$source/build" ] || fail "Niche is installed in the updater's build folder."

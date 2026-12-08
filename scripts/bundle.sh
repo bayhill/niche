@@ -53,12 +53,14 @@ sed "s/__BUILD__/$BUILD_NUMBER/" Resources/Info.plist > "$APP/Contents/Info.plis
 # the clone's shared one, not this worktree's, which may be removed once its branch is merged; update.sh, which builds
 # in a copy of its own, names the clone it took main from with NICHE_BUILD_GIT_DIR. When it updates a copy built from
 # a branch, it builds that branch's commit with main added, a commit only its own copy has: it names the branch commit
-# with NICHE_BUILD_COMMIT and the main it added with NICHE_BUILD_MAIN, both of which the clone knows. Outside a checkout
-# the keys are left out and the app says nothing about updates; nothing here fails the build.
+# with NICHE_BUILD_COMMIT and the main it added with NICHE_BUILD_MAIN, both of which the clone knows. It builds a
+# commit with no branch checked out, so it names the branch too, with NICHE_BUILD_BRANCH (which may be empty: a copy
+# built from no branch). Outside a checkout the keys are left out and the app says nothing about updates; nothing here
+# fails the build.
 if BUILT_COMMIT="$(git rev-parse --verify --quiet HEAD 2>/dev/null)"; then
   BUILT_COMMIT="${NICHE_BUILD_COMMIT:-$BUILT_COMMIT}"
   GIT_COMMON_DIR="${NICHE_BUILD_GIT_DIR:-$(git rev-parse --path-format=absolute --git-common-dir)}"
-  BUILT_BRANCH="$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)"
+  BUILT_BRANCH="${NICHE_BUILD_BRANCH-$(git symbolic-ref --quiet --short HEAD 2>/dev/null || true)}"
   if [ -n "$(git status --porcelain 2>/dev/null)" ]; then BUILT_DIRTY=true; else BUILT_DIRTY=false; fi
   plutil -insert NicheBuildCommit -string "$BUILT_COMMIT" "$APP/Contents/Info.plist"
   plutil -insert NicheGitDir -string "$GIT_COMMON_DIR" "$APP/Contents/Info.plist"

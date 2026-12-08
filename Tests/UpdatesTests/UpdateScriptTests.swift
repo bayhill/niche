@@ -4,8 +4,9 @@ import Testing
 @testable import Updates
 
 /// Runs the real `scripts/update.sh` and `scripts/install.sh` against scratch repositories, a scratch folder for the
-/// updater's own copy of the code and a scratch install folder, as the app launches them (detached, with a bare environment). Only the build is a stand-in: a tiny signed
-/// bundle that records the commit it was built from, or a failure when the commit carries a `FAIL_BUILD` file.
+/// updater's own copy of the code and a scratch install folder, as the app launches them (detached, with a bare
+/// environment). Only the build is a stand-in: a tiny signed bundle that records the commit it was built from, or a
+/// failure when the commit carries a `FAIL_BUILD` file.
 @Suite("Updater script", .serialized)
 struct UpdateScriptTests {
     static let repo = URL(filePath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
@@ -25,7 +26,7 @@ struct UpdateScriptTests {
         echo "${NICHE_BUILD_COMMIT:-$(git rev-parse HEAD)}" > "$APP/Contents/Resources/commit"
         echo "${NICHE_BUILD_MAIN:-unset}" > "$APP/Contents/Resources/main"
         plutil -insert NicheBuildCommit -string "${NICHE_BUILD_COMMIT:-$(git rev-parse HEAD)}" "$APP/Contents/Info.plist"
-        plutil -insert NicheBuildBranch -string "$(git symbolic-ref --quiet --short HEAD || true)" "$APP/Contents/Info.plist"
+        plutil -insert NicheBuildBranch -string "${NICHE_BUILD_BRANCH-$(git symbolic-ref --quiet --short HEAD || true)}" "$APP/Contents/Info.plist"
         if [ -n "${NICHE_BUILD_MAIN:-}" ]; then plutil -insert NicheBuildMain -string "$NICHE_BUILD_MAIN" "$APP/Contents/Info.plist"; fi
         echo "${INSTALL:-unset}" > "$APP/Contents/Resources/install"
         echo "${NICHE_BUILD_GIT_DIR:-unset}" > "$APP/Contents/Resources/gitdir"
@@ -38,7 +39,20 @@ struct UpdateScriptTests {
         let git: ScratchGit
         let installDir: URL
         let sourceDir: URL
-        let launcher: ScriptUpdateLauncher
+        let caches: URL
+        /// The updater as the app launches it, with no git configuration of the person running the tests.
+        var launcher: ScriptUpdateLauncher { launcher(adding: [:]) }
+
+        /// The launcher with more in its environment, or something else in place of what it has.
+        func launcher(adding extra: [String: String]) -> ScriptUpdateLauncher {
+            let environment = ["NICHE_RELAUNCH": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
+            return ScriptUpdateLauncher(
+                script: UpdateScriptTests.repo.appending(path: "scripts/update.sh"), gitDir: git.cloneGitDir,
+                sourceDir: sourceDir, installDir: installDir, log: caches.appending(path: "update.log"),
+                statusFile: caches.appending(path: "update.status"), home: git.root,
+                environment: environment.merging(extra) { _, new in new }
+            )
+        }
 
         init() throws {
             git = try ScratchGit()
@@ -58,14 +72,8 @@ struct UpdateScriptTests {
             try git.run(["pull", "--quiet", "--ff-only"], in: git.clone)
 
             installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
-            let caches = git.root.appending(path: "Caches", directoryHint: .isDirectory)
+            caches = git.root.appending(path: "Caches", directoryHint: .isDirectory)
             sourceDir = caches.appending(path: "source", directoryHint: .isDirectory)
-            launcher = ScriptUpdateLauncher(
-                script: UpdateScriptTests.repo.appending(path: "scripts/update.sh"), gitDir: git.cloneGitDir,
-                sourceDir: sourceDir, installDir: installDir, log: caches.appending(path: "update.log"),
-                statusFile: caches.appending(path: "update.status"), home: git.root,
-                environment: ["NICHE_RELAUNCH": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
-            )
             // What is installed now: a build of the clone as it is.
             try installBuildOfClone()
         }
@@ -90,6 +98,51 @@ struct UpdateScriptTests {
 
         var installedCommit: String? { installed("commit") }
 
+        /// Changes what the installed copy's Info.plist says about its build.
+        func record(_ key: String, _ type: String, _ value: String) throws {
+            let plist = installDir.appending(path: "Niche.app/Contents/Info.plist")
+            #expect(try UpdateScriptTests.runTool("/usr/bin/plutil", ["-replace", key, "-\(type)", value, plist.path]) == 0)
+        }
+
+        /// The local branches of the updater's copy of the code.
+        var updaterBranches: [String] {
+            get throws {
+                try git.run(["for-each-ref", "--format=%(refname:short)", "refs/heads"], in: sourceDir)
+                    .split(separator: "\n").map(String.init)
+            }
+        }
+
+        /// A global git configuration that gets in an updater's way, were it listened to: a protocol that does not
+        /// give out commits by hash, merges only of signed commits, hooks that fail, and a template with one.
+        func hostileGitConfig() throws -> URL {
+            let hooks = git.root.appending(path: "hostile-hooks", directoryHint: .isDirectory)
+            let template = git.root.appending(path: "hostile-template", directoryHint: .isDirectory)
+            let templateHooks = template.appending(path: "hooks", directoryHint: .isDirectory)
+            for dir in [hooks, templateHooks] {
+                try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+                for name in ["post-checkout", "post-merge", "pre-merge-commit", "prepare-commit-msg", "commit-msg"] {
+                    let hook = dir.appending(path: name)
+                    try "#!/bin/sh\nexit 1\n".write(to: hook, atomically: true, encoding: .utf8)
+                    try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+                }
+            }
+            let config = git.root.appending(path: "hostile.gitconfig")
+            try """
+                [protocol]
+                \tversion = 0
+                [merge]
+                \tverifySignatures = true
+                [core]
+                \thooksPath = \(hooks.path)
+                [init]
+                \ttemplateDir = \(template.path)
+                [fetch]
+                \tpruneTags = true
+
+                """.write(to: config, atomically: true, encoding: .utf8)
+            return config
+        }
+
         /// A line the stand-in build left in the installed copy's Resources.
         func installed(_ name: String) -> String? {
             try? String(contentsOf: installDir.appending(path: "Niche.app/Contents/Resources/\(name)"), encoding: .utf8)
@@ -99,7 +152,8 @@ struct UpdateScriptTests {
         var logText: String { (try? String(contentsOf: launcher.log, encoding: .utf8)) ?? "" }
 
         /// Launches the updater and waits for it to finish.
-        func update() async throws -> UpdateRunStatus? {
+        func update(adding extra: [String: String] = [:]) async throws -> UpdateRunStatus? {
+            let launcher = launcher(adding: extra)
             #expect(await launcher.launch())
             let deadline = Date.now.addingTimeInterval(60)
             while launcher.status() == .running, Date.now < deadline {
@@ -169,7 +223,7 @@ struct UpdateScriptTests {
         #expect(setup.installed("main") == main)
         // The updater's copy holds the merge of the branch and main; the clone is not changed.
         #expect(try git.run(["rev-parse", "\(head)^1", "\(head)^2"], in: setup.sourceDir) == "\(mine)\n\(main)")
-        #expect(try git.run(["symbolic-ref", "--short", "HEAD"], in: setup.sourceDir) == "feature")
+        #expect(try setup.updaterBranches.isEmpty, "it builds a commit, and tells the build the branch's name")
         #expect(try git.run(["symbolic-ref", "--short", "HEAD"], in: git.clone) == "main")
         #expect(try git.run(["rev-parse", "feature"], in: git.clone) == mine)
 
@@ -226,6 +280,139 @@ struct UpdateScriptTests {
         try git.mergePullRequest(4, title: "Another change")
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == (try git.head(git.clone)))
+    }
+
+    /// A person's own git settings are for their work: none of them stops or changes an update.
+    @Test func aHostileGlobalGitConfigDoesNotStopABranchUpdate() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        let hostile = ["GIT_CONFIG_GLOBAL": try setup.hostileGitConfig().path]
+        // The updater's copy is made first, so the branch commit is one it has to ask the clone for.
+        try git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update(adding: hostile) == .installed, "\(setup.logText)")
+        #expect(!FileManager.default.fileExists(atPath: setup.sourceDir.appending(path: ".git/hooks/post-checkout").path))
+
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        let mine = try git.commit("My unmerged work", file: "feature.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        // No branch points at the built commit any more: only protocol 2 gives it out by its hash.
+        try git.commit("More work", file: "more.txt", in: git.clone)
+        let main = try git.mergePullRequest(2, title: "Someone else's change")
+
+        #expect(try await setup.update(adding: hostile) == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == mine)
+        #expect(setup.installed("main") == main)
+        #expect(setup.installedBuild?.branch == "feature")
+    }
+
+    @Test func aBuiltCommitNoBranchPointsAtIsTakenIntoAnExistingCopy() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        try git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        let mine = try git.commit("My unmerged work", file: "feature.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        try git.commit("More work", file: "more.txt", in: git.clone)
+        let main = try git.mergePullRequest(2, title: "Someone else's change")
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        let head = try #require(setup.installed("head"))
+        #expect(try git.run(["rev-parse", "\(head)^1", "\(head)^2"], in: setup.sourceDir) == "\(mine)\n\(main)")
+        #expect(!setup.logText.contains("Making the updater's copy"))
+    }
+
+    /// A branch named fix, then one named fix/notch: git cannot hold both names, and the updater's copy holds neither.
+    @Test func aBranchRenamedUnderItsOldNameStillUpdates() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        try git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        // As an earlier updater left its copy: on a branch named as the build's was.
+        try git.run(["checkout", "--quiet", "-b", "fix"], in: setup.sourceDir)
+
+        try git.run(["checkout", "--quiet", "-b", "fix/notch"], in: git.clone)
+        let mine = try git.commit("My fix", file: "fix.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        try git.mergePullRequest(2, title: "Another change")
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == mine)
+        #expect(setup.installedBuild?.branch == "fix/notch")
+        #expect(try setup.updaterBranches.isEmpty)
+    }
+
+    /// Git's own lock, left by an update that was killed, is nobody's once the updater's lock is held.
+    @Test func aLockAKilledUpdateLeftInItsCopyDoesNotStopTheNext() async throws {
+        let setup = try Setup()
+        try setup.git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        try "".write(to: setup.sourceDir.appending(path: ".git/index.lock"), atomically: true, encoding: .utf8)
+
+        let main = try setup.git.mergePullRequest(2, title: "Another change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+    }
+
+    @Test func aCopyBuiltFromNoBranchKeepsItsCommitAndRecordsNoBranch() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        try git.run(["checkout", "--quiet", "--detach"], in: git.clone)
+        let mine = try git.commit("Work on no branch", file: "detached.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        #expect(setup.installedBuild?.branch == nil)
+        try git.run(["checkout", "--quiet", "main"], in: git.clone)
+        let main = try git.mergePullRequest(1, title: "Someone else's change")
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == mine)
+        #expect(setup.installed("main") == main)
+        #expect(setup.installedBuild?.branch == nil)
+        #expect(setup.logText.contains("Add main to the build"))
+    }
+
+    /// Commits made on the clone's own main and not pushed: a branch like any other, which happens to be named main.
+    @Test func aLocalMainAheadOfTheRemoteKeepsItsCommits() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        let mine = try git.commit("Not pushed", file: "local.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        let main = try git.mergePullRequest(1, title: "Someone else's change")
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        let head = try #require(setup.installed("head"))
+        #expect(try git.run(["rev-parse", "\(head)^1", "\(head)^2"], in: setup.sourceDir) == "\(mine)\n\(main)")
+        #expect(setup.installedCommit == mine)
+        #expect(setup.installedBuild?.branch == "main")
+        #expect(setup.installedBuild?.combinedMain == main)
+        #expect(try git.head(git.clone) == mine, "the clone's main is not moved")
+    }
+
+    @Test func aBuiltCommitTheCloneNoLongerHasStopsTheUpdateAndSaysSo() async throws {
+        let setup = try Setup()
+        let old = try setup.git.head(setup.git.clone)
+        try setup.record("NicheBuildCommit", "string", String(repeating: "a", count: 40))
+        try setup.git.mergePullRequest(1, title: "A change")
+
+        #expect(try await setup.update() == .failed)
+        #expect(setup.installed("head") == old)
+        #expect(setup.logText.contains("is no longer in your clone; build it again."))
+    }
+
+    /// Run by hand over a copy built with uncommitted changes: the app offers no Update for one.
+    @Test func aCopyBuiltWithUncommittedChangesIsReplacedOnlyWhenForced() async throws {
+        let setup = try Setup()
+        let old = try setup.git.head(setup.git.clone)
+        try setup.record("NicheBuildDirty", "bool", "true")
+        let main = try setup.git.mergePullRequest(1, title: "A change")
+
+        #expect(await setup.launcher.launch() == false, "refused at once, where the person running it sees it")
+        #expect(setup.launcher.status() == nil, "nothing was started")
+        #expect(setup.installed("head") == old)
+
+        #expect(try await setup.update(adding: ["NICHE_FORCE": "1"]) == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
     }
 
     /// A copy whose Info.plist records no build (one made before the updater, or by hand) gets main.
@@ -406,6 +593,6 @@ struct UpdateScriptTests {
         #expect(env["NICHE_INSTALL_DIR"] == "/Users/someone/Applications")
         #expect(Set(env.keys) == [
             "HOME", "PATH", "SSH_AUTH_SOCK", "NICHE_GIT_DIR", "NICHE_SOURCE_DIR", "NICHE_INSTALL_DIR", "NICHE_UPDATE_LOG", "NICHE_UPDATE_STATUS",
-        ])
+        ], "nothing that changes what an update does: no NICHE_FORCE, no NICHE_BUILD_COMMIT or NICHE_BUILD_BRANCH")
     }
 }
