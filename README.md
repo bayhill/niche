@@ -55,12 +55,15 @@ them (see Privacy) and lists them in Settings › General. **Update** there fetc
 built from and builds it in a copy of the code kept for updating alone, in `~/Library/Caches/Niche/source`, so your
 clone's branch, checkout and uncommitted work are never touched. If the build succeeds, the new app is put in place
 of the old one and Niche reopens; when anything fails, the installed copy stays as it was and Settings shows the log.
-The first update makes that copy and builds everything, so it takes a while. The new copy is signed with the identity
-the installed one was, and the update stops rather than sign it ad-hoc, which would make macOS ask for every
-permission again.
+The first update makes that copy and builds everything, so it takes a while. The new copy is signed with the very
+certificate the installed one was, found by its SHA-1 and not by its name, and the update stops when that certificate
+is not in the keychain rather than sign with another one or ad-hoc, which would make macOS ask for every permission
+again. A copy that was signed ad-hoc can be updated too, but macOS then asks again after each update; Settings says so
+beside the update.
 
-Update is offered whenever it loses nothing, and Niche then also says so beside the notch, at most once a day. A copy
-built from `main` gets the newest `main`. A copy built from a branch you have not merged yet keeps it: Update takes the
+Update is offered whenever it loses nothing, and Niche then also says so beside the notch, at most once a day; that
+message's button, Review…, opens Settings › General, and nothing is built or installed until Update is clicked
+there. A copy built from `main` gets the newest `main`. A copy built from a branch you have not merged yet keeps it: Update takes the
 commit your copy was built from, adds the newest `main` to it with a merge in the updater's copy of the code, and
 builds that, so you keep your changes and get everyone else's. When your branch and `main` change the same lines, the
 update stops before building and your copy stays as it was; Settings then says to merge `main` into your branch and
@@ -69,8 +72,9 @@ merges in Settings only, and updated by hand: the updater cannot see those chang
 merged with merge commits: after a squash or rebase merge, `main` no longer has your branch's commits, so Update keeps
 adding `main` to the old branch.
 
-`scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`) and
-falls back to ad-hoc signing when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
+`scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`; a
+certificate's SHA-1 works too, and is needed when two certificates share a name) and falls back to ad-hoc signing
+when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
 rebuild as a new app and asks again for Calendar, Automation and folder access. To avoid that, create a self-signed
 code-signing certificate once: Keychain Access → Certificate Assistant → Create a Certificate, type "Code Signing",
 with the name above. The app is signed with the hardened runtime either way.
@@ -107,9 +111,9 @@ with the name above. The app is signed with the hardened runtime either way.
   shows more whole rows, and at 3×2 or larger, the size of a tab, several show their whole page. Three rows need a
   third row on Home, four columns a fourth column.
 - **Launch at login** is off until it is turned on in Settings › General.
-- **Updates** are described under the version in Settings › General, with Check Now beside them. The menu bar
-  icon's menu has "Check for Updates…", which checks and opens them, and reads "Update Niche…" while one click can
-  install them.
+- **Updates** are described under the version in Settings › General, with Check Now beside them, or Update when
+  there is one to install. The menu bar icon's menu has "Check for Updates…", which checks and opens them, and reads
+  "Update Niche…" while there is one; the message beside the notch opens them too.
 
 ## What macOS asks for, and why
 
@@ -161,7 +165,10 @@ without keeping a copy on disk); and when
 Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
 `main` (`git ls-remote`) a little after launch, after each wake from sleep and once a day, and fetches `main` only
-when that has moved. Nothing is built until **Update** is clicked.
+when that has moved. For a clone of a repository on GitHub it asks github.com over https as nobody, with no SSH key,
+no credential helper and no keychain, so a check never makes an SSH agent or a password manager ask for approval;
+only a repository GitHub does not show to everyone, or a remote somewhere else, is asked the way the clone itself
+asks. Nothing is built until **Update** is clicked, which fetches through the clone's own remote.
 
 What it reads:
 
@@ -190,7 +197,8 @@ What it changes on the Mac:
   has been clicked, the updater's copy of the code and its build folders (several hundred MB). Deleting it is safe;
   the next update makes it again.
 - The clone Niche was built from: only its `origin/main`, fetched when an update check finds `main` has moved and
-  when **Update** is clicked. A branch is put together with `main` in the updater's copy, never in the clone. And the
+  when **Update** is clicked. Its `FETCH_HEAD` is left as it was, none of its hooks run and no gc or maintenance is
+  started in it. A branch is put together with `main` in the updater's copy, never in the clone. And the
   installed app, which an update replaces.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
