@@ -50,7 +50,9 @@ struct PhonesCardTests {
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
-        #expect(card.servers?.text == "Ready to run: develop · HB-1204")
+        // The sample builds for HB-1204: that leads, with working's dot.
+        #expect(card.servers?.text == "Building iOS for HB-1204 · Ready to run: develop")
+        #expect(card.servers?.tone == .working)
     }
 
     /// The 1×2 column: what it lists.
@@ -208,9 +210,8 @@ struct PhonesCardTests {
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"), PhonesCopy.Help.reloadAll("develop"),
-                  PhonesCopy.reloadAll, PhonesCopy.reloadSent, PhonesCopy.reloadNotSent, PhonesCopy.stale("develop"),
-                  PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
+                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"),
+                  PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
                   PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         texts += [PhonesCopy.noServer(for: "develop"), PhonesCopy.askedStart(for: "develop"), PhonesCopy.askStart]

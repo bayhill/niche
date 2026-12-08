@@ -37,7 +37,7 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// longer reach it until it reloads.
     public var needsReload: Bool
     /// A hint, never shown as a state: its app left `livePort`'s list and came back without Niche restarting it, so
-    /// Fast Refresh may be gone. Only makes Reload stand out.
+    /// Fast Refresh may be gone. Only makes Restart App stand out.
     public var cameBack: Bool
 
     public init(
@@ -63,17 +63,15 @@ public struct AppServer: Sendable, Equatable, Identifiable {
     /// The React Native app in its folder (package.json `name`), read without the plugin; `nil` when the folder holds
     /// no app.
     public var projectName: String?
-    /// How many apps its last answer listed (phones, simulators and emulators alike): what a reload would reach.
-    public var apps: Int
 
     public var id: Int { port }
 
     public init(
         port: Int, pid: Int32, folder: String? = nil, branch: String? = nil, ownerSessionID: String? = nil,
-        projectName: String? = nil, apps: Int = 0
+        projectName: String? = nil
     ) {
         self.port = port; self.pid = pid; self.folder = folder; self.branch = branch; self.ownerSessionID = ownerSessionID
-        self.projectName = projectName; self.apps = apps
+        self.projectName = projectName
     }
 }
 

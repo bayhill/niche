@@ -50,7 +50,8 @@ Glass.
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
   build-watch plugin for Claude Code (in `Tools/build-watch`, loaded separately), also each session's build
-  progress, Ask Claude to fix it, and on its tab Ask Claude to start it for a session with no dev server. Niche never starts
+  progress and which dev server it builds for, Ask Claude to fix it, and on its tab Ask Claude to start it for a
+  session with no dev server. Niche never starts
   a dev server itself. A tab of its own, or a widget on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
@@ -264,10 +265,10 @@ What it changes on the Mac:
   started in it. A branch is put together with `main` in the updater's copy, never in the clone. And the
   installed app, which an update replaces.
 - With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
-  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and reloads an app when asked. From
-  a device's menu, it ends adb's Wi‑Fi connection to an Android device (`adb disconnect`). A phone paired over
-  Wireless debugging, which adb finds over mDNS and connects to by itself, may be connected again by adb soon after,
-  so Disconnect may not stick for it; this is untested, for want of such a phone. Niche starts nothing itself: no
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch). From a device's menu, it ends adb's
+  Wi‑Fi connection to an Android device (`adb disconnect`). A phone paired over Wireless debugging, which adb finds
+  over mDNS and connects to by itself, may be connected again by adb soon after, so Disconnect may not stick for it;
+  this is untested, for want of such a phone. Niche starts nothing itself: no
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
   build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave

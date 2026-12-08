@@ -182,7 +182,7 @@ private struct StackedPhoneRow: View {
                 if !row.buttons.isEmpty || !row.choices.isEmpty {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
-                            GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                            GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
@@ -308,7 +308,7 @@ private struct PhoneRowView: View {
 
     @ViewBuilder private var buttons: some View {
         ForEach(row.buttons) { button in
-            GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+            GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                 .lineLimit(1)
                 .fixedSize()
                 .layoutPriority(1)
@@ -347,7 +347,7 @@ private struct ServerLineView: View {
                 .fixedSize(horizontal: false, vertical: lines > 1)
             Spacer(minLength: Tokens.Spacing.xs)
             if let button = line.button {
-                GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) {
+                GlassButton(button.title, prominence: button.prominent ? .accent : .standard) {
                     perform(button.action)
                 }
                 .lineLimit(1).fixedSize().layoutPriority(1)
@@ -492,21 +492,13 @@ struct PhonesPageContent: View {
         }
         ForEach(page.servers) { server in
             HStack(spacing: Tokens.Spacing.s) {
-                StatusDot(server.tone.tint).frame(width: 14)
+                StatusDot(server.tone.tint, pulsing: server.tone == .working).frame(width: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
-                if let reload = server.reload {
-                    GlassButton(reload.title, symbol: reload.symbol, prominence: reload.prominent ? .accent : .standard) {
-                        perform(reload.action)
-                    }
-                    .lineLimit(1).fixedSize().layoutPriority(1)
-                    .help(reload.help ?? "")
-                    .contentTransition(.numericText())
-                }
             }
             .frame(height: 30)
             .accessibilityElement(children: .contain)
@@ -580,7 +572,7 @@ private struct PagePhoneRow: View {
     private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
-                GlassButton(button.title, symbol: button.symbol, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
+                GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                     .lineLimit(1)
                     .fixedSize(horizontal: fixed, vertical: fixed)
                     .help(button.help ?? "")
