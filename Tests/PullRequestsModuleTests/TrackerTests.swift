@@ -171,6 +171,24 @@ import Testing
         #expect(unread([snapshot(toReview: []), snapshot(toReview: [theirs])]) == ["PR_2"])
         #expect(unread([snapshot(toReview: [theirs]), snapshot(toReview: [makePR(2, author: "sam", head: "b")])]) == ["PR_2"])
         #expect(unread([snapshot(toReview: [theirs]), snapshot(toReview: [makePR(2, author: "sam", checks: .failed, head: "a")])]).isEmpty)
+        // Yours in both searches (a request to your own team): your push is still yours.
+        let mine = makePR(3, head: "a")
+        #expect(unread([snapshot(authored: [mine], toReview: [mine]), snapshot(authored: [makePR(3, head: "b")], toReview: [makePR(3, head: "b")])]).isEmpty)
+    }
+
+    /// Unread goes with its row: a list switched off, a merge a day old.
+    @Test func unreadGoesWithItsRow() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(authored: [makePR(1)], toReview: []), left: [])
+        _ = tracker.observe(snapshot(authored: [makePR(1, review: .approved)], toReview: [makePR(2, author: "sam")]), left: [])
+        #expect(tracker.unread == ["PR_1", "PR_2"])
+        tracker.reset(.toReview)
+        #expect(tracker.unread == ["PR_1"])
+        _ = tracker.observe(snapshot(authored: [makePR(1, review: .approved)], toReview: nil), left: [])
+        _ = tracker.observe(snapshot(authored: []), left: [LeftPullRequest(id: "PR_1", outcome: .merged(by: "sam"), mergedAt: Date(timeIntervalSince1970: 0))])
+        #expect(tracker.unread == ["PR_1"], "merged by someone else: unread in Recently merged")
+        tracker.dropMerged(before: Date(timeIntervalSince1970: 1))
+        #expect(tracker.unread.isEmpty)
     }
 
     /// The first answer is a baseline: nothing in it is unread, whatever state it is in.

@@ -154,6 +154,21 @@ import Testing
         #expect(PullRequestStatus.headline(drafted, in: .authored) == .draft, "a draft is not nagged")
     }
 
+    /// `mergeStateStatus` tells a blocked merge and a branch behind its base.
+    @Test func readsWhetherTheMergeIsBlocked() throws {
+        func read(_ state: String) throws -> PullRequest {
+            var pr = PRJSON(number: 1, reviewDecision: "APPROVED")
+            pr.mergeState = state
+            let answer = GraphQL.list(viewer: "you", authored: [pr], toReview: nil)
+            return try #require(try PullRequestDecoder.snapshot(Data(answer.utf8)).authored?.pullRequests.first)
+        }
+        let blocked = try read("BLOCKED"), behind = try read("BEHIND"), clean = try read("CLEAN")
+        #expect(blocked.isBlocked && !blocked.isBehind)
+        #expect(behind.isBehind && !behind.isBlocked)
+        #expect(!clean.isBlocked && !clean.isBehind)
+        #expect(PullRequestStatus.headline(blocked, in: .authored) == .mergeBlocked)
+    }
+
     @Test func missingFieldsMakeAQuieterRow() throws {
         let json = #"{"data":{"viewer":{"login":"you"},"authored":{"nodes":[{"id":"PR_1","number":3}]}}}"#
         let snapshot = try PullRequestDecoder.snapshot(Data(json.utf8))

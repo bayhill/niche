@@ -186,7 +186,9 @@ public struct PullRequestTracker: Sendable, Equatable {
 
             for pr in current {
                 if let previous = oldByID[pr.id] {
-                    let kinds = list == .authored ? changes(from: previous, to: pr, viewer: me) : reviewChanges(from: previous, to: pr)
+                    // Yours that the review search returns too (a request to your own team) is read as yours alone.
+                    let kinds = list == .authored ? changes(from: previous, to: pr, viewer: me)
+                        : pr.isAuthored(by: me) ? [] : reviewChanges(from: previous, to: pr)
                     if let kind = kinds.max() { events.append(PullRequestEvent(kind, pr)) }
                     if kinds.contains(where: \.marksUnread) { unread.insert(pr.id) }
                 } else if list == .toReview {
@@ -243,6 +245,8 @@ public struct PullRequestTracker: Sendable, Equatable {
         for found in snapshot.merged ?? [] where !merged.contains(where: { $0.id == found.id }) {
             merged.append(found)
         }
+        // A row no longer shown has nothing left to read: a list switched off, one that went quietly.
+        unread.formIntersection(listedIDs)
         return Self.strongest(events)
     }
 
@@ -252,6 +256,7 @@ public struct PullRequestTracker: Sendable, Equatable {
         lists[list] = nil
         totals[list] = nil
         if list == .authored { merged = [] }
+        unread.formIntersection(listedIDs)
     }
 
     /// The rows were seen: their comments are read, and each goes back to its own group and headline. The rows stay
@@ -276,6 +281,7 @@ public struct PullRequestTracker: Sendable, Equatable {
     /// Forgets the pull requests merged before `cutoff`: they have left Recently merged.
     public mutating func dropMerged(before cutoff: Date) {
         merged.removeAll { $0.mergedAt < cutoff }
+        unread.formIntersection(listedIDs)
     }
 
     // MARK: Deciding
