@@ -3,17 +3,13 @@ import NotchCore
 
 /// Whether the installed copy can be updated with one click, and if not, why not.
 public enum UpdatePath: Sendable, Equatable {
-    /// Built from a commit on main, with nothing uncommitted, and the clone is on main and clean: pulling main and
-    /// building it loses nothing.
+    /// Built from a commit on main with nothing uncommitted: building the newest main loses nothing. The updater
+    /// builds in a copy of its own, so what the clone is doing does not matter.
     case oneClick
     /// Built from a commit main does not have (a feature branch). Installing main would take its changes away.
     case builtFromBranch
     /// Built with uncommitted changes, which installing main would take away.
     case builtWithChanges
-    /// The clone's main checkout is on another branch, or none.
-    case cloneNotOnMain
-    /// The clone's main checkout has uncommitted or untracked changes.
-    case cloneHasChanges
 
     /// Why there is no Update button, in one plain line; `nil` when there is one.
     public var reason: String? {
@@ -21,28 +17,15 @@ public enum UpdatePath: Sendable, Equatable {
         case .oneClick: nil
         case .builtFromBranch: "Built from a branch; update it from your copy of the code."
         case .builtWithChanges: "Built with uncommitted changes; update it from your copy of the code."
-        case .cloneNotOnMain: "Your copy of the code is not on main; update it from there."
-        case .cloneHasChanges: "Your copy of the code has uncommitted changes; update it from there."
         }
     }
 
-    /// The order the reasons are looked at: what the installed copy is made of first, then the clone's state now.
-    static func classify(builtOnMain: Bool, builtDirty: Bool, clone: CloneState) -> UpdatePath {
+    /// A branch first: its changes would go whether or not it was also built with uncommitted ones.
+    static func classify(builtOnMain: Bool, builtDirty: Bool) -> UpdatePath {
         if !builtOnMain { return .builtFromBranch }
         if builtDirty { return .builtWithChanges }
-        switch clone {
-        case .ready: return .oneClick
-        case .notOnMain: return .cloneNotOnMain
-        case .hasChanges: return .cloneHasChanges
-        }
+        return .oneClick
     }
-}
-
-/// The clone's main checkout (the common git directory's own worktree, not a linked one), as the updater needs it.
-enum CloneState: Sendable, Equatable {
-    case ready
-    case notOnMain
-    case hasChanges
 }
 
 /// Pull requests merged into the clone's `origin/main` that the installed copy does not have.
@@ -113,8 +96,7 @@ public struct GitUpdateCheck: UpdateChecking {
         guard let onMain = await git.isAncestor(build.commit, of: main) else { return .couldNotCheck }
         let merges = await newMerges(main: main)
         guard !merges.isEmpty else { return .upToDate }
-        let clone: CloneState = onMain && !build.dirty ? await cloneState() : .ready
-        let path = UpdatePath.classify(builtOnMain: onMain, builtDirty: build.dirty, clone: clone)
+        let path = UpdatePath.classify(builtOnMain: onMain, builtDirty: build.dirty)
         return .found(UpdateNotice(mainCommit: main, merges: merges, path: path))
     }
 
@@ -146,16 +128,5 @@ public struct GitUpdateCheck: UpdateChecking {
             merges.append(merge)
         }
         return merges
-    }
-
-    /// Whether the clone's main checkout is on main and clean.
-    func cloneState() async -> CloneState {
-        guard let list = await git.output(["worktree", "list", "--porcelain"]),
-              let first = list.split(whereSeparator: \.isNewline).first, first.hasPrefix("worktree ")
-        else { return .notOnMain }
-        let worktree = String(first.dropFirst("worktree ".count))
-        guard await git.output(["symbolic-ref", "--quiet", "--short", "HEAD"]) == "main" else { return .notOnMain }
-        guard let status = await git.output(["--work-tree=\(worktree)", "status", "--porcelain"]) else { return .hasChanges }
-        return status.isEmpty ? .ready : .hasChanges
     }
 }

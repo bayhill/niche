@@ -16,13 +16,16 @@ public enum UpdateRunStatus: String, Sendable, Equatable {
     case running, installed, failed
 }
 
-/// Runs `scripts/update.sh`, the copy in the app's bundle, against the clone the app was built from.
+/// Runs `scripts/update.sh`, the copy in the app's bundle: main from the clone the app was built from, built in the
+/// updater's own copy of the code.
 ///
 /// The script detaches itself before it does anything, so this returns as soon as it has. It gets a bare environment
 /// (it must work with one) plus what reaching the remote needs: the SSH agent's socket and the user's name.
 public struct ScriptUpdateLauncher: UpdateLaunching {
     public let script: URL
     public let gitDir: URL
+    /// The updater's own copy of the code, which it makes when missing and builds in.
+    public let sourceDir: URL
     /// The folder whose `Niche.app` is replaced: the one the running app is in.
     public let installDir: URL
     public let log: URL
@@ -35,22 +38,23 @@ public struct ScriptUpdateLauncher: UpdateLaunching {
     public static let passedOn = ["SSH_AUTH_SOCK", "USER", "LOGNAME", "TMPDIR", "LANG"]
 
     public init(
-        script: URL, gitDir: URL, installDir: URL, log: URL, statusFile: URL,
+        script: URL, gitDir: URL, sourceDir: URL, installDir: URL, log: URL, statusFile: URL,
         home: URL = FileManager.default.homeDirectoryForCurrentUser, runner: any CommandRunning = ProcessCommandRunner(),
         environment: [String: String] = ProcessInfo.processInfo.environment.filter { ScriptUpdateLauncher.passedOn.contains($0.key) }
     ) {
-        self.script = script; self.gitDir = gitDir; self.installDir = installDir
+        self.script = script; self.gitDir = gitDir; self.sourceDir = sourceDir; self.installDir = installDir
         self.log = log; self.statusFile = statusFile; self.home = home; self.runner = runner; self.inherited = environment
     }
 
-    /// For the running app: its bundled script, its own folder, and the log in `caches`. `nil` when the app was not
-    /// bundled with the script.
+    /// For the running app: its bundled script, its own folder, and the updater's copy of the code and its log in
+    /// `caches`. `nil` when the app was not bundled with the script.
     public static func live(build: BuildInfo, caches: URL, bundle: Bundle = .main) -> ScriptUpdateLauncher? {
         guard bundle.bundleURL.pathExtension == "app",
               let script = bundle.url(forResource: "update", withExtension: "sh")
         else { return nil }
         return ScriptUpdateLauncher(
-            script: script, gitDir: build.gitDir, installDir: bundle.bundleURL.deletingLastPathComponent(),
+            script: script, gitDir: build.gitDir, sourceDir: caches.appending(path: "source", directoryHint: .isDirectory),
+            installDir: bundle.bundleURL.deletingLastPathComponent(),
             log: caches.appending(path: "update.log"), statusFile: caches.appending(path: "update.status")
         )
     }
@@ -60,6 +64,7 @@ public struct ScriptUpdateLauncher: UpdateLaunching {
             "HOME": home.path,
             "PATH": "/usr/bin:/bin:/usr/sbin:/sbin",
             "NICHE_GIT_DIR": gitDir.path,
+            "NICHE_SOURCE_DIR": sourceDir.path,
             "NICHE_INSTALL_DIR": installDir.path,
             "NICHE_UPDATE_LOG": log.path,
             "NICHE_UPDATE_STATUS": statusFile.path,

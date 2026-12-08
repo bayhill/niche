@@ -97,19 +97,12 @@ struct UpdateCheckTests {
         #expect(notice.path == .builtWithChanges)
     }
 
-    @Test func aCloneOffMainOrWithChangesIsToldOnly() async throws {
+    @Test func whatTheCloneIsDoingDoesNotStopOneClick() async throws {
         let git = try ScratchGit()
         let built = try git.head(git.clone)
         try git.mergePullRequest(1, title: "One")
-
-        try "scratch".write(to: git.clone.appending(path: "untracked.txt"), atomically: true, encoding: .utf8)
-        #expect(await git.check(built: built).check().notice?.path == .cloneHasChanges)
-
-        try FileManager.default.removeItem(at: git.clone.appending(path: "untracked.txt"))
         try git.run(["checkout", "--quiet", "-b", "elsewhere"], in: git.clone)
-        #expect(await git.check(built: built).check().notice?.path == .cloneNotOnMain)
-
-        try git.run(["checkout", "--quiet", "main"], in: git.clone)
+        try "scratch".write(to: git.clone.appending(path: "untracked.txt"), atomically: true, encoding: .utf8)
         #expect(await git.check(built: built).check().notice?.path == .oneClick)
     }
 
@@ -147,16 +140,14 @@ struct UpdateCheckTests {
 
 @Suite("Update path")
 struct UpdatePathTests {
-    @Test func whatTheBuildIsMadeOfDecidesBeforeTheClone() {
-        #expect(UpdatePath.classify(builtOnMain: false, builtDirty: true, clone: .ready) == .builtFromBranch)
-        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: true, clone: .ready) == .builtWithChanges)
-        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: false, clone: .notOnMain) == .cloneNotOnMain)
-        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: false, clone: .hasChanges) == .cloneHasChanges)
-        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: false, clone: .ready) == .oneClick)
+    @Test func onlyWhatTheBuildIsMadeOfDecides() {
+        #expect(UpdatePath.classify(builtOnMain: false, builtDirty: true) == .builtFromBranch)
+        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: true) == .builtWithChanges)
+        #expect(UpdatePath.classify(builtOnMain: true, builtDirty: false) == .oneClick)
     }
 
     @Test func everyPathButOneClickSaysWhy() {
-        let paths: [UpdatePath] = [.builtFromBranch, .builtWithChanges, .cloneNotOnMain, .cloneHasChanges]
+        let paths: [UpdatePath] = [.builtFromBranch, .builtWithChanges]
         for path in paths {
             let reason = path.reason ?? ""
             #expect(reason.hasSuffix("."))

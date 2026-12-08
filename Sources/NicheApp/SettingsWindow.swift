@@ -133,7 +133,7 @@ private struct UpdateButtons: View {
             }
             if updater.canUpdate {
                 Button("Update") { updater.update() }
-                    .help("Pulls main in your copy of the code, builds it, and reopens Niche")
+                    .help("Builds the newest main in a copy of the code kept for updating, and reopens Niche")
             } else if !isUpdating {
                 Button("Check Now") { updater.checkNow() }
                     .disabled(updater.isChecking)

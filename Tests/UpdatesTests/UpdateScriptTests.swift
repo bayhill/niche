@@ -3,8 +3,8 @@ import NotchCore
 import Testing
 @testable import Updates
 
-/// Runs the real `scripts/update.sh` and `scripts/install.sh` against scratch repositories and a scratch install
-/// folder, as the app launches them (detached, with a bare environment). Only the build is a stand-in: a tiny signed
+/// Runs the real `scripts/update.sh` and `scripts/install.sh` against scratch repositories, a scratch folder for the
+/// updater's own copy of the code and a scratch install folder, as the app launches them (detached, with a bare environment). Only the build is a stand-in: a tiny signed
 /// bundle that records the commit it was built from, or a failure when the commit carries a `FAIL_BUILD` file.
 @Suite("Updater script", .serialized)
 struct UpdateScriptTests {
@@ -23,6 +23,7 @@ struct UpdateScriptTests {
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Niche</string><key>CFBundleIdentifier</key><string>test.niche.stub</string></dict></plist>' > "$APP/Contents/Info.plist"
         git rev-parse HEAD > "$APP/Contents/Resources/commit"
         echo "${INSTALL:-unset}" > "$APP/Contents/Resources/install"
+        echo "${NICHE_BUILD_GIT_DIR:-unset}" > "$APP/Contents/Resources/gitdir"
         codesign --force --sign - "$APP" 2>/dev/null
         """
 
@@ -30,6 +31,7 @@ struct UpdateScriptTests {
     struct Setup {
         let git: ScratchGit
         let installDir: URL
+        let sourceDir: URL
         let launcher: ScriptUpdateLauncher
 
         init() throws {
@@ -51,9 +53,10 @@ struct UpdateScriptTests {
 
             installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
             let caches = git.root.appending(path: "Caches", directoryHint: .isDirectory)
+            sourceDir = caches.appending(path: "source", directoryHint: .isDirectory)
             launcher = ScriptUpdateLauncher(
                 script: UpdateScriptTests.repo.appending(path: "scripts/update.sh"), gitDir: git.cloneGitDir,
-                installDir: installDir, log: caches.appending(path: "update.log"),
+                sourceDir: sourceDir, installDir: installDir, log: caches.appending(path: "update.log"),
                 statusFile: caches.appending(path: "update.status"), home: git.root,
                 environment: ["NICHE_RELAUNCH": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
             )
@@ -66,8 +69,11 @@ struct UpdateScriptTests {
             )
         }
 
-        var installedCommit: String? {
-            try? String(contentsOf: installDir.appending(path: "Niche.app/Contents/Resources/commit"), encoding: .utf8)
+        var installedCommit: String? { installed("commit") }
+
+        /// A line the stand-in build left in the installed copy's Resources.
+        func installed(_ name: String) -> String? {
+            try? String(contentsOf: installDir.appending(path: "Niche.app/Contents/Resources/\(name)"), encoding: .utf8)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         }
 
@@ -96,18 +102,31 @@ struct UpdateScriptTests {
         }
     }
 
-    @Test func itPullsBuildsWithoutInstallingAndPutsTheNewCopyInPlace() async throws {
+    @Test func itBuildsMainInItsOwnCopyAndPutsTheNewCopyInPlace() async throws {
         let setup = try Setup()
         let old = try setup.git.head(setup.git.clone)
         #expect(setup.installedCommit == old)
         let main = try setup.git.mergePullRequest(1, title: "A change")
 
         #expect(try await setup.update() == .installed, "\(setup.logText)")
-        #expect(try setup.git.head(setup.git.clone) == main)
         #expect(setup.installedCommit == main)
-        let flag = try String(contentsOf: setup.installDir.appending(path: "Niche.app/Contents/Resources/install"), encoding: .utf8)
-        #expect(flag.trimmingCharacters(in: .whitespacesAndNewlines) == "0")
+        #expect(setup.installed("install") == "0", "it builds without installing, then installs itself")
+        #expect(setup.installed("gitdir") == setup.git.cloneGitDir.path, "the build names the clone, not its own copy")
+        #expect(try setup.git.head(setup.git.clone) == old, "the clone's checkout is not pulled")
+        #expect(try setup.git.run(["rev-parse", "origin/main"], in: setup.git.clone) == main, "only main is fetched")
         #expect(setup.logText.contains("==> Done"))
+
+        // Again, from the copy it already has.
+        let next = try setup.git.mergePullRequest(2, title: "Another change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == next)
+        #expect(!setup.logText.contains("Making the updater's copy"))
+
+        // And with that copy gone, as when the caches are cleared.
+        try FileManager.default.removeItem(at: setup.sourceDir)
+        let last = try setup.git.mergePullRequest(3, title: "A third change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == last)
     }
 
     @Test func aFailedBuildKeepsTheInstalledCopyAndSaysSoInTheLog() async throws {
@@ -123,28 +142,47 @@ struct UpdateScriptTests {
         #expect(setup.logText.contains("The installed Niche was not changed."))
     }
 
-    @Test func aCloneOffMainIsLeftAlone() async throws {
+    @Test func theClonesBranchAndWorkAreNeverTouched() async throws {
         let setup = try Setup()
         let old = try setup.git.head(setup.git.clone)
-        try setup.git.mergePullRequest(1, title: "A change")
+        let main = try setup.git.mergePullRequest(1, title: "A change")
         try setup.git.run(["checkout", "--quiet", "-b", "elsewhere"], in: setup.git.clone)
+        let notes = setup.git.clone.appending(path: "notes.txt")
+        try "work in progress".write(to: notes, atomically: true, encoding: .utf8)
 
-        #expect(try await setup.update() == .failed)
-        #expect(try setup.git.head(setup.git.clone) == old, "nothing was pulled")
-        #expect(setup.installedCommit == old)
-        #expect(setup.logText.contains("is on elsewhere, not main"))
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+        #expect(try setup.git.run(["symbolic-ref", "--short", "HEAD"], in: setup.git.clone) == "elsewhere")
+        #expect(try setup.git.head(setup.git.clone) == old)
+        #expect(try String(contentsOf: notes, encoding: .utf8) == "work in progress")
     }
 
-    @Test func aCloneWithChangesIsLeftAlone() async throws {
+    @Test func aFolderTheUpdaterDidNotMakeIsLeftAlone() async throws {
         let setup = try Setup()
         let old = try setup.git.head(setup.git.clone)
         try setup.git.mergePullRequest(1, title: "A change")
-        try "work in progress".write(to: setup.git.clone.appending(path: "notes.txt"), atomically: true, encoding: .utf8)
+        try FileManager.default.createDirectory(at: setup.sourceDir, withIntermediateDirectories: true)
+        let keep = setup.sourceDir.appending(path: "keep.txt")
+        try "mine".write(to: keep, atomically: true, encoding: .utf8)
 
         #expect(try await setup.update() == .failed)
-        #expect(try setup.git.head(setup.git.clone) == old)
         #expect(setup.installedCommit == old)
-        #expect(setup.logText.contains("uncommitted changes"))
+        #expect(FileManager.default.fileExists(atPath: keep.path))
+        #expect(setup.logText.contains("is not empty"))
+    }
+
+    @Test func aSecondUpdateWhileOneRunsLeavesItsLogAlone() async throws {
+        let setup = try Setup()
+        // An update under way: its lock names a live process (this one), and its log says what it is doing.
+        let lock = URL(filePath: setup.launcher.statusFile.path + ".lock", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: lock, withIntermediateDirectories: true)
+        try "\(ProcessInfo.processInfo.processIdentifier)".write(to: lock.appending(path: "pid"), atomically: true, encoding: .utf8)
+        try "==> Building".write(to: setup.launcher.log, atomically: true, encoding: .utf8)
+        try "running".write(to: setup.launcher.statusFile, atomically: true, encoding: .utf8)
+
+        #expect(await setup.launcher.launch() == false)
+        #expect(setup.logText == "==> Building")
+        #expect(setup.launcher.status() == .running)
     }
 
     // MARK: install.sh
@@ -227,7 +265,7 @@ struct UpdateScriptTests {
     @Test func theUpdaterIsGivenABareEnvironment() throws {
         let launcher = ScriptUpdateLauncher(
             script: URL(filePath: "/x/update.sh"), gitDir: URL(filePath: "/Users/someone/niche/.git"),
-            installDir: URL(filePath: "/Users/someone/Applications"), log: URL(filePath: "/tmp/x/update.log"),
+            sourceDir: URL(filePath: "/tmp/x/source"), installDir: URL(filePath: "/Users/someone/Applications"), log: URL(filePath: "/tmp/x/update.log"),
             statusFile: URL(filePath: "/tmp/x/update.status"), home: URL(filePath: "/Users/someone"),
             environment: ["SSH_AUTH_SOCK": "/tmp/agent"]
         )
@@ -235,9 +273,10 @@ struct UpdateScriptTests {
         #expect(env["PATH"] == "/usr/bin:/bin:/usr/sbin:/sbin")
         #expect(env["SSH_AUTH_SOCK"] == "/tmp/agent")
         #expect(env["NICHE_GIT_DIR"] == "/Users/someone/niche/.git")
+        #expect(env["NICHE_SOURCE_DIR"] == "/tmp/x/source")
         #expect(env["NICHE_INSTALL_DIR"] == "/Users/someone/Applications")
         #expect(Set(env.keys) == [
-            "HOME", "PATH", "SSH_AUTH_SOCK", "NICHE_GIT_DIR", "NICHE_INSTALL_DIR", "NICHE_UPDATE_LOG", "NICHE_UPDATE_STATUS",
+            "HOME", "PATH", "SSH_AUTH_SOCK", "NICHE_GIT_DIR", "NICHE_SOURCE_DIR", "NICHE_INSTALL_DIR", "NICHE_UPDATE_LOG", "NICHE_UPDATE_STATUS",
         ])
     }
 }
