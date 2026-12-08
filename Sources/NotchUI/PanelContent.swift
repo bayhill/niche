@@ -138,6 +138,18 @@ enum PanelContent {
         return homeCards(modules, arrangement: seed(modules), all: true, filled: filled)
     }
 
+    /// The modules whose boxes Home draws itself. Going to arranging and back, these are the boxes Home moves, so
+    /// arranging leaves its own out while Home is in view; the ones only arranging draws (a widget with nothing for
+    /// Home now) come and go with its grid.
+    static func drawnOnHome(_ modules: [any NotchModule], arrangement: HomeArrangement?) -> Set<ModuleID> {
+        Set(drawnHome(modules, arrangement: arrangement, filled: false).map(\.id))
+    }
+
+    /// Whether `card` has another size to go to from where it is in `arrangement`: only then does it get a grip.
+    static func resizable(_ card: HomeCard, in arrangement: HomeArrangement) -> Bool {
+        card.module.homeSizes.spans(upTo: arrangement.room(card.box)).count > 1
+    }
+
     /// The boxes to draw. A module that is hidden, or has nothing for Home now, is left out, and its cells stay empty;
     /// `all` keeps them (the editor shows every box). Home fills its width (`filledFrame`); the editor draws them on
     /// its grid (`filled` false).
