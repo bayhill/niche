@@ -65,6 +65,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
         }
 
+        // Before anything reads whether a module is on.
+        CoreSettings.migrateTabSwitch(.clipboard, tabSwitch: ClipboardModule.enabledKey, in: settings)
+        CoreSettings.migrateTabSwitch(.screenshots, tabSwitch: ScreenshotsModule.enabledKey, in: settings)
+
         let convert = debug.fixtures ? ConvertModule.sample() : ConvertModule.live()
         let shelf = debug.fixtures ? ShelfModule.sample() : ShelfModule.live()
         let nowPlaying = debug.fixtures ? NowPlayingModule.sample() : NowPlayingModule.live()

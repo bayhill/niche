@@ -190,6 +190,25 @@ private let paper = Colour(rgb8: 0xF4, 0xF1, 0xEA)
         module.stop()
     }
 
+    @Test func copyAsUsesTheFormatGivenAndLeavesTheSettingAlone() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let clipboard = Clipboard()
+        let sampler = FakeSampler([red])
+        let module = ColourModule(sampler: sampler, copy: { clipboard.texts.append($0) }, copiedDuration: .milliseconds(50))
+        await module.start(env.context(for: .colour))
+        env.settings.set(ColourModule.copyOnPickKey, false)
+        await module.pick()
+        for format in ColourFormat.allCases { module.copy(module.picks[0], as: format) }
+        #expect(clipboard.texts == ColourFormat.allCases.map { red.formatted($0).text })
+        #expect(module.format == .hex && env.settings.get(ColourModule.formatKey) == .hex)
+        #expect(module.copiedID == module.picks[0].id)
+        // While choosing a pair, a click chooses; the menu still copies.
+        module.setComparing(true)
+        module.copy(module.picks[0], as: .oklch)
+        #expect(clipboard.texts.last == red.formatted(.oklch).text)
+        module.stop()
+    }
+
     @Test func setFormatWritesTheSetting() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let (module, _) = makeModule([])

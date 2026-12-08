@@ -10,22 +10,29 @@ the originals, using the last-used settings. Around that it keeps a few glanceab
 Glass.
 
 - **Convert** — PNG, JPEG, HEIC and more to WebP (libwebp), with quality, lossless, max-edge and metadata options.
-  Originals are never modified and existing files are never overwritten.
-- **Shelf** — hold file references in the notch and drag them out later.
-- **Clipboard** — recent text, links, images and colours. Off until switched on; kept in memory only.
+  Originals are never modified and existing files are never overwritten. Convert Again, in a finished file's menu,
+  converts the original file once more with the current options.
+- **Shelf** — hold file references in the notch and drag them out later. A click shows an item in Quick Look
+  (a second click, Space or Esc closes it). On hover, a card offers Reveal in Finder and Remove; in a widget one cell
+  wide or tall, where items are rows, a row offers Reveal in Finder alone. Each item's menu also copies or removes it.
+- **Clipboard** — recent text, links, images and colours. Filter by kind from the header's menu, and pin a clip to
+  keep it first while Niche runs. Off until turned on in Settings; kept in memory only.
 - **Now Playing** — title, artist, artwork and transport, also beside the closed notch.
-- **Next meeting** — from the calendars macOS knows about, with a Join button for Teams, Meet, Zoom and Webex links.
+- **Calendar** — the next meeting, from the calendars macOS knows about, with a Join button for Teams, Meet, Zoom and Webex links.
   Five minutes before a meeting the notch grows and says so, until it is answered (the lead time is a setting, as is off).
-  Calls nudge two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
-- **Claude Code sessions** — which sessions are running and which one is waiting. Read from Claude Code's own
-  session files; alerts beside the notch are a separate opt-in.
+  For a call the reminder comes two minutes before. Join opens the Teams or Zoom app directly when it is installed, and pauses what is playing.
+  Copy Link, in a meeting's menu, copies its call link.
+- **Claude Code sessions** — which sessions are running and which one is waiting; the header counts those waiting
+  for you. Read from Claude Code's own session files; alerts beside the notch are a separate opt-in.
 - **Screenshots** — the last day's screenshots as they are taken: drag one out, convert it to WebP or put it on the
-  shelf. Off until switched on; read from the folder macOS saves them in, never moved or deleted.
+  Shelf. Copy Text copies the words in a screenshot, read on this Mac. Off until turned on in Settings; read from
+  the folder macOS saves them in, never moved or deleted.
 - **Colour** — pick any pixel on screen and copy it as hex, rgb, oklch or Display P3, with a contrast check between two picks.
+  A swatch's menu copies it in any of them, whichever one a click copies.
 - **Dev servers** — the local servers listening on this Mac: open one in the browser, copy its address or stop it.
-  Off until switched on in Settings.
+  Show QR Code, in a server's menu, opens it on a phone on the same network. Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
-  GitHub CLI that is already signed in. Off until switched on in Settings.
+  GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -79,9 +86,9 @@ with the name above. The app is signed with the hardened runtime either way.
   button is held (a drag or a resize) or one of its menus is open.
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
-  has a page there, with its on/off switch at the top.
-- **Dev servers and Builds** are off until turned on at the top of their page in Settings. **Clipboard** and
-  **Screenshots** have their own switch inside their tab. Any feature can be turned off the same way.
+  has a page there, with its one on/off switch at the top.
+- **Clipboard, Screenshots, Dev servers and Builds** are off until turned on at the top of their page
+  in Settings. Any feature can be turned off the same way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
   to remove it from Home (it keeps its tab), and "+" in the band to add any feature that is not on Home: room is
@@ -94,9 +101,11 @@ with the name above. The app is signed with the hardened runtime either way.
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Builds.
 - **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
-  to three rows. A bigger widget shows more of the same, never more kinds of thing: a list shows more whole rows.
-  Three rows need a third row on Home, four columns a fourth column.
+  to three rows. Every widget can be 1×1. A bigger widget shows more of the same, never more kinds of thing: a list
+  shows more whole rows, and at 3×2 or larger, the size of a tab, several show their whole page. Three rows need a
+  third row on Home, four columns a fourth column.
 - **Launch at login** is off until it is turned on in Settings › General.
 - **Updates** are described under the version in Settings › General, with Check Now beside them. The menu bar
   icon's menu has "Check for Updates…", which checks and opens them, and reads "Update Niche…" while one click can
@@ -106,10 +115,11 @@ with the name above. The app is signed with the hardened runtime either way.
 
 | Permission | Asked when | Used for |
 |---|---|---|
-| Calendar (full access) | Next meeting is connected | Reading the next event and its meeting link |
+| Calendar (full access) | Calendar is connected | Reading the next event and its meeting link |
 | Automation of Spotify or Music | Now Playing falls back to AppleScript | Asking the player what is playing |
-| Desktop, Documents or Downloads folder | Screenshots is switched on, or a file there is converted | Listing recent screenshots; writing the WebP next to the original |
-| Pasting from other apps | Clipboard is switched on | Reading what was copied |
+| Automation of Terminal or iTerm | Its button under Settings › Claude › Opening a session is pressed | Bringing forward the window and tab that run a Claude Code session |
+| Desktop, Documents or Downloads folder | Screenshots is turned on, or a file there is converted | Listing recent screenshots; writing the WebP next to the original |
+| Pasting from other apps | Clipboard is turned on | Reading what was copied |
 
 None is needed for converting images dropped from a folder Niche can already read.
 
@@ -148,7 +158,7 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 Niche has no telemetry and no accounts. It makes three kinds of network request, all optional: when Now Playing
 falls back to AppleScript for Spotify, it downloads the album artwork from the address Spotify reports (over https,
 without keeping a copy on disk); and when
-Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
+Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
 `main` (`git ls-remote`) a little after launch, after each wake from sleep and once a day, and fetches `main` only
 when that has moved. Nothing is built until **Update** is clicked.
@@ -157,9 +167,10 @@ What it reads:
 
 - **Clipboard** is off by default, skips anything marked concealed or transient and anything copied from a
   password manager, and is never written to disk.
-- **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running. The module is
-  on by default; turn it off at the top of its page in Settings. At first launch Niche also checks whether
-  `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
+- **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running, and the
+  automatic session title from each session's transcript under `~/.claude/projects` (only the title line; nothing
+  else in the transcript is kept). Claude is on by default; turn it off at the top of its page in Settings. At first
+  launch Niche also checks whether `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
   tool input or tool output; a session title, which Claude Code may derive from the prompt, is one of them), and the
@@ -189,7 +200,7 @@ What it changes on the Mac:
 
 ## Uninstalling
 
-1. Switch off Claude Code alerts in Settings if they were on (this removes the plugin from Claude Code), and launch
+1. Turn off Claude Code alerts in Settings if they were on (this removes the plugin from Claude Code), and launch
    at login.
 2. Quit Niche and delete `~/Applications/Niche.app`.
 3. Delete `~/Library/Application Support/Niche`, `~/Library/Caches/Niche` and, if it exists,

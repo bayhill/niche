@@ -57,7 +57,7 @@ private func meeting(
         #expect(n.module == .calendar)
         #expect(n.symbol == "video.circle.fill")
         #expect(n.title == "Design review")
-        #expect(n.message == "Hey buddy, time to head over")
+        #expect(n.message == "Time to head over")
         #expect(n.countdown == t0.addingTimeInterval(min(20)))
         #expect(n.actionTitle == "Join")
         #expect(n.expiresAt == t0.addingTimeInterval(min(22)))
@@ -74,7 +74,7 @@ private func meeting(
         let before = try #require(nudge([review], at: 19))
         let n = try #require(nudge([review], at: 20))
         #expect(n.id == before.id)
-        #expect(n.message == "Hey buddy, it has started")
+        #expect(n.message == "It has started")
         #expect(n.accessibilityLabel == "Design review has started.")
         #expect(n.countdown == before.countdown)
         #expect(n.expiresAt == before.expiresAt)
@@ -121,12 +121,12 @@ private func meeting(
 
     @Test func locationThatIsAPlace() {
         func message(_ location: String?) -> String? { nudge([meeting("m", start: 20, location: location)], at: 16)?.message }
-        #expect(message("Room 4.12") == "Hey buddy, time to head to Room 4.12")
-        #expect(message("  Room 4.12  ") == "Hey buddy, time to head to Room 4.12")
-        #expect(message("Kungsgatan 1\n111 43 Stockholm\nSweden") == "Hey buddy, time to head to Kungsgatan 1")
-        #expect(message("\n  \nCafe Lindgren\nUpstairs") == "Hey buddy, time to head to Cafe Lindgren")
-        #expect(message("Room 4; Microsoft Teams Meeting") == "Hey buddy, time to head to Room 4")
-        #expect(message("Meet at the reception") == "Hey buddy, time to head to Meet at the reception")
+        #expect(message("Room 4.12") == "Time to head to Room 4.12")
+        #expect(message("  Room 4.12  ") == "Time to head to Room 4.12")
+        #expect(message("Kungsgatan 1\n111 43 Stockholm\nSweden") == "Time to head to Kungsgatan 1")
+        #expect(message("\n  \nCafe Lindgren\nUpstairs") == "Time to head to Cafe Lindgren")
+        #expect(message("Room 4; Microsoft Teams Meeting") == "Time to head to Room 4")
+        #expect(message("Meet at the reception") == "Time to head to Meet at the reception")
         let label = nudge([meeting("m", start: 20, location: "Room 4")], at: 15)?.accessibilityLabel
         #expect(label == "m starts in 5 minutes. Time to head to Room 4.")
     }
@@ -137,12 +137,12 @@ private func meeting(
             nudge([meeting("m", start: 20, location: location, notes: notes)], at: 16)?.message
         }
         // A Swedish Outlook writes the service's name with a local word.
-        #expect(message("Microsoft Teams-möte", notes: teams) == "Hey buddy, time to head over")
-        #expect(message("Room 4; Microsoft Teams-möte", notes: teams) == "Hey buddy, time to head to Room 4")
-        #expect(message("Zoom-möte", notes: zoom) == "Hey buddy, time to head over")
+        #expect(message("Microsoft Teams-möte", notes: teams) == "Time to head over")
+        #expect(message("Room 4; Microsoft Teams-möte", notes: teams) == "Time to head to Room 4")
+        #expect(message("Zoom-möte", notes: zoom) == "Time to head over")
         // Without a link for that service the words are taken as a place.
-        #expect(message("Teams corner, floor 3", notes: nil) == "Hey buddy, time to head to Teams corner, floor 3")
-        #expect(message("Teams corner, floor 3", notes: zoom) == "Hey buddy, time to head to Teams corner, floor 3")
+        #expect(message("Teams corner, floor 3", notes: nil) == "Time to head to Teams corner, floor 3")
+        #expect(message("Teams corner, floor 3", notes: zoom) == "Time to head to Teams corner, floor 3")
     }
 
     @Test func locationThatIsNotAPlace() {
@@ -152,7 +152,7 @@ private func meeting(
             "Teams", "Online", zoom, "https://example.com/room/4", "\(zoom)\nRoom 4",
             "Microsoft Teams Meeting; https://teams.microsoft.com/l/meetup-join/19%3a1",
         ] {
-            #expect(message(location) == "Hey buddy, time to head over", "\(location ?? "nil")")
+            #expect(message(location) == "Time to head over", "\(location ?? "nil")")
         }
     }
 
@@ -200,9 +200,9 @@ private func meeting(
     @Test func aCallNudgesTwoMinutesBeforeAndARoomAtTheSetting() {
         let room = meeting("room", start: 20, location: "Room 4", notes: zoom)
         #expect(nudge([review], at: 17.9, callLead: 2) == nil)
-        #expect(nudge([review], at: 18, callLead: 2)?.message == "Hey buddy, time to head over")
+        #expect(nudge([review], at: 18, callLead: 2)?.message == "Time to head over")
         #expect(nudge([room], at: 14.9, callLead: 2) == nil)
-        #expect(nudge([room], at: 15, callLead: 2)?.message == "Hey buddy, time to head to Room 4")
+        #expect(nudge([room], at: 15, callLead: 2)?.message == "Time to head to Room 4")
         #expect(nudge([review], at: 10, lead: 15, callLead: 2) == nil)
     }
 
@@ -223,28 +223,28 @@ private func meeting(
         let sync = meeting("sync", start: -10, minutes: 30, title: "Weekly sync") // ends at 20, as the review starts
         let n = try #require(nudge([sync, review], at: 16))
         #expect(n.title == "Design review")
-        #expect(n.message == "Hey buddy, time to wrap up")
+        #expect(n.message == "Time to wrap up")
         #expect(n.accessibilityLabel == "Design review starts in 4 minutes. Time to wrap up Weekly sync.")
         #expect(n.id == MeetingNudge.id(for: review))
         #expect(n.actionTitle == "Join")
         // Once the review has started it reads as usual.
         let overrun = meeting("sync", start: -10, minutes: 35, title: "Weekly sync")
-        #expect(nudge([overrun, review], at: 16)?.message == "Hey buddy, time to wrap up")
-        #expect(nudge([overrun, review], at: 20.5)?.message == "Hey buddy, it has started")
+        #expect(nudge([overrun, review], at: 16)?.message == "Time to wrap up")
+        #expect(nudge([overrun, review], at: 20.5)?.message == "It has started")
     }
 
     @Test func wrapUpEndsWhenTheRunningMeetingDoes() {
         let short = meeting("short", start: 0, minutes: 18, title: "Stand-up") // ends at 18
-        #expect(nudge([short, review], at: 17)?.message == "Hey buddy, time to wrap up")
-        #expect(nudge([short, review], at: 18)?.message == "Hey buddy, time to head over")
+        #expect(nudge([short, review], at: 17)?.message == "Time to wrap up")
+        #expect(nudge([short, review], at: 18)?.message == "Time to head over")
     }
 
     @Test func aLongBlockIsNotSomethingToWrapUp() {
         // Ends 15 minutes after the review starts: still counts. A second longer does not.
         let edge = meeting("edge", start: -60, minutes: 95, title: "Workshop")
         let long = CalendarEvent(id: "long", title: "Focus", start: t0.addingTimeInterval(min(-60)), end: t0.addingTimeInterval(min(35) + 1))
-        #expect(nudge([edge, review], at: 16)?.message == "Hey buddy, time to wrap up")
-        #expect(nudge([long, review], at: 16)?.message == "Hey buddy, time to head over")
+        #expect(nudge([edge, review], at: 16)?.message == "Time to wrap up")
+        #expect(nudge([long, review], at: 16)?.message == "Time to head over")
         #expect(MeetingNudge.running(before: review, among: [long, review], now: t0.addingTimeInterval(min(16))) == nil)
     }
 
@@ -260,7 +260,7 @@ private func meeting(
         #expect(nudge([untitled, review], at: 16)?.accessibilityLabel == "Design review starts in 4 minutes. Time to wrap up.")
         // The place is left out of the wrap-up line, which is about leaving, not about where to.
         let room = meeting("room", start: 20, location: "Room 4")
-        #expect(nudge([untitled, room], at: 16)?.message == "Hey buddy, time to wrap up")
+        #expect(nudge([untitled, room], at: 16)?.message == "Time to wrap up")
     }
 
     @Test func scheduleWakesForTheNudge() {
@@ -317,7 +317,7 @@ private func meeting(
         let module = make(source, clock: clock)
         await module.start(env.context(for: .calendar))
         #expect(module.nudge?.title == "review")
-        #expect(module.nudge?.message == "Hey buddy, time to wrap up")
+        #expect(module.nudge?.message == "Time to wrap up")
         module.stop()
     }
 
@@ -409,7 +409,7 @@ private func meeting(
         clock.advance(minutes: 0.1)
         module.refresh()
         #expect(module.nudge?.title == "review")
-        #expect(module.nudge?.message == "Hey buddy, time to head to Room 4")
+        #expect(module.nudge?.message == "Time to head to Room 4")
         clock.advance(minutes: 7)
         module.refresh()
         #expect(module.nudge == nil) // past start + nowWindow
@@ -571,7 +571,7 @@ private func meeting(
         let module = CalendarModule.sample()
         let n = try #require(module.nudge)
         #expect(n.title == "Design review")
-        #expect(n.message == "Hey buddy, time to head over") // its location is "Microsoft Teams Meeting"
+        #expect(n.message == "Time to head over") // its location is "Microsoft Teams Meeting"
         #expect(n.actionTitle == "Join")
         #expect(n.symbol == "person.2.fill")
         #expect(module.meeting?.event.id == "sample.review")

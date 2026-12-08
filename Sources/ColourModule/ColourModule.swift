@@ -17,6 +17,8 @@ public final class ColourModule: NotchModule {
     public let title = "Colour"
     public let symbol = "eyedropper"
     public let placement: PanelPlacement = .page(order: 40)
+    /// Any span: the compact box, by its shape; the page in a box at least 3×2.
+    public let homeSizes = HomeSizes(minimum: .small)
     public private(set) var liveActivity: LiveActivity?
 
     /// Newest first.
@@ -178,7 +180,11 @@ public final class ColourModule: NotchModule {
     // MARK: Swatches
 
     /// Copies the pick in the current format, with a brief "Copied" on its swatch.
-    public func copy(_ pick: ColourPick) {
+    public func copy(_ pick: ColourPick) { copy(pick, as: format) }
+
+    /// Copies the pick in `format`, whatever the setting, with a brief "Copied" on its swatch. The setting is left
+    /// as it is: a one-off copy from a swatch's menu.
+    public func copy(_ pick: ColourPick, as format: ColourFormat) {
         copyText(pick.colour.formatted(format).text)
         Motion.animate(Motion.morph) { copiedID = pick.id }
         Haptics.tick()
@@ -242,7 +248,7 @@ public final class ColourModule: NotchModule {
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ColourPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ColourPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings else { return nil }

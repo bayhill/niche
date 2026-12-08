@@ -131,6 +131,18 @@ final class Clock {
         module.stop()
     }
 
+    @Test func copyLinkCopiesTheBrowserLink() async throws {
+        let teams = "https://teams.microsoft.com/l/meetup-join/19%3ameeting_ZDk4%40thread.v2/0?context=%7b%22Tid%22%3a%221%22%7d"
+        var copied: [String] = []
+        let source = SampleEventSource(events: [event("t", start: 5, notes: "Join <\(teams)>")])
+        let module = CalendarModule(source: source, now: { t0 }, sleep: never, openURL: { _ in }, copy: { copied.append($0) })
+        module.refresh()
+        let link = try #require(module.meeting?.link)
+        #expect(link.appURL != nil, "the meeting also has an app link, which is not the one to share")
+        module.copyLink(link)
+        #expect(copied == [teams])
+    }
+
     @Test func sampleHasAMeetingWithoutStarting() {
         let module = CalendarModule.sample()
         #expect(module.meeting?.event.title == "Design review")

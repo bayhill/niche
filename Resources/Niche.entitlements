@@ -2,7 +2,7 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<!-- What the hardened runtime otherwise refuses: reading the calendar (Next meeting) and asking Spotify or Music what is playing. -->
+	<!-- What the hardened runtime otherwise refuses: reading the calendar (Next meeting), asking Spotify or Music what is playing (Now Playing), and selecting a session's tab in Terminal or iTerm (Claude). -->
 	<key>com.apple.security.personal-information.calendars</key>
 	<true/>
 	<key>com.apple.security.automation.apple-events</key>

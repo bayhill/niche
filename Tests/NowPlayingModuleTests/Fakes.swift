@@ -84,7 +84,7 @@ final class FakeScriptRunner: ScriptRunning {
     let respond: @Sendable (String) -> Result<String, ScriptError>
     let calls = Mutex<Int>(0)
     init(respond: @escaping @Sendable (String) -> Result<String, ScriptError>) { self.respond = respond }
-    func run(_ source: String) async -> Result<String, ScriptError> {
+    func run(_ source: String, arguments: [String]) async -> Result<String, ScriptError> {
         calls.withLock { $0 += 1 }
         return respond(source)
     }

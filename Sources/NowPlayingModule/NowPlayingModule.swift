@@ -68,7 +68,7 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
     /// Set once the user clicks Connect; later launches use the fallback without asking again.
     public static let automationConsent = SettingsKey("nowPlaying.automationConsent", default: false)
     /// Cached adapter self-test result. The test publishes a fake now-playing entry when nothing is playing, so it
-    /// only reruns when `key` (OS build + adapter identity) changes, after the stream gives up, or on "Check again".
+    /// only reruns when `key` (OS build + adapter identity) changes, after the stream gives up, or on "Check Again".
     public static let adapterCheck = SettingsKey<AdapterCheck?>("nowPlaying.adapterCheck", default: nil)
     /// Let the artwork's colour bloom through the card (`GlassCard(ambient:)`).
     public static let ambientArtwork = SettingsKey("nowPlaying.ambientArtwork", default: true)
@@ -79,6 +79,11 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
     public let title = "Now Playing"
     public let symbol = "music.note"
     public let placement = PanelPlacement.dashboard(.center)
+    /// Beside Calendar: the two glanceable ones lead the tabs.
+    public let tabOrder = 4
+    /// Any span: one row under the header in a box one cell high, the card in one a cell wide (1×2 is the middle of
+    /// the starting Home), the page from 2×2 up.
+    public let homeSizes = HomeSizes(minimum: .small)
     public var requirements: [PermissionRequirement] {
         ScriptablePlayer.allCases.map {
             PermissionRequirement(
@@ -102,6 +107,8 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
     /// The self-test result in use, for Settings.
     public private(set) var lastCheck: AdapterCheck?
     public private(set) var isChecking = false
+    /// Whether "Check Again" can run the self-test now: there is an adapter, and no test is running.
+    var canCheckAgain: Bool { adapter != nil && !isChecking }
 
     @ObservationIgnored private let adapter: (any NowPlayingProvider)?
     @ObservationIgnored private let adapterSelfTest: @Sendable () async -> AdapterTestOutcome
@@ -201,7 +208,7 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
         apply(nil)
     }
 
-    /// Runs the adapter self-test again (Settings "Check again") and switches provider accordingly.
+    /// Runs the adapter self-test again ("Check Again" in Settings or the widget) and switches provider accordingly.
     public func checkAgain() {
         guard adapter != nil else { return }
         retriedAfterGiveUp = false
@@ -393,7 +400,7 @@ public final class NowPlayingModule: NotchModule, PlaybackControlling {
         return a == b
     }
 
-    public func panelView() -> AnyView { AnyView(NowPlayingCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(NowPlayingPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(NowPlayingSettings(module: self)) }
 }

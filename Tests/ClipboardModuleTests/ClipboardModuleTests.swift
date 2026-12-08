@@ -32,11 +32,8 @@ private struct Harness {
 
     func start(mayPrompt: Bool = false) async { await module.start(env.context(for: .clipboard, mayPrompt: mayPrompt)) }
 
-    /// Starts and turns monitoring on, as the user's click would.
-    func startMonitoring() async {
-        await start()
-        module.turnOn()
-    }
+    /// Starts as turning it on in Settings does: the switch was just turned on, so it may ask.
+    func startMonitoring() async { await start(mayPrompt: true) }
 
     func texts() -> [String] {
         module.entries.compactMap { if case .text(let t) = $0.content { t } else { nil } }
@@ -58,10 +55,9 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(h.module.settingsView() == nil)  // no settings store before start
     }
 
-    @Test func offByDefaultAndNeverReadsThePasteboard() async throws {
+    /// Settings' switch is the consent: until the module is started, nothing is read.
+    @Test func neverReadsThePasteboardBeforeItIsStarted() async throws {
         let h = try Harness(pollInterval: .milliseconds(10)); defer { h.finish() }
-        await h.start(mayPrompt: true)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey) == false)
         #expect(h.module.status == .off)
         h.pasteboard.copy(text: "hello")
         h.module.poll()
@@ -75,7 +71,6 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         h.pasteboard.copy(text: "copied before consent")
         await h.startMonitoring()
         #expect(h.module.status == .monitoring)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey))
         h.module.poll()
         #expect(h.module.entries.isEmpty)
         #expect(h.pasteboard.contentReads == 0)
@@ -298,7 +293,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(!h.module.canConvert)
     }
 
-    @Test func clearAndTurnOffForgetEverything() async throws {
+    @Test func clearForgetsEverythingAndKeepsRecording() async throws {
         let h = try Harness(pollInterval: .milliseconds(10)); defer { h.finish() }
         await h.startMonitoring()
         h.pasteboard.copy(text: "x")
@@ -307,15 +302,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(h.module.entries.isEmpty)
         h.pasteboard.copy(text: "y")
         h.module.poll()
-        h.module.turnOff()
-        #expect(h.module.status == .off)
-        #expect(h.module.entries.isEmpty)
-        #expect(h.env.settings.get(ClipboardModule.enabledKey) == false)
-        let reads = h.pasteboard.reads
-        h.pasteboard.copy(text: "z")
-        try await Task.sleep(for: .milliseconds(80))
-        h.module.poll()
-        #expect(h.pasteboard.reads == reads)
+        #expect(h.texts() == ["y"])
     }
 
     @Test func deniedAccessIsReportedAndNothingIsRead() async throws {
@@ -326,10 +313,46 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         h.module.poll()
         #expect(h.pasteboard.contentReads == 0)
 
-        // Allowed again in System Settings: "Try Again" resumes.
+        // Allowed again in System Settings: the next time the panel opens, it reads again without a click.
         h.pasteboard.setAccess(.allowed)
-        h.module.resume()
+        h.module.recheckAccess()
         #expect(h.module.status == .monitoring)
+        #expect(h.pasteboard.contentReads == 0)
+    }
+
+    /// Opening the panel follows System Settings without reading the clipboard, and never starts a read that would
+    /// raise the paste alert: that waits for "Resume".
+    @Test(arguments: [
+        (ClipboardStatus.denied, PasteboardAccess.ask, ClipboardStatus.paused),
+        (.denied, .notDetermined, .paused),
+        (.denied, .denied, .denied),
+        (.denied, .allowed, .monitoring),
+        (.paused, .ask, .paused),
+        (.paused, .denied, .denied),
+        (.paused, .allowed, .monitoring),
+        (.monitoring, .ask, .monitoring),
+        (.off, .allowed, .off),
+    ])
+    func recheckRule(from status: ClipboardStatus, access: PasteboardAccess, to expected: ClipboardStatus) {
+        #expect(status.rechecked(access: access) == expected)
+    }
+
+    @Test func recheckReadsNothingAndNeverPromptsUnasked() async throws {
+        let h = try Harness(access: .denied); defer { h.finish() }
+        await h.start()
+        #expect(h.module.status == .denied)
+        h.pasteboard.copy(text: "x")
+        h.pasteboard.setAccess(.ask)
+        h.module.recheckAccess()
+        #expect(h.module.status == .paused)
+        h.module.poll()
+        #expect(h.pasteboard.contentReads == 0)
+    }
+
+    @Test func recheckDoesNothingBeforeStart() throws {
+        let h = try Harness(access: .denied); defer { h.finish() }
+        h.module.recheckAccess()
+        #expect(h.module.status == .off)
     }
 
     @Test func accessRevokedWhileMonitoring() async throws {
@@ -346,7 +369,6 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
     @Test(arguments: [PasteboardAccess.ask, .notDetermined])
     func relaunchDoesNotPromptUnasked(access: PasteboardAccess) async throws {
         let h = try Harness(access: access); defer { h.finish() }
-        h.env.settings.set(ClipboardModule.enabledKey, true)
         await h.start(mayPrompt: false)
         #expect(h.module.status == .paused)
         h.pasteboard.copy(text: "x")
@@ -358,12 +380,10 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
 
     @Test func relaunchResumesWhenAllowedOrPromptingIsAllowed() async throws {
         let allowed = try Harness(access: .allowed); defer { allowed.finish() }
-        allowed.env.settings.set(ClipboardModule.enabledKey, true)
         await allowed.start(mayPrompt: false)
         #expect(allowed.module.status == .monitoring)
 
         let asking = try Harness(access: .ask); defer { asking.finish() }
-        asking.env.settings.set(ClipboardModule.enabledKey, true)
         await asking.start(mayPrompt: true)
         #expect(asking.module.status == .monitoring)
     }
@@ -487,6 +507,26 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         module.stop()
     }
 
+    /// Pins are in memory only: Clear History keeps them, turning Clipboard off forgets them with everything else, and
+    /// the small widgets go by the order of copying.
+    @Test func pinsLastUntilClipboardIsTurnedOff() async throws {
+        let h = try Harness(); defer { h.finish() }
+        await h.startMonitoring()
+        for text in ["a", "b"] {
+            h.pasteboard.copy(text: text)
+            h.module.poll()
+        }
+        let a = try #require(h.module.entries.last).id
+        h.module.setPinned(a, true)
+        #expect(h.texts() == ["a", "b"])
+        #expect(h.module.newestFirst.first?.content == .text("b"))
+        h.module.clear()
+        #expect(h.texts() == ["a"] && h.module.isPinned(a))
+        h.module.stop()
+        await h.startMonitoring()
+        #expect(h.module.entries.isEmpty && !h.module.isPinned(a))
+    }
+
     @Test func removeForgetsOneEntry() async throws {
         let h = try Harness(); defer { h.finish() }
         await h.startMonitoring()
@@ -514,6 +554,41 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         #expect(kinds.contains { if case .link = $0 { true } else { false } })
         #expect(kinds.contains { if case .colour = $0 { true } else { false } })
         #expect(ClipboardModule.sample().entries.allSatisfy { $0.sourceApp != nil })
+    }
+}
+
+/// The page's filter by kind: in memory, one kind or all, and gone when Clipboard is turned off.
+@MainActor @Suite struct ClipFilterTests {
+    @Test func eachFilterKeepsItsKindInOrder() {
+        let now = Date()
+        let entries = ["plain words", "https://apple.com", "#409EFF", "more words"].map {
+            ClipboardEntry(content: .text($0), copiedAt: now)
+        } + [ClipboardEntry(content: .image(png, type: "public.png"), copiedAt: now)]
+        let previews = { (filter: ClipFilter) in filter.apply(entries).map { $0.isImage ? "image" : $0.preview } }
+        #expect(previews(.all) == ["plain words", "https://apple.com", "#409EFF", "more words", "image"])
+        #expect(previews(.text) == ["plain words", "more words"])
+        #expect(previews(.links) == ["https://apple.com"])
+        #expect(previews(.colours) == ["#409EFF"])
+        #expect(previews(.images) == ["image"])
+        // Every clip is in exactly one kind.
+        for entry in entries {
+            #expect(ClipFilter.allCases.filter { $0 != .all && $0.matches(entry.kind) }.count == 1)
+        }
+    }
+
+    /// A filter that matches nothing offers the way back.
+    @Test func anEmptyFilterOffersAllClips() {
+        for filter in ClipFilter.allCases where filter != .all {
+            #expect(ClipboardPrompt(emptyFilter: filter).action == .showAll)
+        }
+    }
+
+    @Test func turningOffForgetsTheFilter() async throws {
+        let h = try Harness(); defer { h.finish() }
+        await h.startMonitoring()
+        h.module.filter = .links
+        h.module.stop()
+        #expect(h.module.filter == .all)
     }
 }
 
@@ -579,6 +654,96 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         history.remove(a.id)
         #expect(history.entries.map(\.id) == [b.id])
     }
+
+    private static func texts(_ entries: [ClipboardEntry]) -> [String] {
+        entries.compactMap { if case .text(let t) = $0.content { t } else { nil } }
+    }
+
+    private static func history(_ texts: [String], limits: ClipboardLimits = ClipboardLimits()) -> ClipboardHistory {
+        var history = ClipboardHistory(limits: limits)
+        for text in texts { history.record(ClipboardEntry(content: .text(text), copiedAt: .now)) }
+        return history
+    }
+
+    private static func id(_ text: String, in history: ClipboardHistory) -> ClipboardEntry.ID {
+        history.newestFirst.first { $0.content == .text(text) }!.id
+    }
+
+    /// Pinned clips come first on the page, newest first among themselves; the order of copying is unchanged.
+    @Test func pinnedClipsComeFirst() {
+        var history = Self.history(["a", "b", "c", "d"])
+        history.setPinned(Self.id("b", in: history), true)
+        history.setPinned(Self.id("a", in: history), true)
+        #expect(Self.texts(history.entries) == ["b", "a", "d", "c"])
+        #expect(Self.texts(history.newestFirst) == ["d", "c", "b", "a"])
+        history.setPinned(Self.id("b", in: history), false)
+        #expect(Self.texts(history.entries) == ["a", "d", "c", "b"])
+    }
+
+    /// The caps count only clips that are not pinned, so pinned ones outlast any number of copies and a smaller
+    /// history size.
+    @Test func pinsOutlastTheCaps() {
+        var limits = ClipboardLimits(historySize: 3)
+        var history = Self.history(["old"], limits: limits)
+        history.setPinned(Self.id("old", in: history), true)
+        for i in 0..<10 { history.record(ClipboardEntry(content: .text("t\(i)"), copiedAt: .now)) }
+        #expect(Self.texts(history.entries) == ["old", "t9", "t8", "t7"])
+
+        let image = ClipboardEntry(content: .image(png, type: "public.png"), copiedAt: .now)
+        history.record(image)
+        history.setPinned(image.id, true)
+        for i in 0..<3 {
+            history.record(ClipboardEntry(content: .image(TestImage.data(TestImage.solid(width: i + 5, height: 2)), type: "public.png"), copiedAt: .now))
+        }
+        // One image allowed at size 3, besides the pinned one.
+        #expect(history.entries.filter(\.isImage).count == 2)
+        #expect(history.isPinned(image.id))
+
+        limits = ClipboardLimits(historySize: 1)
+        history.limits = limits
+        #expect(history.entries.count == 3)
+        #expect(history.isPinned(image.id) && history.entries.contains { $0.content == .text("old") })
+    }
+
+    /// Unpinning puts a clip back under the caps: past them, the oldest clip goes.
+    @Test func unpinningTrims() {
+        var history = Self.history(["a", "b", "c"], limits: ClipboardLimits(historySize: 2))
+        #expect(Self.texts(history.newestFirst) == ["c", "b"])
+        history.setPinned(Self.id("b", in: history), true)
+        history.record(ClipboardEntry(content: .text("d"), copiedAt: .now))
+        #expect(Self.texts(history.newestFirst) == ["d", "c", "b"])
+        history.setPinned(Self.id("b", in: history), false)
+        #expect(Self.texts(history.newestFirst) == ["d", "c"])
+    }
+
+    /// Clear History keeps pinned clips; removing a clip drops its pin; turning off forgets both.
+    @Test func clearRemoveAndRemoveAll() {
+        var history = Self.history(["a", "b", "c"])
+        let b = Self.id("b", in: history)
+        history.setPinned(b, true)
+        history.clear()
+        #expect(Self.texts(history.entries) == ["b"] && history.isPinned(b))
+        history.remove(b)
+        #expect(history.entries.isEmpty && history.pinned.isEmpty)
+
+        history = Self.history(["a", "b"])
+        history.setPinned(Self.id("a", in: history), true)
+        history.removeAll()
+        #expect(history.entries.isEmpty && history.pinned.isEmpty)
+    }
+
+    /// Copying a pinned clip's content again adds no second clip, but makes the pinned one the newest, so a small
+    /// widget shows what is on the clipboard.
+    @Test func aCopyOfAPinnedClipMovesItToTheFront() {
+        var history = Self.history(["a", "b"])
+        let a = Self.id("a", in: history)
+        history.setPinned(a, true)
+        let again = history.record(ClipboardEntry(content: .text("a"), copiedAt: .now))
+        #expect(!again)
+        #expect(Self.texts(history.newestFirst) == ["a", "b"] && history.isPinned(a))
+        let new = history.record(ClipboardEntry(content: .text("c"), copiedAt: .now))
+        #expect(new && Self.texts(history.newestFirst) == ["c", "a", "b"])
+    }
 }
 
 /// The real `NSPasteboard` adapter, exercised on a private, uniquely named pasteboard (never the general one).
@@ -630,8 +795,7 @@ private let png = TestImage.data(TestImage.solid(width: 4, height: 3))
         try ViewSnapshot.write(module: off, to: dir.appending(path: "clipboard-off.png"))
 
         let denied = ClipboardModule(pasteboard: InMemoryPasteboard(access: .denied), openPrivacySettings: {})
-        await denied.start(env.context(for: .clipboard))
-        denied.turnOn()
+        await denied.start(env.context(for: .clipboard, mayPrompt: true))
         try ViewSnapshot.write(module: denied, to: dir.appending(path: "clipboard-denied.png"))
         #expect(FileManager.default.fileExists(atPath: dir.appending(path: "clipboard.png").path))
         denied.stop()

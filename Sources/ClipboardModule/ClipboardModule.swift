@@ -6,15 +6,27 @@ import SwiftUI
 
 /// Where the history stands.
 public enum ClipboardStatus: Sendable, Equatable {
-    /// The user has not turned it on (the default). The pasteboard is not touched at all.
+    /// Not started: it is off in Settings (the default). The pasteboard is not touched at all.
     case off
     /// Turned on earlier, but reading now could raise the system's paste alert and nobody asked this session.
-    /// Waits for a click on "Resume".
+    /// Waits for a click on "Resume". (Turning it on in Settings skips this: that is the consent to be asked.)
     case paused
     /// Polling the change count and recording copies.
     case monitoring
     /// macOS denies Niche pasteboard access (System Settings). Nothing is read.
     case denied
+
+    /// Where a paused or refused history goes when the panel opens and macOS now answers `access`. Only a silent
+    /// allowance starts reading: anything that would raise the paste alert waits for "Resume", the consent to be asked.
+    /// Off and monitoring are left as they are; a refusal while monitoring is caught by the next poll.
+    func rechecked(access: PasteboardAccess) -> ClipboardStatus {
+        guard self == .paused || self == .denied else { return self }
+        switch access {
+        case .allowed: return .monitoring
+        case .denied: return .denied
+        case .ask, .notDetermined: return .paused
+        }
+    }
 }
 
 /// The app in front when something was copied.
@@ -29,10 +41,12 @@ public struct FrontmostApp: Sendable, Equatable {
     }
 }
 
-/// Recent copied text and images, in memory only. Click to copy again; convert a copied image to WebP.
+/// Recent copied text and images, in memory only. Click to copy again; pin a clip to keep it while Niche runs; convert
+/// a copied image to WebP.
 @MainActor
 @Observable
 public final class ClipboardModule: NotchModule {
+    /// The switch the tab once had. Settings' own switch replaced it; `CoreSettings.migrateTabSwitch` reads it once.
     public static let enabledKey = SettingsKey<Bool>("clipboard.enabled", default: false)
     /// Number of text entries kept; image entries scale with it (see `ClipboardLimits(historySize:)`).
     public static let historySizeKey = SettingsKey<Int>("clipboard.historySize", default: 50)
@@ -44,6 +58,10 @@ public final class ClipboardModule: NotchModule {
     public let title = "Clipboard"
     public let symbol = "doc.on.clipboard"
     public let placement: PanelPlacement = .page(order: 20)
+    /// Any span: the newest few clips as rows in a box one cell wide or high, a column of them per cell of width and as
+    /// many down as the height holds (one at 1×1, three at 1×2, five at 1×3); from 2×2 up the page, with as many whole
+    /// cards across as the width holds (the strip scrolls sideways).
+    public let homeSizes = HomeSizes(minimum: .small)
     public let requirements = [
         PermissionRequirement(
             .pasteboard, optional: true,
@@ -55,7 +73,12 @@ public final class ClipboardModule: NotchModule {
     public private(set) var history: ClipboardHistory
     /// The entry that was just copied back, for a brief confirmation.
     public private(set) var confirmedID: ClipboardEntry.ID?
+    /// The page's order: pinned clips first, then the rest, newest first.
     public var entries: [ClipboardEntry] { history.entries }
+    /// The order of copying, which the compact widgets show: a 1×1 shows the clip copied last.
+    public var newestFirst: [ClipboardEntry] { history.newestFirst }
+    /// The kind the page shows, `.all` by default. In memory only; turning Clipboard off resets it.
+    public var filter: ClipFilter = .all
     /// The most entries kept (the "history size").
     public var capacity: Int { history.limits.maxEntries }
     /// True when a converter is available (the Convert module is enabled).
@@ -100,7 +123,8 @@ public final class ClipboardModule: NotchModule {
         self.isFixture = false
     }
 
-    private init(fixture entries: [ClipboardEntry], thumbnails: [ClipboardEntry.ID: SendableImage]) {
+    /// Fixture mode: `entries` as given, already monitoring, over an in-memory pasteboard. Touches nothing.
+    init(fixture entries: [ClipboardEntry], thumbnails: [ClipboardEntry.ID: SendableImage]) {
         pasteboard = InMemoryPasteboard()
         frontmostApp = { nil }
         now = { Date() }
@@ -112,7 +136,7 @@ public final class ClipboardModule: NotchModule {
         isFixture = true
     }
 
-    /// The history the app runs, over the general pasteboard. Off until the user turns it on.
+    /// The history the app runs, over the general pasteboard. Off until it is turned on in Settings.
     public static func live() -> ClipboardModule { ClipboardModule(pasteboard: SystemPasteboard.general()) }
 
     /// Built-in sample entries over an in-memory pasteboard. Never touches the real pasteboard.
@@ -135,11 +159,13 @@ public final class ClipboardModule: NotchModule {
         self.context = context
         if !isFixture {
             history.limits = ClipboardLimits(historySize: context.settings.get(Self.historySizeKey))
-            if context.settings.get(Self.enabledKey) {
-                // Reading could raise the system alert; only do it unprompted if macOS already allows it silently.
-                if context.mayPrompt || pasteboard.access == .allowed { beginMonitoring() } else { status = pasteboard.access == .denied ? .denied : .paused }
+            // Being started is the consent: the module runs only while it is turned on in Settings. Reading could raise
+            // the system alert, so it reads unprompted only if macOS already allows it silently, or if the switch was
+            // just turned on (`mayPrompt`).
+            if context.mayPrompt || pasteboard.access == .allowed {
+                beginMonitoring()
             } else {
-                status = .off
+                status = pasteboard.access == .denied ? .denied : .paused
             }
         }
         context.log.notice("started")
@@ -152,8 +178,9 @@ public final class ClipboardModule: NotchModule {
         stopPolling()
         confirmTask?.cancel(); confirmTask = nil
         confirmedID = nil
+        filter = .all
         guard !isFixture else { return }
-        history.clear()
+        history.removeAll()
         thumbnails.removeAll()
         status = .off
         lastChangeCount = nil
@@ -162,25 +189,17 @@ public final class ClipboardModule: NotchModule {
 
     // MARK: User actions
 
-    /// The user's click on "Turn on" is the consent to read the pasteboard.
-    public func turnOn() {
-        context?.settings.set(Self.enabledKey, true)
-        beginMonitoring()
-    }
-
-    /// Stops reading and forgets everything.
-    public func turnOff() {
-        context?.settings.set(Self.enabledKey, false)
-        stopPolling()
-        Motion.animate(Motion.morph) {
-            history.clear()
-            status = .off
-        }
-        thumbnails.removeAll()
-    }
-
-    /// Resume after a relaunch (`paused`) or retry after a denial.
+    /// Resume after a relaunch (`paused`): the click is the consent for macOS to ask at each read.
     public func resume() { beginMonitoring() }
+
+    /// The panel opened: a paused or refused history follows what System Settings says now. Reads only the access
+    /// setting, never the contents, so it never raises the paste alert; there is no "Try Again" to click.
+    public func recheckAccess() {
+        guard running, !isFixture else { return }
+        let next = status.rechecked(access: pasteboard.access)
+        guard next != status else { return }
+        if next == .monitoring { beginMonitoring() } else { Motion.animate(Motion.morph) { status = next } }
+    }
 
     public func openSettings() { openPrivacySettings() }
 
@@ -190,9 +209,19 @@ public final class ClipboardModule: NotchModule {
         dropUnusedThumbnails()
     }
 
+    /// Clear History: forgets every clip but the pinned ones.
     public func clear() {
         Motion.animate(Motion.morph) { history.clear() }
-        thumbnails.removeAll()
+        dropUnusedThumbnails()
+    }
+
+    public func isPinned(_ id: ClipboardEntry.ID) -> Bool { history.isPinned(id) }
+
+    /// Pins a clip so it stays first on the page, past the history size and Clear History, until it is unpinned or
+    /// removed, or Clipboard is turned off or Niche quits. In memory only, like the rest.
+    public func setPinned(_ id: ClipboardEntry.ID, _ isPinned: Bool) {
+        Motion.animate(Motion.morph) { history.setPinned(id, isPinned) }
+        dropUnusedThumbnails()
     }
 
     public func remove(_ id: ClipboardEntry.ID) {
@@ -301,19 +330,19 @@ public final class ClipboardModule: NotchModule {
     private func loadThumbnail(for id: ClipboardEntry.ID, data: Data) {
         Task { [weak self] in
             let image = await Task.detached(priority: .utility) { ClipboardImages.thumbnail(of: data, maxPixels: 360) }.value
-            guard let self, let image, self.history.entries.contains(where: { $0.id == id }) else { return }
+            guard let self, let image, self.history.newestFirst.contains(where: { $0.id == id }) else { return }
             Motion.animate(Motion.quick) { self.thumbnails[id] = image }
         }
     }
 
     private func dropUnusedThumbnails() {
-        let live = Set(history.entries.map(\.id))
+        let live = Set(history.newestFirst.map(\.id))
         for key in thumbnails.keys where !live.contains(key) { thumbnails[key] = nil }
     }
 
     // MARK: UI
 
-    public func panelView() -> AnyView { AnyView(ClipboardPage(module: self)) }
+    public func panelView() -> AnyView { AnyView(ClipboardPanel(module: self)) }
 
     public func settingsView() -> AnyView? {
         guard let settings = context?.settings else { return nil }

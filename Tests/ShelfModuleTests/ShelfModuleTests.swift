@@ -7,11 +7,40 @@ import Testing
 @MainActor
 private final class Revealed { var urls: [[URL]] = [] }
 
+/// Stands in for Quick Look: records what it was asked to show.
 @MainActor
-private func makeShelf(capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed()) -> ShelfModule {
+private final class FakePreview: ShelfPreviewing {
+    var isVisible = false
+    var shown: [URL] = []
+    var closedItself: (@MainActor () -> Void)?
+    func show(_ url: URL) { shown.append(url); isVisible = true }
+    func close() { isVisible = false }
+    /// Esc, the panel's close button, Space in the panel or a click in another app.
+    func closeByItself() {
+        isVisible = false
+        closedItself?()
+    }
+}
+
+/// Stands in for giving the keyboard back: counts the calls, and activates no app.
+@MainActor
+private final class FakeFocus: ShelfFocusReturning {
+    var remembered = 0
+    var givenBack = 0
+    var forgotten = 0
+    func remember() { remembered += 1 }
+    func giveBack() { givenBack += 1 }
+    func forget() { forgotten += 1 }
+}
+
+@MainActor
+private func makeShelf(
+    capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed(),
+    preview: FakePreview = FakePreview(), focus: FakeFocus = FakeFocus()
+) -> ShelfModule {
     ShelfModule(
-        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) },
-        pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
+        thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) }, preview: preview,
+        focus: focus, pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
     )
 }
 
@@ -322,12 +351,135 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         #expect(labels.isSuperset(of: ["Converted", "PDF", "Image", "Folder", "Code", "Movie"]))
     }
 
-    @Test func clickRevealsInFinder() {
+    @Test func revealShowsTheFileInFinder() {
         let revealed = Revealed()
         let shelf = makeShelf(revealed: revealed)
         let item = ShelfItem(path: "/tmp/r.txt", origin: .dropped, addedAt: .now)
         shelf.reveal(item)
         #expect(revealed.urls == [[URL(fileURLWithPath: "/tmp/r.txt")]])
+    }
+
+    @Test func copyPutsTheFileOnThePasteboard() {
+        let copied = Revealed()
+        let shelf = makeShelf(copied: copied)
+        shelf.copy(ShelfItem(path: "/tmp/c.txt", origin: .dropped, addedAt: .now))
+        #expect(copied.urls == [[URL(fileURLWithPath: "/tmp/c.txt")]])
+    }
+
+    /// Space opens the item under the pointer; the preview follows the pointer, and closes when its item goes.
+    @Test func quickLookFollowsThePointerAndTheList() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        let urls = try files(env, ["a.txt", "b.txt", "c.txt"])
+        shelf.add(urls, origin: .dropped)
+        let (a, b, c) = (shelf.items[0], shelf.items[1], shelf.items[2])
+
+        #expect(!shelf.toggleQuickLook())
+        shelf.hover(a.id, inside: true)
+        #expect(shelf.toggleQuickLook())
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        #expect(preview.shown == [a.url, b.url])
+        shelf.remove(c.id)
+        #expect(preview.isVisible)
+        shelf.remove(b.id)
+        #expect(!preview.isVisible && shelf.preview.hovered == nil)
+        shelf.stop()
+    }
+
+    /// Hovering opens nothing; Quick Look from an item's menu does, and then follows the pointer.
+    @Test func quickLookOpensFromTheMenuNotOnHover() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt"]), origin: .dropped)
+        let (a, b) = (shelf.items[0], shelf.items[1])
+
+        shelf.hover(a.id, inside: true)
+        #expect(preview.shown.isEmpty && !preview.isVisible)
+        shelf.quickLook(a)
+        #expect(preview.shown == [a.url] && preview.isVisible)
+        shelf.quickLook(a)
+        #expect(preview.shown == [a.url], "choosing the shown item again changes nothing")
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        #expect(preview.shown == [a.url, b.url])
+        #expect(shelf.toggleQuickLook() && !preview.isVisible, "Space closes it")
+        shelf.stop()
+    }
+
+    /// With a mouse, the pointer reaches an item before its click: the click keeps the preview there.
+    @Test func aClickAfterThePreviewFollowedThePointerKeepsItOpen() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let preview = FakePreview()
+        let shelf = makeShelf(preview: preview)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt"]), origin: .dropped)
+        let (a, b) = (shelf.items[0], shelf.items[1])
+
+        shelf.hover(a.id, inside: true)
+        shelf.clickQuickLook(a)
+        shelf.hover(a.id, inside: false)
+        shelf.hover(b.id, inside: true)
+        shelf.clickQuickLook(b)
+        #expect(preview.shown == [a.url, b.url] && preview.isVisible)
+        shelf.clickQuickLook(b)
+        #expect(!preview.isVisible, "a second click closes it")
+        shelf.stop()
+    }
+
+    /// However Quick Look closes, the app that had the keyboard before it opened gets it back; moving the panel to
+    /// another item is not opening it.
+    @Test func everyWayQuickLookClosesGivesTheKeyboardBack() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let (preview, focus) = (FakePreview(), FakeFocus())
+        let shelf = makeShelf(preview: preview, focus: focus)
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt", "b.txt", "c.txt"]), origin: .dropped)
+        let (a, b, c) = (shelf.items[0], shelf.items[1], shelf.items[2])
+
+        // A second click on the item.
+        shelf.clickQuickLook(a)
+        shelf.clickQuickLook(b)
+        #expect(focus.remembered == 1 && focus.givenBack == 0)
+        shelf.clickQuickLook(b)
+        #expect(!preview.isVisible && focus.givenBack == 1)
+
+        // Space at the notch.
+        shelf.hover(a.id, inside: true)
+        #expect(shelf.toggleQuickLook() && preview.isVisible && focus.remembered == 2)
+        #expect(shelf.toggleQuickLook() && !preview.isVisible && focus.givenBack == 2)
+
+        // Esc, the close button, Space in the panel, a click in another app: the shelf hears of it and closes too.
+        shelf.clickQuickLook(a)
+        preview.closeByItself()
+        #expect(focus.givenBack == 3 && shelf.preview.shown == nil && shelf.preview.chosen == nil)
+        shelf.clickQuickLook(a)
+        #expect(preview.isVisible, "the next click opens it again")
+
+        // Its item removed.
+        shelf.remove(a.id)
+        #expect(!preview.isVisible && focus.givenBack == 4)
+
+        // The shelf going out of view while it holds the keyboard.
+        shelf.quickLook(b)
+        shelf.closeQuickLook()
+        #expect(!preview.isVisible && focus.givenBack == 5)
+
+        // Quick Look ending its control of the panel, as it does when the notch closes.
+        shelf.clickQuickLook(c)
+        preview.isVisible = false
+        shelf.quickLookEnded()
+        #expect(focus.givenBack == 6 && focus.remembered == 6)
+
+        // Turning the shelf off closes it but leaves the keyboard where the user went to do that, and forgets the app,
+        // so nothing that closes later brings it back.
+        shelf.clickQuickLook(c)
+        shelf.stop()
+        #expect(!preview.isVisible && focus.givenBack == 6 && focus.forgotten == 1)
     }
 
     @Test func startIsIdempotentAndLogsReady() async throws {
@@ -360,5 +512,94 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         let empty = try ViewSnapshot.write(module: makeShelf(), to: dir.appending(path: "shelf-empty.png"))
         #expect(FileManager.default.fileExists(atPath: full.path))
         #expect(FileManager.default.fileExists(atPath: empty.path))
+    }
+}
+
+@Suite struct ShelfPreviewTests {
+    @Test func spaceOpensTheHoveredItemAndClosesTheOpenOne() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.space(visible: false) == nil)
+        #expect(preview.hover(a, inside: true, visible: false) == .none)
+        #expect(preview.space(visible: false) == .show(a))
+        // Leaving the item keeps the preview; another item takes it over.
+        #expect(preview.hover(a, inside: false, visible: true) == .none)
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.space(visible: true) == .close)
+        #expect(preview.space(visible: false) == .show(b))
+    }
+
+    /// The panel closed itself (Esc, its close button): the next Space opens rather than closes, and hovering
+    /// another item opens nothing.
+    @Test func aPanelThatClosedItselfIsClosed() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        _ = preview.space(visible: false)
+        #expect(preview.hover(b, inside: true, visible: false) == .none)
+        #expect(preview.space(visible: false) == .show(b))
+    }
+
+    @Test func theMenuOpensAnItemOrMovesThePanelToIt() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.open(a, visible: false) == .show(a))
+        #expect(preview.open(a, visible: true) == .none)
+        #expect(preview.open(b, visible: true) == .show(b))
+        // The panel closed itself: the same item opens again.
+        #expect(preview.open(b, visible: false) == .show(b))
+        #expect(preview.space(visible: true) == .close)
+    }
+
+    @Test func aClickOpensAnItemMovesThePanelOrClosesIt() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        #expect(preview.click(a, visible: false) == .show(a))
+        #expect(preview.click(b, visible: true) == .show(b))
+        // A second click on the item it shows closes it.
+        #expect(preview.click(b, visible: true) == .close)
+        #expect(preview.click(b, visible: false) == .show(b))
+        // The panel closed itself (Esc): the next click opens it again rather than closing it.
+        #expect(preview.click(b, visible: false) == .show(b))
+    }
+
+    @Test func hoverThenClickOnAnotherItemMovesThePreview() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        #expect(preview.click(a, visible: false) == .show(a))
+        _ = preview.hover(a, inside: false, visible: true)
+        _ = preview.hover(b, inside: true, visible: true)   // already .show(b)
+        #expect(preview.click(b, visible: true) != .close)  // fails: .close
+    }
+
+    /// The item hover moved the panel to closes on its second click, as the item it was opened on does.
+    @Test func aClickedItemThePanelFollowedToClosesOnTheSecondClick() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        #expect(preview.click(a, visible: false) == .show(a))
+        _ = preview.hover(a, inside: false, visible: true)
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.click(b, visible: true) == .none, "the panel already shows it")
+        #expect(preview.click(b, visible: true) == .close)
+        // Back on the item it was opened on, hover moves the panel back; a click there now moves nothing.
+        #expect(preview.click(a, visible: false) == .show(a))
+        #expect(preview.hover(b, inside: true, visible: true) == .show(b))
+        #expect(preview.hover(a, inside: true, visible: true) == .show(a))
+        #expect(preview.click(a, visible: true) == .close)
+    }
+
+    @Test func goneItemsLeaveThePointerAndThePreview() {
+        let (a, b) = (UUID(), UUID())
+        var preview = ShelfPreview()
+        _ = preview.hover(a, inside: true, visible: false)
+        _ = preview.space(visible: false)
+        #expect(preview.keep([a, b], visible: true) == .none)
+        #expect(preview.keep([b], visible: true) == .close)
+        #expect(preview.hovered == nil && preview.shown == nil)
+        _ = preview.hover(b, inside: true, visible: false)
+        preview.leave()
+        #expect(preview.space(visible: false) == nil)
     }
 }
