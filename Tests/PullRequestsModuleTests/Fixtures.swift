@@ -140,6 +140,14 @@ struct PRJSON {
     var reviews: [(String, String, String?)] = []
     /// Review requests: a login for a person, `nil` for a team.
     var requested: [String?] = []
+    /// Display names by login, for the people among `requested`; a team's name, for the teams.
+    var names: [String: String] = [:]
+    var teamName: String?
+    /// Reviews in the timeline, after the comments: (author, state).
+    var timelineReviews: [(String, String)] = []
+    /// The timeline's `filteredCount`; `nil` leaves it out, as an answer from before it was asked.
+    var filteredCount: Int?
+    var isDraft = false
     /// Who opened it: you by default; someone else's for To review.
     var author = "you"
 
@@ -155,21 +163,29 @@ struct PRJSON {
         }
         let items = comments.map { id, login, minute, bot in
             #"{"__typename":"IssueComment","id":"\#(id)","createdAt":"2026-03-01T09:\#(String(format: "%02d", minute)):00Z","author":{"__typename":"\#(bot ? "Bot" : "User")","login":"\#(login)"}}"#
-        }.joined(separator: ",")
+        } + timelineReviews.enumerated().map { index, review in
+            #"{"__typename":"PullRequestReview","id":"PRR_\#(index)","state":"\#(review.1)","submittedAt":"2026-03-01T09:50:00Z","author":{"__typename":"User","login":"\#(review.0)"}}"#
+        }
+        let timeline = filteredCount.map { #"{"filteredCount":\#($0),"nodes":[\#(items.joined(separator: ","))]}"# }
+            ?? #"{"nodes":[\#(items.joined(separator: ","))]}"#
         let decision = reviewDecision.map { #""\#($0)""# } ?? "null"
         let opinions = reviews.map { login, state, commit in
             let oid = commit.map { #"{"oid":"\#($0)"}"# } ?? "null"
             return #"{"state":"\#(state)","author":{"login":"\#(login)"},"commit":\#(oid)}"#
         }.joined(separator: ",")
         let requests = requested.map { login in
-            login.map { #"{"requestedReviewer":{"__typename":"User","login":"\#($0)"}}"# } ?? #"{"requestedReviewer":{"__typename":"Team"}}"#
+            guard let login else {
+                return #"{"requestedReviewer":{"__typename":"Team","name":\#(teamName.map { #""\#($0)""# } ?? "null")}}"#
+            }
+            let name = names[login].map { #""\#($0)""# } ?? "null"
+            return #"{"requestedReviewer":{"__typename":"User","login":"\#(login)","name":\#(name)}}"#
         }.joined(separator: ",")
         return #"""
         {"id":"\#(id)","number":\#(number),"title":"\#(title)","url":"https://github.com/acme/widget/pull/\#(number)",\#
-        "isDraft":false,"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
+        "isDraft":\#(isDraft),"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
         "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"BLOCKED",\#
         "reviewRequests":{"totalCount":\#(requested.count),"nodes":[\#(requests)]},"latestOpinionatedReviews":{"nodes":[\#(opinions)]},\#
-        "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollupJSON)}}]},"timelineItems":{"nodes":[\#(items)]}}
+        "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollupJSON)}}]},"timelineItems":\#(timeline)}
         """#
     }
 }

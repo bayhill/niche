@@ -135,7 +135,7 @@ struct PullRequestRowView: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(row.pullRequest.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                     HStack(spacing: Tokens.Spacing.xs) {
-                        Text(row.headline.label)
+                        Text(row.label)
                             .font(NotchTextStyle.caption.font)
                             .foregroundStyle(row.headline.tint.color)
                             .lineLimit(1)
@@ -145,7 +145,7 @@ struct PullRequestRowView: View {
                             Text(row.pullRequest.reference).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
                         }
                     }
-                    .motion(Motion.quick, value: row.headline)
+                    .motion(Motion.quick, value: row.label)
                 }
                 .frame(minHeight: 30)
                 Spacer(minLength: 0)
@@ -172,7 +172,7 @@ struct PullRequestRowView: View {
 
     private var accessibilityText: String {
         let changed = row.isUnseen ? ", changed" : ""
-        return "\(row.pullRequest.title), \(row.pullRequest.reference), \(row.headline.label)\(changed)"
+        return "\(row.pullRequest.title), \(row.pullRequest.reference), \(row.label)\(changed)"
     }
 }
 

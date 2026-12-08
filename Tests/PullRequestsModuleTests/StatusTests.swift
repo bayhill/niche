@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import Testing
 @testable import PullRequestsModule
@@ -10,6 +11,7 @@ import Testing
             .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent),
             .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning),
             .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning),
+            .noReviewer: HeadlineMark(.symbol("person.crop.circle.badge.plus"), .accent),
             .newComment: HeadlineMark(.symbol("text.bubble"), .warning),
             .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed),
             .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed),
@@ -126,6 +128,52 @@ import Testing
     @Test func aPendingRequestIsWaitingWhateverTheRules() {
         #expect(PullRequestStatus.headline(makePR(review: .none, pending: 1), in: .authored) == .waitingForReview)
         #expect(PullRequestStatus.headline(makePR(review: .approved, pending: 1), in: .authored) == .waitingForReview)
+    }
+
+    /// Yours with no request outstanding and no review from anyone: "No reviewer yet", in Needs action, under what
+    /// is broken and what reviewers said, over running checks and ready to merge. Never a draft, never once someone
+    /// reviewed, never while a request is outstanding, and never when it cannot be told.
+    @Test func noReviewerYetIsYoursToAskFor() {
+        func headline(_ pr: PullRequest) -> Headline { PullRequestStatus.headline(pr, in: .authored) }
+        #expect(headline(makePR(review: .none, unreviewed: true)) == .noReviewer, "no branch rule: not ready to merge yet")
+        #expect(headline(makePR(review: .required, unreviewed: true)) == .noReviewer, "required, and no one asked")
+        #expect(headline(makePR(checks: .running, review: .none, unreviewed: true)) == .noReviewer)
+        #expect(headline(makePR(checks: .failed, review: .none, unreviewed: true)) == .checksFailed)
+        #expect(headline(makePR(review: .none, mergeable: .conflicting, unreviewed: true)) == .conflicts)
+        #expect(PullRequestStatus.headline(makePR(unreviewed: true), in: .authored, unreadComment: true) == .newComment)
+        // A draft is not nagged: it reads as it did.
+        #expect(headline(makePR(review: .none, isDraft: true, unreviewed: true)) == .draft)
+        #expect(headline(makePR(review: .required, isDraft: true, unreviewed: true)) == .waitingForReview)
+        // Asked of someone: waiting, as before.
+        #expect(headline(makePR(review: .none, pending: 1, unreviewed: true)) == .waitingForReview)
+        // Reviewed, or not known: as before.
+        #expect(headline(makePR(review: .none)) == .readyToMerge)
+        #expect(headline(makePR(review: .required)) == .waitingForReview)
+        #expect(PullRequestStatus.headline(makePR(unreviewed: true), in: .toReview) == .reviewRequested)
+
+        #expect(Headline.noReviewer.label == "No reviewer yet")
+        #expect(PullRequestStatus.group(.noReviewer, isDraft: false) == .needsAction)
+        #expect(NSImage(systemSymbolName: "person.crop.circle.badge.plus", accessibilityDescription: nil) != nil)
+    }
+
+    /// The words under the title name who a review was asked of, as GitHub does; any other headline keeps its own.
+    @Test func aRequestedReviewIsNamed() {
+        func label(_ pr: PullRequest, _ list: PullRequestList = .authored) -> String {
+            PullRequestStatus.label(PullRequestStatus.headline(pr, in: list), for: pr)
+        }
+        #expect(label(makePR(review: .none, pending: 1, reviewers: ["Emil Bergwik"])) == "Review requested from Emil Bergwik")
+        #expect(label(makePR(review: .required, pending: 2, reviewers: ["Emil", "Design"])) == "Review requested from Emil and Design")
+        #expect(label(makePR(pending: 3, reviewers: ["Emil", "Design", "kim"])) == "Review requested from Emil and 2 others")
+        #expect(label(makePR(pending: 2, reviewers: ["Emil"])) == "Review requested from Emil and 1 other", "one GitHub gave no name for")
+        #expect(label(makePR(pending: 1)) == "Waiting for review", "no name read: GitHub's wait")
+        #expect(label(makePR(review: .required)) == "Waiting for review", "required, not known to be unreviewed")
+        #expect(label(makePR(review: .none, unreviewed: true)) == "No reviewer yet")
+        #expect(label(makePR(checks: .running, pending: 1, reviewers: ["Emil"])) == "Checks running", "the headline outranks it")
+        #expect(label(makePR(review: .reReviewRequested, pending: 1, reviewers: ["Emil"])) == "Waiting for re-review")
+        #expect(label(makePR(review: .approved)) == "Ready to merge", "reviewed: the review's own state")
+        #expect(label(makePR(review: .changesRequested)) == "Changes requested")
+        #expect(label(makePR(pending: 1, reviewers: ["you"]), .toReview) == "Review requested", "To review is unchanged")
+        #expect(label(makePR(review: .none, isDraft: true, unreviewed: true)) == "Draft")
     }
 
     /// What the author has done about changes requested, from the reviews, the requests and the head.

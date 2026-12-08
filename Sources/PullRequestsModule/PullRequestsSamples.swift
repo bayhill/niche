@@ -7,13 +7,14 @@ enum PullRequestsSamples {
         func pr(
             _ number: Int, _ repo: String, _ title: String, author: String = "you", minutesAgo: Double,
             checks: ChecksState = .passed, review: ReviewState = .none, isDraft: Bool = false, pending: Int = 0,
-            team: Bool = false
+            team: Bool = false, reviewers: [String] = [], unreviewed: Bool = false
         ) -> PullRequest {
             PullRequest(
                 id: "sample-\(repo)-\(number)", number: number, title: title,
                 url: URL(string: "https://github.com/acme/\(repo)/pull/\(number)"), repository: "acme/\(repo)", author: author,
                 isDraft: isDraft, updatedAt: now.addingTimeInterval(-minutesAgo * 60), headCommit: "sample-\(number)",
-                checks: checks, review: review, pendingReviewRequests: pending, isTeamReviewRequest: team
+                checks: checks, review: review, pendingReviewRequests: pending, isTeamReviewRequest: team,
+                requestedReviewers: reviewers, isUnreviewed: unreviewed
             )
         }
 
@@ -26,7 +27,8 @@ enum PullRequestsSamples {
             pr(80, "docs", "Add a page on refunds", minutesAgo: 50, review: .changesPushed),
             pr(312, "mobile", "Remember the last tab opened", minutesAgo: 70, review: .reReviewRequested, pending: 1),
             pr(479, "storefront", "Cache product images at the edge", minutesAgo: 30, review: .approved),
-            pr(311, "mobile", "Add a dark theme to settings", minutesAgo: 140, review: .required, pending: 1),
+            pr(311, "mobile", "Add a dark theme to settings", minutesAgo: 140, review: .required, pending: 1, reviewers: ["Alex Morgan"]),
+            pr(1292, "api", "Log slow queries", minutesAgo: 20, unreviewed: true),
             pr(1288, "api", "Try a new search index", minutesAgo: 600, checks: .none, isDraft: true),
         ]
         let review = pr(1291, "api", "Retry failed webhooks with backoff", author: "sam", minutesAgo: 8)
