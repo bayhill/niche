@@ -188,13 +188,170 @@ struct HomeArrangementTests {
         #expect(leading.isValid(sizes: sizes))
     }
 
-    /// A tall box dropped on the leading column swaps with both small cards as a block.
-    @Test func aColumnTradesPlacesWithAColumn() throws {
+    /// A tall box dragged to the leading column: the others go one column along each, in the order they were in. The
+    /// two small cards did trade places with it once, jumping to the far column past the box between.
+    @Test func aColumnDraggedToTheFrontMovesTheOthersAlong() throws {
         let moved = try #require(today.moving("convert", toColumn: 0, row: 0))
         #expect(moved.box("convert") == box(0, 0, .tall))
-        #expect(moved.box("calendar") == box(2, 0, .small) && moved.box("claudeAgents") == box(2, 1, .small))
-        #expect(moved.box("nowPlaying") == box(1, 0, .tall))
+        #expect(moved.box("calendar") == box(1, 0, .small) && moved.box("claudeAgents") == box(1, 1, .small))
+        #expect(moved.box("nowPlaying") == box(2, 0, .tall))
         #expect(moved.isValid(sizes: sizes))
+        #expect(moved.moving("convert", toColumn: 2, row: 0) == today)
+    }
+
+    // MARK: Reordering along a row or a column
+
+    /// The owner's case: A, B, C in a row. C dragged over B trades with it; dragged on over A it takes the first
+    /// place and A and B go one along each, rather than A jumping to the end. While it is dragged every answer is
+    /// from where the drag began, so going back the way it came undoes each step.
+    @Test func threeInARowReorderLikeAList() throws {
+        let row = HomeArrangement(boxes: [("a", box(0, 0, .tall)), ("b", box(1, 0, .tall)), ("c", box(2, 0, .tall))])
+        func order(_ arrangement: HomeArrangement?) -> [ModuleID]? {
+            arrangement?.boxes.sorted { $0.box.column < $1.box.column }.map(\.id)
+        }
+        let pitch = HomeGrid.pitch.width
+        func dragged(_ id: ModuleID, columns: CGFloat) -> HomeArrangement? {
+            row.moving(id, draggedBy: CGSize(width: columns * pitch, height: 0))
+        }
+        // Out and back in one drag.
+        let steps: [(columns: CGFloat, order: [ModuleID])] = [
+            (-1, ["a", "c", "b"]), (-2, ["c", "a", "b"]), (-1, ["a", "c", "b"]), (0, ["a", "b", "c"]),
+        ]
+        for step in steps {
+            #expect(order(dragged("c", columns: step.columns)) == step.order, "\(step.columns) columns")
+        }
+        // The other way: the first to the last place.
+        #expect(order(dragged("a", columns: 1)) == ["b", "a", "c"])
+        #expect(order(dragged("a", columns: 2)) == ["b", "c", "a"])
+        // Dropped, then dragged back in a new drag: as it was.
+        let dropped = try #require(row.moving("c", toColumn: 0, row: 0))
+        #expect(dropped.box("a") == box(1, 0, .tall) && dropped.box("b") == box(2, 0, .tall))
+        #expect(dropped.moving("c", toColumn: 2, row: 0) == row)
+        // The one between does not move when the two ends are not involved.
+        #expect(order(row.moving("b", toColumn: 0, row: 0)) == ["b", "a", "c"])
+    }
+
+    /// The same down a column, in a grid of three rows.
+    @Test func threeInAColumnReorderLikeAList() throws {
+        let column = HomeArrangement(
+            boxes: [("a", box(0, 0, .small)), ("b", box(0, 1, .small)), ("c", box(0, 2, .small))],
+            grid: HomeSize(columns: 3, rows: 3)
+        )
+        let up = try #require(column.moving("c", toColumn: 0, row: 0))
+        #expect(up.box("c") == box(0, 0, .small) && up.box("a") == box(0, 1, .small) && up.box("b") == box(0, 2, .small))
+        #expect(up.moving("c", toColumn: 0, row: 2) == column)
+        let down = try #require(column.moving("a", toColumn: 0, row: 2))
+        #expect(down.box("b") == box(0, 0, .small) && down.box("c") == box(0, 1, .small) && down.box("a") == box(0, 2, .small))
+    }
+
+    /// A gap on the way takes up the push: no box goes further than it must, and those past the gap stay.
+    @Test func aGapTakesUpThePush() throws {
+        let grid = HomeSize(columns: 4, rows: 2)
+        let gapped = HomeArrangement(
+            boxes: [("a", box(0, 0, .tall)), ("b", box(2, 0, .tall)), ("c", box(3, 0, .tall))], grid: grid
+        )
+        let moved = try #require(gapped.moving("c", toColumn: 0, row: 0))
+        #expect(moved.box("c") == box(0, 0, .tall) && moved.box("a") == box(1, 0, .tall) && moved.box("b") == box(2, 0, .tall))
+        // Into the gap itself nothing is landed on, and nothing else moves.
+        #expect(gapped.moving("c", toColumn: 1, row: 0)?.box("b") == box(2, 0, .tall))
+    }
+
+    /// Boxes of other sizes: each goes just clear of the one that pushes it, as far as that one is wide, and they
+    /// keep their order whichever was added to Home first.
+    @Test func boxesOfOtherSizesArePushedInOrder() throws {
+        let grid = HomeSize(columns: 4, rows: 2)
+        for ids in [["a", "b"], ["b", "a"]] as [[ModuleID]] {
+            let places: [ModuleID: HomeBox] = ["a": box(0, 0, .small), "b": box(1, 0, .small)]
+            let start = HomeArrangement(boxes: ids.map { ($0, places[$0]!) } + [("wide", box(2, 0, .wide))], grid: grid)
+            // The wide one to the front: both small ones go two columns along, the first still first.
+            let front = try #require(start.moving("wide", toColumn: 0, row: 0))
+            #expect(front.box("wide") == box(0, 0, .wide))
+            #expect(front.box("a") == box(2, 0, .small) && front.box("b") == box(3, 0, .small))
+            #expect(front.moving("wide", toColumn: 2, row: 0) == start)
+            // One column only: it lands on "b" alone, which goes to the cell it freed; "a" stays.
+            let one = try #require(start.moving("wide", toColumn: 1, row: 0))
+            #expect(one.box("a") == box(0, 0, .small) && one.box("b") == box(3, 0, .small))
+            // A small one onto the wide one, which has no room to be pushed two columns: they trade places, which
+            // here is the same reorder, the wide one a column along and the small one after it.
+            let small = try #require(start.moving("b", toColumn: 2, row: 0))
+            #expect(small.box("wide") == box(1, 0, .wide) && small.box("b") == box(3, 0, .small))
+            #expect(small.box("a") == box(0, 0, .small))
+        }
+    }
+
+    /// Whatever is moved wherever, the answer is a Home with every box on the grid and clear of the others, at the
+    /// size it had, or a refusal. Over arrangements drawn from a fixed seed, on every grid Home can have.
+    @Test func everyMoveLeavesEveryBoxOnTheGridAndClearOfTheOthers() {
+        var random = SeededGenerator(seed: 20_261_208)
+        let shapes: [HomeSize] = [.small, .small, .small, .tall, .wide, .large]
+        var moves = 0
+        for columns in HomeGrid.standard.columns...HomeGrid.maximum.columns {
+            for rows in HomeGrid.standard.rows...HomeGrid.maximum.rows {
+                let grid = HomeSize(columns: columns, rows: rows)
+                for _ in 0..<100 {
+                    var placed: [(ModuleID, HomeBox)] = []
+                    for index in 0..<Int.random(in: 2...(columns * rows), using: &random) {
+                        let size = shapes.randomElement(using: &random)!
+                        let candidate = box(Int.random(in: 0..<columns, using: &random), Int.random(in: 0..<rows, using: &random), size)
+                        if candidate.isInBounds(grid), !placed.contains(where: { $0.1.overlaps(candidate) }) {
+                            placed.append((ModuleID(rawValue: "m\(index)"), candidate))
+                        }
+                    }
+                    let start = HomeArrangement(boxes: placed.shuffled(using: &random), grid: grid)
+                    for (id, _) in placed {
+                        for column in 0..<columns {
+                            for row in 0..<rows {
+                                guard let moved = start.moving(id, toColumn: column, row: row) else { continue }
+                                moves += 1
+                                // Not always at the cell asked for: a swap puts it as near as the two fit.
+                                let fine = Self.isClear(moved) && moved.boxes.count == placed.count
+                                    && placed.allSatisfy { moved.box($0.0)?.size == $0.1.size }
+                                if !fine { Issue.record("\(id) to \(column),\(row) in \(start.boxes) made \(moved.boxes)") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(moves > 1000)
+    }
+
+    /// Every box on the grid and no two overlapping.
+    private static func isClear(_ arrangement: HomeArrangement) -> Bool {
+        let boxes = arrangement.boxes.map(\.box)
+        return boxes.allSatisfy { $0.isInBounds(arrangement.grid) }
+            && boxes.indices.allSatisfy { index in !boxes[(index + 1)...].contains { $0.overlaps(boxes[index]) } }
+    }
+
+    /// The same numbers every run (SplitMix64), so a failure names an arrangement that fails again.
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
+    /// A box pushed along a row takes what is in its way in other rows with it; where that would push one off the
+    /// grid the move trades places as before, or is refused.
+    @Test func aPushThatWouldLeaveTheGridTradesPlacesInstead() throws {
+        // "tall" between: pushed right by "c" it would push "d", under where "c" was, off the grid.
+        let start = HomeArrangement(boxes: [
+            ("a", box(0, 0, .small)), ("tall", box(1, 0, .tall)), ("c", box(2, 0, .small)), ("d", box(2, 1, .small)),
+        ])
+        #expect(start.moving("c", toColumn: 1, row: 0) == nil, "one freed cell for a box of two, and no swap fits")
+        // With room past it the tall one takes "d" along.
+        var roomy = start
+        roomy.grid = HomeSize(columns: 4, rows: 2)
+        let pushed = try #require(roomy.moving("c", toColumn: 1, row: 0))
+        #expect(pushed.box("tall") == box(2, 0, .tall) && pushed.box("d") == box(3, 1, .small) && pushed.box("a") == box(0, 0, .small))
+        // To another row and column at once is not a reorder: the two trade places.
+        let diagonal = try #require(start.moving("d", toColumn: 0, row: 0))
+        #expect(diagonal.box("d") == box(0, 0, .small) && diagonal.box("a") == box(2, 1, .small))
     }
 
     /// Phones dragged to the left of the two small cards: they move together into the column it freed.
