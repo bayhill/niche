@@ -9,34 +9,51 @@ public struct AdapterLocations: Sendable, Equatable {
     public var script: URL
     public var framework: URL
     public var testClient: URL
+    /// `Support/adapter-watchdog.pl`: runs the stream as its child and ends it when Niche is killed or crashes, which
+    /// the adapter would not notice by itself. `nil` runs the stream directly.
+    public var watchdog: URL?
 
-    public init(perl: URL = URL(filePath: "/usr/bin/perl"), script: URL, framework: URL, testClient: URL? = nil) {
+    public init(
+        perl: URL = URL(filePath: "/usr/bin/perl"), script: URL, framework: URL, testClient: URL? = nil, watchdog: URL? = nil
+    ) {
         self.perl = perl; self.script = script; self.framework = framework
         self.testClient = testClient ?? framework.appending(path: "MediaRemoteAdapterTestClient")
+        self.watchdog = watchdog
     }
 
-    /// The copies `scripts/bundle.sh` puts in the app: the framework in `Contents/Frameworks`, the script in
-    /// `Contents/Resources`. `nil` when either is missing (e.g. `swift run`).
+    /// The copies `scripts/bundle.sh` puts in the app: the framework in `Contents/Frameworks`, the script and the
+    /// watchdog in `Contents/Resources`. `nil` when any is missing (e.g. `swift run`): without the watchdog, a killed
+    /// Niche would leave the stream running.
     public static func inBundle(_ bundle: Bundle = .main) -> AdapterLocations? {
         guard
             let frameworks = bundle.privateFrameworksURL, let resources = bundle.resourceURL
         else { return nil }
+        let watchdog = resources.appending(path: "adapter-watchdog.pl")
         let locations = AdapterLocations(
             script: resources.appending(path: "mediaremote-adapter.pl"),
-            framework: frameworks.appending(path: "MediaRemoteAdapter.framework", directoryHint: .isDirectory)
+            framework: frameworks.appending(path: "MediaRemoteAdapter.framework", directoryHint: .isDirectory),
+            watchdog: watchdog
         )
         let fm = FileManager.default
-        guard fm.fileExists(atPath: locations.script.path), fm.fileExists(atPath: locations.framework.path) else { return nil }
+        guard [locations.script, locations.framework, watchdog].allSatisfy({ fm.fileExists(atPath: $0.path) }) else { return nil }
         return locations
     }
 
     func arguments(_ command: [String]) -> [String] { [script.path, framework.path] + command }
 
-    /// Changes whenever a different adapter build is bundled: size and modification date of the framework binary
-    /// and of the script.
+    /// What `perl` runs for the long-lived stream: under the watchdog when there is one, so the stream cannot outlive
+    /// Niche. Short commands (`send`, `test`) run directly; they end on their own and have a timeout.
+    func streamArguments(_ options: [String]) -> [String] {
+        let direct = arguments(["stream"] + options)
+        guard let watchdog else { return direct }
+        return [watchdog.path, perl.path] + direct
+    }
+
+    /// Changes whenever a different adapter build is bundled: size and modification date of the framework binary,
+    /// the script and, when there is one, the watchdog, since it is part of how the stream runs.
     public var identity: String {
         let binary = framework.appending(path: "MediaRemoteAdapter").resolvingSymlinksInPath()
-        return [binary, script].map { url in
+        return ([binary, script] + [watchdog].compactMap { $0 }).map { url in
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let size = values?.fileSize ?? -1
             let date = Int(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)
@@ -95,7 +112,7 @@ public final class AdapterProvider: NowPlayingProvider {
         guard task == nil else { return }
         let launcher = launcher, sleep = sleep, log = log, backoff = backoff
         let executable = locations.perl
-        let arguments = locations.arguments(["stream", "--micros", "--debounce=60"])
+        let arguments = locations.streamArguments(["--micros", "--debounce=60"])
         // Detached so JSON and artwork decoding stay off the main actor; events hop back in order.
         generation &+= 1
         let generation = generation

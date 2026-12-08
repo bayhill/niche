@@ -57,9 +57,8 @@ public final class TestClock {
 
 /// Waits until the condition holds, or the time-out passes.
 @MainActor
-public func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(15)) async {
-    let clock = ContinuousClock(), end = clock.now + timeout
-    while !condition(), clock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
+public func waitUntil(_ condition: @MainActor () -> Bool, timeout: Duration = .seconds(15)) async {
+    _ = await poll(for: timeout, until: condition)
 }
 
 /// Lets tasks that are ready run to their next suspension.

@@ -44,6 +44,18 @@ public struct Nudge: Identifiable, Equatable, Sendable {
     }
 }
 
+/// Anything that can put a `Nudge` in front of the user: every `NotchModule`, and the few parts of the app that are not
+/// a feature of their own (the update notice), which the app hands to the notch alongside the modules.
+@MainActor
+public protocol NudgeSource: AnyObject, Observable {
+    /// Observed. A message that makes the notch grow on its own until the user answers it; `nil` almost always.
+    var nudge: Nudge? { get }
+    /// The user clicked the nudge's action button. The source does what the label says and clears the nudge.
+    func performNudgeAction(_ id: Nudge.ID)
+    /// The user dismissed the nudge. The source clears it and never publishes this id again.
+    func dismissNudge(_ id: Nudge.ID)
+}
+
 public enum NudgeArbiter {
     /// The one nudge to show: unexpired, then the one that expires soonest (the most pressing), then the smallest id.
     /// A nudge without an expiry counts as expiring last. Nudges show over fullscreen apps too.

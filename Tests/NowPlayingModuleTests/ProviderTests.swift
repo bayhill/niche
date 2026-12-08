@@ -98,7 +98,7 @@ private let locations = AdapterLocations(
         #expect(await AdapterProvider.selfTest(locations, launcher: FakeLauncher(runResult: ProcessResult(status: -1))) == .unknown)
     }
 
-    @Test func bundleLookupNeedsBothFiles() throws {
+    @Test func bundleLookupNeedsTheScriptFrameworkAndWatchdog() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "np-bundle-\(UUID().uuidString)/Fake.app/Contents")
         defer { try? FileManager.default.removeItem(at: root.deletingLastPathComponent().deletingLastPathComponent()) }
         try FileManager.default.createDirectory(at: root.appending(path: "Frameworks/MediaRemoteAdapter.framework"), withIntermediateDirectories: true)
@@ -109,8 +109,12 @@ private let locations = AdapterLocations(
         let bundle = try #require(Bundle(url: root.deletingLastPathComponent()))
         #expect(AdapterLocations.inBundle(bundle) == nil)
         try Data("#!/usr/bin/perl\n".utf8).write(to: root.appending(path: "Resources/mediaremote-adapter.pl"))
+        // Without the watchdog a killed Niche would leave the stream running, so the adapter is not used at all.
+        #expect(AdapterLocations.inBundle(bundle) == nil)
+        try Data("#!/usr/bin/perl\n".utf8).write(to: root.appending(path: "Resources/adapter-watchdog.pl"))
         let found = try #require(AdapterLocations.inBundle(bundle))
         #expect(found.framework.lastPathComponent == "MediaRemoteAdapter.framework")
+        #expect(found.watchdog?.lastPathComponent == "adapter-watchdog.pl")
         #expect(found.perl.path == "/usr/bin/perl")
     }
 }
@@ -223,7 +227,10 @@ private let locations = AdapterLocations(
 struct RealAdapterTests {
     @Test func selfTestAndStream() async throws {
         let dir = URL(filePath: try #require(ProcessInfo.processInfo.environment["NICHE_ADAPTER_DIR"]))
-        let loc = AdapterLocations(script: dir.appending(path: "mediaremote-adapter.pl"), framework: dir.appending(path: "MediaRemoteAdapter.framework"))
+        let loc = AdapterLocations(
+            script: dir.appending(path: "mediaremote-adapter.pl"), framework: dir.appending(path: "MediaRemoteAdapter.framework"),
+            watchdog: AdapterWatchdogTests.watchdog
+        )
         #expect(await AdapterProvider.selfTest(loc) == .passed)
         let provider = AdapterProvider(locations: loc)
         var updates = 0

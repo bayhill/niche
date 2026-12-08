@@ -35,9 +35,8 @@ private func makeModule(
 }
 
 @MainActor
-private func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(15)) async {
-    let clock = ContinuousClock(), end = clock.now + timeout
-    while !condition(), clock.now < end { try? await Task.sleep(for: .milliseconds(10)) }
+private func waitUntil(_ condition: @MainActor () -> Bool, timeout: Duration = .seconds(15)) async {
+    _ = await poll(every: .milliseconds(10), for: timeout, until: condition)
 }
 
 private let red = Colour(rgb8: 255, 0, 0)
