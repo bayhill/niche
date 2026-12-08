@@ -186,18 +186,32 @@ private struct EdgeScroll: ViewModifier {
 public extension EnvironmentValues {
     /// Set by NotchUI on the whole notch hierarchy. `nil` outside it (previews, Settings).
     @Entry var notchNamespace: Namespace.ID? = nil
+    /// Set by NotchUI on a panel view that has just come in with a tab, until it has settled: what it names it by,
+    /// which keeps its heroes apart from the twins on the view it replaces. `nil` once settled.
+    @Entry var notchHeroArriving: String? = nil
 }
 
 private struct NotchHero: ViewModifier {
     let module: ModuleID
     var active = true
     @Environment(\.notchNamespace) private var namespace
+    @Environment(\.notchHeroArriving) private var arriving
     func body(content: Content) -> some View {
         if active, let namespace {
-            content.matchedGeometryEffect(id: "hero.\(module.rawValue)", in: namespace)
+            // Only the id changes, never the view's structure, so nothing in the view starts over when it settles.
+            content.matchedGeometryEffect(id: NotchHeroID.id(module, arriving: arriving), in: namespace)
         } else {
             content
         }
+    }
+}
+
+enum NotchHeroID {
+    /// The glyph's own id, or, on a view that is arriving with a tab, one no other view shares: a Home box and its
+    /// tab's page mark the same element, and while one fades into the other the glyph would fly across between them.
+    static func id(_ module: ModuleID, arriving: String?) -> String {
+        guard let arriving else { return "hero.\(module.rawValue)" }
+        return "hero.\(module.rawValue).arriving.\(arriving)"
     }
 }
 

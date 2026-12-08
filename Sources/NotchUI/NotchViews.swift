@@ -662,6 +662,10 @@ private struct PageContainer: View {
     @State private var filled = true
     /// Counts the presses, so that a step waiting on an earlier one is dropped.
     @State private var run = 0
+    /// The page whose view has finished arriving: until then its heroes go by ids of their own (`notchHeroArriving`).
+    /// Only the glyph beside the notch flies into the panel; a box going to its tab shows no glyph flying between them.
+    @State private var settledPage: ModuleID?
+    @State private var settledOnce = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The notch's namespace for heroes, left out of Home while it is being arranged.
     @Environment(\.notchNamespace) private var namespace
@@ -678,6 +682,7 @@ private struct PageContainer: View {
             } else if let module = PanelContent.pageModule(model.page, in: model.modules) {
                 module.panelView()
                     .environment(\.tabGrid, grid)
+                    .environment(\.notchHeroArriving, TabArrival.arriving(page: module.id, settled: settledPage, settledOnce: settledOnce))
                     .frame(width: page.width, height: page.height)
                     .motionAppear(1)
                     .id(module.id)
@@ -709,12 +714,25 @@ private struct PageContainer: View {
                     .allowsHitTesting(showsHome && !model.editing)
                     .accessibilityHidden(!showsHome)
                 }
+                // Each view by its own page, so the one leaving keeps its ids while the one coming in has others.
+                .environment(\.notchHeroArriving, TabArrival.arriving(page: nil, settled: settledPage, settledOnce: settledOnce))
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
-        .onAppear { showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing }
+        .onAppear {
+            showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing
+            settledPage = model.page; settledOnce = true
+        }
         .onChange(of: model.editing) { _, editing in arrange(editing) }
+        .task(id: model.page) {
+            // Settled once the tab's cross-fade is over; a later tab starts the wait again.
+            guard model.page != settledPage else { return }
+            try? await Task.sleep(for: .seconds(TabArrival.seconds))
+            guard !Task.isCancelled else { return }
+            settledPage = model.page
+        }
     }
+
 
     /// To arranging and back (`showsEditor`). Each press is one movement on `Motion.morph`, the curve the panel makes
     /// and takes back the room around the grid with, so a quick second press turns everything back from wherever the
@@ -759,6 +777,20 @@ private struct PageContainer: View {
                 editorLeaving = false
             }
         }
+    }
+}
+
+/// When a view that came in with a tab has settled, for `PageContainer`.
+enum TabArrival {
+    /// How long a tab takes to come in, a little more than the panel's spring takes to come to rest.
+    static let seconds = 0.6
+
+    /// What the view showing `page` (`nil`: Home) names its heroes by while it is arriving, `nil` once it has settled
+    /// and for the view that was settled, as it leaves. A panel that opens on a page has it settled at once
+    /// (`settledOnce` false), so the glyph flies into it.
+    static func arriving(page: ModuleID?, settled: ModuleID?, settledOnce: Bool) -> String? {
+        guard settledOnce, page != settled else { return nil }
+        return page?.rawValue ?? "home"
     }
 }
 
