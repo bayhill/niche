@@ -140,7 +140,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
     @ObservationIgnored private let injectedFallback: URL?
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let sleep: (@Sendable (Duration) async -> Void)?
-    @ObservationIgnored private let thumbnailer: @Sendable (URL) async -> SendableImage?
+    @ObservationIgnored private let thumbnailer: (@Sendable (URL) async -> SendableImage?)?
     @ObservationIgnored private let reveal: @MainActor (URL) -> Void
     @ObservationIgnored private let haptic: @MainActor () -> Void
     @ObservationIgnored private let forwardsToShelf: Bool
@@ -160,7 +160,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     ///   - fallbackDirectory: overrides `ModuleContext.directories.downloads`.
     ///   - now: clock for activity timestamps and expiry.
     ///   - sleep: waits before clearing the finished summary.
-    ///   - thumbnailer: makes a row thumbnail from an output file.
+    ///   - thumbnailer: makes a row thumbnail from an output file; `makeThumbnail` when nil. Not a default-argument
+    ///     function value: Swift 6.2 can abort calling one in `swift_task_dealloc`.
     ///   - reveal: shows a file in Finder.
     ///   - fileExists: whether a file is still on disk: an output, when the finished activity offers it for dragging;
     ///     an original, when Convert Again is offered.
@@ -170,7 +171,7 @@ public final class ConvertModule: NotchModule, ImageConverting {
         fallbackDirectory: URL? = nil,
         now: @escaping @MainActor () -> Date = { Date() },
         sleep: (@Sendable (Duration) async -> Void)? = nil,
-        thumbnailer: @escaping @Sendable (URL) async -> SendableImage? = ConvertModule.makeThumbnail,
+        thumbnailer: (@Sendable (URL) async -> SendableImage?)? = nil,
         reveal: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.activateFileViewerSelecting([$0]) },
         haptic: @escaping @MainActor () -> Void = { Haptics.success() },
         forwardsToShelf: Bool = true,
@@ -408,7 +409,8 @@ public final class ConvertModule: NotchModule, ImageConverting {
     private func loadThumbnail(for id: UUID, from url: URL) {
         let thumbnailer = self.thumbnailer
         Task { [weak self] in
-            guard let image = await thumbnailer(url), let self else { return }
+            let thumbnail = if let thumbnailer { await thumbnailer(url) } else { await Self.makeThumbnail(url) }
+            guard let image = thumbnail, let self else { return }
             self.update(id, animation: Motion.quick) { $0.thumbnail = image }
         }
     }
