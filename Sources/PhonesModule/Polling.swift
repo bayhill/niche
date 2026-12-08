@@ -70,8 +70,6 @@ struct RoundInput: Sendable {
     var presence: [String: [Int: Presence]]
     /// Phone id → when Niche last restarted its app, or a build last installed to it.
     var freshStarts: [String: Date]
-    /// Port → when its server last took a reload from Niche.
-    var reloadedAt: [Int: Date]
     /// Port → the Android packages its project's app may be, for asking a phone whether that app runs.
     var androidPackages: [Int: [String]]
 }
@@ -122,14 +120,10 @@ extension PhonesModule {
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
-            reloadedAt: reloadedAt, androidPackages: androidPackages()
+            androidPackages: androidPackages()
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
-        // A reload or a restart that landed while the round ran is newer than what the round read.
-        for (port, reloaded) in reloadedAt where reloaded >= at {
-            round.presence = PhonesLogic.settled(round.presence, port: port)
-            for index in round.phones.indices where round.phones[index].livePort == port { round.phones[index].settle() }
-        }
+        // A restart that landed while the round ran is newer than what the round read.
         for (phoneID, restarted) in restartedAt where restarted >= at {
             round.presence = PhonesLogic.settled(round.presence, phoneID: phoneID)
             for index in round.phones.indices where round.phones[index].id == phoneID { round.phones[index].settle() }
@@ -267,7 +261,7 @@ extension PhonesModule {
         let presence = PhonesLogic.presence(
             input.presence, phones: phones, answered: answered,
             listeners: Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first }),
-            known: known, freshStarts: input.freshStarts, reloads: input.reloadedAt, now: input.at
+            known: known, freshStarts: input.freshStarts, now: input.at
         )
         for index in phones.indices {
             var ports = rules.livePorts(
@@ -374,7 +368,7 @@ extension PhonesModule {
             AppServer(
                 port: facts.listener.port, pid: facts.listener.pid, folder: facts.folder, branch: facts.branch,
                 ownerSessionID: rules.owner(facts.listener, facts.folder, facts.parents, sessions),
-                projectName: facts.project, apps: targetsByPort[facts.listener.port]?.count ?? 0
+                projectName: facts.project
             )
         }
     }

@@ -264,10 +264,10 @@ What it changes on the Mac:
   started in it. A branch is put together with `main` in the updater's copy, never in the clone. And the
   installed app, which an update replaces.
 - With Test devices on: on a button press, or when the plugin reports an iOS install, it restarts the app on a phone
-  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch), and reloads an app when asked. From
-  a device's menu, it ends adb's Wi‑Fi connection to an Android device (`adb disconnect`). A phone paired over
-  Wireless debugging, which adb finds over mDNS and connects to by itself, may be connected again by adb soon after,
-  so Disconnect may not stick for it; this is untested, for want of such a phone. Niche starts nothing itself: no
+  (`devicectl … process launch`, or `adb` `reverse`, `force-stop` and a launch). From a device's menu, it ends adb's
+  Wi‑Fi connection to an Android device (`adb disconnect`). A phone paired over Wireless debugging, which adb finds
+  over mDNS and connects to by itself, may be connected again by adb soon after, so Disconnect may not stick for it;
+  this is untested, for want of such a phone. Niche starts nothing itself: no
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
   build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave

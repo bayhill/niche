@@ -35,8 +35,6 @@ extension PhonesModule {
                   askedToStart[sessionID].map({ now().timeIntervalSince($0) >= PhonesTimers.askedStart }) ?? true,
                   send(.askStart, to: sessionID, serial: nil, port: nil) != nil else { return }
             askedToStart[sessionID] = now()
-        case .reload(let port):
-            runAction { await $0.reloadServer(port) }
         case .hide(let phoneID):
             hide(phoneID)
         case .disconnect(let phoneID):
@@ -65,30 +63,7 @@ extension PhonesModule {
         await refreshDevices()
     }
 
-    // MARK: Reload on All Devices
-
-    /// `POST /reload` to the app server on `port`: every app on it reloads its code, which sets Fast Refresh up
-    /// again. One at a time per port; the line says sent, or not, for a moment after.
-    func reloadServer(_ port: Int) async {
-        guard !isFixture, PhonesLogic.serverPortRange.contains(port), snapshot.servers.contains(where: { $0.port == port }),
-              reloads[port]?.outcome != .sending else { return }
-        reloads[port] = ReloadRecord(at: now(), outcome: .sending)
-        let sent = await metro.reload(port: port)
-        guard !Task.isCancelled else {
-            reloads[port] = nil
-            return
-        }
-        let at = now()
-        reloads[port] = ReloadRecord(at: at, outcome: sent ? .sent : .failed)
-        guard sent else {
-            log?.notice("reload on port \(port, privacy: .public) was not taken")
-            return
-        }
-        // Every app on it loads its code again, which sets Fast Refresh up anew.
-        reloadedAt[port] = at
-        presence = PhonesLogic.settled(presence, port: port)
-        settleShown { $0.livePort == port }
-    }
+    // MARK: Shared by the buttons
 
     /// Clears `needsReload` and `cameBack` at once on the phones shown that `matches` picks, without waiting for a
     /// reading.

@@ -105,7 +105,7 @@ struct PhonesStateSheetTests {
         }
         var live = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         live.livePort = 8081
-        // Restart App on the project it is on, and no other button: Reload on All Devices is the tab's project line's.
+        // Restart App on the project it is on, and no other button.
         #expect(row(live)?.restart?.action == .show(phoneID: "P1", port: 8081) && row(live)?.restart?.prominent == false)
         #expect(row(live)?.buttons.isEmpty == true)
         // Switch To keeps the other projects, under the header that says choosing one restarts the app.

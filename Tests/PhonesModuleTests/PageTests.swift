@@ -145,6 +145,18 @@ struct PhonesPageTests {
         }
     }
 
+    @Test func aPhoneThatNeedsAReloadIsNotCountedLiveOnItsProjectsLine() {
+        let stale = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081, needsReload: true)
+        let live = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+        func server(_ phones: [Phone]) -> PhonesPageModel.Server {
+            let servers = [AppServer(port: 8081, pid: 1, folder: "/w/b", branch: "develop")]
+            return PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
+                                   asked: [:], dismissed: [], now: now, rules: .standard).servers[0]
+        }
+        #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
+        #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))
+    }
+
     // MARK: Without the plugin
 
     @Test func aReactNativeAppIsKnownByItsPackageJSON() {

@@ -208,9 +208,8 @@ struct PhonesCardTests {
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"), PhonesCopy.Help.reloadAll("develop"),
-                  PhonesCopy.reloadAll, PhonesCopy.reloadSent, PhonesCopy.reloadNotSent, PhonesCopy.stale("develop"),
-                  PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
+                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"),
+                  PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
                   PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         texts += [PhonesCopy.noServer(for: "develop"), PhonesCopy.askedStart(for: "develop"), PhonesCopy.askStart]
