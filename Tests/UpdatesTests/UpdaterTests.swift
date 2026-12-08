@@ -19,6 +19,7 @@ final class FakeLauncher: UpdateLaunching {
     let launches = Mutex(0)
     let current = Mutex<UpdateRunStatus?>(nil)
     let changed = Mutex<Date?>(nil)
+    let clash = Mutex<String?>(nil)
     let starts: Bool
     let log = URL(filePath: "/tmp/niche-tests/update.log")
     init(starts: Bool = true) { self.starts = starts }
@@ -29,6 +30,7 @@ final class FakeLauncher: UpdateLaunching {
     }
     func status() -> UpdateRunStatus? { current.withLock { $0 } }
     func statusChanged() -> Date? { changed.withLock { $0 } }
+    func clashedCommit() -> String? { clash.withLock { $0 } }
 }
 
 @MainActor
@@ -64,13 +66,14 @@ struct UpdaterTests {
     }
 
     func makeUpdater(
-        launcher: FakeLauncher? = nil, dailyCheck: Duration = .seconds(3600), updateTimeout: Duration = .seconds(3600)
+        launcher: FakeLauncher? = nil, builtCommit: String? = nil, dailyCheck: Duration = .seconds(3600),
+        updateTimeout: Duration = .seconds(3600)
     ) -> Updater {
         let opened = self.opened
         let wakeStream = self.wakeStream
         let clock = self.clock
         return Updater(
-            checker: checker, launcher: launcher ?? self.launcher, settings: settings, launchDelay: .zero,
+            checker: checker, launcher: launcher ?? self.launcher, settings: settings, builtCommit: builtCommit, launchDelay: .zero,
             wakes: { wakeStream }, statusPoll: .milliseconds(10), dailyCheck: dailyCheck, updateTimeout: updateTimeout,
             now: { clock.now }, openFile: { url in opened.urls.append(url) }
         )
@@ -146,6 +149,58 @@ struct UpdaterTests {
         clock.advance(hours: 25)
         await updater.check()
         #expect(updater.nudge?.id == "updates.m2")
+    }
+
+    /// The branch and main change the same lines: Update fails the same way every time, so it is offered once.
+    @Test func aClashIsShownAsAFailureAndUpdateIsNotOfferedAgainUntilANewBuild() async throws {
+        let updater = makeUpdater(builtCommit: "build-1")
+        checker.answer.withLock { $0 = Self.notice(["m1"], path: .withBranch) }
+        await updater.check()
+        #expect(updater.canUpdate)
+        updater.update()
+        try await waitUntil { launcher.launches.withLock { $0 } == 1 }
+        launcher.clash.withLock { $0 = "build-1" }
+        launcher.current.withLock { $0 = .clashed }
+        try await waitUntil { updater.phase == .failed }
+        #expect(updater.nudge?.id == "updates.failed.m1")
+        #expect(updater.nudge?.actionTitle == "Show Log", "right after the click, the log is what helps")
+        #expect(!updater.canUpdate, "trying again would end the same way")
+        #expect(updater.notice?.path == .clashesWithMain)
+
+        // Newer merges: Settings says why there is no Update, and the notch says nothing.
+        clock.advance(hours: 25)
+        checker.answer.withLock { $0 = Self.notice(["m2", "m1"], path: .withBranch) }
+        await updater.check()
+        #expect(updater.phase == .idle)
+        #expect(!updater.canUpdate)
+        #expect(updater.nudge == nil)
+        #expect(updater.notice?.path.reason == "Your branch and main change the same lines. Merge main into your branch, then build again.")
+        updater.update()
+        #expect(launcher.launches.withLock { $0 } == 1)
+
+        // Niche opened again, the same copy: still not offered.
+        let reopened = makeUpdater(builtCommit: "build-1")
+        await reopened.check()
+        #expect(!reopened.canUpdate)
+        #expect(reopened.nudge == nil)
+
+        // A copy built from another commit starts afresh, as does this one once the updater's record is gone.
+        let rebuilt = makeUpdater(builtCommit: "build-2")
+        await rebuilt.check()
+        #expect(rebuilt.canUpdate)
+        #expect(rebuilt.notice?.path == .withBranch)
+        launcher.clash.withLock { $0 = nil }
+        await reopened.check()
+        #expect(reopened.canUpdate)
+    }
+
+    /// A clash recorded for a branch that has since been merged: main has the build, so Update installs main.
+    @Test func aClashDoesNotStopACopyMainNowHas() async {
+        launcher.clash.withLock { $0 = "build-1" }
+        let updater = makeUpdater(builtCommit: "build-1")
+        checker.answer.withLock { $0 = Self.notice(["m1"]) }
+        await updater.check()
+        #expect(updater.canUpdate)
     }
 
     @Test func anUpdateThatTakesTooLongIsAFailure() async throws {

@@ -9,6 +9,9 @@ public protocol UpdateLaunching: Sendable {
     func status() -> UpdateRunStatus?
     /// When `status()` last changed; `nil` when none has run.
     func statusChanged() -> Date?
+    /// The built commit whose branch the updater last found to change the same lines as main; `nil` when none did, or
+    /// when an update of that commit has worked since.
+    func clashedCommit() -> String?
     /// What the updater wrote, for a person to read when it failed.
     var log: URL { get }
 }
@@ -16,6 +19,9 @@ public protocol UpdateLaunching: Sendable {
 /// The one word `scripts/update.sh` leaves in its status file.
 public enum UpdateRunStatus: String, Sendable, Equatable {
     case running, installed, failed
+    /// It stopped before building: the branch the copy was built from and main change the same lines. Trying again
+    /// ends the same way until the copy is built anew, so this is told apart from `failed`.
+    case clashed
 }
 
 /// Runs `scripts/update.sh`, the copy in the app's bundle: main from the clone the app was built from (added to the
@@ -92,6 +98,14 @@ public struct ScriptUpdateLauncher: UpdateLaunching {
 
     public func statusChanged() -> Date? {
         try? statusFile.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+    }
+
+    /// Read from the file `update.sh` keeps beside its status, which later updates do not overwrite as they do the
+    /// status itself.
+    public func clashedCommit() -> String? {
+        guard let text = try? String(contentsOf: URL(filePath: statusFile.path + ".clashed"), encoding: .utf8) else { return nil }
+        let commit = text.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return BuildInfo.isFullSHA(commit) ? commit : nil
     }
 
     /// The process `update.sh` wrote into its lock; `nil` while there is no lock.

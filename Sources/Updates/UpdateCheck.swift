@@ -10,6 +10,9 @@ public enum UpdatePath: Sendable, Equatable {
     /// main to that commit and builds the result, so the branch's changes stay; it stops when the two change the same
     /// lines.
     case withBranch
+    /// Built from a branch that changes the same lines as main: the updater tried to put the two together and could
+    /// not, and would fail the same way again. A copy built from a later commit starts afresh.
+    case clashesWithMain
     /// Built with uncommitted changes, which no update can keep: the updater cannot see them.
     case builtWithChanges
 
@@ -17,6 +20,7 @@ public enum UpdatePath: Sendable, Equatable {
     public var reason: String? {
         switch self {
         case .oneClick, .withBranch: nil
+        case .clashesWithMain: "Your branch and main change the same lines. Merge main into your branch, then build again."
         case .builtWithChanges: "Built with uncommitted changes; update it from your copy of the code."
         }
     }
@@ -25,7 +29,7 @@ public enum UpdatePath: Sendable, Equatable {
     public var note: String? {
         switch self {
         case .withBranch: "Built from a branch; Update keeps its changes and adds these."
-        case .oneClick, .builtWithChanges: nil
+        case .oneClick, .clashesWithMain, .builtWithChanges: nil
         }
     }
 

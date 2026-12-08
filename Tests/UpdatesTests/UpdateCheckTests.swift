@@ -204,13 +204,14 @@ struct UpdatePathTests {
     }
 
     @Test func onlyAPathWithoutUpdateSaysWhyAndOnlyABranchSaysWhatUpdateDoes() {
-        for line in [UpdatePath.builtWithChanges.reason, UpdatePath.withBranch.note] {
+        #expect(UpdatePath.clashesWithMain.reason == "Your branch and main change the same lines. Merge main into your branch, then build again.")
+        for line in [UpdatePath.builtWithChanges.reason, UpdatePath.clashesWithMain.reason, UpdatePath.withBranch.note] {
             let text = line ?? ""
             #expect(text.hasSuffix("."))
             #expect(!text.contains("!"))
         }
         #expect(UpdatePath.oneClick.reason == nil && UpdatePath.withBranch.reason == nil)
-        #expect(UpdatePath.oneClick.note == nil && UpdatePath.builtWithChanges.note == nil)
+        #expect(UpdatePath.oneClick.note == nil && UpdatePath.builtWithChanges.note == nil && UpdatePath.clashesWithMain.note == nil)
     }
 }
 

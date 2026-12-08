@@ -57,6 +57,8 @@ public final class Updater: NudgeSource {
 
     @ObservationIgnored private let checker: any UpdateChecking
     @ObservationIgnored private let launcher: (any UpdateLaunching)?
+    /// The commit this copy was built from, to tell whether a clash the updater recorded is about this copy.
+    @ObservationIgnored private let builtCommit: String?
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let launchDelay: Duration
     @ObservationIgnored private let wakes: @MainActor () -> AsyncStream<Void>
@@ -73,14 +75,14 @@ public final class Updater: NudgeSource {
     @ObservationIgnored private let log = Log.logger("updates")
 
     public init(
-        checker: any UpdateChecking, launcher: (any UpdateLaunching)?, settings: SettingsStore,
+        checker: any UpdateChecking, launcher: (any UpdateLaunching)?, settings: SettingsStore, builtCommit: String? = nil,
         launchDelay: Duration = .seconds(20), wakes: @escaping @MainActor () -> AsyncStream<Void> = Updater.systemWakes,
         statusPoll: Duration = .seconds(2), dailyCheck: Duration = .seconds(24 * 60 * 60),
         updateTimeout: Duration = .seconds(60 * 60),
         now: @escaping @MainActor () -> Date = { Date() },
         openFile: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
-        self.checker = checker; self.launcher = launcher; self.settings = settings
+        self.checker = checker; self.launcher = launcher; self.settings = settings; self.builtCommit = builtCommit
         self.launchDelay = launchDelay; self.wakes = wakes; self.statusPoll = statusPoll
         self.dailyCheck = dailyCheck; self.updateTimeout = updateTimeout
         self.now = now; self.openFile = openFile
@@ -92,7 +94,7 @@ public final class Updater: NudgeSource {
         return Updater(
             checker: GitUpdateCheck(build: build),
             launcher: ScriptUpdateLauncher.live(build: build, caches: directories.caches),
-            settings: settings
+            settings: settings, builtCommit: build.commit
         )
     }
 
@@ -192,7 +194,7 @@ public final class Updater: NudgeSource {
         guard isOn else { return }
         lastChecked = now()
         lastQuiet = result.notice == nil ? result : nil
-        let found = result.notice
+        let found = withClash(result.notice)
         guard found != notice else { return }
         // A failure was about the merges known then; newer ones start afresh. One shown when Niche opened came before
         // any notice, and stays until a later check finds something newer.
@@ -202,6 +204,16 @@ public final class Updater: NudgeSource {
             let oneClick = found.canInstall
             log.notice("main has \(found.merges.count, privacy: .public) new merges; one click: \(oneClick, privacy: .public)")
         }
+    }
+
+    /// The notice as it stands once the updater has found this copy's branch to clash with main: there is then no
+    /// Update, and a reason instead. The updater's record names the commit that clashed, so a copy built from another
+    /// commit is offered Update again; it is read each time, since it outlives this run of the app.
+    private func withClash(_ notice: UpdateNotice?) -> UpdateNotice? {
+        guard var notice, notice.path == .withBranch, let builtCommit, launcher?.clashedCommit() == builtCommit
+        else { return notice }
+        notice.path = .clashesWithMain
+        return notice
     }
 
     // MARK: Updating
@@ -230,12 +242,21 @@ public final class Updater: NudgeSource {
                     continue
                 // Installed: the updater quits this copy any moment now.
                 case .installed: return
+                // The log says which files; Update is not offered for this copy again.
+                case .clashed:
+                    self?.clash()
+                    return
                 case .failed, nil:
                     self?.fail()
                     return
                 }
             }
         }
+    }
+
+    private func clash() {
+        notice = withClash(notice)
+        fail()
     }
 
     private func fail() {
@@ -251,7 +272,8 @@ public final class Updater: NudgeSource {
 
     public var nudge: Nudge? {
         guard isOn, let notice else { return nil }
-        // Telling about an update the notch cannot install only interrupts: Settings says why instead.
+        // Telling about an update the notch cannot install only interrupts: Settings says why instead. That holds for
+        // a branch that clashed with main too, however many merges follow.
         if phase == .idle, !canUpdate || answeredRecently { return nil }
         let candidate = Self.nudge(for: notice, phase: phase)
         return settings.get(UpdateSettings.answered).contains(candidate.id) ? nil : candidate

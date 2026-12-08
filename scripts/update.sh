@@ -5,8 +5,9 @@
 # by hand too.
 # A copy built from a branch (a commit main does not have) keeps it: the updater checks out the commit the installed
 # copy was built from, adds the newest main to it with a merge, and builds that. When the two change the same lines it
-# stops before building, and the installed copy stays as it was. The installed copy's Info.plist says which commit it
-# was built from; one with nothing recorded there gets main.
+# stops before building, the installed copy stays as it was, and the status says "clashed", with the commit that
+# clashed in a file beside it, so the app does not offer the same update again until that copy is built anew. The
+# installed copy's Info.plist says which commit it was built from; one with nothing recorded there gets main.
 # A copy built with uncommitted changes is refused, since the update would replace them with what was committed.
 #   NICHE_GIT_DIR=<clone>/.git scripts/update.sh
 # Environment:
@@ -14,7 +15,8 @@
 #   NICHE_SOURCE_DIR      the updater's own copy of the code (default ~/Library/Caches/Niche/source); made when missing
 #   NICHE_INSTALL_DIR     the folder whose Niche.app is replaced (default ~/Applications)
 #   NICHE_UPDATE_LOG      what happened (default ~/Library/Caches/Niche/update.log)
-#   NICHE_UPDATE_STATUS   one word: running, then installed or failed (default update.status beside the log)
+#   NICHE_UPDATE_STATUS   one word: running, then installed, failed or clashed (default update.status beside the log).
+#                         After a clash, the same name with .clashed added holds the commit that clashed.
 #   NICHE_RELAUNCH=0      do not open the new app
 #   NICHE_BUILD_COMMIT    the commit the installed copy was built from (default: what its Info.plist says)
 #   NICHE_BUILD_BRANCH    the name of the branch it was built from (default: what its Info.plist says)
@@ -41,6 +43,8 @@ main() {
   local install_dir="${NICHE_INSTALL_DIR:-$HOME/Applications}"
   local source="${NICHE_SOURCE_DIR:-$HOME/Library/Caches/Niche/source}"
   local plist="$install_dir/Niche.app/Contents/Info.plist"
+  # The commit whose branch last clashed with main: kept apart from the status, which every later update overwrites.
+  local clashed="$status.clashed"
   LOCK="$status.lock"
   # Whether the update that holds the lock is still alive. (A pid of 0 would ask about this whole process group.)
   lock_held() {
@@ -73,6 +77,7 @@ main() {
   fi
 
   local touched=0
+  # Stops with a reason for the log. The status is "failed" unless another word is given.
   fail() {
     echo "==> Update failed: $1"
     if [ "$touched" = "0" ]; then
@@ -80,7 +85,7 @@ main() {
     elif [ "${NICHE_RELAUNCH:-1}" != "0" ]; then
       open "$install_dir/Niche.app" 2>/dev/null || true
     fi
-    echo failed > "$status"
+    echo "${2:-failed}" > "$status"
     exit 1
   }
 
@@ -184,8 +189,10 @@ main() {
       [ -n "$unmerged" ] || fail "Main could not be added to your branch."
       echo "Changed on both sides:"
       echo "$unmerged" | sed 's/^/  /'
-      fail "Your branch and main change the same lines, so they could not be put together; update it from your copy of the code."
+      echo "$built" > "$clashed"
+      fail "Your branch and main change the same lines; merge main into your branch in your clone, then build again." clashed
     fi
+    rm -f "$clashed"
     export NICHE_BUILD_COMMIT="$built" NICHE_BUILD_MAIN="$main_commit" NICHE_BUILD_BRANCH="$branch"
   fi
   # Branches an earlier updater made here, or the clone's when the copy was made: nothing reads them.

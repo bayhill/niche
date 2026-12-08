@@ -265,13 +265,20 @@ struct UpdateScriptTests {
         try git.run(["commit", "--quiet", "-m", "Their version"], in: git.upstream)
         try git.mergeIntoMain("theirs", number: 3, title: "Their version")
 
-        #expect(try await setup.update() == .failed)
+        #expect(try await setup.update() == .clashed)
+        #expect(setup.launcher.clashedCommit() == mine, "which build clashed outlives the status")
         #expect(setup.installedCommit == mine)
         #expect(setup.installed("main") == "unset", "the installed copy is the hand-built one")
-        #expect(setup.logText.contains("change the same lines"))
+        #expect(setup.logText.contains("Your branch and main change the same lines; merge main into your branch in your clone, then build again."))
         #expect(setup.logText.contains("  shared.txt"), "the log names the file both changed")
         #expect(setup.logText.contains("The installed Niche was not changed."))
         #expect(try git.run(["status", "--porcelain"], in: setup.sourceDir).isEmpty, "the stopped merge is put back")
+
+        // An update that fails for another reason overwrites the status, and the clash is still known.
+        try git.run(["remote", "set-url", "origin", git.root.appending(path: "gone.git").path], in: git.clone)
+        #expect(try await setup.update() == .failed)
+        #expect(setup.launcher.clashedCommit() == mine)
+        try git.run(["remote", "set-url", "origin", git.origin.path], in: git.clone)
 
         // Once main no longer clashes (here: the branch takes main's line), the next update works from the same copy.
         try git.run(["checkout", "--quiet", "feature"], in: git.clone)
@@ -280,6 +287,7 @@ struct UpdateScriptTests {
         try git.mergePullRequest(4, title: "Another change")
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == (try git.head(git.clone)))
+        #expect(setup.launcher.clashedCommit() == nil, "a merge that worked forgets the clash")
     }
 
     /// A person's own git settings are for their work: none of them stops or changes an update.
@@ -398,6 +406,7 @@ struct UpdateScriptTests {
         #expect(try await setup.update() == .failed)
         #expect(setup.installed("head") == old)
         #expect(setup.logText.contains("is no longer in your clone; build it again."))
+        #expect(setup.launcher.clashedCommit() == nil)
     }
 
     /// Run by hand over a copy built with uncommitted changes: the app offers no Update for one.
