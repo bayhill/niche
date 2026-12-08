@@ -40,6 +40,24 @@ struct ClaudeCard: View {
     }
 }
 
+/// A row's state mark: the state's dot, or, while the session waits on background work, a small hourglass in the
+/// same tint, in the dot's place.
+struct SessionStateMark: View {
+    let state: SessionState
+
+    var body: some View {
+        if case .waitingOnBackground = state {
+            Image(systemName: SessionPresentation.symbol(for: state))
+                .font(.system(size: 9, weight: .semibold))
+                .foregroundStyle(SessionPresentation.tint(for: state).color)
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
+        } else {
+            StatusDot(SessionPresentation.tint(for: state), pulsing: state.needsUser)
+        }
+    }
+}
+
 private struct SessionRow: View {
     let session: ClaudeSession
     let now: Date
@@ -76,7 +94,7 @@ private struct SessionRow: View {
     }
 
     private var dot: some View {
-        StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
+        SessionStateMark(state: session.state)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
             .notchHero(.claudeAgents, if: isHero && session.state.needsUser)
     }

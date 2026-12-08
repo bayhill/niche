@@ -1,3 +1,4 @@
+import AppKit
 import Foundation
 import NotchCore
 import Testing
@@ -122,6 +123,7 @@ import Testing
         #expect(line(1, 3) == "Waiting on an agent and 3 tasks")
         let state = SessionState.waitingOnBackground(BackgroundWork(agents: 1))
         #expect(SessionPresentation.symbol(for: state) == "hourglass.circle.fill")
+        #expect(NSImage(systemSymbolName: SessionPresentation.symbol(for: state), accessibilityDescription: nil) != nil)
         #expect(SessionPresentation.tint(for: state) == SessionPresentation.tint(for: .working))
         #expect(SessionPresentation.detailLine(for: state) == "Waiting on an agent")
     }
