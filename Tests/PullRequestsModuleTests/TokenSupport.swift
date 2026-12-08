@@ -8,6 +8,7 @@ final class FakeTokenStore: GitHubTokenStoring {
         var tokens: [GitHubTokenKind: String] = [:]
         var reads = 0
         var refuses = false
+        var deniesReads = false
         var onSave: (@Sendable () -> Void)?
     }
 
@@ -23,10 +24,14 @@ final class FakeTokenStore: GitHubTokenStoring {
     var reads: Int { state.withLock { $0.reads } }
     /// Saving fails, as a Keychain that said no.
     func refuse() { state.withLock { $0.refuses = true } }
+    /// Reading a secret answers none though it is stored, as a Keychain prompt that was denied.
+    func denyReads() { state.withLock { $0.deniesReads = true } }
     /// Runs as a save begins, before it is kept: for what happens while the Keychain is still busy.
     func whileSaving(_ hook: @escaping @Sendable () -> Void) { state.withLock { $0.onSave = hook } }
 
-    func token(_ kind: GitHubTokenKind) -> String? { state.withLock { $0.reads += 1; return $0.tokens[kind] } }
+    func token(_ kind: GitHubTokenKind) -> String? {
+        state.withLock { $0.reads += 1; return $0.deniesReads ? nil : $0.tokens[kind] }
+    }
     func hasToken(_ kind: GitHubTokenKind) -> Bool { state.withLock { $0.tokens[kind] != nil } }
     func save(_ token: String, as kind: GitHubTokenKind) throws {
         state.withLock { $0.onSave }?()

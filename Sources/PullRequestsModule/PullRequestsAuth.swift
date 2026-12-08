@@ -148,8 +148,11 @@ final class CachedTokenStore: GitHubTokenStoring {
         return token
     }
 
+    /// A cached token answers; a cached "none" does not. A read that failed (a Keychain prompt denied after a
+    /// rebuild) is cached as none too, though the item is there, and turning the feature off must still find it to
+    /// remove it. So the Keychain is asked, without the secret, which never prompts.
     func hasToken(_ kind: GitHubTokenKind) -> Bool {
-        if let known = state.withLock({ $0.cached[kind] }) { return known != nil }
+        if let known = state.withLock({ $0.cached[kind] }), known != nil { return true }
         return inner.hasToken(kind)
     }
 

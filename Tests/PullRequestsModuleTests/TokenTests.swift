@@ -108,6 +108,18 @@ import Testing
         #expect(cache.token(.signedIn) == nil && inner.reads == 2, "each kind is its own")
     }
 
+    /// A secret that could not be read (the Keychain prompt was denied) is cached as none, but the item is still
+    /// there: the cache says so, so turning the feature off finds it and removes it.
+    @Test func aTokenThatCouldNotBeReadIsStillFoundToRemove() throws {
+        let inner = FakeTokenStore("ghp_invented0123456789abcd")
+        inner.denyReads()
+        let cache = CachedTokenStore(inner)
+        #expect(cache.token(.pasted) == nil)
+        #expect(cache.hasToken(.pasted), "stored, though not readable")
+        try cache.remove(.pasted)
+        #expect(!cache.hasToken(.pasted) && inner.stored == nil)
+    }
+
     /// A read still on its way while a save finishes answers with what it read, but does not keep it: the next read
     /// is the saved token.
     @Test func aReadDuringASaveKeepsNothingStale() throws {

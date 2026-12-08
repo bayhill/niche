@@ -232,7 +232,8 @@ What it reads:
   announced twice; which rows are unread, by id; and a hash of your login (SHA-256, unsalted: it tells one account
   from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older than a week is deleted when read, one of another account
   is replaced by the first answer, and signing out or removing the token that was in use deletes it. Turning Pull
-  requests off deletes it too, and removes both tokens, so it leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show titles beside the
+  requests off deletes it too, and removes both tokens from the Keychain (an item an earlier build saved and this one
+  may not delete has its secret overwritten instead). A pull request's title shows beside the notch when it changes, unless Show titles beside the
   notch is turned off in its Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
