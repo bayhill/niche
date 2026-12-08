@@ -94,6 +94,46 @@ import Testing
         #expect(kinds([blocked, yours(makePR(review: .approved, mergeable: .unknown))]) == [])
     }
 
+    /// A review request is said once. One that leaves To review while still open (search missed it, or it moved out
+    /// of the first 30) and comes back is the same request, baseline or not; one that comes back after you reviewed
+    /// it was asked again, and is new.
+    @Test func aReviewRequestIsAnnouncedOnce() {
+        let theirs = makePR(2, author: "sam")
+        let open = [LeftPullRequest(id: "PR_2", outcome: .open)]
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(toReview: []), left: [])
+        #expect(tracker.observe(snapshot(toReview: [theirs]), left: []).map(\.kind) == [.reviewRequested])
+        #expect(tracker.observe(snapshot(toReview: []), left: open).isEmpty)
+        #expect(tracker.lists[.toReview]?.isEmpty == true, "gone at once, as before")
+        #expect(tracker.observe(snapshot(toReview: [theirs]), left: []).isEmpty, "back: not said again")
+
+        // In the baseline, and missed for a round after it.
+        var baseline = PullRequestTracker()
+        _ = baseline.observe(snapshot(toReview: [theirs]), left: [])
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [theirs]), left: []).isEmpty)
+
+        // You reviewed it, it left, and you were asked again: new.
+        let reviewed = makePR(2, author: "sam", comments: [comment("r1", by: "you", minute: 5)])
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [reviewed]), left: []).map(\.kind) == [.reviewRequested])
+        // Missed again with nothing more from you: the same request.
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [reviewed]), left: []).isEmpty)
+    }
+
+    /// The requests remembered are the newest `seenRequestsLimit`.
+    @Test func seenRequestsAreBounded() {
+        var tracker = PullRequestTracker()
+        let limit = PullRequestTracker.seenRequestsLimit
+        for start in stride(from: 1, through: limit + 50, by: 50) {
+            _ = tracker.observe(snapshot(toReview: (start..<start + 50).map { makePR($0, author: "sam") }), left: [])
+        }
+        #expect(tracker.seenRequests.count == limit)
+        #expect(tracker.seenRequests.last?.id == "PR_\(limit + 50)")
+        #expect(!tracker.seenRequests.contains { $0.id == "PR_1" }, "the oldest went first")
+    }
+
     @Test func anUnknownMergeableIsNoChange() {
         let ready = makePR(review: .approved, mergeable: .mergeable)
         #expect(kinds([yours(ready), yours(makePR(review: .approved, mergeable: .unknown)), yours(ready)]) == [])

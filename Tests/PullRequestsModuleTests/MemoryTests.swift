@@ -35,6 +35,30 @@ import Testing
         #expect(PullRequestFiles.load(from: url, now: now) == memory)
     }
 
+    /// The review requests seen are kept by id, and a relaunch takes them back: one the first answer after it
+    /// missed, coming back, is neither recalled nor announced; another account's are not taken.
+    @Test func seenRequestsOutliveARelaunch() throws {
+        let theirs = makePR(2, author: "sam")
+        let before = PullRequestMemory(tracker(snapshot(authored: [], toReview: [theirs])), savedAt: now)
+        #expect(before.requests == [PullRequestTracker.SeenRequest(id: "PR_2", yoursUpTo: nil)])
+
+        // After the relaunch the search misses it, then finds it again.
+        var after = tracker(snapshot(authored: [], toReview: []))
+        after.restore(from: before)
+        #expect(PullRequestRecall.changes(since: before, now: tracker(snapshot(authored: [], toReview: [theirs])), left: []).isEmpty)
+        #expect(after.observe(snapshot(authored: [], toReview: [theirs]), left: []).isEmpty)
+
+        var stranger = tracker(snapshot(viewer: "someone", authored: [], toReview: []))
+        stranger.restore(from: before)
+        #expect(stranger.seenRequests.isEmpty)
+
+        // An older file has none, and reads as before.
+        var old = before
+        old.requests = nil
+        let data = try JSONEncoder().encode(old)
+        #expect(try JSONDecoder().decode(PullRequestMemory.self, from: data).requests == nil)
+    }
+
     /// A file that is there but ignored is deleted.
     @Test func missingCorruptOldOrForeignIsAFirstRun() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "pr-memory-\(UUID().uuidString)")

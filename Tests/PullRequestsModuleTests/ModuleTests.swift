@@ -749,6 +749,31 @@ final class Harness {
         #expect(h.module.liveActivity?.trailingText == "1 merged")
     }
 
+    /// The recall's lookup failed: nothing is said yet, the file keeps the last run's memory, and the next answer,
+    /// whose lookup works, says what changed.
+    @Test func aFailedRecallLookupKeepsTheMemory() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true  // no feed: every command is the list or a lookup
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        var before = PullRequestTracker()
+        _ = before.observe(snapshot(authored: [makePR(1), makePR(4)], toReview: []), left: [])
+        let memory = PullRequestMemory(before, savedAt: h.clock.now.addingTimeInterval(-3600))
+        try PullRequestFiles.save(memory, to: url)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.gh.lookup(CommandResult(status: 1, stderr: Data("gh: HTTP 502".utf8)))
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.gh.lookupCalls.count == 1)
+        #expect(h.module.liveActivity == nil)
+        #expect(PullRequestFiles.load(from: url, now: h.clock.now) == memory, "not written over")
+
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_4", "MERGED", "sam")]).utf8)))
+        await h.nextRound(after: 300)
+        #expect(h.module.liveActivity?.leadingText == "While Niche was closed")
+        #expect(h.module.liveActivity?.trailingText == "1 merged")
+        #expect(PullRequestFiles.load(from: url, now: h.clock.now)?.entries.map(\.id) == ["PR_1"], "written once said")
+    }
+
     @Test func theSampleWritesNothing() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let module = PullRequestsModule.sample()

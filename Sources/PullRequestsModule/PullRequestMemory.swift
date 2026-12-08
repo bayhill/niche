@@ -3,9 +3,10 @@ import Foundation
 import NotchCore
 
 /// The least that is kept on disk between launches, so the first answer after one can say what changed while Niche
-/// was closed: per pull request its id, number, repository, list, state, headline and when it last changed. No
-/// titles, no bodies, no names. The account is kept only as a hash of its login, to tell whether the next answer is
-/// the same account's.
+/// was closed: per pull request its id, number, repository (`owner/name`, which can name a private repository), list,
+/// state, headline and when it last changed; and the review requests already seen, by id. No titles, no bodies, no
+/// people's names. The account is kept only as a hash of its login, to tell whether the next answer is the same
+/// account's.
 public struct PullRequestMemory: Codable, Sendable, Equatable {
     public struct Entry: Codable, Sendable, Equatable {
         public enum State: String, Codable, Sendable { case open, merged }
@@ -32,6 +33,9 @@ public struct PullRequestMemory: Codable, Sendable, Equatable {
     /// The lists that were turned on: a list that was off has no entries, which says nothing about it.
     public var lists: [PullRequestList]
     public var entries: [Entry]
+    /// The review requests already seen (`PullRequestTracker.seenRequests`); `nil` in a file from before they were
+    /// kept, which is read as none.
+    public var requests: [PullRequestTracker.SeenRequest]?
 
     /// What the tracker holds now, as a memory. A pull request in both lists is kept as yours.
     public init(_ tracker: PullRequestTracker, savedAt: Date) {
@@ -56,11 +60,12 @@ public struct PullRequestMemory: Codable, Sendable, Equatable {
             ))
         }
         self.entries = entries
+        requests = tracker.seenRequests
     }
 
     /// Whether this memory says the same as another, whenever each was saved.
     public func sameContent(as other: PullRequestMemory) -> Bool {
-        account == other.account && lists == other.lists && entries == other.entries
+        account == other.account && lists == other.lists && entries == other.entries && requests == other.requests
     }
 
     /// A hash of a login (SHA-256, unsalted), so the file does not spell out the name and still tells one account from
@@ -134,7 +139,8 @@ public struct PullRequestRecall: Sendable, Equatable {
 
     /// What changed, by the same rules the tracker follows while running: a merge or a close by someone else, a
     /// headline of yours that turned to one in Needs action or to Ready to merge (not from Open, which only means
-    /// GitHub had not yet worked out whether it merges, nor from No reviewer yet without an approval), a review request that is new and not on one of yours.
+    /// GitHub had not yet worked out whether it merges, nor from No reviewer yet without an approval), a review request that is new
+    /// (`PullRequestTracker.isNewRequest`) and not on one of yours.
     /// Nothing for another account, or for a list that was off then or is off now.
     /// - Parameters:
     ///   - tracker: after the first answer was observed.
@@ -179,7 +185,9 @@ public struct PullRequestRecall: Sendable, Equatable {
         }
         if memory.lists.contains(.toReview), let toReview = tracker.lists[.toReview] {
             let yours = Set(tracker.lists[.authored]?.map(\.id) ?? [])
-            for pr in toReview where was[pr.id] == nil && !yours.contains(pr.id) && !pr.isAuthored(by: viewer) {
+            let seen = Dictionary((memory.requests ?? []).map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
+            for pr in toReview where was[pr.id] == nil && !yours.contains(pr.id) && !pr.isAuthored(by: viewer)
+                && PullRequestTracker.isNewRequest(pr, seen: seen[pr.id], viewer: viewer) {
                 recall.toReview += 1
                 recall.ids.insert(pr.id)
             }

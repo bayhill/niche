@@ -21,9 +21,10 @@ enum PullRequestsCLI {
     /// What "Copy Command" copies while gh is signed out.
     static let signInCommand = "gh auth login"
     /// The two searches. `review-requested` includes requests to a team you are in; the rows' `reviewRequests` tell
-    /// the two apart (`PullRequestDecoder.isTeamRequestOnly`).
-    static let authoredSearch = "is:pr is:open author:@me archived:false"
-    static let toReviewSearch = "is:pr is:open review-requested:@me archived:false"
+    /// the two apart (`PullRequestDecoder.isTeamRequestOnly`). Newest change first, so a list cut at 30 keeps the
+    /// same 30 from one round to the next rather than whatever order search's relevance gives that round.
+    static let authoredSearch = "is:pr is:open author:@me archived:false sort:updated-desc"
+    static let toReviewSearch = "is:pr is:open review-requested:@me archived:false sort:updated-desc"
 
     /// Yours merged since `since`, a day ago, so Recently merged is whole after a relaunch and not only what was seen
     /// to merge while Niche ran. The date is the only part not constant: the clock's, in ISO 8601.

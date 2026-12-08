@@ -204,8 +204,8 @@ import Testing
         let since = Date(timeIntervalSince1970: 1_772_359_200)  // 2026-03-01T10:00:00Z
         let arguments = PullRequestsCLI.listArguments(authored: true, toReview: false, mergedSince: since)
         #expect(arguments.prefix(4) == ["api", "graphql", "--hostname", "github.com"])
-        #expect(arguments.contains("authored=is:pr is:open author:@me archived:false"))
-        #expect(arguments.contains("toReview=is:pr is:open review-requested:@me archived:false"))
+        #expect(arguments.contains("authored=is:pr is:open author:@me archived:false sort:updated-desc"))
+        #expect(arguments.contains("toReview=is:pr is:open review-requested:@me archived:false sort:updated-desc"))
         #expect(arguments.suffix(4) == ["-F", "withAuthored=true", "-F", "withToReview=false"])
         #expect(arguments.contains("merged=is:pr author:@me is:merged merged:>=2026-03-01T10:00:00Z"), "the date, never other text")
         #expect(arguments.contains("query=\(PullRequestsCLI.listQuery)"))
