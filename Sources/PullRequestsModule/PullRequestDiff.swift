@@ -81,8 +81,9 @@ public struct PullRequestTracker: Sendable, Equatable {
     /// Per pull request, the time of the newest comment or review already accounted for. A time rather than an id,
     /// so a deleted comment or one that scrolled past the last ten never reads as new.
     private var commentsUpTo: [String: Date] = [:]
-    /// Yours with a comment or review from a person other than you that has not been seen: in Needs action, headed
-    /// "New comment", until `markCommentsRead()`. A bot's comment only marks the row.
+    /// Yours with a comment from a person other than you that has not been seen: in Needs action, headed "New comment",
+    /// until `markCommentsRead()`. A bot's comment only marks the row; a review that approved or asked for changes
+    /// shows as that.
     public private(set) var unreadComments: Set<String> = []
     /// Per pull request, the commit whose failed checks were already said or first seen failed.
     private var failedCommits: [String: String] = [:]
@@ -228,7 +229,9 @@ public struct PullRequestTracker: Sendable, Equatable {
         if new.isBehind, !old.isBehind { kinds.append(.fellBehind) }
         let since = commentsUpTo[new.id] ?? .distantPast
         let fresh = new.comments.filter { $0.at > since && $0.author != viewer }
-        if fresh.contains(where: { !$0.isBot }) {
+        // A review that approved or asked for changes speaks as its state, above; only what a person wrote as a
+        // comment (a review that only commented included) is "New comment".
+        if fresh.contains(where: { !$0.isBot && !$0.isVerdict }) {
             kinds.append(.comment)
             unreadComments.insert(new.id)
         } else if !fresh.isEmpty {

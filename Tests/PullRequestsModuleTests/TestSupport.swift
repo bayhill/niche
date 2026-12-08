@@ -128,8 +128,8 @@ func makePR(
 }
 
 /// A comment at `minute` past the reference time.
-func comment(_ id: String, by author: String, minute: Double, bot: Bool = false) -> PullRequestComment {
-    PullRequestComment(id: id, at: Date(timeIntervalSince1970: 1_772_359_200 + minute * 60), author: author, isBot: bot)
+func comment(_ id: String, by author: String, minute: Double, bot: Bool = false, verdict: Bool = false) -> PullRequestComment {
+    PullRequestComment(id: id, at: Date(timeIntervalSince1970: 1_772_359_200 + minute * 60), author: author, isBot: bot, isVerdict: verdict)
 }
 
 /// A snapshot of yours and To review, as the tracker reads it.

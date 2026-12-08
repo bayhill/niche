@@ -118,7 +118,10 @@ public enum PullRequestDecoder {
             else { return nil }
             // A review still being written is visible to its author alone, and says nothing yet.
             if item.state == "PENDING" { return nil }
-            return PullRequestComment(id: id, at: at, author: login, isBot: item.author?.typeName == "Bot")
+            return PullRequestComment(
+                id: id, at: at, author: login, isBot: item.author?.typeName == "Bot",
+                isVerdict: item.state == "APPROVED" || item.state == "CHANGES_REQUESTED"
+            )
         }
         return PullRequest(
             id: id, number: number, title: node.title ?? "", url: node.url.flatMap(webURL),

@@ -122,6 +122,22 @@ import Testing
         #expect(kinds([yours(makePR(comments: [comment("c1", by: "sam", minute: 1), comment("c2", by: "kim", minute: 2)])), yours(quiet)]) == [])
     }
 
+    /// A review that approved or asked for changes shows as that, not as "New comment"; one that only commented is
+    /// a comment.
+    @Test func aVerdictIsItsReviewNotAComment() {
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(yours(makePR(1), makePR(2), makePR(3)), left: [])
+        let events = tracker.observe(yours(
+            makePR(1, review: .approved, comments: [comment("r1", by: "sam", minute: 1, verdict: true)]),
+            makePR(2, review: .changesRequested, comments: [comment("r2", by: "sam", minute: 1, verdict: true)]),
+            makePR(3, comments: [comment("r3", by: "sam", minute: 1)])
+        ), left: [])
+        #expect(events.map(\.kind) == [.readyToMerge, .changesRequested, .comment], "approved and passing: ready")
+        #expect(tracker.unreadComments == ["PR_3"])
+        let headlines = tracker.lists[.authored]?.map { PullRequestStatus.headline($0, in: .authored, unreadComment: tracker.unreadComments.contains($0.id)) }
+        #expect(headlines == [.readyToMerge, .changesRequested, .newComment])
+    }
+
     /// A person's comment leaves the pull request unread until the rows are seen; a bot's, or your own, does not.
     @Test func aPersonsCommentIsUnreadUntilSeen() {
         var tracker = PullRequestTracker()

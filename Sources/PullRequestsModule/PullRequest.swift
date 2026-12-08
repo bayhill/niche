@@ -47,9 +47,12 @@ public struct PullRequestComment: Sendable, Equatable {
     public var author: String
     /// Written by a GitHub App or another bot account (`author.__typename == "Bot"`).
     public var isBot: Bool
+    /// A review that approved or asked for changes. It shows as its review's state ("Approved", "Changes requested"),
+    /// never as "New comment"; a review that only commented is a comment.
+    public var isVerdict: Bool
 
-    public init(id: String, at: Date, author: String, isBot: Bool = false) {
-        self.id = id; self.at = at; self.author = author; self.isBot = isBot
+    public init(id: String, at: Date, author: String, isBot: Bool = false, isVerdict: Bool = false) {
+        self.id = id; self.at = at; self.author = author; self.isBot = isBot; self.isVerdict = isVerdict
     }
 }
 

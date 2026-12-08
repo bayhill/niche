@@ -28,6 +28,7 @@ import Testing
         #expect(cancelled.mergeable == .mergeable)
         #expect(cancelled.pendingReviewRequests == 1)
         #expect(cancelled.comments.map(\.id) == ["PRR_kwAAAA01", "IC_kwAAAA02"])
+        #expect(cancelled.comments.map(\.isVerdict) == [true, false], "a review asking for changes is a verdict, a comment is not")
         #expect(cancelled.comments.map(\.author) == ["sam", "you"])
         #expect(PullRequestStatus.headline(cancelled, in: .authored) == .changesRequested)
 
