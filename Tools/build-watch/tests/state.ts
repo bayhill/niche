@@ -18,5 +18,9 @@ export function memoryState(on: On, initial: Record<string, unknown>) {
     values.set(key, { value, version: version + 1 })
     return { value: { isSet: true, version: version + 1 } }
   })
-  return { get: (key: string) => values.get(key)?.value }
+  return {
+    get: (key: string) => values.get(key)?.value,
+    /** A write from outside the plugin's hooks, such as a press in the band. */
+    set: (key: string, value: unknown) => values.set(key, { value, version: (values.get(key)?.version ?? 0) + 1 }),
+  }
 }

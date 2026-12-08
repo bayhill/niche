@@ -49,6 +49,9 @@ extension PhonesModule {
     /// `adb disconnect <serial>` for an Android device on adb over Wi‑Fi, then a reading, so it leaves the list at
     /// once. Nothing for any other device: a cable or an iPhone has no such connection to end. Easily undone (`adb
     /// connect`), so it asks nothing first; a refusal is logged, and the next reading shows the device as it is.
+    /// A phone paired over Wireless debugging, which adb finds over mDNS and connects to by itself, may be connected
+    /// again soon after, and then shows again. Untested, for want of such a phone; stopping that would mean changing
+    /// the adb server's own settings, which are not Niche's to change.
     func disconnect(_ phoneID: String) async {
         guard !isFixture, let phone = snapshot.phones.first(where: { $0.id == phoneID }), phone.kind == .android,
               phone.link == .wifi, let adb = await resolvedTools().adb, !Task.isCancelled else { return }
