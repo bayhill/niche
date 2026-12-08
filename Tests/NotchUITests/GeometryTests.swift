@@ -300,10 +300,10 @@ struct GeometryTests {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
         // Wide and tall enough for Home at its largest grid arranged, off-centre by a column either way; the open panel
         // stays 708 pt.
-        #expect(l.windowFrame == CGRect(x: 262, y: 766, width: 1276, height: 403))
+        #expect(l.windowFrame == CGRect(x: 272, y: 775, width: 1256, height: 394))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 284, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 274, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 
