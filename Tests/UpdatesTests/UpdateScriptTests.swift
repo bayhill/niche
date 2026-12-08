@@ -913,10 +913,10 @@ struct UpdateScriptTests {
         #expect(try resolve("Apple Development: Someone (ABCDE12345)") == (0, c), "listed twice, one certificate")
         #expect(try resolve("Niche Local") == (1, ""), "the whole name")
         #expect(try resolve("Nobody") == (1, ""))
-        // Expired or revoked: codesign would refuse it after a whole build, so it is as good as not there.
-        #expect(try resolve("Old Signing") == (1, ""))
-        #expect(try resolve(String(repeating: "E", count: 40)) == (1, ""))
-        #expect(try resolve("Pulled Signing") == (1, ""))
+        // Expired or revoked: codesign would refuse it after a whole build, so it cannot sign, but it is not missing.
+        #expect(try resolve("Old Signing") == (3, ""))
+        #expect(try resolve(String(repeating: "E", count: 40)) == (3, ""))
+        #expect(try resolve("Pulled Signing") == (3, ""))
     }
 
     @Test func theUpdaterIsGivenABareEnvironment() throws {

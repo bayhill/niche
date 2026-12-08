@@ -281,10 +281,13 @@ public struct GitUpdateCheck: UpdateChecking {
     /// turns https addresses into SSH ones would make the anonymous question an SSH one after all. An SSH origin whose
     /// host is an alias in `~/.ssh/config` (`git@github-work:…`) is looked up with `ssh -G`, which only reads the
     /// config: it connects to nothing and never asks an agent. An alias for GitHub is then asked as nobody too, rather
-    /// than through SSH and its agent (1Password, Secretive) at every check.
+    /// than through SSH and its agent (1Password, Secretive) at every check. Only when git reaches origin with the
+    /// default ssh: a `core.sshCommand`, `GIT_SSH_COMMAND` or `GIT_SSH` of the user's can read another config
+    /// (`ssh -F …`) or be another ssh, and then `/usr/bin/ssh -G` would say where an alias leads for an ssh git never runs.
     func anonymousURL(forOrigin origin: String) async -> String? {
         var url = publicURL(origin)
         if url == nil, let ssh = PublicRemote.sshHost(ofOrigin: origin), !PublicRemote.gitHubHosts.contains(ssh.host.lowercased()),
+           await git.sshSettings() == [Git.batchSSH],
            let host = await sshHostName(ssh.host), PublicRemote.gitHubHosts.contains(host.lowercased()) {
             url = publicURL(ssh.rewritten(host))
         }

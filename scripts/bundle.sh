@@ -15,7 +15,7 @@ APP_NAME="Niche"
 # The bundle identifier has one source: Resources/Info.plist.
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ROOT/Resources/Info.plist")"
 # Code-signing identity, by name or by its certificate's SHA-1. Override with NICHE_SIGN_IDENTITY; falls back to ad-hoc
-# signing when it is not in the keychain.
+# signing when it is not in the keychain, or is there but has expired or been revoked, and says which.
 IDENTITY="${NICHE_SIGN_IDENTITY:-Niche Local Signing}"
 APP="$ROOT/build/$APP_NAME.app"
 
@@ -26,8 +26,17 @@ SIGN_STATUS=0
 SIGN="$("$ROOT/scripts/sign-identity.sh" resolve "$IDENTITY")" || SIGN_STATUS=$?
 if [ "$SIGN_STATUS" = "0" ]; then
   :
-elif [ "$SIGN_STATUS" != "1" ]; then
+elif [ "$SIGN_STATUS" != "1" ] && [ "$SIGN_STATUS" != "3" ]; then
   exit 1
+elif [ "$SIGN_STATUS" = "3" ] && [ "${NICHE_SIGN_REQUIRED:-0}" = "1" ]; then
+  echo "error: the certificate the installed copy is signed with ($IDENTITY) is in the keychain, but it has expired," >&2
+  echo "       been revoked or is not valid yet, so it can no longer sign. Make a new certificate and build Niche again" >&2
+  echo "       from your clone with it; macOS will then ask for Calendar, Automation and folder access once more." >&2
+  exit 1
+elif [ "$SIGN_STATUS" = "3" ]; then
+  SIGN="-"
+  echo "warning: '$IDENTITY' is in the keychain, but it has expired, been revoked or is not valid yet; ad-hoc signing"
+  echo "         (permissions will not persist across rebuilds). Make a new certificate to sign with again."
 elif [ "${NICHE_SIGN_REQUIRED:-0}" = "1" ]; then
   echo "error: the certificate the installed copy is signed with ($IDENTITY) is not in the keychain with its private" >&2
   echo "       key. A copy signed with another certificate, even one of the same name, or ad-hoc would make macOS ask" >&2

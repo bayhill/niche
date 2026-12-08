@@ -74,10 +74,11 @@ adding `main` to the old branch.
 
 `scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`; a
 certificate's SHA-1 works too, and is needed when two certificates share a name) and falls back to ad-hoc signing
-when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
+when that identity is not in the keychain, or has expired, and says which. Ad-hoc builds work, but macOS treats every
 rebuild as a new app and asks again for Calendar, Automation and folder access. To avoid that, create a self-signed
 code-signing certificate once: Keychain Access → Certificate Assistant → Create a Certificate, type "Code Signing",
-with the name above. The app is signed with the hardened runtime either way.
+with the name above. Keychain Access makes it valid for a year: when it expires, make a new one, and macOS asks for
+those permissions once more. The app is signed with the hardened runtime either way.
 
 ## Using it
 

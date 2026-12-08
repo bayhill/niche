@@ -211,6 +211,18 @@ struct UpdateCheckTests {
         #expect(await strict.anonymousURL(forOrigin: "git@work:bayhill/niche.git") == nil, "an alias for another host stays SSH")
     }
 
+    /// An ssh of the user's own can read another config, or be another ssh: what `/usr/bin/ssh -G` says about an
+    /// alias is then not where git goes, so the alias is not looked up and origin is asked the clone's own way.
+    @Test func anAliasIsNotLookedUpWhenTheUserChoseTheirOwnSSH() async throws {
+        let git = try ScratchGit()
+        let built = try git.head(git.clone)
+        try git.run(["config", "core.sshCommand", "ssh -F ~/.ssh/work_config"], in: git.clone)
+        let runner = SSHConfigRunner(hostName: "github.com")
+        let check = git.check(built: built, runner: runner)
+        #expect(await check.anonymousURL(forOrigin: "git@github-work:bayhill/niche.git") == nil)
+        #expect(runner.sshCalls.isEmpty, "the default ssh's config says nothing about the user's")
+    }
+
     /// A private fork: GitHub tells nobody about it, so it is asked the way the clone asks.
     @Test func aRepositoryThatTurnsNobodyAwayIsAskedTheClonesOwnWay() async throws {
         let git = try ScratchGit()
