@@ -85,9 +85,8 @@ final class Recorder {
 }
 
 @MainActor
-func waitUntil(_ condition: () -> Bool, timeout: Duration = .seconds(15)) async {
-    let clock = ContinuousClock(), end = clock.now + timeout
-    while !condition(), clock.now < end { try? await Task.sleep(for: .milliseconds(5)) }
+func waitUntil(_ condition: @MainActor () -> Bool, timeout: Duration = .seconds(15)) async {
+    _ = await poll(for: timeout, until: condition)
 }
 
 let home = "/Users/sample"

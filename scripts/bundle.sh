@@ -105,6 +105,8 @@ if [ -x Vendor/MediaRemoteAdapter/build.sh ]; then
   Vendor/MediaRemoteAdapter/build.sh "$OUT"
   cp -R "$OUT/MediaRemoteAdapter.framework" "$APP/Contents/Frameworks/"
   cp "$OUT/mediaremote-adapter.pl" "$APP/Contents/Resources/"
+  # Ours, not upstream's: ends the stream when Niche is killed or crashes.
+  cp Support/adapter-watchdog.pl "$APP/Contents/Resources/"
 fi
 
 echo "==> Signing with: $SIGN"
