@@ -396,7 +396,9 @@ struct NudgeView: View {
                         .font(NotchTextStyle.display.font)
                         .imageScale(.large)
                         .foregroundStyle(Tokens.Colors.accent)
-                        .symbolEffect(.breathe, options: .repeating, isActive: !reduceMotion)
+                        // Breathing asks for attention; turning round says something is under way.
+                        .symbolEffect(.breathe, options: .repeating, isActive: !reduceMotion && !nudge.isWorking)
+                        .symbolEffect(.rotate, options: .repeating, isActive: !reduceMotion && nudge.isWorking)
                         .contentTransition(.symbolEffect(.replace))
                         .frame(width: Self.symbolWidth)
                         .accessibilityHidden(true)

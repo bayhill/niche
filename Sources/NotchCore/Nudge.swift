@@ -24,14 +24,17 @@ public struct Nudge: Identifiable, Equatable, Sendable {
     /// After this instant the nudge is ignored even if the module has not cleared it.
     public var expiresAt: Date?
     public var accessibilityLabel: String
+    /// Something is under way (Niche updating itself): the symbol turns round instead of breathing, which asks for
+    /// attention.
+    public var isWorking: Bool
 
     public init(
         id: String, module: ModuleID, symbol: String, title: String, message: String, countdown: Date? = nil,
-        actionTitle: String? = nil, expiresAt: Date? = nil, accessibilityLabel: String
+        actionTitle: String? = nil, expiresAt: Date? = nil, accessibilityLabel: String, isWorking: Bool = false
     ) {
         self.id = id; self.module = module; self.symbol = symbol; self.title = title; self.message = message
         self.countdown = countdown; self.actionTitle = actionTitle; self.expiresAt = expiresAt
-        self.accessibilityLabel = accessibilityLabel
+        self.accessibilityLabel = accessibilityLabel; self.isWorking = isWorking
     }
 
     /// Built-in sample for `--force-state nudge`, the playground and snapshots when no module has one.
