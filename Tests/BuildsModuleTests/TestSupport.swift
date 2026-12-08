@@ -5,6 +5,7 @@ import Synchronization
 import Testing
 @testable import BuildsModule
 
+/// Answers gh's `run list` by `--repo=` and `--branch=`; anything unscripted is an empty list.
 final class FakeGitHub: Sendable {
     private final class Answers: Sendable {
         let state = Mutex<[String: CommandResult]>([:])
