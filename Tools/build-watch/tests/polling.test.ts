@@ -62,6 +62,8 @@ function rig(
     answer?: (command: string) => string | undefined
     /** Request files from Niche in this session's inbox, by name: each is read once, then removed. */
     requests?: Map<string, string>
+    /** Holds a command until the promise it returns settles. */
+    hold?: (command: string) => Promise<void> | undefined
   },
 ) {
   const clock = mock.clock(on, { now: NOW })
@@ -103,8 +105,9 @@ function rig(
   }
 
   const runs: string[] = []
-  on('process.run', (_, e) => {
+  on('process.run', async (_, e) => {
     const argv = (e as { argv: string[] }).argv
+    await o.hold?.(argv.join(' '))
     runs.push(argv.join(' '))
     let stdout = o.answer?.(argv.join(' ')) ?? ''
     if (argv[2] === 'echo "$HOME"') stdout = `${HOME}\n`
@@ -303,4 +306,32 @@ test('a server whose list runs past the cap counts as not answering', async ($, 
   await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
   await clock.advance(10_000)
   expect(state.get('askedStart')).toBe(NOW)
+})
+
+test('two ask-starts from Niche in overlapping rounds send the prompt once', async ($, on) => {
+  const requests = new Map<string, string>()
+  // The check whether a server serves the window is held until released, so the next round starts meanwhile.
+  let held: Promise<void> | undefined
+  let release = () => {}
+  const { clock } = rig(on, { isNicheUp: true, requests, hold: command => (command === LISTEN ? held : undefined) })
+  on('http.fetch', () => ({ value: { status: 200, ok: true, headers: {}, text: '[]' } }))
+  const sent: string[] = []
+  on('prompt.submit', (_, e) => {
+    const text = (e as { text: string }).text
+    sent.push(text)
+    return { text }
+  })
+  await $.session.start({ cwd: '/w/notes-app', surface: 'terminal', isInteractive: true })
+
+  held = new Promise<void>(resolve => (release = resolve))
+  requests.set('1.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  // The first round is held in the check; the second request arrives while it is, and the next tick comes.
+  requests.set('2.json', askStart(clock.now()))
+  await clock.advance(2_000)
+  held = undefined
+  release()
+  await clock.advance(4_000)
+  expect(sent.length).toBe(1)
+  expect(requests.size).toBe(0)
 })

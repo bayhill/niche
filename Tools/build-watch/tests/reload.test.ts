@@ -1,5 +1,9 @@
 import { expect, mock, test } from 'claude-code/testing'
 import { memoryState } from './state'
+import type { TestBody } from 'claude-code/testing'
+
+type Engine = Parameters<TestBody>[0]
+type On = Parameters<TestBody>[1]
 
 const NOW = 1_000_000
 
@@ -86,6 +90,75 @@ test('an Android build started while an iOS one runs leaves both running, each r
   expect(builds().Android?.status).toBe('done')
   expect(builds().iOS?.status).toBe('running')
 
+  logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().iOS?.status).toBe('done')
+})
+
+/** A background iOS build under way, with its output in `logs`, and how often that output is looked at. */
+async function watchedBuild($: Engine, on: On) {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  const logs: Record<string, string> = { '/tmp/ios.output': 'info Building\n' }
+  let stats = 0
+  on('fs.stat', (_, e) => {
+    stats++
+    return { value: { kind: 'file', size: (logs[(e as { path: string }).path] ?? '').length, mtimeMs: NOW, isLink: false } }
+  })
+  on('fs.read', (_, e) => {
+    const text = logs[(e as { path: string }).path]
+    if (text === undefined) throw new Error('not found')
+    return { value: text }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', backgroundOutputPath: '/tmp/ios.output' } }))
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'iOS', run_in_background: true })
+  const builds = () => state.get('builds') as Record<string, { status: string }>
+  return { clock, logs, state, builds, stats: () => stats }
+}
+
+test('a dismissed build is no longer read: its output is not looked at again', async ($, on) => {
+  const { clock, state, stats } = await watchedBuild($, on)
+  await clock.advance(3000)
+  expect(stats()).toBeGreaterThan(0)
+  // Dismiss, as the band's button and Niche's request do it: the row goes.
+  state.set('builds', {})
+  await clock.advance(1500)
+  const after = stats()
+  await clock.advance(60_000)
+  expect(stats()).toBe(after)
+  expect(state.get('builds')).toEqual({})
+})
+
+test('a build that has finished is read no more, and its row stays until dismissed', async ($, on) => {
+  const { clock, logs, builds, stats } = await watchedBuild($, on)
+  logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(builds().iOS?.status).toBe('done')
+  const after = stats()
+  await clock.advance(10 * 60_000)
+  expect(stats()).toBe(after)
+  expect(builds().iOS?.status).toBe('done')
+})
+
+test('a build gone quiet is read every five seconds, not every second, and still read to its end', async ($, on) => {
+  const { clock, logs, builds, stats } = await watchedBuild($, on)
+  // Nothing printed for five minutes: killed without an exit line, or Xcode compiling.
+  await clock.advance(5 * 60_000 + 1000)
+  const quiet = stats()
+  await clock.advance(60_000)
+  expect(stats() - quiet).toBeGreaterThanOrEqual(10)
+  expect(stats() - quiet).toBeLessThanOrEqual(13)
+  // It prints again: back to every second.
+  logs['/tmp/ios.output'] += 'info Installing the app\n'
+  await clock.advance(6000)
+  const printing = stats()
+  await clock.advance(10_000)
+  expect(stats() - printing).toBeGreaterThanOrEqual(9)
   logs['/tmp/ios.output'] += 'success Successfully launched the app\n[exited with code 0]\n'
   await clock.advance(1500)
   expect(builds().iOS?.status).toBe('done')

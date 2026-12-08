@@ -22,7 +22,9 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 
 - **Follows a build.** A Bash command that builds and installs an app (`react-native run-ios` or `run-android`,
   `npm run ios:…` or `android:…`, Gradle's assemble and install tasks) is followed to its end: its phase, its time
-  against the last one, and on failure the error in plain words, with Ask Claude to Fix It.
+  against the last one, and on failure the error in plain words, with Ask Claude to Fix It. Its output is read every
+  second, every five once it has printed nothing for five minutes (it may have been killed without an exit line), and
+  no more once it has ended or its row is dismissed.
 - **Watches the phones and dev servers**, only while Niche isn't running: the dev servers on ports 8081–8099
   (`lsof`), which window's folder and branch each serves (`ps`, `git`), and the iPhones, iPads and Android devices
   (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on. Every second while something is
@@ -80,8 +82,8 @@ no shell file is touched. Android builds are left as they are.
     "pluginConfigs": { "build-watch": { "options": { "ipconfigStandIn": true } } }
 
 The plugin reads the setting at each iOS build, so turning it off again stops the rewrite from the next build on,
-with no restart; the script stays in `~/.claude/build-watch/bin/` until you remove it, and nothing runs it without
-the rewrite.
+with no restart. A setting reset, or a row missing from `/config`, counts as off. The script stays in
+`~/.claude/build-watch/bin/` until you remove it, and nothing runs it without the rewrite.
 
 ## Tests
 
