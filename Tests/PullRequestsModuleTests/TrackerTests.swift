@@ -86,6 +86,14 @@ import Testing
     }
 
     /// GitHub works `mergeable` out lazily: "unknown" is never a change, either way.
+    /// Unblocked (a conversation resolved, a required check added and passed), it is ready, and says so; blocked
+    /// while GitHub works the merge out again, it says nothing.
+    @Test func unblockedIsReadyNews() {
+        let blocked = yours(makePR(review: .approved, isBlocked: true))
+        #expect(kinds([blocked, yours(makePR(review: .approved))]) == [.readyToMerge])
+        #expect(kinds([blocked, yours(makePR(review: .approved, mergeable: .unknown))]) == [])
+    }
+
     @Test func anUnknownMergeableIsNoChange() {
         let ready = makePR(review: .approved, mergeable: .mergeable)
         #expect(kinds([yours(ready), yours(makePR(review: .approved, mergeable: .unknown)), yours(ready)]) == [])

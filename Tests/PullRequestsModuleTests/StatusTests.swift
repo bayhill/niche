@@ -19,6 +19,8 @@ import Testing
             .checksCancelled: HeadlineMark(.symbol("slash.circle"), .failed),
             .waitingForReview: HeadlineMark(.symbol("clock"), .secondary),
             .waitingForReReview: HeadlineMark(.symbol("clock"), .secondary),
+            .mergeBlocked: HeadlineMark(.symbol("lock.circle"), .secondary),
+            .behind: HeadlineMark(.symbol("arrow.down.circle"), .secondary),
             .readyToMerge: HeadlineMark(.symbol("checkmark.circle"), .success),
             .draft: HeadlineMark(.symbol("pencil.circle"), .secondary),
             .merged: HeadlineMark(.symbol("arrow.triangle.merge"), .merged),
@@ -171,6 +173,31 @@ import Testing
         #expect(label(makePR(review: .changesRequested)) == "Changes requested")
         #expect(label(makePR(pending: 1), .toReview) == "Review requested", "To review is unchanged")
         #expect(label(makePR(review: .none, isDraft: true, unreviewed: true)) == "Draft")
+    }
+
+    /// Approved and passing is ready to merge only when GitHub would merge it: blocked by a rule of the base, or
+    /// behind a base that wants it up to date, it waits and says why. What outranks ready to merge still does.
+    @Test func aBlockedMergeIsNotReady() {
+        func headline(_ pr: PullRequest) -> Headline { PullRequestStatus.headline(pr, in: .authored) }
+        #expect(headline(makePR(review: .approved, isBlocked: true)) == .mergeBlocked)
+        #expect(headline(makePR(review: .none, isBlocked: true)) == .mergeBlocked)
+        #expect(headline(makePR(review: .approved, isBehind: true)) == .behind)
+        #expect(headline(makePR(review: .approved)) == .readyToMerge)
+        // GitHub says BLOCKED for a review still needed too: that stays "Waiting for review".
+        #expect(headline(makePR(review: .required, isBlocked: true)) == .waitingForReview)
+        #expect(headline(makePR(review: .none, isBlocked: true, unreviewed: true)) == .noReviewer)
+        #expect(headline(makePR(checks: .running, review: .approved, isBlocked: true)) == .checksRunning)
+        #expect(headline(makePR(review: .approved, isDraft: true, isBlocked: true)) == .draft)
+        #expect(PullRequestStatus.group(.mergeBlocked, isDraft: false) == .waiting)
+        #expect(PullRequestStatus.group(.behind, isDraft: false) == .waiting)
+        #expect(Headline.mergeBlocked.label == "Merging blocked")
+        for name in ["lock.circle", "arrow.down.circle"] {
+            #expect(NSImage(systemSymbolName: name, accessibilityDescription: nil) != nil, "\(name)")
+        }
+        // Worked out again (UNKNOWN), it keeps what was known, so it is not ready for a round.
+        let blocked = makePR(review: .approved, isBlocked: true)
+        let working = makePR(review: .approved, mergeable: .unknown)
+        #expect(headline(working.keepingKnownMergeable(from: blocked)) == .mergeBlocked)
     }
 
     /// What the author has done about changes requested, from the reviews, the requests and the head.

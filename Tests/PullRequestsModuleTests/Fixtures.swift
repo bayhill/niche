@@ -130,6 +130,8 @@ struct PRJSON {
     var head = "c0ffee"
     var reviewDecision: String? = "REVIEW_REQUIRED"
     var mergeable = "MERGEABLE"
+    /// GitHub's `mergeStateStatus`: `CLEAN` unless a test says, as for a base with no rules.
+    var mergeState = "CLEAN"
     var rollup: String? = "SUCCESS"
     /// Check run counts by state; `SUCCESS: 1` by default.
     var runs: [String: Int] = ["SUCCESS": 1]
@@ -176,7 +178,7 @@ struct PRJSON {
         return #"""
         {"id":"\#(id)","number":\#(number),"title":"\#(title)","url":"https://github.com/acme/widget/pull/\#(number)",\#
         "isDraft":\#(isDraft),"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
-        "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"BLOCKED",\#
+        "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeState)",\#
         "reviewRequests":{"totalCount":\#(requested.count),"nodes":[\#(requests)]},"latestOpinionatedReviews":{"nodes":[\#(opinions)]},\#
         "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollupJSON)}}]},"timelineItems":\#(timeline)}
         """#

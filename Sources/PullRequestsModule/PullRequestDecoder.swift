@@ -127,7 +127,7 @@ public enum PullRequestDecoder {
             headCommit: node.headRefOid ?? "", checks: checks,
             review: review,
             mergeable: node.mergeable.flatMap { Mergeable(rawValue: $0.lowercased()) } ?? .unknown,
-            isBehind: node.mergeStateStatus == "BEHIND",
+            isBehind: node.mergeStateStatus == "BEHIND", isBlocked: node.mergeStateStatus == "BLOCKED",
             pendingReviewRequests: node.reviewRequests?.totalCount ?? 0,
             isTeamReviewRequest: isTeamRequestOnly(node.reviewRequests, viewer: viewer),
             isUnreviewed: isUnreviewed(

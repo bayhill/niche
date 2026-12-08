@@ -71,8 +71,12 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     public var checks: ChecksState
     public var review: ReviewState
     public var mergeable: Mergeable
-    /// `mergeStateStatus == BEHIND`: the base moved on. Marks the row, never announced.
+    /// `mergeStateStatus == BEHIND`: the base moved on and its rules want the branch up to date before a merge. "Behind
+    /// its base" where it would be ready to merge; never announced.
     public var isBehind: Bool
+    /// `mergeStateStatus == BLOCKED`: GitHub says "Merging is blocked", by a required check, unresolved conversations
+    /// or another rule of the base. "Merging blocked" where it would be ready to merge.
+    public var isBlocked: Bool
     /// Review requests still outstanding, to people or teams.
     public var pendingReviewRequests: Int
     /// In To review: the request reached you only through a team you are on, not by name. Read from the requests
@@ -87,13 +91,13 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     public init(
         id: String, number: Int, title: String, url: URL? = nil, repository: String, author: String = "",
         isDraft: Bool = false, updatedAt: Date, headCommit: String = "", checks: ChecksState = .none,
-        review: ReviewState = .none, mergeable: Mergeable = .mergeable, isBehind: Bool = false,
+        review: ReviewState = .none, mergeable: Mergeable = .mergeable, isBehind: Bool = false, isBlocked: Bool = false,
         pendingReviewRequests: Int = 0, isTeamReviewRequest: Bool = false, isUnreviewed: Bool = false,
         comments: [PullRequestComment] = []
     ) {
         self.id = id; self.number = number; self.title = title; self.url = url; self.repository = repository
         self.author = author; self.isDraft = isDraft; self.updatedAt = updatedAt; self.headCommit = headCommit
-        self.checks = checks; self.review = review; self.mergeable = mergeable; self.isBehind = isBehind
+        self.checks = checks; self.review = review; self.mergeable = mergeable; self.isBehind = isBehind; self.isBlocked = isBlocked
         self.pendingReviewRequests = pendingReviewRequests; self.isTeamReviewRequest = isTeamReviewRequest
         self.isUnreviewed = isUnreviewed; self.comments = comments
     }
@@ -104,12 +108,16 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     /// Opened by this login. An unknown author is no one's.
     public func isAuthored(by login: String) -> Bool { !author.isEmpty && author.lowercased() == login.lowercased() }
 
-    /// This pull request with an unknown `mergeable` replaced by what an earlier answer knew. Applied before anything
-    /// is compared or worded, so "unknown" never reads as a change either way.
+    /// This pull request with an unknown `mergeable` replaced by what an earlier answer knew, and with it whether the
+    /// merge was blocked or behind: GitHub works out `mergeStateStatus` with `mergeable`, and answers `UNKNOWN` for
+    /// both until it has. Applied before anything is compared or worded, so "unknown" never reads as a change either
+    /// way, and a blocked one never reads as ready for the round GitHub is still working it out.
     public func keepingKnownMergeable(from earlier: PullRequest?) -> PullRequest {
-        guard mergeable == .unknown, let known = earlier?.mergeable else { return self }
+        guard mergeable == .unknown, let earlier else { return self }
         var copy = self
-        copy.mergeable = known
+        copy.mergeable = earlier.mergeable
+        copy.isBlocked = earlier.isBlocked
+        copy.isBehind = earlier.isBehind
         return copy
     }
 }
