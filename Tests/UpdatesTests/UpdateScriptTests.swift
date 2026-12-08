@@ -619,6 +619,29 @@ struct UpdateScriptTests {
         return process.terminationStatus
     }
 
+    /// A stub Niche.app whose executable is a real program named Niche, which waits a minute: `ps` and `pgrep` know a
+    /// process by its executable, so a shell script would be `sh` to them.
+    static func runningStubApp(in dir: URL, marker: String, work: URL) throws -> URL {
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        let app = try stubApp(in: dir, marker: marker)
+        let source = work.appending(path: "waits.c")
+        try "#include <unistd.h>\nint main(void) { sleep(60); return 0; }\n".write(to: source, atomically: true, encoding: .utf8)
+        let executable = app.appending(path: "Contents/MacOS/Niche")
+        #expect(try runTool("/usr/bin/cc", ["-o", executable.path, source.path]) == 0)
+        #expect(try runTool("/usr/bin/codesign", ["--force", "--sign", "-", app.path]) == 0)
+        return app
+    }
+
+    /// Starts `app`'s executable by the path given, as opening the app there would.
+    static func start(_ app: URL) throws -> Process {
+        let process = Process()
+        process.executableURL = app.appending(path: "Contents/MacOS/Niche")
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        return process
+    }
+
     static func marker(of app: URL) -> String? {
         try? String(contentsOf: app.appending(path: "Contents/Resources/commit"), encoding: .utf8)
             .trimmingCharacters(in: .whitespacesAndNewlines)
@@ -654,6 +677,68 @@ struct UpdateScriptTests {
         #expect(try Self.install(broken, into: installDir) != 0)
         #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "old", "the copy left aside is back")
         #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+    }
+
+    /// A copy that fails half way must not stay beside the installed app.
+    @Test func aCopyThatFailsHalfWayLeavesNothingBeside() throws {
+        let git = try ScratchGit()
+        let installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
+        let builds = git.root.appending(path: "builds", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: builds, withIntermediateDirectories: true)
+        _ = try Self.stubApp(in: installDir, marker: "old")
+        let new = try Self.stubApp(in: builds, marker: "new")
+        // A ditto that runs out of room: part of the copy, then a failure.
+        let tools = try Self.stubTools(in: git.root, [
+            "ditto": "mkdir -p \"$2/Contents\"; echo half > \"$2/Contents/half\"; exit 1",
+        ])
+
+        let status = try Self.runTool(
+            "/bin/bash", [Self.repo.appending(path: "scripts/install.sh").path, new.path],
+            environment: ["PATH": "\(tools.path):/usr/bin:/bin:/usr/sbin:/sbin", "NICHE_INSTALL_DIR": installDir.path]
+        )
+        #expect(status != 0)
+        #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "old")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+    }
+
+    /// ~/Applications kept somewhere else and reached through a symlink: the running copy's path and the folder's
+    /// are then written differently, and are the same place. A Niche running from another folder is not.
+    @Test func installQuitsTheCopyRunningFromASymlinkedFolderAndNoOther() throws {
+        let git = try ScratchGit()
+        let real = git.root.appending(path: "Disk/Applications", directoryHint: .isDirectory)
+        let link = git.root.appending(path: "Applications")
+        let other = git.root.appending(path: "Other", directoryHint: .isDirectory)
+        let builds = git.root.appending(path: "builds", directoryHint: .isDirectory)
+        for dir in [real, other, builds] { try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true) }
+        try FileManager.default.createSymbolicLink(at: link, withDestinationURL: real)
+        let installed = try Self.runningStubApp(in: real, marker: "old", work: git.root)
+        let elsewhere = try Self.runningStubApp(in: other, marker: "elsewhere", work: git.root)
+        let new = try Self.stubApp(in: builds, marker: "new")
+
+        // Started by its real path, installed by the symlinked one.
+        let running = try Self.start(installed)
+        let bystander = try Self.start(elsewhere)
+        defer { running.terminate(); bystander.terminate() }
+
+        #expect(try Self.install(new, into: link) == 0)
+        #expect(Self.marker(of: real.appending(path: "Niche.app")) == "new")
+        let deadline = Date.now.addingTimeInterval(5)
+        while running.isRunning, Date.now < deadline { Thread.sleep(forTimeInterval: 0.05) }
+        #expect(!running.isRunning, "the installed copy was quit")
+        #expect(bystander.isRunning, "a Niche somewhere else was not")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: real.path) == ["Niche.app"])
+
+        // And the other way round: started through the symlink, installed by the real path.
+        let again = try Self.runningStubApp(in: builds.appending(path: "again", directoryHint: .isDirectory), marker: "again", work: git.root)
+        #expect(try Self.install(again, into: real) == 0)
+        let throughLink = try Self.start(link.appending(path: "Niche.app"))
+        defer { throughLink.terminate() }
+        #expect(try Self.install(new, into: real) == 0)
+        let later = Date.now.addingTimeInterval(5)
+        while throughLink.isRunning, Date.now < later { Thread.sleep(forTimeInterval: 0.05) }
+        #expect(!throughLink.isRunning)
+        #expect(bystander.isRunning)
     }
 
     // MARK: sign-identity.sh
