@@ -80,8 +80,8 @@ struct HeadlineMark: Sendable, Equatable {
     init(_ shape: Shape, _ tint: MarkTint) { self.shape = shape; self.tint = tint }
 }
 
-/// A mark's colour: one of the kit's roles, or merged's purple, which only Pull requests uses and so is kept here
-/// rather than in the kit (`MarkTint.color`).
+/// A mark's colour: one of the kit's roles, or merged's purple (`Tokens.Colors.merged`), which is a colour of the kit
+/// but not a role, as beside the notch merged takes the green of success (`MarkTint.color`).
 enum MarkTint: Sendable, Equatable {
     case kit(TintRole)
     case merged

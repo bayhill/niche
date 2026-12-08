@@ -12,5 +12,6 @@ import Testing
         #expect(Set(colours.keys) == Set(TintRole.allCases), "every role is pinned here")
         for role in TintRole.allCases { #expect(role.color == colours[role], "\(role)") }
         #expect(Set(TintRole.allCases.map { "\($0.color)" }).count == TintRole.allCases.count)
+        #expect(!TintRole.allCases.contains { $0.color == Tokens.Colors.merged }, "merged's purple is no role's")
     }
 }

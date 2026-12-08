@@ -47,26 +47,6 @@ struct PullRequestsPage: View {
     }
 }
 
-private struct UpdatedText: View {
-    let lastFetched: Date?
-    let fetching: Bool
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(text(at: context.date))
-                .notchStyle(.caption)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-        }
-    }
-
-    private func text(at date: Date) -> String {
-        if fetching || lastFetched == nil { return "Checking" }
-        let age = Format.age(seconds: date.timeIntervalSince(lastFetched ?? date))
-        return age == "now" ? "Updated just now" : "Updated \(age) ago"
-    }
-}
-
 private struct SectionList: View {
     let module: PullRequestsModule
     let scrolls: Bool
@@ -269,12 +249,11 @@ struct PullRequestsSettings: View {
 }
 
 extension MarkTint {
-    /// Merged's purple is the system's, as GitHub marks a merged pull request, and drawn only here; the rest are the
-    /// kit's roles.
+    /// The kit's colour: a role's, or merged's purple (`Tokens.Colors.merged`), as GitHub marks a merged pull request.
     var color: Color {
         switch self {
         case .kit(let role): role.color
-        case .merged: Color(nsColor: .systemPurple)
+        case .merged: Tokens.Colors.merged
         }
     }
 }
