@@ -65,9 +65,11 @@ fi
 
 # Swaps two folders in one step: renameatx_np(2) with RENAME_SWAP, which APFS and HFS+ have. rename(2) cannot put one
 # folder in place of another that has files in it, and mv has no such option, so it is called through perl, which
-# macOS ships: system call 488, AT_FDCWD (-2) for both paths, RENAME_SWAP (2).
+# macOS ships: system call 488, AT_FDCWD (-2) for both paths, RENAME_SWAP (2). NICHE_INSTALL_PERL stands in for perl
+# in tests, to make the swap fail.
+PERL="${NICHE_INSTALL_PERL:-/usr/bin/perl}"
 swap() {
-  /usr/bin/perl -e 'exit(syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) == 0 ? 0 : 1)' "$1" "$2" 2> /dev/null
+  "$PERL" -e 'exit(syscall(488, -2, $ARGV[0], -2, $ARGV[1], 2) == 0 ? 0 : 1)' "$1" "$2" 2> /dev/null
 }
 
 if [ -e "$TARGET" ] && swap "$STAGED" "$TARGET"; then
@@ -82,8 +84,12 @@ if [ -e "$TARGET" ] && swap "$STAGED" "$TARGET"; then
 else
   # Nothing installed yet, or a volume (or a Mac without perl) that cannot swap: two renames, the old copy kept until
   # the new one is in place and verified. Stopped between them there is no Niche.app until the next run, which puts
-  # the old one back.
-  if [ -e "$TARGET" ]; then mv "$TARGET" "$OLD"; fi
+  # the old one back. Said when there was a copy to swap with, so a swap that never works (a wrong system call number,
+  # say) shows in the update log rather than passing for one.
+  if [ -e "$TARGET" ]; then
+    echo "note: the one-step swap did not work here; putting the new copy in place with two renames"
+    mv "$TARGET" "$OLD"
+  fi
   if mv "$STAGED" "$TARGET" && codesign --verify --strict "$TARGET"; then
     rm -rf "$OLD"
     echo "==> Installed $TARGET"

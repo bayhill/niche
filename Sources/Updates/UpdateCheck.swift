@@ -141,6 +141,43 @@ public enum PublicRemote {
         guard isName(owner), isName(repository) else { return nil }
         return "https://github.com/\(owner)/\(repository).git"
     }
+
+    /// The host of an SSH origin (`user@host:path` or `ssh://user@host[:port]/path`) and the origin written for
+    /// another host, for an alias from `~/.ssh/config` (`git@github-work:…`) to be looked up; `nil` for any other
+    /// form, or a host that is not a plain name, as `ssh -G` would read an option from one starting with `-`.
+    static func sshHost(ofOrigin origin: String) -> (host: String, rewritten: @Sendable (String) -> String)? {
+        let origin = origin.trimmingCharacters(in: .whitespacesAndNewlines)
+        var authority: Substring
+        var path: Substring
+        if let scheme = origin.range(of: "://") {
+            guard ["ssh", "git+ssh", "ssh+git"].contains(origin[..<scheme.lowerBound].lowercased()),
+                  let slash = origin[scheme.upperBound...].firstIndex(of: "/")
+            else { return nil }
+            authority = origin[scheme.upperBound..<slash]
+            path = origin[origin.index(after: slash)...]
+            if let colon = authority.lastIndex(of: ":") { authority = authority[..<colon] }
+        } else if let colon = origin.firstIndex(of: ":"), !origin[..<colon].contains("/") {
+            authority = origin[..<colon]
+            path = origin[origin.index(after: colon)...]
+        } else {
+            return nil
+        }
+        if let at = authority.lastIndex(of: "@") { authority = authority[authority.index(after: at)...] }
+        guard let first = authority.first, first != "-", first != ".",
+              authority.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-._".contains($0)) })
+        else { return nil }
+        let rest = String(path)
+        return (String(authority), { host in "ssh://\(host)/\(rest)" })
+    }
+
+    /// The `hostname` line of `ssh -G`'s answer: the host an alias stands for.
+    static func hostName(fromSSHConfig output: String) -> String? {
+        for line in output.split(whereSeparator: \.isNewline) {
+            let parts = line.split(separator: " ", maxSplits: 1)
+            if parts.count == 2, parts[0].lowercased() == "hostname" { return parts[1].trimmingCharacters(in: .whitespaces) }
+        }
+        return nil
+    }
 }
 
 /// The real check, against the clone the app was built from.
@@ -241,10 +278,30 @@ public struct GitUpdateCheck: UpdateChecking {
     }
 
     /// The public address for `origin`, when git would really use it as it is written: a `url.<base>.insteadOf` that
-    /// turns https addresses into SSH ones would make the anonymous question an SSH one after all.
+    /// turns https addresses into SSH ones would make the anonymous question an SSH one after all. An SSH origin whose
+    /// host is an alias in `~/.ssh/config` (`git@github-work:…`) is looked up with `ssh -G`, which only reads the
+    /// config: it connects to nothing and never asks an agent. An alias for GitHub is then asked as nobody too, rather
+    /// than through SSH and its agent (1Password, Secretive) at every check. Only when git reaches origin with the
+    /// default ssh: a `core.sshCommand`, `GIT_SSH_COMMAND` or `GIT_SSH` of the user's can read another config
+    /// (`ssh -F …`) or be another ssh, and then `/usr/bin/ssh -G` would say where an alias leads for an ssh git never runs.
     func anonymousURL(forOrigin origin: String) async -> String? {
-        guard let url = publicURL(origin), await git.output(["ls-remote", "--get-url", url]) == url else { return nil }
+        var url = publicURL(origin)
+        if url == nil, let ssh = PublicRemote.sshHost(ofOrigin: origin), !PublicRemote.gitHubHosts.contains(ssh.host.lowercased()),
+           await git.sshSettings() == [Git.batchSSH],
+           let host = await sshHostName(ssh.host), PublicRemote.gitHubHosts.contains(host.lowercased()) {
+            url = publicURL(ssh.rewritten(host))
+        }
+        guard let url, await git.output(["ls-remote", "--get-url", url]) == url else { return nil }
         return url
+    }
+
+    /// The host `alias` stands for in the user's SSH config, from `ssh -G`; `nil` when ssh cannot say.
+    func sshHostName(_ alias: String) async -> String? {
+        let answer = await git.runner.run(
+            URL(filePath: "/usr/bin/ssh"), arguments: ["-G", alias], environment: nil, timeout: .seconds(5)
+        )
+        guard answer.status == 0, !answer.timedOut else { return nil }
+        return PublicRemote.hostName(fromSSHConfig: answer.text)
     }
 
     /// Asks one remote for main, and fetches it into `origin/main` when the clone does not have that commit there.

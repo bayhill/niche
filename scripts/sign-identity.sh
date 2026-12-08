@@ -8,7 +8,8 @@
 #       signed, which has no certificate. Fails when the copy is signed with one that could not be read.
 #   scripts/sign-identity.sh resolve <SHA-1 or name>
 #       Prints the SHA-1 of the one identity in the keychain (a certificate with its private key) that has that SHA-1
-#       or that name. Exits 1 when there is none, and 2 when several share the name.
+#       or that name. Exits 1 when there is none, 2 when several share the name, and 3 when the only ones there have
+#       expired, been revoked or are not valid yet, so cannot sign.
 set -euo pipefail
 
 leaf() (
@@ -33,22 +34,40 @@ leaf() (
   shasum -a 1 "$dir/certificate0" | cut -c 1-40 | tr 'a-f' 'A-F'
 )
 
-resolve() {
-  local wanted="$1" identities matches count
-  # "<SHA-1> <name>" for each. An identity is a certificate with its private key; a certificate alone cannot sign. A
-  # self-signed one is listed as not trusted, which is fine for running on this Mac, so the "valid only" filter is not
-  # used. One that is valid is listed twice, and counts once.
-  identities="$(security find-identity -p codesigning 2>/dev/null \
-    | sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "\(.*\)".*$/\1 \2/p' | sort -u)"
-  if [[ "$wanted" =~ ^[0-9A-Fa-f]{40}$ ]]; then
-    wanted="$(tr 'a-f' 'A-F' <<< "$wanted")"
-    matches="$(awk -v sha="$wanted" '$1 == sha { print $1 }' <<< "$identities")"
+# What `security find-identity` prints for one that codesign would refuse after a whole build.
+unusable='CSSMERR_TP_CERT_(EXPIRED|REVOKED|NOT_VALID_YET)'
+
+# "<SHA-1> <name>" for each identity in a `security find-identity` listing. One that is valid is listed twice, and
+# counts once.
+identities() {
+  sed -n 's/^ *[0-9]*) \([0-9A-F]\{40\}\) "\(.*\)".*$/\1 \2/p' <<< "$1" | sort -u
+}
+
+# The SHA-1s of the identities in $1 that are $2: by their SHA-1, or by their whole name.
+matching() {
+  if [[ "$2" =~ ^[0-9A-Fa-f]{40}$ ]]; then
+    awk -v sha="$(tr 'a-f' 'A-F' <<< "$2")" '$1 == sha { print $1 }' <<< "$1"
   else
-    matches="$(awk -v name="$wanted" 'substr($0, 42) == name { print $1 }' <<< "$identities")"
+    awk -v name="$2" 'substr($0, 42) == name { print $1 }' <<< "$1"
   fi
+}
+
+resolve() {
+  local wanted="$1" listing matches count
+  # An identity is a certificate with its private key; a certificate alone cannot sign. A self-signed one is listed
+  # as not trusted, which is fine for running on this Mac, so the "valid only" filter is not used.
+  listing="$(security find-identity -p codesigning 2>/dev/null || true)"
+  matches="$(matching "$(identities "$(grep -v -E "$unusable" <<< "$listing" || true)")" "$wanted")"
   count="$(grep -c . <<< "$matches" || true)"
   case "$count" in
-    0) return 1 ;;
+    0)
+      # One that is there but cannot sign is told apart: it is not missing, and the fix is another certificate.
+      # Keychain Access makes a self-signed certificate valid for a year.
+      if [ -n "$(matching "$(identities "$(grep -E "$unusable" <<< "$listing" || true)")" "$wanted")" ]; then
+        return 3
+      fi
+      return 1
+      ;;
     1) echo "$matches" ;;
     *)
       echo "error: $count certificates in the keychain are named '$wanted':" >&2

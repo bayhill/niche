@@ -34,6 +34,23 @@ final class RecordingRunner: CommandRunning {
     }
 }
 
+/// Runs commands for real and remembers them, except `ssh -G`, which answers that every host is `hostName`.
+final class SSHConfigRunner: CommandRunning {
+    let hostName: String
+    let recording = RecordingRunner()
+    private let asked = Mutex<[[String]]>([])
+    var sshCalls: [[String]] { asked.withLock { $0 } }
+    init(hostName: String) { self.hostName = hostName }
+
+    func run(_ executable: URL, arguments: [String], environment: [String: String]?, timeout: Duration) async -> CommandResult {
+        if executable.path == "/usr/bin/ssh" {
+            asked.withLock { $0.append(arguments) }
+            return CommandResult(status: 0, stdout: Data("user git\nhostname \(hostName)\nport 22\n".utf8))
+        }
+        return await recording.run(executable, arguments: arguments, environment: environment, timeout: timeout)
+    }
+}
+
 /// Runs commands for real, except one git subcommand, which fails.
 struct FailingRunner: CommandRunning {
     let subcommand: String
@@ -149,6 +166,61 @@ struct UpdateCheckTests {
         ] {
             #expect(PublicRemote.gitHubURL(forOrigin: origin) == nil, "\(origin)")
         }
+    }
+
+    /// An SSH origin names a host that may be an alias in `~/.ssh/config`; the origin is written again for the host it
+    /// stands for. Only a plain name is looked up: `ssh -G` would read one starting with `-` as an option.
+    @Test func anSSHOriginsHostCanBeLookedUp() throws {
+        for (origin, host, rewritten) in [
+            ("git@github-work:bayhill/niche.git", "github-work", "ssh://github.com/bayhill/niche.git"),
+            ("github-work:bayhill/niche", "github-work", "ssh://github.com/bayhill/niche"),
+            ("ssh://git@github-work:2222/bayhill/niche.git", "github-work", "ssh://github.com/bayhill/niche.git"),
+        ] {
+            let ssh = try #require(PublicRemote.sshHost(ofOrigin: origin), "\(origin)")
+            #expect(ssh.host == host)
+            #expect(ssh.rewritten("github.com") == rewritten)
+            #expect(PublicRemote.gitHubURL(forOrigin: ssh.rewritten("github.com")) == "https://github.com/bayhill/niche.git")
+        }
+        for origin in ["https://github-work/bayhill/niche.git", "-oProxyCommand=x:bayhill/niche", "/Users/someone/niche.git", "file:///x/y"] {
+            #expect(PublicRemote.sshHost(ofOrigin: origin) == nil, "\(origin)")
+        }
+        #expect(PublicRemote.hostName(fromSSHConfig: "user git\nhostname github.com\nport 22\n") == "github.com")
+        #expect(PublicRemote.hostName(fromSSHConfig: "user git\n") == nil)
+    }
+
+    /// An alias for GitHub is asked as nobody, like `git@github.com:…`: never through SSH and its agent.
+    @Test func anAliasForGitHubIsAskedAsNobody() async throws {
+        let git = try ScratchGit()
+        let built = try git.head(git.clone)
+        _ = try git.mergePullRequest(1, title: "One")
+        try git.run(["remote", "set-url", "origin", "git@github-work:bayhill/niche.git"], in: git.clone)
+        try git.watchClone()
+        let publicURL = git.origin.path
+        let runner = SSHConfigRunner(hostName: "github.com")
+        let check = git.check(built: built, runner: runner) { origin in
+            PublicRemote.gitHubURL(forOrigin: origin) == "https://github.com/bayhill/niche.git" ? publicURL : nil
+        }
+        #expect(await check.check().notice?.merges.map(\.title) == ["One"])
+        #expect(runner.sshCalls == [["-G", "github-work"]], "the config read once, nothing connected to")
+        #expect(runner.recording.remoteCalls.allSatisfy { !$0.arguments.contains("origin") })
+
+        let elsewhere = SSHConfigRunner(hostName: "gitlab.example.com")
+        let other = git.check(built: built, runner: elsewhere) { _ in publicURL }
+        #expect(await other.anonymousURL(forOrigin: "git@work:bayhill/niche.git") == publicURL, "the closure decides first")
+        let strict = git.check(built: built, runner: elsewhere)
+        #expect(await strict.anonymousURL(forOrigin: "git@work:bayhill/niche.git") == nil, "an alias for another host stays SSH")
+    }
+
+    /// An ssh of the user's own can read another config, or be another ssh: what `/usr/bin/ssh -G` says about an
+    /// alias is then not where git goes, so the alias is not looked up and origin is asked the clone's own way.
+    @Test func anAliasIsNotLookedUpWhenTheUserChoseTheirOwnSSH() async throws {
+        let git = try ScratchGit()
+        let built = try git.head(git.clone)
+        try git.run(["config", "core.sshCommand", "ssh -F ~/.ssh/work_config"], in: git.clone)
+        let runner = SSHConfigRunner(hostName: "github.com")
+        let check = git.check(built: built, runner: runner)
+        #expect(await check.anonymousURL(forOrigin: "git@github-work:bayhill/niche.git") == nil)
+        #expect(runner.sshCalls.isEmpty, "the default ssh's config says nothing about the user's")
     }
 
     /// A private fork: GitHub tells nobody about it, so it is asked the way the clone asks.

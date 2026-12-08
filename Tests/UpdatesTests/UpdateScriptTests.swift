@@ -661,6 +661,44 @@ struct UpdateScriptTests {
         #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
     }
 
+    /// Where the one-step swap does not work, the two renames still put the new copy in place, and say so: in the
+    /// update log, a swap that never works shows rather than passing for one.
+    @Test func installSaysWhenItCouldNotSwap() throws {
+        let git = try ScratchGit()
+        let installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
+        let builds = git.root.appending(path: "builds", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: builds, withIntermediateDirectories: true)
+        _ = try Self.stubApp(in: installDir, marker: "old")
+        let new = try Self.stubApp(in: builds, marker: "new")
+
+        func install(perl: String) throws -> (status: Int32, said: String) {
+            let process = Process()
+            process.executableURL = URL(filePath: "/bin/bash")
+            process.arguments = [Self.repo.appending(path: "scripts/install.sh").path, new.path]
+            process.environment = [
+                "PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "NICHE_INSTALL_DIR": installDir.path, "NICHE_INSTALL_PERL": perl,
+            ]
+            let pipe = Pipe()
+            process.standardOutput = pipe
+            process.standardError = pipe
+            try process.run()
+            let said = String(decoding: pipe.fileHandleForReading.readDataToEndOfFile(), as: UTF8.self)
+            process.waitUntilExit()
+            return (process.terminationStatus, said)
+        }
+        let fallback = try install(perl: "/usr/bin/false")
+        #expect(fallback.status == 0, "\(fallback.said)")
+        #expect(fallback.said.contains("the one-step swap did not work here"))
+        #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "new")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+
+        _ = try Self.stubApp(in: builds, marker: "newer")
+        let swapped = try install(perl: "/usr/bin/perl")
+        #expect(swapped.status == 0 && !swapped.said.contains("did not work"), "\(swapped.said)")
+        #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "newer")
+    }
+
     @Test func installPutsBackACopyLeftAsideAndRefusesOneThatDoesNotVerify() throws {
         let git = try ScratchGit()
         let installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
@@ -847,7 +885,9 @@ struct UpdateScriptTests {
           1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Niche Local Signing" (CSSMERR_TP_NOT_TRUSTED)
           2) BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB "Niche Local Signing" (CSSMERR_TP_NOT_TRUSTED)
           3) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Apple Development: Someone (ABCDE12345)"
-             3 identities found
+          4) EEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEEE "Old Signing" (CSSMERR_TP_CERT_EXPIRED)
+          5) FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF "Pulled Signing" (CSSMERR_TP_CERT_REVOKED)
+             5 identities found
 
           Valid identities only
           1) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Apple Development: Someone (ABCDE12345)"
@@ -873,6 +913,10 @@ struct UpdateScriptTests {
         #expect(try resolve("Apple Development: Someone (ABCDE12345)") == (0, c), "listed twice, one certificate")
         #expect(try resolve("Niche Local") == (1, ""), "the whole name")
         #expect(try resolve("Nobody") == (1, ""))
+        // Expired or revoked: codesign would refuse it after a whole build, so it cannot sign, but it is not missing.
+        #expect(try resolve("Old Signing") == (3, ""))
+        #expect(try resolve(String(repeating: "E", count: 40)) == (3, ""))
+        #expect(try resolve("Pulled Signing") == (3, ""))
     }
 
     @Test func theUpdaterIsGivenABareEnvironment() throws {

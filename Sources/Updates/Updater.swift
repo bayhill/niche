@@ -122,7 +122,7 @@ public final class Updater: NudgeSource {
     /// certificate, which the updater signs the new copy with too, and while there is no update to install.
     public var signingNote: String? {
         guard signedAdHoc, canUpdate else { return nil }
-        return "After each update, macOS will ask for Niche's permissions again, until Niche is built with a signing identity."
+        return "After an update, macOS will ask for Niche's permissions again, and after each one while the keychain has no \"Niche Local Signing\" certificate."
     }
 
     /// The updater's log, to show after a failure.
