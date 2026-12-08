@@ -7,8 +7,7 @@ public enum SessionPresentation {
         switch state {
         case .needsPermission: "hand.raised.fill"
         case .needsInput: "questionmark.bubble.fill"
-        case .working: "ellipsis.circle.fill"
-        case .waitingOnBackground: "hourglass.circle.fill"
+        case .working, .waitingOnBackground: "ellipsis.circle.fill"
         case .finished: "checkmark.circle.fill"
         case .idle: "moon.zzz.fill"
         }

@@ -40,18 +40,13 @@ struct ClaudeCard: View {
     }
 }
 
-/// A row's state mark: the state's dot, or, while the session waits on background work, a small hourglass in the
-/// same tint, in the dot's place.
+/// A row's state mark: the state's dot. Waiting on background work has working's blue dot: the session is still busy,
+/// and its line says on what.
 struct SessionStateMark: View {
     let state: SessionState
 
     var body: some View {
-        if case .waitingOnBackground = state {
-            // A glyph reads at 9 points where a plain dot needs 7; centred on the same point.
-            StatusDot(SessionPresentation.tint(for: state), size: 9, symbol: SessionPresentation.symbol(for: state))
-        } else {
-            StatusDot(SessionPresentation.tint(for: state), pulsing: state.needsUser)
-        }
+        StatusDot(SessionPresentation.tint(for: state), pulsing: state.needsUser)
     }
 }
 
