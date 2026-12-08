@@ -24,6 +24,7 @@ struct UpdateScriptTests {
         git rev-parse HEAD > "$APP/Contents/Resources/commit"
         echo "${INSTALL:-unset}" > "$APP/Contents/Resources/install"
         echo "${NICHE_BUILD_GIT_DIR:-unset}" > "$APP/Contents/Resources/gitdir"
+        echo "${NICHE_SIGN_IDENTITY:-unset} ${NICHE_SIGN_REQUIRED:-unset}" > "$APP/Contents/Resources/signing"
         codesign --force --sign - "$APP" 2>/dev/null
         """
 
@@ -112,6 +113,7 @@ struct UpdateScriptTests {
         #expect(setup.installedCommit == main)
         #expect(setup.installed("install") == "0", "it builds without installing, then installs itself")
         #expect(setup.installed("gitdir") == setup.git.cloneGitDir.path, "the build names the clone, not its own copy")
+        #expect(setup.installed("signing") == "unset unset", "an ad-hoc copy asks for no identity")
         #expect(try setup.git.head(setup.git.clone) == old, "the clone's checkout is not pulled")
         #expect(try setup.git.run(["rev-parse", "origin/main"], in: setup.git.clone) == main, "only main is fetched")
         #expect(setup.logText.contains("==> Done"))

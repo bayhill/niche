@@ -11,6 +11,8 @@
 #   NICHE_UPDATE_LOG      what happened (default ~/Library/Caches/Niche/update.log)
 #   NICHE_UPDATE_STATUS   one word: running, then installed or failed (default update.status beside the log)
 #   NICHE_RELAUNCH=0      do not open the new app
+# The new copy is signed as the installed one is: with the same identity when it was signed with one, and the build
+# fails rather than sign ad-hoc when that identity is missing, since macOS would then ask for every permission again.
 # It detaches first, into a session of its own that ignores hangups, so quitting Niche does not stop it. The clone
 # gets only a fetch of main into origin/main: its branches, its checkout and its uncommitted work are never touched,
 # so an update works whatever the clone is doing. The build records the clone, not the updater's copy, as where it came
@@ -112,6 +114,15 @@ main() {
 
   mkdir -p "$install_dir"
   [ "$(cd "$install_dir" && pwd -P)" != "$source/build" ] || fail "Niche is installed in the updater's build folder."
+
+  # Signed as the installed copy is. The app is started from Finder or at login, so it never has the shell's
+  # NICHE_SIGN_IDENTITY: the installed copy's own signature says which identity to use.
+  local identity
+  identity="$(codesign -dvv "$install_dir/Niche.app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
+  if [ -n "$identity" ]; then
+    echo "Signing with: $identity, as the installed copy is"
+    export NICHE_SIGN_IDENTITY="$identity" NICHE_SIGN_REQUIRED=1
+  fi
 
   # The build names the clone as it was given, which is how the app recorded it.
   echo "==> Building"

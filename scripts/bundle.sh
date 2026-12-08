@@ -5,6 +5,7 @@
 #   CONFIG=debug scripts/bundle.sh
 #   INSTALL=0 scripts/bundle.sh  build/Niche.app only
 #   NICHE_SIGN_IDENTITY="My Identity" scripts/bundle.sh
+#   NICHE_SIGN_REQUIRED=1 scripts/bundle.sh   fail instead of signing ad-hoc when the identity is missing (update.sh)
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -18,6 +19,18 @@ IDENTITY="${NICHE_SIGN_IDENTITY:-Niche Local Signing}"
 APP="$ROOT/build/$APP_NAME.app"
 
 cd "$ROOT"
+# Chosen before building, so a missing required identity fails at once. An identity is a certificate with its
+# private key; a certificate alone cannot sign. A self-signed one is listed as not trusted, which is fine for running
+# on this Mac, so the "valid only" filter is not used.
+if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
+  SIGN="$IDENTITY"
+elif [ "${NICHE_SIGN_REQUIRED:-0}" = "1" ]; then
+  echo "error: '$IDENTITY' is not in the keychain. The installed copy is signed with it, and an ad-hoc copy would make" >&2
+  echo "       macOS ask for Calendar, Automation and folder access again." >&2
+  exit 1
+else
+  SIGN="-"; echo "warning: '$IDENTITY' not found; ad-hoc signing (permissions will not persist across rebuilds)"
+fi
 echo "==> Building ($CONFIG)"
 swift build -c "$CONFIG" --product "$APP_NAME"
 BIN="$(swift build -c "$CONFIG" --show-bin-path)"
@@ -80,9 +93,6 @@ if [ -x Vendor/MediaRemoteAdapter/build.sh ]; then
   cp "$OUT/mediaremote-adapter.pl" "$APP/Contents/Resources/"
 fi
 
-# An identity is a certificate with its private key; a certificate alone cannot sign. A self-signed one is listed as
-# not trusted, which is fine for running on this Mac, so the "valid only" filter is not used.
-if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then SIGN="$IDENTITY"; else SIGN="-"; echo "warning: '$IDENTITY' not found; ad-hoc signing (permissions will not persist across rebuilds)"; fi
 echo "==> Signing with: $SIGN"
 find "$APP/Contents/Frameworks" -maxdepth 1 -mindepth 1 -print0 | while IFS= read -r -d '' nested; do
   codesign --force --sign "$SIGN" "$nested"
