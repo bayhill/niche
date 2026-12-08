@@ -26,7 +26,7 @@ public enum DashboardSlot: Sendable, Equatable, CaseIterable {
 /// Conformers are `@MainActor @Observable final class`es. NotchUI observes `liveActivity` and whatever
 /// `panelView()` reads, so plain stored properties are enough to drive the UI.
 @MainActor
-public protocol NotchModule: AnyObject, Observable {
+public protocol NotchModule: NudgeSource {
     var id: ModuleID { get }
     /// Short human name ("Shelf"). Shown in tooltips and Settings.
     var title: String { get }
@@ -49,8 +49,6 @@ public protocol NotchModule: AnyObject, Observable {
     var hasHomeContent: Bool { get }
     /// Observed. `nil` when there is nothing worth showing beside the notch.
     var liveActivity: LiveActivity? { get }
-    /// Observed. A message that makes the notch grow on its own until the user answers it; `nil` almost always.
-    var nudge: Nudge? { get }
 
     /// Begin work. Idempotent: a second call while running is a no-op. Must return quickly; long work goes in tasks.
     func start(_ context: ModuleContext) async
@@ -66,11 +64,6 @@ public protocol NotchModule: AnyObject, Observable {
     func dropHint(for items: [DropItem]) -> DropHint?
     /// Take ownership of dropped items. Only called with items this module accepted.
     func handleDrop(_ payload: DropPayload) async
-
-    /// The user clicked the nudge's action button. The module does what the label says and clears the nudge.
-    func performNudgeAction(_ id: Nudge.ID)
-    /// The user dismissed the nudge. The module clears it and never publishes this id again.
-    func dismissNudge(_ id: Nudge.ID)
 
     /// Settings pane content, or `nil` for none. Standard macOS `Form` controls bound to `SettingsStore`.
     func settingsView() -> AnyView?
