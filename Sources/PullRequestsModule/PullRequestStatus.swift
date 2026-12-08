@@ -247,29 +247,12 @@ public enum PullRequestStatus {
         return .open
     }
 
-    /// The words under a row's title: the headline's, but for one of yours waiting on a review request to someone
-    /// GitHub names, who it is to, "Review requested from Emil", as GitHub says it of a requested reviewer. The row and
-    /// VoiceOver both read this.
+    /// The words under a row's title: the headline's, but "Review requested" for one of yours waiting on a request that
+    /// is outstanding, as GitHub says it of a pull request, so the row tells whether you asked. Never who it was asked
+    /// of: the notch shows while the screen is shared, and asking is all the row needs to say. The row and VoiceOver
+    /// both read this.
     public static func label(_ headline: Headline, for pullRequest: PullRequest) -> String {
-        guard headline == .waitingForReview,
-              let reviewers = reviewers(pullRequest.requestedReviewers, total: pullRequest.pendingReviewRequests)
-        else { return headline.label }
-        return "Review requested from \(reviewers)"
-    }
-
-    /// "Emil", "Emil and Anna", "Emil and 2 others": the named reviewers, with any GitHub gives no name for counted
-    /// among the others; `nil` with none named.
-    /// - Parameter total: how many requests there are, `reviewRequests.totalCount`; more than the names when some
-    ///   have none or the list was cut.
-    static func reviewers(_ names: [String], total: Int) -> String? {
-        guard let first = names.first else { return nil }
-        let count = max(total, names.count)
-        switch count {
-        case 1: return first
-        case 2 where names.count == 2: return "\(first) and \(names[1])"
-        case 2: return "\(first) and 1 other"
-        default: return "\(first) and \(count - 1) others"
-        }
+        headline == .waitingForReview && pullRequest.pendingReviewRequests > 0 ? "Review requested" : headline.label
     }
 
     /// The row's group, from its headline: the headline already ranks what a pull request needs, so the group follows

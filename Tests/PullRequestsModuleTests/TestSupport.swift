@@ -115,7 +115,7 @@ struct GatedRunner: CommandRunning {
 func makePR(
     _ number: Int = 1, title: String = "Tidy the build script", author: String = "you", checks: ChecksState = .passed, review: ReviewState = .required,
     mergeable: Mergeable = .mergeable, isDraft: Bool = false, isBehind: Bool = false, head: String = "c0ffee",
-    pending: Int = 0, team: Bool = false, reviewers: [String] = [], unreviewed: Bool = false,
+    pending: Int = 0, team: Bool = false, unreviewed: Bool = false,
     comments: [PullRequestComment] = [], updated: TimeInterval = 0
 ) -> PullRequest {
     PullRequest(
@@ -123,7 +123,7 @@ func makePR(
         repository: "acme/widget", author: author, isDraft: isDraft,
         updatedAt: Date(timeIntervalSince1970: 1_772_359_200 + updated), headCommit: head, checks: checks, review: review,
         mergeable: mergeable, isBehind: isBehind, pendingReviewRequests: pending, isTeamReviewRequest: team,
-        requestedReviewers: reviewers, isUnreviewed: unreviewed, comments: comments
+        isUnreviewed: unreviewed, comments: comments
     )
 }
 

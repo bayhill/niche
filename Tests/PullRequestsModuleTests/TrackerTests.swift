@@ -81,8 +81,8 @@ import Testing
         #expect(kinds([unreviewed, yours(makePR(review: .none))]) == [])
         #expect(kinds([unreviewed, yours(makePR(review: .approved))]) == [.readyToMerge])
         // Asking for a review, or that request going, is your own doing: quiet.
-        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true))]) == [])
-        #expect(kinds([yours(makePR(review: .none, pending: 1, reviewers: ["Emil"], unreviewed: true)), unreviewed]) == [])
+        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, unreviewed: true))]) == [])
+        #expect(kinds([yours(makePR(review: .none, pending: 1, unreviewed: true)), unreviewed]) == [])
     }
 
     /// GitHub works `mergeable` out lazily: "unknown" is never a change, either way.

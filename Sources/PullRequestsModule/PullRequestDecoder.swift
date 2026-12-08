@@ -72,24 +72,6 @@ public enum PullRequestDecoder {
         return !named && types.contains { $0 == "Team" || $0 == "EnterpriseTeam" }
     }
 
-    /// The outstanding review requests' reviewers, as the row names them, in GitHub's order: a person's display name,
-    /// else their login; a team's name. One GitHub gives no name for (a bot, a reviewer hidden from you) is left out,
-    /// and the row counts it among the others.
-    static func requestedReviewers(_ requests: ReviewRequests?) -> [String] {
-        (requests?.nodes ?? []).compactMap { request in
-            guard let reviewer = request?.requestedReviewer else { return nil }
-            func nonEmpty(_ text: String?) -> String? {
-                let trimmed = text?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-                return trimmed.isEmpty ? nil : trimmed
-            }
-            switch reviewer.typeName {
-            case "User": return nonEmpty(reviewer.name) ?? nonEmpty(reviewer.login)
-            case "Team": return nonEmpty(reviewer.name)
-            default: return nil
-            }
-        }
-    }
-
     /// Whether no one but `author` has reviewed the pull request, for sure. Any opinionated review, or any submitted
     /// review in the timeline (an item with a `state`; a comment has none) by someone else (a review by a deleted account included), says it was reviewed. Its
     /// absence says so only when the timeline was read whole: `filteredCount` given and no more than the items read. A
@@ -148,7 +130,6 @@ public enum PullRequestDecoder {
             isBehind: node.mergeStateStatus == "BEHIND",
             pendingReviewRequests: node.reviewRequests?.totalCount ?? 0,
             isTeamReviewRequest: isTeamRequestOnly(node.reviewRequests, viewer: viewer),
-            requestedReviewers: requestedReviewers(node.reviewRequests),
             isUnreviewed: isUnreviewed(
                 decision: node.reviewDecision, opinions: opinionNodes.count,
                 timeline: node.timelineItems?.nodes.map { items in items.compactMap { $0 }.map { ($0.state, $0.author?.login) } },
@@ -210,12 +191,10 @@ public enum PullRequestDecoder {
 
     struct Author: Decodable {
         var login: String?
-        /// A person's display name or a team's name; only asked of requested reviewers.
-        var name: String?
         var typeName: String?
 
         enum CodingKeys: String, CodingKey {
-            case login, name
+            case login
             case typeName = "__typename"
         }
     }

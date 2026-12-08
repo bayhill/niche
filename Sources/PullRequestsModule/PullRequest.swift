@@ -78,10 +78,6 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     /// In To review: the request reached you only through a team you are on, not by name. Read from the requests
     /// themselves (`PullRequestDecoder.isTeamRequestOnly`); anything it cannot be sure of counts as by name.
     public var isTeamReviewRequest: Bool
-    /// Who the outstanding review requests are to, as the row names them: a person's display name, else their login;
-    /// a team's name. A reviewer GitHub gives no name for is counted in `pendingReviewRequests` but not here. Shown on
-    /// the row only, never kept on disk or logged.
-    public var requestedReviewers: [String]
     /// No one but its author has reviewed it, known for sure from the reviews read (`PullRequestDecoder.isUnreviewed`).
     /// `false` when it cannot be told, so a row never says "No reviewer yet" when someone may have reviewed it.
     public var isUnreviewed: Bool
@@ -92,15 +88,14 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
         id: String, number: Int, title: String, url: URL? = nil, repository: String, author: String = "",
         isDraft: Bool = false, updatedAt: Date, headCommit: String = "", checks: ChecksState = .none,
         review: ReviewState = .none, mergeable: Mergeable = .mergeable, isBehind: Bool = false,
-        pendingReviewRequests: Int = 0, isTeamReviewRequest: Bool = false, requestedReviewers: [String] = [],
-        isUnreviewed: Bool = false, comments: [PullRequestComment] = []
+        pendingReviewRequests: Int = 0, isTeamReviewRequest: Bool = false, isUnreviewed: Bool = false,
+        comments: [PullRequestComment] = []
     ) {
         self.id = id; self.number = number; self.title = title; self.url = url; self.repository = repository
         self.author = author; self.isDraft = isDraft; self.updatedAt = updatedAt; self.headCommit = headCommit
         self.checks = checks; self.review = review; self.mergeable = mergeable; self.isBehind = isBehind
         self.pendingReviewRequests = pendingReviewRequests; self.isTeamReviewRequest = isTeamReviewRequest
-        self.requestedReviewers = requestedReviewers; self.isUnreviewed = isUnreviewed
-        self.comments = comments
+        self.isUnreviewed = isUnreviewed; self.comments = comments
     }
 
     /// `owner/name #12`, the row's second line.

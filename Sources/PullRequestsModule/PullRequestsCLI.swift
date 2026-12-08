@@ -35,9 +35,9 @@ enum PullRequestsCLI {
     /// switch is off is not asked for; the merged search goes with yours, and asks only what a quiet row shows. Each
     /// review's `commit` tells changes pushed since it (`PullRequestStatus.followUp`) at no extra cost; its
     /// `onBehalfOf`, which would tell a team's re-request, tripled the cost (3 points to 9) and is not asked. The
-    /// requested reviewers' names and the timeline's `filteredCount`, which tell who a review is asked of and whether
-    /// any review was given (`PullRequestDecoder.isUnreviewed`), are fields on what is already asked and cost nothing;
-    /// a `reviews` connection of its own would have cost a point more (3 to 4) and is not asked.
+    /// timeline's `filteredCount`, which tells whether any review was given (`PullRequestDecoder.isUnreviewed`), is a
+    /// field on what is already asked and costs nothing; a `reviews` connection of its own would have cost a point more
+    /// (3 to 4) and is not asked. Reviewers are read by login and type only, never by name.
     static let listQuery = """
         query($authored: String!, $toReview: String!, $merged: String!, $withAuthored: Boolean!, $withToReview: Boolean!) {
           viewer { login }
@@ -57,9 +57,7 @@ enum PullRequestsCLI {
           repository { nameWithOwner }
           headRefOid
           reviewDecision mergeable mergeStateStatus
-          reviewRequests(first: 10) { totalCount nodes { requestedReviewer {
-            __typename ... on User { login name } ... on Team { name }
-          } } }
+          reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { login } } } }
           latestOpinionatedReviews(first: 10) { nodes { state author { login } commit { oid } } }
           commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) {
             checkRunCountsByState { state count } statusContextCountsByState { state count }
