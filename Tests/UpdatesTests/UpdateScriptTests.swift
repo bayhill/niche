@@ -830,6 +830,15 @@ struct UpdateScriptTests {
         #expect(try Self.signIdentity(["leaf", "/x/Niche.app"], tools: broken).status != 0)
     }
 
+    /// What the app asks macOS about its own signature, to say what an update costs a copy signed ad-hoc.
+    @Test func aCopySignedAdHocIsKnownFromItsSignature() throws {
+        let git = try ScratchGit()
+        let adHoc = try Self.stubApp(in: git.root, marker: "ad-hoc")
+        #expect(CodeSignature.isAdHoc(at: adHoc))
+        #expect(!CodeSignature.isAdHoc(at: URL(filePath: "/bin/ls")), "signed with Apple's certificate")
+        #expect(!CodeSignature.isAdHoc(at: git.root.appending(path: "nothing.app")), "nothing is said about what cannot be read")
+    }
+
     /// What `security find-identity -p codesigning` prints: two certificates of one name (the second made again
     /// under the old name), and one that is valid, which is listed twice.
     static let keychain = """
