@@ -1458,8 +1458,22 @@ let isNicheUp = false
 let nicheTimer: { cancel: () => void } | null = null
 let lastSession = ''
 let lastSessionAt = 0
+// The Niche round under way, if any. A round awaits between reading a request's limits and noting it was answered
+// (Ask Claude to start it reads `askedStart`, then whether a server serves the window): two at once could both pass
+// and send the prompt twice. So one at a time, as checkDevices: a round asked for meanwhile is the one under way, which
+// a timer's tick then skips and session.start waits for, so it still knows whether Niche is up.
+let nicheRunning: Promise<void> | null = null
 
-async function nicheRound($: EngineInterface): Promise<void> {
+function nicheRound($: EngineInterface): Promise<void> {
+  if (nicheRunning === null) {
+    nicheRunning = nicheRoundOnce($).finally(() => {
+      nicheRunning = null
+    })
+  }
+  return nicheRunning
+}
+
+async function nicheRoundOnce($: EngineInterface): Promise<void> {
   const root = await nicheRoot($)
   if (root === null || !(await $.fs.exists(root))) {
     const wasUp = isNicheUp
