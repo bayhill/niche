@@ -18,5 +18,6 @@ public struct ModuleID: Hashable, Sendable, Codable, RawRepresentable, Expressib
     public static let colour: ModuleID = "colour"
     public static let devServers: ModuleID = "devServers"
     public static let builds: ModuleID = "builds"
+    public static let pullRequests: ModuleID = "pullRequests"
     public static let phones: ModuleID = "phones"
 }

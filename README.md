@@ -36,6 +36,16 @@ Glass.
   Show QR Code, in a server's menu, opens it on a phone on the same network. Off until turned on in Settings.
 - **Builds** — the latest GitHub Actions run for chosen repositories, on the branch that is checked out, through the
   GitHub CLI that is already signed in. A running build counts its elapsed time. Off until turned on in Settings.
+- **Pull requests** — your open pull requests on GitHub and those waiting for your review, each with one status
+  ("Checks failed", "Ready to merge"), through the GitHub CLI that is already signed in, or, without it, Sign In
+  with GitHub or a read-only token you paste in Settings. They are grouped as
+  GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
+  review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
+  the tab. A blue dot marks a row with something new on it until you open it: a comment or review, checks passing or
+  failing, Ready to merge, a new review request, new commits on one you review, or one of yours merged by someone
+  else. One of yours closed by someone else leaves the list, so it has no row to mark: it is only said beside the
+  notch. When one changes in a way that matters it says so there, never with a banner or a sound. Off until turned
+  on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
@@ -50,6 +60,9 @@ The panel opens on the tab that was used last; a setting in General makes it alw
 - macOS 26 on a Mac with a notch. On a display without one, a virtual notch appears when there is something to
   show (an activity, a drag, the hotkey) and is invisible otherwise. Niche lives on one display at a time.
 - The Xcode 26 or later command-line toolchain (Swift 6.2+). There is no Xcode project; everything builds with SwiftPM.
+- For Builds, the GitHub CLI (`gh`), signed in. Pull requests uses it too when it is installed, and then needs gh
+  2.21.0 or later, the first whose `gh api` sends a list (`-f 'ids[]=…'`), which it uses to look up pull requests
+  that left a list; without gh it uses Sign In with GitHub or a pasted token instead.
 
 ## Build and install
 
@@ -101,7 +114,7 @@ those permissions once more. The app is signed with the hardened runtime either 
 - **Drop images on the notch** to convert them. Hold ⌥ while dropping to put the files on the Shelf instead.
 - **Settings** open from the menu bar icon, from the gear in the panel, or by opening the app again. Each feature
   has a page there, with its one on/off switch at the top.
-- **Clipboard, Screenshots, Dev servers, Builds and Test devices** are off until turned on at the top of their page
+- **Clipboard, Screenshots, Dev servers, Builds, Pull requests and Test devices** are off until turned on at the top of their page
   in Settings. Any feature can be turned off the same way.
 - **Home** is a grid of three columns and two rows, arranged in place: the button beside Settings starts arranging.
   Drag a widget to move it (widgets it lands on move into the cells it left), drag its corner to resize it, press "–"
@@ -115,7 +128,7 @@ those permissions once more. The app is signed with the hardened runtime either 
   Every feature that is on has a tab in the band, whether or not it is also on Home; Home is an extra. Every
   feature can go on Home as a widget, at its smallest size or larger, and double-clicking a widget selects its tab. Only
   turning a feature off in Settings takes its tab away, and its widget with it.
-  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds.
+  Tabs run Calendar, Now Playing, Shelf, Clipboard, Screenshots, Convert, Colour, Claude, Dev servers, Test devices, Builds, Pull requests.
 - **Widget sizes** are columns × rows, any span from a widget's smallest up to the grid: one to four columns by one
   to three rows. Every widget can be 1×1 except Test devices, which starts at 2×1 or 1×2. A bigger widget shows
   more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
@@ -163,7 +176,7 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 | `Sources/NotchUI` | The notch window: shape, states, hover, drag and drop, the expanded panel |
 | `Sources/ImageEngine`, `Sources/webpify` | Decode, normalise and encode to WebP; the command-line tool |
 | `Sources/GitHubSupport` | What the features that read GitHub through `gh` share: finding and running `gh`, GitHub's dates, "Updated …" |
-| `Sources/*Module` | One target per module; each depends on `NotchCore` (`ConvertModule` also on `ImageEngine`, `BuildsModule` on `GitHubSupport`) |
+| `Sources/*Module` | One target per module; each depends on `NotchCore` (`ConvertModule` also on `ImageEngine`, `BuildsModule` and `PullRequestsModule` on `GitHubSupport`) |
 | `Sources/NicheApp` | The app: wires modules together, Settings, launch at login |
 | `Sources/Updates` | Whether `main` has pull requests the installed copy lacks, and starting `scripts/update.sh` |
 | `Sources/NotchCoreTesting`, `Sources/NotchPlayground` | Fakes and off-screen rendering for tests; the notch layer as a stand-alone program |
@@ -176,10 +189,15 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 
 ## Privacy
 
-Niche has no telemetry and no accounts. It makes three kinds of network request, all optional: when Now Playing
+Niche has no telemetry and no accounts. It makes four kinds of network request, all optional: when Now Playing
 falls back to AppleScript for Spotify, it downloads the album artwork from the address Spotify reports (over https,
-without keeping a copy on disk); and when
-Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
+without keeping a copy on disk); when
+Builds is turned on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; when
+Pull requests is turned on, it runs `gh api graphql` against github.com for your open pull requests and those waiting
+for your review, and between those asks `gh api notifications` whether anything changed, reading only the answer's
+headers (`gh` makes those calls itself, with its own sign-in; without `gh`, Niche sends the same requests to
+api.github.com itself, with a token: the one Sign In with GitHub gets, through GitHub's device flow at
+`github.com/login/…`, or one pasted in its Settings); and while
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
 `main` (`git ls-remote`) a little after launch, after each wake from sleep and once a day, and fetches `main` only
 when that has moved. For a clone of a repository on GitHub it asks github.com over https as nobody, with no SSH key,
@@ -205,6 +223,25 @@ What it reads:
 - **Builds** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
   Enterprise tokens and `GH_HOST` in the environment are not passed on to `gh`, and a repository whose remote is on a
   host other than github.com is added only after that host is confirmed in Settings.
+- **Pull requests** holds a token only without `gh`: the one Sign In with GitHub gets, or one you paste, each kept
+  in the Keychain (service `dev.bayhill.niche.pull-requests`), sent only to api.github.com, and used only while `gh`
+  is not installed, and never sent on if GitHub redirects. Sign Out and Remove Token in its Settings remove them from
+  the Keychain, and so does turning Pull requests off. GitHub still honours them until you revoke them there (Niche
+  has no client secret to revoke a sign-in, and cannot delete a token), so Settings then says where, after a relaunch
+  too, until you hide it: the sign-in under Settings → Applications → Authorized OAuth Apps, a pasted token under
+  Settings → Personal access tokens. A pasted classic token, rather than a fine-grained read-only one, is pointed out
+  in Settings. GitHub asks Sign In with GitHub for read and write access to private
+  repositories (`repo read:org`), as it has no read-only choice, but Niche only reads. An organisation that restricts
+  OAuth apps hides its pull requests from Sign In with GitHub until an owner approves Niche; the page names it. To say what changed
+  while Niche was closed, it keeps a small file, `~/Library/Application Support/Niche/PullRequests/memory.json`: for
+  each pull request its id, number, repository, the list it is in, its state and status and when it last changed; the
+  review requests already seen, by id, with the time of your own last comment or review on each, so one is not
+  announced twice; which rows are unread, by id; and a hash of your login (SHA-256, unsalted: it tells one account
+  from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older than a week is deleted when read, one of another account
+  is replaced by the first answer, and signing out or removing the token that was in use deletes it. Turning Pull
+  requests off deletes it too, and removes both tokens from the Keychain (an item an earlier build saved and this one
+  may not delete has its secret overwritten instead). A pull request's title shows beside the notch when it changes, unless Show titles beside the
+  notch is turned off in its Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.
 - **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live

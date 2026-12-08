@@ -200,6 +200,10 @@ private struct ModulePane: View {
                 )
                 .padding(.horizontal, 20)
                 .padding(.top, 20)
+                if let notice = module.settingsNotice(model.settings) {
+                    // Outside the pane, so it stays usable while the feature is off.
+                    notice.padding(.horizontal, 20).padding(.top, 12)
+                }
                 if let view = module.settingsView() {
                     view.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
                         .disabled(!on)
@@ -260,6 +264,7 @@ enum FeatureSummary {
         case .colour: "Picks any colour on screen and copies it as hex, RGB, OKLCH or Display P3."
         case .devServers: "Lists the servers running on this Mac, to open, copy or stop."
         case .builds: "Shows the latest GitHub Actions run for the repositories you choose."
+        case .pullRequests: "Your pull requests and review requests from GitHub, grouped as in GitHub's Inbox."
         case .phones: "Shows which project's code each test device runs, and runs another's on it."
         default: ""
         }

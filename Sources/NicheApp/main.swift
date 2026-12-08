@@ -10,6 +10,7 @@ import NotchCore
 import NotchUI
 import NowPlayingModule
 import PhonesModule
+import PullRequestsModule
 import ScreenshotsModule
 import ShelfModule
 import SwiftUI
@@ -86,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             debug.fixtures ? ColourModule.sample() : ColourModule.live(),
             debug.fixtures ? DevServersModule.sample() : DevServersModule.live(),
             debug.fixtures ? BuildsModule.sample() : BuildsModule.live(),
+            debug.fixtures ? PullRequestsModule.sample() : PullRequestsModule.live(),
             phones,
         ]
         // Phones names each app server after the Claude Code window it belongs to, as the Claude card shows it.

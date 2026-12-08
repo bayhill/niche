@@ -51,6 +51,7 @@ capture screenshots --force-state expanded --page screenshots
 capture colour --force-state expanded --page colour
 capture dev-servers --force-state expanded --page devServers
 capture builds --force-state expanded --page builds
+capture pull-requests --force-state expanded --page pullRequests
 
 echo "==> Log"
 /usr/bin/log show --last 3m --style compact \
