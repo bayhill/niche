@@ -31,7 +31,8 @@ struct HomeEditView: View {
     /// the gesture it still holds, which would otherwise keep every other click in the panel from landing.
     @State private var boxGeneration = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-    /// Home's own boxes are still gliding to their cells over this view (`PageContainer`): its boxes wait under them.
+    /// Home is in view over this one, moving its boxes to their cells or away from them (`PageContainer`): the boxes
+    /// Home draws are left out here.
     @Environment(\.homeArrangingBoxesHidden) private var boxesHidden
 
     /// Both "+" past the edges, shown in full without the pointer there (for snapshots).
@@ -56,6 +57,7 @@ struct HomeEditView: View {
         let cards = PanelContent.homeCards(model.modules, arrangement: current, all: true, filled: false)
         let dropped = gesture?.dropped
         let shown = Self.displayed(current, dropped: dropped, reduceMotion: reduceMotion)
+        let onHome = boxesHidden ? PanelContent.drawnOnHome(model.modules, arrangement: model.arrangement) : []
         ZStack(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 ForEach(Self.freeCells(shown), id: \.self) { cell in
@@ -76,9 +78,13 @@ struct HomeEditView: View {
                 ResizeTarget(preview: preview)
             }
             ForEach(cards) { card in
-                box(card, at: shown.box(card.id) ?? card.box, in: current)
+                let hidden = onHome.contains(card.id)
+                box(card, at: shown.box(card.id) ?? card.box, in: current, waits: hidden)
                     .id(boxGeneration)
-                    .opacity(boxesHidden ? 0 : 1)
+                    // At once, whatever else the same update animates: Home's box is exactly over this one as they
+                    // trade places, so nothing is seen to change.
+                    .animation(nil) { $0.opacity(hidden ? 0 : 1) }
+                    .allowsHitTesting(!hidden)
             }
         }
         // A box is held only while the button is: should the release never reach the gesture, the box still lands.
@@ -144,9 +150,10 @@ struct HomeEditView: View {
         model.onAddColumn(grown, leading)
     }
 
-    /// One box, at `place`: its own, or where it makes way to while another is moved. Always in its cells: Home's
-    /// boxes reach them before arranging fades in, and leave them only after it has faded out (`PageContainer`).
-    private func box(_ card: HomeCard, at place: HomeBox, in current: HomeArrangement) -> some View {
+    /// One box, at `place`: its own, or where it makes way to while another is moved. Always in its cells, and in its
+    /// resting look: Home's own boxes do the moving between Home and here (`PageContainer`), and `waits` is true
+    /// while this one is left out under Home's.
+    private func box(_ card: HomeCard, at place: HomeBox, in current: HomeArrangement, waits: Bool) -> some View {
         let lift = gesture?.id == card.id ? gesture?.kind : nil
         // The box under the pointer stays at its own place plus the pointer's travel: only a drop puts it elsewhere.
         var frame = HomeGrid.frame(for: lift == nil ? place : card.box)
@@ -163,8 +170,8 @@ struct HomeEditView: View {
         // centre, its top-left corner would drift as the frame grew.
         let anchor = UnitPoint(x: resting.width / 2 / frame.width, y: resting.height / 2 / frame.height)
         return EditableBox(
-            card: card, size: landing, drawn: nil, lift: lift, scaleAnchor: anchor,
-            resizable: card.module.homeSizes.spans(upTo: current.room(card.box)).count > 1,
+            card: card, size: landing, waits: waits, lift: lift, scaleAnchor: anchor,
+            resizable: PanelContent.resizable(card, in: current),
             onRemove: {
                 Haptics.tick()
                 model.onArrange(current.removing(card.id))
@@ -342,24 +349,70 @@ private struct EditGesture: Equatable {
 }
 
 extension EnvironmentValues {
-    /// False while the arranging view is arriving or leaving (`ArrangeTransition`): its boxes are then as on Home,
-    /// full size with no controls, so the mode settles in and out around them.
-    @Entry var homeArrangingSettled = true
-    /// Home's boxes fill its width (true), or sit in their cells (false) as arranging draws them: false on the way
-    /// to arranging and back, so they glide between the two (`PageContainer`).
+    /// Home's boxes fill its width as themselves (true), or sit in their cells looking as arranging draws them at
+    /// rest (`ArrangedLook`; false). Going from one to the other is the whole move to arranging and back
+    /// (`PageContainer`).
     @Entry var homeFilled = true
-    /// True while arranging fades in under Home's boxes as they glide to their cells: its own boxes are left out until
-    /// Home's reach them and hand over (`PageContainer`).
+    /// True while Home is in view over arranging: the boxes Home draws are left out of arranging, which has them
+    /// again the moment Home, with its boxes in their cells, goes (`PageContainer`).
     @Entry var homeArrangingBoxesHidden = false
 }
 
-/// Arranging arriving over Home, or leaving it, once Home's boxes are in their cells: a cross-fade, during which the
-/// boxes go between Home's look and the arranging one (`homeArrangingSettled`).
-struct ArrangeTransition: Transition {
-    func body(content: Content, phase: TransitionPhase) -> some View {
+/// The "–" on a box's top leading corner, past the corner by `badgeOverhang`.
+private struct RemoveBadge: View {
+    let title: String
+    let action: () -> Void
+
+    var body: some View {
+        let look = Tokens.Arranging.self
+        GlassIconButton("minus", label: "Remove \(title) from Home", size: look.badgeSize, action: action)
+            .offset(x: -look.badgeOverhang, y: -look.badgeOverhang)
+    }
+}
+
+/// On one of Home's own boxes: how arranging draws a box at rest (`EditableBox`), reached with whatever moves the
+/// box to its cell. The content hushes, the outline comes up and the box shrinks with the move; the "–" and the grip
+/// follow a moment later, so they land as the box does, and go first on the way back. Only a picture of the
+/// controls: the working ones are arranging's, which takes over from a box that looks the same.
+struct ArrangedLook: ViewModifier {
+    let arranged: Bool
+    let title: String
+    /// The box has another size to go to: it shows a grip.
+    let resizable: Bool
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// How far past a box Home's content may draw at rest: further than anything does.
+    private static let unclipped: CGFloat = 1000
+
+    func body(content: Content) -> some View {
+        let look = Tokens.Arranging.self
+        let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
+        let arrival = Motion.resolve(
+            arranged ? Motion.lift.delay(look.controlsDelay) : Motion.quick, reduceMotion: reduceMotion
+        )
         content
-            .environment(\.homeArrangingSettled, phase.isIdentity)
-            .opacity(phase.isIdentity ? 1 : 0)
+            .opacity(arranged ? look.hush : 1)
+            // Arranging clips a box to its outline, which softens the outline's edge; Home at rest clips nothing.
+            .clipShape(arranged ? AnyShape(shape) : AnyShape(Rectangle().inset(by: -Self.unclipped)))
+            .overlay { shape.strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1).opacity(arranged ? 1 : 0) }
+            .overlay(alignment: .topLeading) {
+                ZStack {
+                    if arranged {
+                        RemoveBadge(title: title, action: {})
+                            .transition(reduceMotion ? .opacity : .scale(scale: look.badgeArrival).combined(with: .opacity))
+                    }
+                }
+                .animation(arrival, value: arranged)
+            }
+            .overlay(alignment: .bottomTrailing) {
+                ZStack {
+                    if arranged, resizable { ResizeGrip().transition(.opacity) }
+                }
+                .animation(arrival, value: arranged)
+            }
+            .scaleEffect(arranged && !reduceMotion ? look.restScale : 1)
+            .allowsHitTesting(!arranged)
+            .accessibilityHidden(arranged)
     }
 }
 
@@ -448,7 +501,6 @@ private struct AddEdge: View {
     let action: () -> Void
     @State private var hovering = false
     @State private var onButton = false
-    @Environment(\.homeArrangingSettled) private var settled
 
     var body: some View {
         Color.clear
@@ -456,7 +508,7 @@ private struct AddEdge: View {
             .overlay {
                 GlassIconButton("plus", label: label, size: PanelLayout.addButtonSize, tint: onButton ? .primary : .secondary, action: action)
                     .onHover { onButton = $0 }
-                    .opacity(!settled ? 0 : hovering || shown ? 1 : Tokens.Arranging.quiet)
+                    .opacity(hovering || shown ? 1 : Tokens.Arranging.quiet)
             }
             .onHover { hovering = $0 }
             .motion(Motion.lift, value: hovering)
@@ -470,8 +522,9 @@ private struct EditableBox: View {
     let card: HomeCard
     /// The size its content is drawn at: its own, or while its corner is dragged the size a release lands on.
     let size: HomeSize
-    /// The room its content has where Home draws it, wider than `size`'s, while arranging arrives or leaves.
-    var drawn: CGSize?
+    /// It is left out for now, under Home's own box (`homeArrangingBoxesHidden`): what its content does as it first
+    /// appears is done at once, so it is at rest when it is shown.
+    var waits = false
     /// How the pointer holds it, if it does.
     let lift: EditGesture.Kind?
     /// The point it scales about: the resting box's centre, so a resize keeps its top-left corner still.
@@ -481,7 +534,6 @@ private struct EditableBox: View {
     let onRemove: () -> Void
     let move: AnyGesture<DragGesture.Value>
     let resize: AnyGesture<DragGesture.Value>
-    @Environment(\.homeArrangingSettled) private var settled
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -489,13 +541,14 @@ private struct EditableBox: View {
         let shape = RoundedRectangle(cornerRadius: Tokens.Radius.card, style: .continuous)
         let lifted = lift != nil
         // Not while it is moved: the box alone is under the pointer, and its controls come back as it lands.
-        let controls = settled && lift != .move
-        let content = drawn ?? PanelLayout.boxSize(for: size)
+        let controls = lift != .move
+        let content = PanelLayout.boxSize(for: size)
         card.module.panelView()
             .environment(\.homeBoxSize, size)
             .environment(\.homeBoxRoom, content)
             .allowsHitTesting(false)
-            .opacity(lifted || !settled ? 1 : look.hush)
+            .transaction { if waits { $0.animation = nil } }
+            .opacity(lifted ? 1 : look.hush)
             .frame(width: content.width, height: content.height)
             .background(lifted ? look.liftBacking : .clear, in: shape)
             .clipShape(shape)
@@ -511,8 +564,7 @@ private struct EditableBox: View {
             .gesture(move)
             // Beside the box's own gesture, not inside it: a press on a control never lifts the box.
             .overlay(alignment: .topLeading) {
-                GlassIconButton("minus", label: "Remove \(card.module.title) from Home", size: look.badgeSize, action: onRemove)
-                    .offset(x: -look.badgeOverhang, y: -look.badgeOverhang)
+                RemoveBadge(title: card.module.title, action: onRemove)
                     .scaleEffect(controls || reduceMotion ? 1 : look.badgeArrival)
                     .opacity(controls ? 1 : 0)
                     .allowsHitTesting(controls)
@@ -540,7 +592,7 @@ private struct EditableBox: View {
     /// Smaller than on Home while arranging, larger while moved; a resize keeps the resting scale, so the corner
     /// stays under the pointer. With Reduce Motion the box keeps its size.
     private var scale: CGFloat {
-        if reduceMotion || !settled { return 1 }
+        if reduceMotion { return 1 }
         return lift == .move ? Tokens.Arranging.liftScale : Tokens.Arranging.restScale
     }
 }
