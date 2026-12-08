@@ -1,5 +1,6 @@
 import Foundation
 import NotchCore
+import NotchCoreTesting
 @testable import NowPlayingModule
 import Synchronization
 
@@ -92,12 +93,7 @@ final class FakeScriptRunner: ScriptRunning {
 
 @MainActor
 func eventually(_ timeout: Duration = .seconds(15), _ condition: @MainActor () -> Bool) async -> Bool {
-    let deadline = ContinuousClock.now + timeout
-    while ContinuousClock.now < deadline {
-        if condition() { return true }
-        try? await Task.sleep(for: .milliseconds(5))
-    }
-    return condition()
+    await poll(for: timeout, until: condition)
 }
 
 enum StreamFixture {

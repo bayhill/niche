@@ -29,11 +29,3 @@ extension HomeGrid {
     /// The grid `grid` asks for, kept between `standard` and `maximum`: what a tab's page would be sized for with it.
     static func clamped(_ grid: HomeSize) -> HomeSize { tabGrid(forHome: grid) }
 }
-
-extension DashboardSlot {
-    /// Where this slot's card sits in the grid: today's Home, cell for cell.
-    var homeBox: HomeBox {
-        // Every dashboard placement has its box.
-        PanelPlacement.dashboard(self).defaultHomeBox!
-    }
-}
