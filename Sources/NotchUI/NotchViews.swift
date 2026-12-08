@@ -731,10 +731,17 @@ private struct PageContainer: View {
             // then still some 1% past its end, 3 pt or so for one widget going from the whole width to a cell, which
             // would show as a twitch. Timed in a window, that is 0.33 to 0.54 s after the press, later the further
             // the boxes go; the boxes take no clicks until then.
-            withAnimation(morph, completionCriteria: .removed) {
-                showsHome = true
+            //
+            // Arranging comes up in a transaction of its own, on the same curve, for its boxes to start in: a widget's
+            // repeating effect (a working Claude session's pulse, a playing track's bars) is an animation that is
+            // never removed, and one started in the handover's transaction kept the handover from ever coming, which
+            // left every box unable to be moved or resized.
+            withAnimation(morph) {
                 showsEditor = true
                 editorLeaving = false
+            }
+            withAnimation(morph, completionCriteria: .removed) {
+                showsHome = true
                 filled = false
             } completion: {
                 // The boxes are in their cells, looking as arranging's own do: those are there instead.

@@ -53,17 +53,19 @@ wrong or missing something, change it there, deliberately, rather than working a
      header, a line above rows): never a button, and it shrinks to leave the rest its room.
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
-3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets the page for its tab's grid
-   (`PanelLayout.roomSize(box:tabGrid:)` with `\.tabGrid`): today's `PanelLayout.pageSize`, larger, like the panel,
-   wherever Home grew past 3 × 2 (`HomeGrid.tabGrid(forHome:)`), up to 4 × 3.
-   Never assume more room; truncate text instead of growing. Home is a grid the user arranges, 3 × 2 unless columns
-   or rows were added: a module declares its smallest sizes in `homeSizes`
-   (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that large, up to the
-   grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
-   out by its shape (`HomeFit`) given the room, which can be wider than the size: where columns are empty Home fills
-   its width, and `\.homeBoxRoom` (`PanelLayout.roomSize(box:tabGrid:drawn:)`) is the room the box is drawn in, showing more whole rows rather than more kinds of thing, and returns
-   `hasHomeContent` false to leave its cells empty while it has nothing to show. Lower a minimum only after its
-   snapshot (`ViewSnapshot.writeSizes`, run with `NICHE_SNAPSHOTS=1`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
+3. **A widget fills the room it is drawn in, and assumes no more.** `PanelLayout.roomSize(box:tabGrid:drawn:)`
+   gives it. On Home that is its box: at least `PanelLayout.boxSize(for:)` the size it got, and wider where columns
+   are empty, since Home fills its width and the columns in use share it; `\.homeBoxRoom` is the room as drawn. Rows
+   stay as arranged, so a box never gets taller than its cells. On its own tab it is the page for the tab's grid
+   (`\.tabGrid`): today's `PanelLayout.pageSize`, larger, like the panel, wherever Home grew past 3 × 2
+   (`HomeGrid.tabGrid(forHome:)`), up to 4 × 3. Truncate text instead of growing.
+   Home is a grid the user arranges, 3 × 2 unless columns or rows were added: a module declares its smallest sizes in
+   `homeSizes` (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that
+   large, up to the grid, is allowed. It reads the size it got in cells from `\.homeBoxSize` (`nil` on its own tab),
+   never its placement, and picks its layout by that size's shape (`HomeFit`), not by the room: extra width shows
+   more whole rows, cards or columns, never more kinds of thing. It returns `hasHomeContent` false to leave its cells
+   empty while it has nothing to show. Lower a minimum only after its snapshot (`ViewSnapshot.writeSizes`, run with
+   `NICHE_SNAPSHOTS=1`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
    (`PanelLayout.cardInsets(for:)`); a tile among others passes its padding. Every module's smallest size is small
    (two cells or fewer), and it draws a page of its own at `nil`: every module that is switched on and has a
    panel has its tab, on Home or not, placed by `tabOrder` (a page's `order` unless it says), and double-clicking its
