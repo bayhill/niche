@@ -1,7 +1,8 @@
 # Security
 
 Niche runs unsandboxed with the permissions its user grants it (Calendar, Automation, folders), starts a few
-command-line tools (`lsof`, `gh`, `osascript`, `perl`, and `claude` when Claude Code alerts are switched on), and can
+command-line tools (`lsof`, `gh`, `osascript`, `perl`, `git` to check for updates, `bash`, `swift`, `codesign` and
+`ditto` when **Update** is clicked, and `claude` when Claude Code alerts are switched on), and can
 install a small plugin into Claude Code. A flaw in any of that is worth hearing about.
 
 ## Reporting

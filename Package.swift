@@ -44,8 +44,14 @@ var targets: [Target] = [
     .executableTarget(name: "webpify", dependencies: ["ImageEngine", .product(name: "libwebp", package: "libwebp-Xcode")], swiftSettings: swift6),
 ]
 
+// Telling the user when main has merges the installed copy lacks, and updating it from their clone
+targets += [
+    .target(name: "Updates", dependencies: ["NotchCore"], swiftSettings: swift6),
+    .testTarget(name: "UpdatesTests", dependencies: ["Updates", "NotchCore", "NotchCoreTesting"], swiftSettings: swift6),
+]
+
 // The app: composition root
-let appDependencies: [Target.Dependency] = ["NotchCore", "NotchUI", "ImageEngine"] + modules.map { Target.Dependency(stringLiteral: $0.name) }
+let appDependencies: [Target.Dependency] = ["NotchCore", "NotchUI", "ImageEngine", "Updates"] + modules.map { Target.Dependency(stringLiteral: $0.name) }
 targets.append(.executableTarget(name: "NicheApp", dependencies: appDependencies, swiftSettings: swift6))
 for entry in modules {
     targets += module(entry.name, deps: entry.deps)
