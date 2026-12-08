@@ -208,6 +208,59 @@ struct UpdateScriptTests {
         #expect(setup.installedCommit == last)
     }
 
+    /// The clone is the user's, perhaps in use: the one fetch into it moves origin/main and leaves the rest be.
+    @Test func theFetchIntoTheCloneLeavesTheUsersFetchHeadAndHooksAlone() async throws {
+        let setup = try Setup()
+        let main = try setup.git.mergePullRequest(1, title: "A change")
+        try setup.git.watchClone()
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+        #expect(try setup.git.run(["rev-parse", "origin/main"], in: setup.git.clone) == main)
+        #expect(setup.git.cloneWasLeftAlone)
+    }
+
+    /// A ref the user's own git holds at that moment: the update stops, once, and says so.
+    @Test func aRefTheUsersOwnGitHoldsStopsTheUpdate() async throws {
+        let setup = try Setup()
+        let old = try setup.git.head(setup.git.clone)
+        try setup.git.mergePullRequest(1, title: "A change")
+        try "".write(to: setup.git.cloneGitDir.appending(path: "refs/remotes/origin/main.lock"), atomically: true, encoding: .utf8)
+
+        #expect(try await setup.update() == .failed)
+        #expect(setup.installedCommit == old)
+        #expect(setup.logText.contains("Fetching main did not succeed."))
+        #expect(setup.logText.components(separatedBy: "==> Fetching main").count == 2, "not tried again")
+    }
+
+    /// An origin reached over SSH with a `core.sshCommand` of the user's (the key they chose): it is what runs.
+    @Test func theUsersOwnSSHCommandIsWhatFetchesMain() async throws {
+        let setup = try Setup()
+        let main = try setup.git.mergePullRequest(1, title: "A change")
+        try setup.git.reachOriginOverSSH()
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+        #expect(FileManager.default.fileExists(atPath: setup.git.sshCalls.path))
+    }
+
+    @Test func aCloneWithNoOriginOrThatIsGoneStopsTheUpdateAndSaysWhich() async throws {
+        let setup = try Setup()
+        let old = try setup.git.head(setup.git.clone)
+        try setup.git.mergePullRequest(1, title: "A change")
+        let clone = setup.git.clone.path
+
+        try setup.git.run(["remote", "remove", "origin"], in: setup.git.clone)
+        #expect(try await setup.update() == .failed)
+        #expect(setup.logText.contains("The copy of the code Niche was built from, at \(clone), has no origin; build Niche again from a clone that has one."))
+
+        try FileManager.default.moveItem(at: setup.git.clone, to: setup.git.root.appending(path: "moved"))
+        #expect(try await setup.update() == .failed)
+        #expect(setup.logText.contains("The copy of the code Niche was built from is no longer at \(clone); build Niche again from your clone."))
+        #expect(setup.logText.contains("The installed Niche was not changed."))
+        #expect(setup.installedCommit == old)
+    }
+
     /// A copy signed ad-hoc has no certificate to keep: it is updated, and the log says what that costs.
     @Test func aCopySignedAdHocIsUpdatedAndTheLogSaysMacOSWillAskAgain() async throws {
         let setup = try Setup()

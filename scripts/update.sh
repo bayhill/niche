@@ -26,8 +26,9 @@
 # keychain, since macOS would then ask for every permission again. A copy that was signed ad-hoc has no certificate to
 # keep: it is updated all the same, and the log says that macOS will ask again.
 # It detaches first, into a session of its own that ignores hangups, so quitting Niche does not stop it. The clone
-# gets only a fetch of main into origin/main: its branches, its checkout and its uncommitted work are never touched,
-# so an update works whatever the clone is doing. The build records the clone, not the updater's copy, as where it came
+# gets only a fetch of main into origin/main, by the clone's own remote and its own SSH settings: its branches, its
+# checkout, its uncommitted work and its FETCH_HEAD are never touched, none of its hooks run and no tidying (gc,
+# maintenance) is started in it, so an update works whatever the clone is doing. The build records the clone, not the updater's copy, as where it came
 # from, so the next check still asks the clone, and a deleted updater's copy is simply made again. In its own copy it
 # runs none of the user's git hooks and keeps no branches: it builds a commit, and tells the build the branch's name.
 # On any failure the installed app is left as it was, and the log says why. It needs nothing on PATH beyond /usr/bin,
@@ -39,7 +40,6 @@ set -uo pipefail
 main() {
   export PATH="/usr/bin:/bin:/usr/sbin:/sbin${PATH:+:$PATH}"
   export GIT_TERMINAL_PROMPT=0
-  export GIT_SSH_COMMAND="ssh -o BatchMode=yes"
   local log="${NICHE_UPDATE_LOG:-$HOME/Library/Caches/Niche/update.log}"
   local status="${NICHE_UPDATE_STATUS:-$(dirname "$log")/update.status}"
   local install_dir="${NICHE_INSTALL_DIR:-$HOME/Applications}"
@@ -92,7 +92,14 @@ main() {
   }
 
   echo "==> Updating Niche, $(date '+%Y-%m-%d %H:%M:%S')"
-  [ -n "${NICHE_GIT_DIR:-}" ] && [ -d "$NICHE_GIT_DIR" ] || fail "The copy of the code it was built from was not found."
+  [ -n "${NICHE_GIT_DIR:-}" ] || fail "NICHE_GIT_DIR does not say where the copy of the code Niche was built from is."
+  # The clone as a person knows it: the folder its .git is in.
+  local clone="$NICHE_GIT_DIR"
+  [ "$(basename "$clone")" != ".git" ] || clone="$(dirname "$clone")"
+  [ -d "$NICHE_GIT_DIR" ] && git --git-dir="$NICHE_GIT_DIR" rev-parse --git-dir > /dev/null 2>&1 \
+    || fail "The copy of the code Niche was built from is no longer at $clone; build Niche again from your clone."
+  git --git-dir="$NICHE_GIT_DIR" config --get remote.origin.url > /dev/null 2>&1 \
+    || fail "The copy of the code Niche was built from, at $clone, has no origin; build Niche again from a clone that has one."
   local git_dir
   git_dir="$(cd "$NICHE_GIT_DIR" && pwd -P)"
 
@@ -119,8 +126,20 @@ main() {
     "$source"/*) fail "The clone is inside the folder for the updater's copy of the code." ;;
   esac
 
+  # SSH must not wait for a passphrase nobody is there to type. A person who chose their own ssh command (a key, an
+  # agent) keeps it whole: batch mode is asked for only where nothing else is.
+  local batch=()
+  if [ -z "${GIT_SSH_COMMAND:-}" ] && [ -z "${GIT_SSH:-}" ] \
+    && ! git --git-dir="$git_dir" config --get core.sshCommand > /dev/null 2>&1; then
+    batch=(-c "core.sshCommand=ssh -o BatchMode=yes")
+  fi
+
+  # The one thing done to the clone, and it is the user's, perhaps in use right now: only origin/main moves. Their
+  # FETCH_HEAD is not overwritten, their hooks are not run and no gc or maintenance is started behind their back. When
+  # their own git holds origin/main at this moment the fetch fails, and the update with it; nothing is tried twice.
   echo "==> Fetching main"
-  git --git-dir="$git_dir" fetch --quiet --no-tags --no-recurse-submodules origin \
+  git --git-dir="$git_dir" ${batch[@]+"${batch[@]}"} -c gc.auto=0 -c maintenance.auto=false -c core.hooksPath=/dev/null \
+    fetch --quiet --no-tags --no-recurse-submodules --no-write-fetch-head origin \
     "+refs/heads/main:refs/remotes/origin/main" || fail "Fetching main did not succeed."
   local main_commit
   main_commit="$(git --git-dir="$git_dir" rev-parse --verify --quiet "refs/remotes/origin/main^{commit}")" \
