@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ConfigRow, EngineInterface, Register } from 'claude-code'
 
 import type { Build, Connect, Device } from '../types'
 
@@ -1041,16 +1041,18 @@ let standInAtStart = false
 
 /**
  * Whether the person has the stand-in on now: its `/config` row, read at each iOS build, so turning it off takes
- * effect at the next build, not at the next start. The value it registered with only when the row can't be read.
+ * effect at the next build, not at the next start. `$.config.list` lists each enabled plugin's fields with the value
+ * the menu shows, which can't be unset, so a reset row reads as its default: off. No row (one a `config.describe`
+ * hook hid) is off too, never the value it registered with: that one is read only when the rows can't be read at all.
  */
 async function isStandInOn($: EngineInterface): Promise<boolean> {
+  let rows: ConfigRow[]
   try {
-    const row = (await $.config.list()).find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))
-    if (row !== undefined) return row.value === true
+    rows = await $.config.list()
   } catch {
-    // Read as it registered, below.
+    return standInAtStart
   }
-  return standInAtStart
+  return rows.find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))?.value === true
 }
 
 /** The folder the stand-in lives in, written once per session; null when it can't be. */
@@ -1216,28 +1218,41 @@ async function readTail($: EngineInterface, path: string): Promise<{ text: strin
   }
 }
 
-/** Read a background build's output every second until it ends. */
+/**
+ * Read a background build's output every second until it ends, or until it is dismissed while still running. A
+ * finished or failed build keeps its row until it is dismissed, with nothing left to read. A build gone quiet
+ * (isQuietBuild), which may have been killed without an exit line, is read at the idle pace instead, and every second
+ * again once it prints.
+ */
 function watchBuild($: EngineInterface, platform: Platform, outputPath: string): void {
   stopWatching(platform)
-  buildPolls.set(
-    platform,
-    $.clock.every(1000, async () => {
-      const now = await $.clock.now()
-      const tail = await readTail($, outputPath)
-      const reading = readOutput(tail?.text ?? '')
-      if (reading.exitCode !== null) {
-        await finishBuild($, platform, reading)
-        return
-      }
-      await setBuild($, platform, b => {
-        if (b === null) return b
-        // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
-        const size = tail?.size ?? b.outputBytes ?? 0
-        const grew = size !== (b.outputBytes ?? 0)
-        return { ...b, now, phase: reading.phase ?? b.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
-      })
-    }),
-  )
+  let readAt = -Infinity
+  const poll = $.clock.every(1000, async () => {
+    const b = await buildOf($, platform)
+    if (b === null || b.status !== 'running') {
+      // Only this watch's own timer: a newer build of the platform may have one of its own by now.
+      poll.cancel()
+      if (buildPolls.get(platform) === poll) buildPolls.delete(platform)
+      return
+    }
+    const now = await $.clock.now()
+    if (isQuietBuild(b, now) && now - readAt < IDLE_POLL_MS) return
+    readAt = now
+    const tail = await readTail($, outputPath)
+    const reading = readOutput(tail?.text ?? '')
+    if (reading.exitCode !== null) {
+      await finishBuild($, platform, reading)
+      return
+    }
+    await setBuild($, platform, x => {
+      if (x === null) return x
+      // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
+      const size = tail?.size ?? x.outputBytes ?? 0
+      const grew = size !== (x.outputBytes ?? 0)
+      return { ...x, now, phase: reading.phase ?? x.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
+    })
+  })
+  buildPolls.set(platform, poll)
 }
 
 /**
@@ -1458,8 +1473,22 @@ let isNicheUp = false
 let nicheTimer: { cancel: () => void } | null = null
 let lastSession = ''
 let lastSessionAt = 0
+// The Niche round under way, if any. A round awaits between reading a request's limits and noting it was answered
+// (Ask Claude to start it reads `askedStart`, then whether a server serves the window): two at once could both pass
+// and send the prompt twice. So one at a time, as checkDevices: a round asked for meanwhile is the one under way, which
+// a timer's tick then skips and session.start waits for, so it still knows whether Niche is up.
+let nicheRunning: Promise<void> | null = null
 
-async function nicheRound($: EngineInterface): Promise<void> {
+function nicheRound($: EngineInterface): Promise<void> {
+  if (nicheRunning === null) {
+    nicheRunning = nicheRoundOnce($).finally(() => {
+      nicheRunning = null
+    })
+  }
+  return nicheRunning
+}
+
+async function nicheRoundOnce($: EngineInterface): Promise<void> {
   const root = await nicheRoot($)
   if (root === null || !(await $.fs.exists(root))) {
     const wasUp = isNicheUp
