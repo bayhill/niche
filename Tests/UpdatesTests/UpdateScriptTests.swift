@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import NotchCore
 import Testing
@@ -59,10 +60,12 @@ struct UpdateScriptTests {
             let scripts = git.upstream.appending(path: "scripts", directoryHint: .isDirectory)
             try FileManager.default.createDirectory(at: scripts, withIntermediateDirectories: true)
             try UpdateScriptTests.stubBuild.write(to: scripts.appending(path: "bundle.sh"), atomically: true, encoding: .utf8)
-            try FileManager.default.copyItem(
-                at: UpdateScriptTests.repo.appending(path: "scripts/install.sh"), to: scripts.appending(path: "install.sh")
-            )
-            for name in ["bundle.sh", "install.sh"] {
+            for name in ["install.sh", "sign-identity.sh"] {
+                try FileManager.default.copyItem(
+                    at: UpdateScriptTests.repo.appending(path: "scripts/\(name)"), to: scripts.appending(path: name)
+                )
+            }
+            for name in ["bundle.sh", "install.sh", "sign-identity.sh"] {
                 try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: scripts.appending(path: name).path)
             }
             try "build/\n".write(to: git.upstream.appending(path: ".gitignore"), atomically: true, encoding: .utf8)
@@ -203,6 +206,17 @@ struct UpdateScriptTests {
         let last = try setup.git.mergePullRequest(3, title: "A third change")
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == last)
+    }
+
+    /// A copy signed ad-hoc has no certificate to keep: it is updated, and the log says what that costs.
+    @Test func aCopySignedAdHocIsUpdatedAndTheLogSaysMacOSWillAskAgain() async throws {
+        let setup = try Setup()
+        let main = try setup.git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+        #expect(setup.installed("signing") == "unset unset", "no certificate is asked for, and none is required")
+        #expect(setup.logText.contains("The installed copy is signed ad-hoc"))
+        #expect(setup.logText.contains("macOS will ask for"))
     }
 
     /// A copy built from an unmerged branch: Update adds main to that branch, and the next check knows the result.
@@ -587,6 +601,131 @@ struct UpdateScriptTests {
         #expect(try Self.install(broken, into: installDir) != 0)
         #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "old", "the copy left aside is back")
         #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+    }
+
+    // MARK: sign-identity.sh
+
+    /// Stand-ins for command-line tools, each a line of shell, in a folder to put first on `PATH`.
+    static func stubTools(in root: URL, _ tools: [String: String]) throws -> URL {
+        let dir = root.appending(path: "tools-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        for (name, body) in tools {
+            let tool = dir.appending(path: name)
+            try "#!/bin/bash\n\(body)\n".write(to: tool, atomically: true, encoding: .utf8)
+            try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: tool.path)
+        }
+        return dir
+    }
+
+    /// A codesign that says `info` about any app, as `codesign -dvv` does, and hands out `leaf` (and the certificate
+    /// that vouches for it) when asked for the certificates; `status` is how the first of those ends.
+    static func stubCodesign(in root: URL, info: String, leaf: String?, status: Int = 0) throws -> URL {
+        let said = root.appending(path: "said-\(UUID().uuidString)")
+        try info.write(to: said, atomically: true, encoding: .utf8)
+        let certificates = leaf.map { "printf '%s' '\($0)' > \"${prefix}0\"; printf 'an authority' > \"${prefix}1\"" } ?? "true"
+        return try stubTools(in: root, ["codesign": """
+            prefix=""
+            for argument in "$@"; do case "$argument" in --extract-certificates=*) prefix="${argument#*=}" ;; esac; done
+            if [ -n "$prefix" ]; then \(certificates); exit 0; fi
+            cat '\(said.path)' >&2
+            exit \(status)
+            """])
+    }
+
+    /// Runs sign-identity.sh with stand-in tools first on its `PATH`; how it ended and what it printed.
+    static func signIdentity(_ arguments: [String], tools: URL) throws -> (status: Int32, printed: String) {
+        let process = Process()
+        process.executableURL = URL(filePath: "/bin/bash")
+        process.arguments = [repo.appending(path: "scripts/sign-identity.sh").path] + arguments
+        process.environment = ["PATH": "\(tools.path):/usr/bin:/bin:/usr/sbin:/sbin"]
+        let out = Pipe()
+        process.standardOutput = out
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        let data = out.fileHandleForReading.readDataToEndOfFile()
+        process.waitUntilExit()
+        return (process.terminationStatus, String(decoding: data, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines))
+    }
+
+    static let signedInfo = """
+        Executable=/Users/someone/Applications/Niche.app/Contents/MacOS/Niche
+        Identifier=dev.bayhill.niche
+        CodeDirectory v=20500 size=1234 flags=0x10000(runtime) hashes=30+7 location=embedded
+        Signature size=1800
+        Authority=Niche Local Signing
+        TeamIdentifier=not set
+
+        """
+
+    /// The new copy is signed with the installed copy's own certificate: its SHA-1, not the name several can share.
+    @Test func theInstalledCopysCertificateIsNamedByItsSHA1() throws {
+        let git = try ScratchGit()
+        let tools = try Self.stubCodesign(in: git.root, info: Self.signedInfo, leaf: "the leaf certificate")
+        let expected = Insecure.SHA1.hash(data: Data("the leaf certificate".utf8)).map { String(format: "%02X", $0) }.joined()
+
+        let leaf = try Self.signIdentity(["leaf", "/Users/someone/Applications/Niche.app"], tools: tools)
+        #expect(leaf.status == 0)
+        #expect(leaf.printed == expected, "the certificate that signed, not the authority behind it")
+    }
+
+    @Test func aCopySignedAdHocOrNotAtAllHasNoCertificate() throws {
+        let git = try ScratchGit()
+        let adHocInfo = "Identifier=dev.bayhill.niche\nCodeDirectory v=20500 size=1234 flags=0x10002(adhoc,runtime) hashes=30+7 location=embedded\nSignature=adhoc\n"
+        let adHoc = try Self.signIdentity(["leaf", "/x/Niche.app"], tools: try Self.stubCodesign(in: git.root, info: adHocInfo, leaf: nil))
+        #expect(adHoc.status == 0)
+        #expect(adHoc.printed == "")
+
+        let unsignedTools = try Self.stubCodesign(in: git.root, info: "/x/Niche.app: code object is not signed at all\n", leaf: nil, status: 1)
+        let unsigned = try Self.signIdentity(["leaf", "/x/Niche.app"], tools: unsignedTools)
+        #expect(unsigned.status == 0)
+        #expect(unsigned.printed == "")
+    }
+
+    /// The silent ad-hoc update came from reading "no certificate" as "ad-hoc": only the signature itself says that.
+    @Test func aCertificateThatCannotBeReadIsNotTakenForAdHoc() throws {
+        let git = try ScratchGit()
+        let unreadable = try Self.signIdentity(["leaf", "/x/Niche.app"], tools: try Self.stubCodesign(in: git.root, info: Self.signedInfo, leaf: nil))
+        #expect(unreadable.status != 0)
+        #expect(unreadable.printed == "")
+
+        let broken = try Self.stubCodesign(in: git.root, info: "/x/Niche.app: No such file or directory\n", leaf: nil, status: 1)
+        #expect(try Self.signIdentity(["leaf", "/x/Niche.app"], tools: broken).status != 0)
+    }
+
+    /// What `security find-identity -p codesigning` prints: two certificates of one name (the second made again
+    /// under the old name), and one that is valid, which is listed twice.
+    static let keychain = """
+        Policy: Code Signing
+          Matching identities
+          1) AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA "Niche Local Signing" (CSSMERR_TP_NOT_TRUSTED)
+          2) BBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB "Niche Local Signing" (CSSMERR_TP_NOT_TRUSTED)
+          3) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Apple Development: Someone (ABCDE12345)"
+             3 identities found
+
+          Valid identities only
+          1) CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC "Apple Development: Someone (ABCDE12345)"
+             1 valid identities found
+
+        """
+
+    @Test func onlyTheExactCertificateInTheKeychainSigns() throws {
+        let git = try ScratchGit()
+        let listing = git.root.appending(path: "keychain.txt")
+        try Self.keychain.write(to: listing, atomically: true, encoding: .utf8)
+        let tools = try Self.stubTools(in: git.root, ["security": "cat '\(listing.path)'"])
+        func resolve(_ identity: String) throws -> (status: Int32, printed: String) {
+            try Self.signIdentity(["resolve", identity], tools: tools)
+        }
+
+        let a = String(repeating: "A", count: 40), c = String(repeating: "C", count: 40)
+        #expect(try resolve(a.lowercased()) == (0, a), "a SHA-1 names one certificate, though two share its name")
+        #expect(try resolve(String(repeating: "B", count: 40)) == (0, String(repeating: "B", count: 40)))
+        // The certificate was deleted and made again under its old name: the name is there, the certificate is not.
+        #expect(try resolve(String(repeating: "D", count: 40)) == (1, ""))
+        #expect(try resolve("Niche Local Signing") == (2, ""), "a name two certificates have is refused, not guessed at")
+        #expect(try resolve("Apple Development: Someone (ABCDE12345)") == (0, c), "listed twice, one certificate")
+        #expect(try resolve("Niche Local") == (1, ""), "the whole name")
+        #expect(try resolve("Nobody") == (1, ""))
     }
 
     @Test func theUpdaterIsGivenABareEnvironment() throws {

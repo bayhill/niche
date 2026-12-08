@@ -21,8 +21,10 @@
 #   NICHE_BUILD_COMMIT    the commit the installed copy was built from (default: what its Info.plist says)
 #   NICHE_BUILD_BRANCH    the name of the branch it was built from (default: what its Info.plist says)
 #   NICHE_FORCE=1         replace a copy built with uncommitted changes, which are not in the new copy
-# The new copy is signed as the installed one is: with the same identity when it was signed with one, and the build
-# fails rather than sign ad-hoc when that identity is missing, since macOS would then ask for every permission again.
+# The new copy is signed as the installed one is: with the very certificate it was signed with, found by its SHA-1
+# rather than its name, and the build fails rather than sign with another or ad-hoc when that certificate is not in the
+# keychain, since macOS would then ask for every permission again. A copy that was signed ad-hoc has no certificate to
+# keep: it is updated all the same, and the log says that macOS will ask again.
 # It detaches first, into a session of its own that ignores hangups, so quitting Niche does not stop it. The clone
 # gets only a fetch of main into origin/main: its branches, its checkout and its uncommitted work are never touched,
 # so an update works whatever the clone is doing. The build records the clone, not the updater's copy, as where it came
@@ -204,12 +206,19 @@ main() {
   [ "$(cd "$install_dir" && pwd -P)" != "$source/build" ] || fail "Niche is installed in the updater's build folder."
 
   # Signed as the installed copy is. The app is started from Finder or at login, so it never has the shell's
-  # NICHE_SIGN_IDENTITY: the installed copy's own signature says which identity to use.
-  local identity
-  identity="$(codesign -dvv "$install_dir/Niche.app" 2>&1 | sed -n 's/^Authority=//p' | head -1)"
-  if [ -n "$identity" ]; then
-    echo "Signing with: $identity, as the installed copy is"
-    export NICHE_SIGN_IDENTITY="$identity" NICHE_SIGN_REQUIRED=1
+  # NICHE_SIGN_IDENTITY: the installed copy's own signature says which certificate to use, by its SHA-1. A name would
+  # not do: two certificates can share one, and one made again under the old name is not the one macOS remembers.
+  if [ -d "$install_dir/Niche.app" ]; then
+    local identity
+    identity="$("$source/scripts/sign-identity.sh" leaf "$install_dir/Niche.app")" \
+      || fail "Which certificate the installed copy is signed with could not be read."
+    if [ -n "$identity" ]; then
+      echo "Signing with the certificate the installed copy is signed with (SHA-1 $identity)"
+      export NICHE_SIGN_IDENTITY="$identity" NICHE_SIGN_REQUIRED=1
+    else
+      echo "The installed copy is signed ad-hoc, with no certificate to keep: after this update macOS will ask for"
+      echo "Niche's permissions again, as it will after every update until Niche is built with a signing identity."
+    fi
   fi
 
   # The build names the clone as it was given, which is how the app recorded it.

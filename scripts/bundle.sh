@@ -4,7 +4,7 @@
 #                                copy; see install.sh, which also takes NICHE_INSTALL_DIR)
 #   CONFIG=debug scripts/bundle.sh
 #   INSTALL=0 scripts/bundle.sh  build/Niche.app only
-#   NICHE_SIGN_IDENTITY="My Identity" scripts/bundle.sh
+#   NICHE_SIGN_IDENTITY="My Identity" scripts/bundle.sh   or a certificate's SHA-1, which names exactly one
 #   NICHE_SIGN_REQUIRED=1 scripts/bundle.sh   fail instead of signing ad-hoc when the identity is missing (update.sh)
 set -euo pipefail
 
@@ -14,19 +14,25 @@ INSTALL="${INSTALL:-1}"
 APP_NAME="Niche"
 # The bundle identifier has one source: Resources/Info.plist.
 BUNDLE_ID="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$ROOT/Resources/Info.plist")"
-# Code-signing identity. Override with NICHE_SIGN_IDENTITY; falls back to ad-hoc signing when it is not in the keychain.
+# Code-signing identity, by name or by its certificate's SHA-1. Override with NICHE_SIGN_IDENTITY; falls back to ad-hoc
+# signing when it is not in the keychain.
 IDENTITY="${NICHE_SIGN_IDENTITY:-Niche Local Signing}"
 APP="$ROOT/build/$APP_NAME.app"
 
 cd "$ROOT"
-# Chosen before building, so a missing required identity fails at once. An identity is a certificate with its
-# private key; a certificate alone cannot sign. A self-signed one is listed as not trusted, which is fine for running
-# on this Mac, so the "valid only" filter is not used.
-if security find-identity -p codesigning 2>/dev/null | grep -qF "\"$IDENTITY\""; then
-  SIGN="$IDENTITY"
+# Chosen before building, so a missing required identity fails at once. Whatever it was asked for by, the app is
+# signed with one certificate's SHA-1 (sign-identity.sh): a name can belong to several, and codesign then refuses.
+SIGN_STATUS=0
+SIGN="$("$ROOT/scripts/sign-identity.sh" resolve "$IDENTITY")" || SIGN_STATUS=$?
+if [ "$SIGN_STATUS" = "0" ]; then
+  :
+elif [ "$SIGN_STATUS" != "1" ]; then
+  exit 1
 elif [ "${NICHE_SIGN_REQUIRED:-0}" = "1" ]; then
-  echo "error: '$IDENTITY' is not in the keychain. The installed copy is signed with it, and an ad-hoc copy would make" >&2
-  echo "       macOS ask for Calendar, Automation and folder access again." >&2
+  echo "error: the certificate the installed copy is signed with ($IDENTITY) is not in the keychain with its private" >&2
+  echo "       key. A copy signed with another certificate, even one of the same name, or ad-hoc would make macOS ask" >&2
+  echo "       for Calendar, Automation and folder access again. Build Niche again from your clone to sign it with a" >&2
+  echo "       certificate that is there." >&2
   exit 1
 else
   SIGN="-"; echo "warning: '$IDENTITY' not found; ad-hoc signing (permissions will not persist across rebuilds)"
