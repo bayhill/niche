@@ -217,8 +217,12 @@ public struct PullRequestTracker: Sendable, Equatable {
         if new.review == .changesRequested, old.review != .changesRequested { kinds.append(.changesRequested) }
         if new.review == .approved, old.review != .approved { kinds.append(.approved) }
         let (was, now) = (PullRequestStatus.headline(old, in: .authored), PullRequestStatus.headline(new, in: .authored))
-        // Not when GitHub had not yet worked out `mergeable`: the first value it settles on is no news.
-        if now == .readyToMerge, was != .readyToMerge, old.mergeable != .unknown { kinds.append(.readyToMerge) }
+        // Not when GitHub had not yet worked out `mergeable`: the first value it settles on is no news. Nor from "No
+        // reviewer yet" without an approval: a comment-only review, or a timeline grown past what is read, only means
+        // it can no longer be said that no one reviewed; it was as ready before.
+        if now == .readyToMerge, was != .readyToMerge, old.mergeable != .unknown, was != .noReviewer || new.review == .approved {
+            kinds.append(.readyToMerge)
+        }
         if old.mergeable == .mergeable, new.mergeable == .conflicting { kinds.append(.conflicts) }
         if old.isDraft != new.isDraft { kinds.append(.draftChanged) }
         if new.isBehind, !old.isBehind { kinds.append(.fellBehind) }
