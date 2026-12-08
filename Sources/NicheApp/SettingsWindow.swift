@@ -97,6 +97,12 @@ private struct UpdateLines: View {
         case .failed:
             Text("The update did not finish. The log says why.").foregroundStyle(.secondary)
         case .idle:
+            if updater.isChecking, updater.notice == nil {
+                Text("Checking for updates…").foregroundStyle(.secondary)
+            } else if updater.notice == nil, let quiet = updater.lastQuiet {
+                Text(quiet == .upToDate ? "Niche is up to date." : "Could not check for updates.")
+                    .foregroundStyle(.secondary)
+            }
             if let notice = updater.notice {
                 Text("\(notice.countText) since this copy was built:").padding(.top, 6)
                 ForEach(notice.merges.prefix(Self.shownTitles)) { merge in
@@ -113,9 +119,12 @@ private struct UpdateLines: View {
     }
 }
 
-/// Update when one click can do it, and the log after a failure.
+/// Update when one click can do it, Check Now when it cannot, and the log after a failure.
 private struct UpdateButtons: View {
     let updater: Updater
+    private var isUpdating: Bool {
+        if case .updating = updater.phase { true } else { false }
+    }
 
     var body: some View {
         HStack {
@@ -125,6 +134,9 @@ private struct UpdateButtons: View {
             if updater.canUpdate {
                 Button("Update") { updater.update() }
                     .help("Pulls main in your copy of the code, builds it, and reopens Niche")
+            } else if !isUpdating {
+                Button("Check Now") { updater.checkNow() }
+                    .disabled(updater.isChecking)
             }
         }
     }

@@ -86,8 +86,9 @@ with the name above. The app is signed with the hardened runtime either way.
   to three rows. A bigger widget shows more of the same, never more kinds of thing: a list shows more whole rows.
   Three rows need a third row on Home, four columns a fourth column.
 - **Launch at login** is off until it is turned on in Settings › General.
-- **Updates** are described under the version in Settings › General, and "Update Niche…" in the menu bar icon's
-  menu opens them while one click can install them.
+- **Updates** are described under the version in Settings › General, with Check Now beside them. The menu bar
+  icon's menu has "Check for Updates…", which checks and opens them, and reads "Update Niche…" while one click can
+  install them.
 
 ## What macOS asks for, and why
 

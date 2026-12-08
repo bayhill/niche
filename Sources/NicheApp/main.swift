@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var notch: NotchController?
     private var settingsWindow: SettingsWindowController?
     private var statusItem: NSStatusItem?
-    /// Shown in the menu bar icon's menu while one click can update.
+    /// "Check for Updates…" in the menu bar icon's menu, or "Update Niche…" while one click can update.
     private var updateItem: NSMenuItem?
     /// `nil` for a copy not bundled from a git checkout, and for debug runs.
     private var updater: Updater?
@@ -185,7 +185,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             // The panel dropping from the top. macOS gives Settings… and Quit their icons itself.
             open.image = NSImage(systemSymbolName: "rectangle.topthird.inset.filled", accessibilityDescription: nil)
             menu.addItem(withTitle: "Settings…", action: #selector(openSettings), keyEquivalent: ",").target = self
-            let update = menu.addItem(withTitle: "Update Niche…", action: #selector(openUpdate), keyEquivalent: "")
+            let update = menu.addItem(withTitle: "Check for Updates…", action: #selector(openUpdate), keyEquivalent: "")
             update.target = self
             update.isHidden = true
             updateItem = update
@@ -203,11 +203,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func togglePanel() { notch?.toggle() }
     @objc private func openSettings() { settingsWindow?.show() }
-    /// Settings › General says what the update brings, and has its button.
-    @objc private func openUpdate() { settingsWindow?.showGeneral() }
+    /// Settings › General says what the update brings, and has its button; with nothing to install, it checks too,
+    /// and the line under the version says what it found.
+    @objc private func openUpdate() {
+        if updater?.canUpdate != true { updater?.checkNow() }
+        settingsWindow?.showGeneral()
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
-        updateItem?.isHidden = !(updater?.canUpdate ?? false)
+        updateItem?.isHidden = !(updater?.isOn ?? false)
+        updateItem?.title = updater?.canUpdate == true ? "Update Niche…" : "Check for Updates…"
     }
 }
 

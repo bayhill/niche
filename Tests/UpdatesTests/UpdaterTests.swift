@@ -6,10 +6,12 @@ import Testing
 
 final class FakeCheck: UpdateChecking {
     let answer = Mutex<UpdateNotice?>(nil)
+    /// Answered when `answer` is nil.
+    let quiet = Mutex(UpdateCheckResult.upToDate)
     let calls = Mutex(0)
-    func check() async -> UpdateNotice? {
+    func check() async -> UpdateCheckResult {
         calls.withLock { $0 += 1 }
-        return answer.withLock { $0 }
+        return answer.withLock { $0 }.map { .found($0) } ?? quiet.withLock { $0 }
     }
 }
 
@@ -164,6 +166,34 @@ struct UpdaterTests {
         wake.yield()
         try await waitUntil { checker.calls.withLock { $0 } == 3 }
         updater.stop()
+    }
+
+    @Test func aQuietCheckSaysWhetherItLearntAnything() async {
+        let updater = makeUpdater()
+        #expect(updater.lastQuiet == nil)
+        await updater.check()
+        #expect(updater.lastQuiet == .upToDate)
+
+        checker.quiet.withLock { $0 = .couldNotCheck }
+        await updater.check()
+        #expect(updater.lastQuiet == .couldNotCheck)
+
+        checker.answer.withLock { $0 = Self.notice(["m1"]) }
+        await updater.check()
+        #expect(updater.lastQuiet == nil, "a notice says it all")
+        #expect(updater.notice != nil)
+        #expect(!updater.isChecking)
+    }
+
+    @Test func checkNowChecksOnceAndNotWhileOff() async throws {
+        let updater = makeUpdater()
+        updater.checkNow()
+        try await waitUntil { checker.calls.withLock { $0 } == 1 && !updater.isChecking }
+
+        settings.set(UpdateSettings.check, false)
+        updater.checkNow()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(checker.calls.withLock { $0 } == 1)
     }
 
     @Test func noLauncherMeansNoButton() async {

@@ -65,11 +65,24 @@ public struct UpdateNotice: Sendable, Equatable {
     public var countText: String { merges.count == 1 ? "1 update" : "\(merges.count) updates" }
 }
 
+/// What one check learnt.
+public enum UpdateCheckResult: Equatable, Sendable {
+    /// Main has pull requests this copy lacks.
+    case found(UpdateNotice)
+    /// Main has nothing this copy lacks.
+    case upToDate
+    /// Nothing could be learnt: no network, no clone, or a commit the clone does not know.
+    case couldNotCheck
+
+    public var notice: UpdateNotice? {
+        if case .found(let notice) = self { notice } else { nil }
+    }
+}
+
 /// Asks the clone whether `origin/main` has pull requests the build lacks. Injected so the app's state can be
 /// tested without git.
 public protocol UpdateChecking: Sendable {
-    /// `nil` when there is nothing to tell, or nothing could be learnt (no network, no clone, an unknown commit).
-    func check() async -> UpdateNotice?
+    func check() async -> UpdateCheckResult
 }
 
 /// The real check, against the clone the app was built from.
@@ -94,14 +107,15 @@ public struct GitUpdateCheck: UpdateChecking {
         self.build = build; self.git = git
     }
 
-    public func check() async -> UpdateNotice? {
-        guard let main = await refreshMain(), main != build.commit else { return nil }
-        guard let onMain = await git.isAncestor(build.commit, of: main) else { return nil }
+    public func check() async -> UpdateCheckResult {
+        guard let main = await refreshMain() else { return .couldNotCheck }
+        guard main != build.commit else { return .upToDate }
+        guard let onMain = await git.isAncestor(build.commit, of: main) else { return .couldNotCheck }
         let merges = await newMerges(main: main)
-        guard !merges.isEmpty else { return nil }
+        guard !merges.isEmpty else { return .upToDate }
         let clone: CloneState = onMain && !build.dirty ? await cloneState() : .ready
         let path = UpdatePath.classify(builtOnMain: onMain, builtDirty: build.dirty, clone: clone)
-        return UpdateNotice(mainCommit: main, merges: merges, path: path)
+        return .found(UpdateNotice(mainCommit: main, merges: merges, path: path))
     }
 
     /// The remote's main, fetched into `origin/main` when the clone does not have it yet; `nil` on any failure.

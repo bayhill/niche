@@ -27,7 +27,7 @@ struct UpdateCheckTests {
         try git.mergePullRequest(1, title: "Add a colour picker")
         let newest = try git.mergePullRequest(2, title: "Fix the shelf")
 
-        let notice = try #require(await git.check(built: built).check())
+        let notice = try #require(await git.check(built: built).check().notice)
         #expect(notice.path == .oneClick)
         #expect(notice.canInstall)
         #expect(notice.mainCommit == newest)
@@ -44,12 +44,12 @@ struct UpdateCheckTests {
         try git.mergePullRequest(1, title: "One")
 
         let first = RecordingRunner()
-        _ = await git.check(built: built, runner: first).check()
+        _ = await git.check(built: built, runner: first).check().notice
         #expect(first.subcommands.contains("ls-remote"))
         #expect(first.subcommands.contains("fetch"))
 
         let second = RecordingRunner()
-        let notice = await git.check(built: built, runner: second).check()
+        let notice = await git.check(built: built, runner: second).check().notice
         #expect(notice?.merges.count == 1)
         #expect(second.subcommands.contains("ls-remote"))
         #expect(!second.subcommands.contains("fetch"))
@@ -62,7 +62,7 @@ struct UpdateCheckTests {
         try git.run(["checkout", "--quiet", "main"], in: git.clone)
         try git.mergePullRequest(1, title: "Someone else's change")
 
-        let notice = try #require(await git.check(built: built).check())
+        let notice = try #require(await git.check(built: built).check().notice)
         #expect(notice.path == .builtFromBranch)
         #expect(!notice.canInstall)
         #expect(notice.path.reason == "Built from a branch; update it from your copy of the code.")
@@ -79,10 +79,10 @@ struct UpdateCheckTests {
         try git.run(["fetch", "--quiet", "origin", "mine:mine"], in: git.upstream)
 
         let own = try git.mergeIntoMain("mine", number: 7, title: "My change")
-        #expect(await git.check(built: built).check() == nil, "only the build's own pull request was merged")
+        #expect(await git.check(built: built).check().notice == nil, "only the build's own pull request was merged")
 
         try git.mergePullRequest(8, title: "Another change")
-        let notice = try #require(await git.check(built: built).check())
+        let notice = try #require(await git.check(built: built).check().notice)
         #expect(notice.merges.map(\.title) == ["Another change"])
         #expect(!notice.merges.contains { $0.commit == own })
         // Main now contains the build, so updating to it loses nothing.
@@ -93,7 +93,7 @@ struct UpdateCheckTests {
         let git = try ScratchGit()
         let built = try git.head(git.clone)
         try git.mergePullRequest(1, title: "One")
-        let notice = try #require(await git.check(built: built, dirty: true).check())
+        let notice = try #require(await git.check(built: built, dirty: true).check().notice)
         #expect(notice.path == .builtWithChanges)
     }
 
@@ -103,21 +103,21 @@ struct UpdateCheckTests {
         try git.mergePullRequest(1, title: "One")
 
         try "scratch".write(to: git.clone.appending(path: "untracked.txt"), atomically: true, encoding: .utf8)
-        #expect(await git.check(built: built).check()?.path == .cloneHasChanges)
+        #expect(await git.check(built: built).check().notice?.path == .cloneHasChanges)
 
         try FileManager.default.removeItem(at: git.clone.appending(path: "untracked.txt"))
         try git.run(["checkout", "--quiet", "-b", "elsewhere"], in: git.clone)
-        #expect(await git.check(built: built).check()?.path == .cloneNotOnMain)
+        #expect(await git.check(built: built).check().notice?.path == .cloneNotOnMain)
 
         try git.run(["checkout", "--quiet", "main"], in: git.clone)
-        #expect(await git.check(built: built).check()?.path == .oneClick)
+        #expect(await git.check(built: built).check().notice?.path == .oneClick)
     }
 
     @Test func aCurrentBuildHasNothingToTell() async throws {
         let git = try ScratchGit()
         try git.mergePullRequest(1, title: "One")
         try git.run(["pull", "--quiet", "--ff-only"], in: git.clone)
-        #expect(await git.check(built: try git.head(git.clone)).check() == nil)
+        #expect(await git.check(built: try git.head(git.clone)).check() == .upToDate)
     }
 
     @Test func mainMovingWithoutAPullRequestIsNotAnUpdate() async throws {
@@ -125,23 +125,23 @@ struct UpdateCheckTests {
         let built = try git.head(git.clone)
         try git.commit("Direct push", file: "direct.txt", in: git.upstream)
         try git.run(["push", "--quiet", "origin", "main"], in: git.upstream)
-        #expect(await git.check(built: built).check() == nil)
+        #expect(await git.check(built: built).check() == .upToDate)
     }
 
-    @Test func anUnreachableRemoteOrAnUnknownCommitIsSilent() async throws {
+    @Test func anUnreachableRemoteOrAnUnknownCommitCannotCheck() async throws {
         let git = try ScratchGit()
         let built = try git.head(git.clone)
         try git.mergePullRequest(1, title: "One")
 
-        #expect(await git.check(built: String(repeating: "a", count: 40)).check() == nil)
+        #expect(await git.check(built: String(repeating: "a", count: 40)).check() == .couldNotCheck)
 
         try git.run(["remote", "set-url", "origin", git.root.appending(path: "gone.git").path], in: git.clone)
-        #expect(await git.check(built: built).check() == nil)
+        #expect(await git.check(built: built).check() == .couldNotCheck)
     }
 
-    @Test func aMissingCloneIsSilent() async throws {
+    @Test func aMissingCloneCannotCheck() async throws {
         let build = BuildInfo(commit: String(repeating: "b", count: 40), gitDir: URL(filePath: "/nonexistent/niche/.git"))
-        #expect(await GitUpdateCheck(build: build).check() == nil)
+        #expect(await GitUpdateCheck(build: build).check() == .couldNotCheck)
     }
 }
 

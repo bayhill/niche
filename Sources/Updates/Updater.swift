@@ -32,6 +32,11 @@ public final class Updater: NudgeSource {
     /// What the last check found; `nil` when there is nothing to tell.
     public private(set) var notice: UpdateNotice?
     public private(set) var phase: Phase = .idle
+    /// Whether a check is under way.
+    public private(set) var isChecking = false
+    /// How the last check that found nothing to install ended, for Settings' line under the version: `.upToDate` or
+    /// `.couldNotCheck`; `nil` before the first check and while there is a notice.
+    public private(set) var lastQuiet: UpdateCheckResult?
 
     /// The id the notch's nudges are published under.
     public static let source: ModuleID = "updates"
@@ -132,13 +137,26 @@ public final class Updater: NudgeSource {
         } else if !on {
             loop?.cancel(); loop = nil
             notice = nil
+            lastQuiet = nil
         }
     }
 
-    /// Asks the clone once. Public for tests; the app relies on the schedule.
+    /// Checks now, from "Check for Updates…" or Check Now; a check already under way is left to finish.
+    public func checkNow() {
+        guard isOn, !isChecking else { return }
+        Task { await check() }
+    }
+
+    /// Asks the clone once.
     public func check() async {
-        let found = await checker.check()
-        guard isOn, found != notice else { return }
+        guard !isChecking else { return }
+        isChecking = true
+        defer { isChecking = false }
+        let result = await checker.check()
+        guard isOn else { return }
+        lastQuiet = result.notice == nil ? result : nil
+        let found = result.notice
+        guard found != notice else { return }
         // A failure was about the merges known then; newer ones start afresh.
         if phase == .failed, found?.newestMerge != notice?.newestMerge { phase = .idle }
         notice = found
