@@ -53,6 +53,8 @@ The panel opens on the tab that was used last; a setting in General makes it alw
 - macOS 26 on a Mac with a notch. On a display without one, a virtual notch appears when there is something to
   show (an activity, a drag, the hotkey) and is invisible otherwise. Niche lives on one display at a time.
 - The Xcode 26 or later command-line toolchain (Swift 6.2+). There is no Xcode project; everything builds with SwiftPM.
+- For Builds and Pull requests, the GitHub CLI (`gh`), signed in. Pull requests needs gh 2.21.0 or later, the first
+  whose `gh api` sends a list (`-f 'ids[]=…'`), which it uses to look up pull requests that left a list.
 
 ## Build and install
 
@@ -177,7 +179,8 @@ What it reads:
 - **Pull requests** never sees a token: it uses the `gh` that is installed and signed in, and does nothing without it.
   To say what changed while Niche was closed, it keeps a small file,
   `~/Library/Application Support/Niche/PullRequests/memory.json`: for each pull request its id, number, repository, the
-  list it is in, its state and status and when it last changed, and a hash of your login (SHA-256, unsalted: it tells
+  list it is in, its state and status and when it last changed; the review requests already seen, by id, with the time
+  of your own last comment or review on each, so one is not announced twice; and a hash of your login (SHA-256, unsalted: it tells
   one account from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older
   than a week is deleted when read, and one of another account is replaced by the first answer. Turning Pull requests
   off deletes it, and leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show
