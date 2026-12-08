@@ -183,6 +183,128 @@ import Testing
         #expect(SpoolReader(directory: spool).drain().map(\.kind) == [.postToolUse(tool: "Read")])
     }
 
+    /// Stop and SubagentStop pass on the shape of the background work (id, type, status), never its description,
+    /// command or prompt; a missing list stays missing, an empty one stays empty, and a long one is capped.
+    @Test func backgroundWorkKeepsOnlyItsShape() throws {
+        let tasks = #","agent_id":"a1","agent_type":"Explore","last_assistant_message":"secret reply","background_tasks":[{"id":"a1","type":"subagent","status":"running","description":"secret plan","agent_type":"Explore"},{"id":"b2","type":"shell","status":"running","command":"secret --token"}],"session_crons":[{"id":"c1","prompt":"secret cron"}]"#
+        for (event, extra, expected) in [
+            ("SubagentStop", tasks, [["id": "a1", "type": "subagent", "status": "running"], ["id": "b2", "type": "shell", "status": "running"]]),
+            ("Stop", #","background_tasks":[]"#, []),
+            ("Stop", #","background_tasks":[{"id":"e1","type":"shell","status":"Completed"},{"id":"e2","type":"subagent","status":"killed"},{"id":"r1","type":"shell","status":"running"}]"#,
+             [["id": "r1", "type": "shell", "status": "running"]]),
+            ("Stop", "", nil),
+            ("PostToolUse", tasks, nil),
+        ] as [(String, String, [[String: String]]?)] {
+            let (home, spool) = try makeSpool()
+            defer { try? FileManager.default.removeItem(at: home) }
+            let r = try run(home: home, input: Fixture.hook(event, extra: extra))
+            #expect(r.status == 0 && r.out.isEmpty && r.err.isEmpty)
+            let name = try FileManager.default.contentsOfDirectory(atPath: spool.path)[0]
+            let raw = try String(contentsOf: spool.appending(path: name), encoding: .utf8)
+            #expect(!raw.contains("secret") && !raw.contains("Explore") && !raw.contains("session_crons"), "\(event)")
+            let fields = try written(spool)
+            #expect(fields["background_tasks"] as? [[String: String]] == expected, "\(event)")
+            #expect(fields["agent_id"] as? String == (extra == tasks ? "a1" : nil), "\(event)")
+        }
+        let (home, spool) = try makeSpool()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let many = (0..<25).map { #"{"id":"t\#($0)","type":"shell","status":"running","command":"x"}"# }.joined(separator: ",")
+        _ = try run(home: home, input: Fixture.hook("Stop", extra: #","background_tasks":["# + many + "]"))
+        let events = SpoolReader(directory: spool).drain()
+        #expect(events.map(\.kind) == [.stop] && events.first?.backgroundTasks?.count == 20)
+    }
+
+    /// Shell and monitor tasks get a kind read from their command (or, without one, their description): the program
+    /// and subcommand as whole words, so a mere mention of "build" in an argument does not count. Only the kind is
+    /// written, never the command.
+    @Test func shellAndMonitorTasksAreClassifiedByTheirCommand() throws {
+        let cases: [(type: String, command: String?, description: String?, kind: String?)] = [
+            ("shell", "swift build -c release", nil, "build"),
+            ("shell", "cd app && xcodebuild -scheme Niche archive", nil, "build"),
+            ("shell", "./scripts/bundle.sh --sign", nil, "build"),
+            ("shell", "pnpm run build", nil, "build"),
+            ("shell", "./gradlew :app:assembleRelease", nil, "build"),
+            ("shell", "make -j8", nil, "build"),
+            ("shell", "cargo build --release", nil, "build"),
+            ("shell", "/usr/bin/swift test --filter Spool", nil, "tests"),
+            ("shell", "xcodebuild -scheme Niche test", nil, "tests"),
+            ("shell", "npm test -- --watch", nil, "tests"),
+            ("shell", "python3 -m pytest -q", nil, "tests"),
+            ("shell", "cargo test", nil, "tests"),
+            ("monitor", "gh run watch 1234", nil, "ci"),
+            ("shell", "gh pr checks 42 --watch", nil, "ci"),
+            ("shell", nil, "Run swift build in the background", "build"),
+            ("shell", "", "Run the tests with yarn test", "tests"),
+            ("shell", "tail -f build.log", nil, nil),
+            ("shell", "rm -rf .build && ls build/", nil, nil),
+            ("shell", #"grep -rn "swift build" Sources"#, nil, nil),
+            ("shell", "git commit -m 'fix the build'", nil, nil),
+            ("shell", "npm install --save build-tools", nil, nil),
+            ("shell", "gh pr checks 42", nil, nil),
+            ("shell", "swiftbuild && xcodebuildx", nil, nil),
+            ("shell", "sleep 120", "Wait, then build", nil),
+            ("subagent", "swift build", nil, nil),
+            ("workflow", nil, "swift build", nil),
+            ("shell", "make clean", nil, nil),
+            ("shell", "make lint", nil, nil),
+            ("shell", "make test", nil, "tests"),
+            ("shell", "cd ios && make release", nil, "build"),
+            ("shell", nil, "Make sure the server is up", nil),
+            ("shell", "./gradlew build -x test", nil, "build"),
+            ("shell", "gradle check --exclude-task lint", nil, "tests"),
+        ]
+        let list = cases.enumerated().map { i, c -> [String: String] in
+            var entry = ["id": "t\(i)", "type": c.type, "status": "running"]
+            if let command = c.command { entry["command"] = command }
+            if let description = c.description { entry["description"] = description }
+            return entry
+        }
+        // The script keeps at most 20 entries, so the cases go in two events.
+        for chunk in stride(from: 0, to: cases.count, by: 13).map({ Array($0..<min($0 + 13, cases.count)) }) {
+            let (home, spool) = try makeSpool()
+            defer { try? FileManager.default.removeItem(at: home) }
+            let json = try JSONSerialization.data(withJSONObject: [
+                "session_id": "s1", "hook_event_name": "Stop", "cwd": "/Users/dev", "background_tasks": chunk.map { list[$0] },
+            ])
+            let r = try run(home: home, input: json)
+            #expect(r.status == 0 && r.out.isEmpty && r.err.isEmpty)
+            let name = try FileManager.default.contentsOfDirectory(atPath: spool.path)[0]
+            let raw = try String(contentsOf: spool.appending(path: name), encoding: .utf8)
+            #expect(!raw.contains("swift") && !raw.contains("gradlew") && !raw.contains("Run "), "no command or description text")
+            let written = try #require(try written(spool)["background_tasks"] as? [[String: String]])
+            #expect(written.count == chunk.count)
+            for (entry, i) in zip(written, chunk) {
+                #expect(entry["kind"] == cases[i].kind, "\(cases[i])")
+                #expect(Set(entry.keys).isSubset(of: ["id", "type", "status", "kind"]))
+            }
+        }
+    }
+
+    /// The script leaves ended tasks out with the statuses the app reads as ended, so the two never disagree.
+    @Test func theScriptsEndedStatusesAreTheApps() throws {
+        let text = try String(contentsOf: script, encoding: .utf8)
+        let line = try #require(text.split(separator: "\n").first { $0.trimmingCharacters(in: .whitespaces).hasPrefix("ended=\"") })
+        let words = line.split(separator: "\"")[1].split(separator: " ").map(String.init)
+        #expect(Set(words) == BackgroundTask.endedStatuses)
+        #expect(words.count == BackgroundTask.endedStatuses.count)
+    }
+
+    /// The event's time is when the script started: a Stop with many tasks takes a while to write, and its file's
+    /// time is set back to the start, so it sorts before an event that came after it. Nothing else is left behind.
+    @Test func theEventTimeIsWhenTheScriptStarted() throws {
+        let (home, spool) = try makeSpool()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let tasks = (0..<20).map { #"{"id":"t\#($0)","type":"shell","status":"running","command":"swift build"}"# }.joined(separator: ",")
+        let start = Date()
+        _ = try run(home: home, input: Fixture.hook("Stop", extra: #","background_tasks":["# + tasks + "]"))
+        let took = Date().timeIntervalSince(start)
+        let names = try FileManager.default.contentsOfDirectory(atPath: spool.path)
+        #expect(names.count == 1 && names[0].hasSuffix(".json"), "no stamp left: \(names)")
+        let at = try #require(try spool.appending(path: names[0]).resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate)
+        #expect(at.timeIntervalSince(start) < took / 2, "stamped at the start (\(at.timeIntervalSince(start)) of \(took) s)")
+        #expect(at >= start.addingTimeInterval(-1))
+    }
+
     @Test func skipsWhenNobodyDrains() throws {
         let (home, spool) = try makeSpool()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -247,7 +369,7 @@ import Testing
         #expect(plugins.first?["name"] as? String == HookInstaller.plugin)
         let hooks = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "plugins/niche-bridge/hooks/hooks.json"))) as? [String: Any])
         let events = try #require(hooks["hooks"] as? [String: [[String: Any]]])
-        #expect(Set(events.keys) == ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"])
+        #expect(Set(events.keys) == ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SubagentStop", "StopFailure", "SessionEnd"])
         let handlers = events.values.flatMap { $0 }.flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
         #expect(handlers.allSatisfy { $0["args"] == nil }, "shell form only: no exec-form args to be ignored by older versions")
     }

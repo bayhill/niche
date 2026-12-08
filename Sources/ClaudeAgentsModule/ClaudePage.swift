@@ -121,7 +121,7 @@ private struct SessionPageRow: View {
     }
 
     private var dot: some View {
-        StatusDot(SessionPresentation.tint(for: row.session.state), pulsing: row.session.state.needsUser)
+        SessionStateMark(state: row.session.state)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
             .notchHero(.claudeAgents, if: isHero && row.session.state.needsUser)
     }

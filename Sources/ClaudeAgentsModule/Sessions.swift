@@ -1,6 +1,46 @@
 import Foundation
 import NotchCore
 
+/// What a session still waits on after its turn ended: work that will wake it again when it ends. That is agents
+/// (subagents and teammates), and builds, test runs and CI watches (shell and monitor tasks the bridge
+/// recognised by their command). Anything else in the background, a dev server, a `tail -f` or a workflow, may run
+/// for good or never wake it, so it never holds off Done. Never empty.
+public struct BackgroundWork: Sendable, Equatable {
+    public var agents: Int
+    public var builds: Int
+    public var tests: Int
+    public var ci: Int
+
+    public init(agents: Int = 0, builds: Int = 0, tests: Int = 0, ci: Int = 0) {
+        self.agents = agents; self.builds = builds; self.tests = tests; self.ci = ci
+    }
+
+    /// The in-flight entries of `list` that will wake the session, leaving out the one named `excluded` (the subagent
+    /// a SubagentStop reports on, which may still be listed as it stops). `nil` when there are none.
+    public init?(_ list: [BackgroundTask], excluding excluded: String? = nil) {
+        self.init()
+        for task in list where task.isInFlight && (excluded == nil || task.id != excluded) {
+            switch (task.isAgent, task.kind) {
+            case (true, _): agents += 1
+            case (false, "build"?): builds += 1
+            case (false, "tests"?): tests += 1
+            case (false, "ci"?): ci += 1
+            default: break
+            }
+        }
+        if agents + builds + tests + ci == 0 { return nil }
+    }
+
+    /// The entries of `list` that `init(_:excluding:)` counts, kept so one that is stopped can be taken off the wait
+    /// by its id.
+    static func counted(_ list: [BackgroundTask], excluding excluded: String? = nil) -> [BackgroundTask] {
+        list.filter { task in
+            task.isInFlight && (excluded == nil || task.id != excluded)
+                && (task.isAgent || ["build", "tests", "ci"].contains(task.kind ?? ""))
+        }
+    }
+}
+
 /// What a session is doing, from the user's point of view.
 public enum SessionState: Sendable, Equatable {
     case working
@@ -9,6 +49,10 @@ public enum SessionState: Sendable, Equatable {
     case needsPermission(detail: String?)
     /// Claude asked a question or opened a dialog (elicitation, plan approval, ...).
     case needsInput(detail: String?)
+    /// The turn ended, but background work it started still runs and will usually wake the session again. Not done
+    /// yet: shown and sorted with the working sessions. Falls back to `idle` after `SessionReducer.Config.waitingTimeout`
+    /// without a sign of life.
+    case waitingOnBackground(BackgroundWork)
     /// The turn just ended. Decays to `idle` after `SessionReducer.Config.finishedDecay`.
     case finished(at: Date)
 
@@ -19,11 +63,19 @@ public enum SessionState: Sendable, Equatable {
         }
     }
 
-    /// Sort bucket: needs the user, then working, then idle/finished.
+    /// Working, or waiting on background work: the session is not done.
+    public var isActive: Bool {
+        switch self {
+        case .working, .waitingOnBackground: true
+        default: false
+        }
+    }
+
+    /// Sort bucket: needs the user, then working or waiting on background work, then idle/finished.
     var rank: Int {
         switch self {
         case .needsPermission, .needsInput: 0
-        case .working: 1
+        case .working, .waitingOnBackground: 1
         case .idle, .finished: 2
         }
     }
@@ -78,6 +130,17 @@ public struct ClaudeSession: Sendable, Equatable, Identifiable {
 /// - `Notification(elicitation_dialog|elicitation_url_dialog|agent_needs_input)` → needsInput(message).
 /// - `Notification(idle_prompt)` → idle; other notifications only refresh `lastEvent`.
 /// - `Stop`, `StopFailure` → finished, shown as idle after `finishedDecay`.
+/// - `Stop` whose `background_tasks` lists work in flight that will wake the session (`BackgroundWork`) → waiting on
+///   background work; anything else in flight, a dev server say, is as good as nothing. While waiting, events from
+///   inside a subagent (`agent_id` set) that would mean working are that background work, so the session keeps
+///   waiting; `SubagentStop` refreshes the count from its (session-scoped) list and otherwise changes nothing. Any event
+///   of the main agent moves the session on as usual, and a later `Stop` with nothing in flight finishes it. Waiting
+///   falls back to idle after `waitingTimeout` without any hook event, so work that never wakes the session (such as
+///   a backgrounded workflow) cannot hold it there for good.
+/// - Waited-on work that is stopped fires no hook, so two other sources end the wait: the transcript's notice that a
+///   task was killed or stopped (`applyStoppedTasks`, which takes that task off the wait), and, for agents, the
+///   registry (a session stays busy while a background agent runs, so busy during the wait and idle later means the
+///   agents are gone). With nothing left to wait on the turn is simply over: finished, from when its `Stop` came.
 /// - `SessionEnd` → removed; a registry file for that id is ignored until it is rewritten after the end.
 ///
 /// Registry `status`: busy → working; idle/shell → idle; waiting/blocked → needsPermission when `waitingFor`
@@ -86,7 +149,8 @@ public struct ClaudeSession: Sendable, Equatable, Identifiable {
 /// unless a hook reported an open prompt, which the idle then dismisses.
 ///
 /// Merge, per session id: the newer observation wins (hook time = spool file mtime, registry time =
-/// `statusUpdatedAt`), except that idle never overrides finished, and two "needs" observations of the same kind
+/// `statusUpdatedAt`), except that idle never overrides finished, and neither idle nor finished (both the registry's
+/// view of a turn that ended) overrides waiting on background work; two "needs" observations of the same kind
 /// combine (earliest start, the hook's detail first). A registry state that overrules the hook state consumes it. Sessions in the registry are shown while their process
 /// lives; one that drops out of the registry is removed. Sessions known only from hooks are shown for
 /// `hookOnlyGrace` after their last event (`attentionGrace` while they need the user) when a registry exists,
@@ -94,6 +158,15 @@ public struct ClaudeSession: Sendable, Equatable, Identifiable {
 public struct SessionReducer: Sendable {
     public struct Config: Sendable, Equatable {
         public var finishedDecay: TimeInterval = 300
+        /// How long a session may wait on background work without any hook event before it is shown as idle. Most
+        /// background work wakes the session when it ends, and a running subagent's own tool calls count as signs of
+        /// life. Stopped work is noticed from the transcript and the registry where they show it; a kill they do not
+        /// show, or a lost event, could leave it waiting, so an hour of silence ends the wait.
+        public var waitingTimeout: TimeInterval = 3600
+        /// How long a turn the registry saw end (busy → idle) still reads as working in a session with hook events,
+        /// for its `Stop` to arrive: the registry is watched and lands at once, while the bridge writes a `Stop` only
+        /// once it has read the background work, so Done could flash before Waiting.
+        public var stopGrace: TimeInterval = 2
         public var hookOnlyGrace: TimeInterval = 120
         public var attentionGrace: TimeInterval = 3600
         public var hookOnlyTTL: TimeInterval = 12 * 3600
@@ -102,6 +175,7 @@ public struct SessionReducer: Sendable {
 
     enum Signal: Sendable, Equatable {
         case working, idle, finished
+        case waiting(BackgroundWork)
         case needsPermission(String?)
         case needsInput(String?)
 
@@ -128,6 +202,32 @@ public struct SessionReducer: Sendable {
         var cwd: String?
         var title: String?
         var lastEvent: Date
+        /// The waiting observation while the main agent's turn is over and background work runs, kept while a
+        /// background subagent asks for permission so its next tool call can return the session to waiting.
+        var background: Observation?
+        /// The main agent's last turn ended with a `Stop` or `StopFailure` that has arrived; a new turn's work clears it.
+        var hasEndedTurn = false
+        /// The tasks `background` counts, with their ids. Only read while `background` is set.
+        var waitingOn: [BackgroundTask] = []
+        /// The registry said busy during this wait, well after its `Stop`: this Claude Code keeps a session busy while
+        /// a background agent runs, so a later idle means its agents are gone. Without it an idle says nothing (a
+        /// session that waits on a shell alone is idle from the start), and the wait is left as it is.
+        var busyWhileWaiting = false
+
+        /// Takes the tasks that are `gone` off the wait, keeping when it began. With none left the turn is simply
+        /// over, so it reads as finished from its `Stop`: Done if that was just now, and no fresh Done long after.
+        /// Returns whether the wait ended.
+        @discardableResult mutating func drop(where gone: (BackgroundTask) -> Bool) -> Bool {
+            guard let waiting = background else { return false }
+            let left = waitingOn.filter { !gone($0) }
+            guard left.count != waitingOn.count else { return false }
+            waitingOn = left
+            let next = BackgroundWork(left).map { Observation(signal: .waiting($0), at: waiting.at) }
+            background = next
+            // A prompt of a background agent's is over too once nothing is left that could be asking.
+            if next == nil || observation == waiting { observation = next ?? Observation(signal: .finished, at: waiting.at) }
+            return next == nil
+        }
     }
 
     public var config: Config
@@ -172,6 +272,24 @@ public struct SessionReducer: Sendable {
             if let observation, let hook = hooks[id]?.observation, observation.at > hook.at,
                Self.merge(observation, hook) == observation {
                 hooks[id]?.observation = nil
+                hooks[id]?.background = nil
+            }
+            if let waiting = hooks[id]?.background, let seen = observation {
+                switch seen.signal {
+                case .working:
+                    // Still busy a while after the turn ended: held busy by a background agent.
+                    if now.timeIntervalSince(waiting.at) >= config.stopGrace { hooks[id]?.busyWhileWaiting = true }
+                case .idle, .finished:
+                    // Busy during the wait and idle now: no agent is left, though none of them woke the session, as
+                    // when the user stopped them. The idle must have lasted a moment, in case a wake-up is under way.
+                    // Only `idle` itself says so; `shell` (the user runs a command of their own) reads as idle too.
+                    if record.status?.lowercased() == "idle", hooks[id]?.busyWhileWaiting == true, seen.at > waiting.at,
+                       now.timeIntervalSince(seen.at) >= config.stopGrace, hooks[id]?.drop(where: \.isAgent) == true {
+                        // The turn ended at its `Stop`; the registry's later idle is not a turn that has just finished.
+                        observation = Observation(signal: .finished, at: waiting.at)
+                    }
+                default: break
+                }
             }
             next[id] = RegistryTrack(record: record, observation: observation)
             seenInRegistry[id] = now
@@ -196,15 +314,62 @@ public struct SessionReducer: Sendable {
         track.lastEvent = max(track.lastEvent, event.at)
         if let cwd = event.cwd, !cwd.isEmpty { track.cwd = cwd }
         if let title = event.title { track.title = title }
-        if let signal = Self.signal(for: event.kind) {
-            let incoming = Observation(signal: signal, at: event.at)
-            if let current = track.observation {
-                if incoming.at >= current.at { track.observation = Self.combine(current, incoming) ?? incoming }
-            } else {
-                track.observation = incoming
+        defer { hooks[id] = track }
+        if case .subagentStop = event.kind {
+            // Fires for foreground subagents mid-turn and Claude Code's internal agents too, so it only updates a wait
+            // already under way. A list with nothing left keeps the old count: the session is about to wake up.
+            if let waiting = track.background, let tasks = event.backgroundTasks,
+               let work = BackgroundWork(tasks, excluding: event.agentID) {
+                let refreshed = Observation(signal: .waiting(work), at: waiting.at)
+                track.background = refreshed
+                track.waitingOn = BackgroundWork.counted(tasks, excluding: event.agentID)
+                if track.observation == waiting { track.observation = refreshed }
+            }
+            return
+        }
+        var signal = Self.signal(for: event.kind)
+        if case .stop = event.kind, let tasks = event.backgroundTasks, let work = BackgroundWork(tasks) {
+            signal = .waiting(work)
+        }
+        guard let signal else { return }
+        if event.agentID == nil {
+            switch event.kind {
+            case .stop, .stopFailure: track.hasEndedTurn = true
+            default: if signal == .working { track.hasEndedTurn = false }
             }
         }
-        hooks[id] = track
+        if event.agentID != nil, signal == .working, let waiting = track.background {
+            // A background subagent at work: the main agent's turn is still over.
+            track.observation = waiting
+            return
+        }
+        let incoming = Observation(signal: signal, at: event.at)
+        if let current = track.observation {
+            if incoming.at >= current.at { track.observation = Self.combine(current, incoming) ?? incoming }
+        } else {
+            track.observation = incoming
+        }
+        if event.agentID == nil {
+            switch signal {
+            case .waiting:
+                track.background = track.observation
+                track.waitingOn = BackgroundWork.counted(event.backgroundTasks ?? [])
+                track.busyWhileWaiting = false
+            case .idle: break
+            default: track.background = nil
+            }
+        }
+    }
+
+    /// Sessions whose turn ended with background work still running, for `TranscriptTaskReader` to watch.
+    public var waitingSessionIDs: [String] { hooks.filter { $0.value.background != nil }.map(\.key).sorted() }
+
+    /// Takes tasks the transcript says were killed or stopped off each session's wait, by id (session id → task
+    /// ids). Such a task never wakes the session and fires no hook. Ids the session does not wait on are ignored.
+    public mutating func applyStoppedTasks(_ stopped: [String: Set<String>]) {
+        for (id, tasks) in stopped {
+            hooks[id]?.drop { task in task.id.map(tasks.contains) ?? false }
+        }
     }
 
     /// Forgets what can no longer matter, so memory stays bounded however long the app runs: tombstones and
@@ -244,7 +409,16 @@ public struct SessionReducer: Sendable {
             case .idle?: state = .idle(since: merged!.at); since = merged!.at
             case .finished?:
                 let at = merged!.at
-                state = now.timeIntervalSince(at) > config.finishedDecay ? .idle(since: at) : .finished(at: at)
+                if let hook, merged == reg?.observation, !hook.hasEndedTurn, now.timeIntervalSince(at) < config.stopGrace {
+                    state = .working  // its Stop is likely on its way
+                } else {
+                    state = now.timeIntervalSince(at) > config.finishedDecay ? .idle(since: at) : .finished(at: at)
+                }
+                since = at
+            case .waiting(let work)?:
+                let at = merged!.at
+                let quiet = now.timeIntervalSince(hook?.lastEvent ?? at)
+                state = quiet > config.waitingTimeout ? .idle(since: at) : .waitingOnBackground(work)
                 since = at
             case .needsPermission(let d)?: state = .needsPermission(detail: d); since = merged!.at
             case .needsInput(let d)?: state = .needsInput(detail: d); since = merged!.at
@@ -261,8 +435,8 @@ public struct SessionReducer: Sendable {
         return Self.ordered(out)
     }
 
-    /// Needs the user first, longest waiting first (so the card and the wing name the same session); then working,
-    /// then idle/finished, newest change first.
+    /// Needs the user first, longest waiting first (so the card and the wing name the same session); then working or
+    /// waiting on background work, then idle/finished, newest change first.
     public static func ordered(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
         sessions.sorted { a, b in
             if a.state.rank != b.state.rank { return a.state.rank < b.state.rank }
@@ -271,12 +445,12 @@ public struct SessionReducer: Sendable {
         }
     }
 
-    /// The card's order: the most recently active on top. A session still working counts as active now, so it sits
-    /// above any that went quiet, the latest to start first; the rest follow by when they last changed state, waiting
+    /// The card's order: the most recently active on top. A session still working, or waiting on background work,
+    /// counts as active now, so it sits above any that went quiet, the latest to start first; the rest follow by when they last changed state, waiting
     /// for the user or done alike. The wing keeps `ordered`, which puts whoever needs the user first.
     public static func latestDoneFirst(_ sessions: [ClaudeSession]) -> [ClaudeSession] {
         sessions.sorted { a, b in
-            let aWorking = a.state == .working, bWorking = b.state == .working
+            let aWorking = a.state.isActive, bWorking = b.state.isActive
             if aWorking != bWorking { return aWorking }
             if a.since != b.since { return a.since > b.since }
             return a.id < b.id
@@ -311,12 +485,13 @@ public struct SessionReducer: Sendable {
             default: return nil
             }
         case .stop, .stopFailure: return .finished
-        case .sessionEnd, .other: return nil
+        case .subagentStop, .sessionEnd, .other: return nil
         }
     }
 
     /// Two observations that agree on the kind of state: keep the earlier start and the first known detail.
-    /// Idle after finished keeps finished. `nil` when they disagree.
+    /// Idle after finished or waiting keeps it (`idle_prompt` still fires while a shell runs in the background); a
+    /// second wait keeps the start and takes the newer count. `nil` when they disagree.
     static func combine(_ older: Observation, _ newer: Observation) -> Observation? {
         switch (older.signal, newer.signal) {
         case (.needsPermission(let a), .needsPermission(let b)):
@@ -325,7 +500,9 @@ public struct SessionReducer: Sendable {
             return Observation(signal: .needsPermission(a ?? b), at: min(older.at, newer.at))
         case (.needsInput(let a), .needsInput(let b)):
             return Observation(signal: .needsInput(a ?? b), at: min(older.at, newer.at))
-        case (.finished, .idle), (.finished, .finished), (.working, .working), (.idle, .idle):
+        case (.waiting, .waiting(let work)):
+            return Observation(signal: .waiting(work), at: older.at)
+        case (.finished, .idle), (.finished, .finished), (.waiting, .idle), (.working, .working), (.idle, .idle):
             return older
         default:
             return nil
@@ -342,6 +519,8 @@ public struct SessionReducer: Sendable {
             return Observation(signal: .needsInput(h ?? r), at: min(registry.at, hook.at))
         case (.idle, .finished): return hook
         case (.finished, .idle): return registry
+        // The registry only sees the turn end; background work still running is known from the hook alone.
+        case (.idle, .waiting), (.finished, .waiting): return hook
         default: return hook.at >= registry.at ? hook : registry
         }
     }

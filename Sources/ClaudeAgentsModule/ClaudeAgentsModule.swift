@@ -8,7 +8,8 @@ import SwiftUI
 ///
 /// Two sources, merged by session id (see `SessionReducer`): Claude Code's live registry in `~/.claude/sessions`
 /// (read-only, no setup) and, once the user enables alerts, hook events from the `niche-bridge` plugin that land
-/// in `<appSupport>/claude-events`.
+/// in `<appSupport>/claude-events`. Transcripts under `~/.claude/projects` give the automatic title, and say when
+/// background work a session waits on was stopped.
 @MainActor
 @Observable
 public final class ClaudeAgentsModule: NotchModule {
@@ -28,7 +29,7 @@ public final class ClaudeAgentsModule: NotchModule {
         )]
     }
 
-    /// Ordered: needs the user, then working, then idle/finished.
+    /// Ordered: needs the user, then working or waiting on background work, then idle/finished.
     public private(set) var sessions: [ClaudeSession] = []
     public private(set) var liveActivity: LiveActivity?
     public private(set) var hookStatus: HookInstallStatus = .notInstalled
@@ -83,6 +84,7 @@ public final class ClaudeAgentsModule: NotchModule {
     @ObservationIgnored private var registryReader: RegistryReader?
     @ObservationIgnored private var spoolReader: SpoolReader?
     @ObservationIgnored private var titleReader: TranscriptTitleReader?
+    @ObservationIgnored private let taskReader = TranscriptTaskReader()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var watchers: [URL: any DispatchSourceFileSystemObject] = [:]
     @ObservationIgnored private var refreshing = false
@@ -149,6 +151,7 @@ public final class ClaudeAgentsModule: NotchModule {
             s("sample-1", "niche", "/Users/dev/projects/niche", .needsPermission(detail: "Bash"), ago: 95),
             s("sample-2", "fix-login-redirect", "/Users/dev/projects/webshop", .needsInput(detail: nil), ago: 20, .vscode),
             s("sample-3", "lanternfly", "/Users/dev/projects/lanternfly", .working, ago: 380),
+            s("sample-6", "release-notes", "/Users/dev/projects/release-notes", .waitingOnBackground(BackgroundWork(agents: 2, builds: 1)), ago: 150),
             s("sample-4", "garden-clock", "/Users/dev/projects/garden-clock", .finished(at: now.addingTimeInterval(-40)), ago: 40),
             s("sample-5", "dotfiles", "/Users/dev/dotfiles", .idle(since: now.addingTimeInterval(-3900)), ago: 3900),
         ], now: now, apps: ["sample-1": "iTerm", "sample-3": "Ghostty"])
@@ -184,7 +187,12 @@ public final class ClaudeAgentsModule: NotchModule {
             activator = HostAppActivator(inspector: inspector, locks: locks)
         }
         if let installer {
-            hookStatus = await Task.detached { installer.prepare(); return installer.status() }.value
+            let (status, log) = await Task.detached { () async -> (HookInstallStatus, [String]) in
+                let log = await installer.prepare()
+                return (installer.status(), log)
+            }.value
+            hookStatus = status
+            for line in log { context.log.notice("plugin: \(line, privacy: .public)") }
         }
         guard running else { return }  // stopped while starting
         syncSpool()
@@ -238,14 +246,18 @@ public final class ClaudeAgentsModule: NotchModule {
             refreshAgain = false
             let now = clock()
             let titleReader = self.titleReader
-            let (snapshot, events, titles) = await Task.detached {
+            let taskReader = self.taskReader
+            let waiting = reducer.waitingSessionIDs
+            let (snapshot, events, titles, stopped) = await Task.detached {
                 let snapshot = registryReader.read()
                 let titles = titleReader?.titles(for: snapshot.records.map { ($0.sessionID, $0.cwd ?? "") }, now: now) ?? [:]
-                return (snapshot, spoolReader.drain(now: now), titles)
+                let transcripts = waiting.compactMap { id in titleReader?.transcript(of: id).map { (id: id, url: $0) } }
+                return (snapshot, spoolReader.drain(now: now), titles, taskReader.stoppedTasks(in: transcripts))
             }.value
             reducer.applyRegistry(snapshot, now: now)
             reducer.applyAITitles(titles)
             for event in events { reducer.apply(event) }
+            reducer.applyStoppedTasks(stopped)
             reducer.prune(now: now)
             publish(now: clock())
         } while refreshAgain
@@ -439,7 +451,7 @@ public final class ClaudeAgentsModule: NotchModule {
 /// Canned installer for `sample()`: a believable plan, and install/uninstall that change nothing.
 struct SampleHookInstaller: HookInstalling {
     func status() -> HookInstallStatus { .notInstalled }
-    func prepare() {}
+    func prepare() async -> [String] { [] }
     func plan() -> InstallPlan {
         let cli = URL(filePath: "/Users/dev/.local/bin/claude")
         let root = "/Users/dev/Library/Application Support/Niche/claude-plugin"

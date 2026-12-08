@@ -40,6 +40,21 @@ struct ClaudeCard: View {
     }
 }
 
+/// A row's state mark: the state's dot, or, while the session waits on background work, a small hourglass in the
+/// same tint, in the dot's place.
+struct SessionStateMark: View {
+    let state: SessionState
+
+    var body: some View {
+        if case .waitingOnBackground = state {
+            // A glyph reads at 9 points where a plain dot needs 7; centred on the same point.
+            StatusDot(SessionPresentation.tint(for: state), size: 9, symbol: SessionPresentation.symbol(for: state))
+        } else {
+            StatusDot(SessionPresentation.tint(for: state), pulsing: state.needsUser)
+        }
+    }
+}
+
 private struct SessionRow: View {
     let session: ClaudeSession
     let now: Date
@@ -76,7 +91,7 @@ private struct SessionRow: View {
     }
 
     private var dot: some View {
-        StatusDot(SessionPresentation.tint(for: session.state), pulsing: session.state.needsUser)
+        SessionStateMark(state: session.state)
             .alignmentGuide(.firstTextBaseline) { $0[VerticalAlignment.center] + 3 }
             .notchHero(.claudeAgents, if: isHero && session.state.needsUser)
     }
@@ -213,7 +228,7 @@ struct ClaudeSettingsView: View {
             }
             Section {
                 SettingsDisclosure("What this changes") {
-                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche; prompts, tool input and tool output are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
+                    Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche, and when a turn ends, each background task still running by its id, type, status and kind (build, tests or CI); prompts, tool input and tool output, and what a background task runs, are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
                         .foregroundStyle(.secondary)
                     if let plan = module.plan {
                         AlertsPlanDetails(plan: plan)

@@ -47,6 +47,9 @@ public final class TranscriptTitleReader: Sendable {
         return out
     }
 
+    /// The transcript found for a session `titles(for:now:)` was last asked about, if it has one.
+    public func transcript(of id: String) -> URL? { state.withLock { $0.entries[id]?.url } }
+
     private func refreshed(_ cached: Entry?, id: String, cwd: String, now: Date) -> Entry {
         if let cached, now.timeIntervalSince(cached.checkedAt) < recheck { return cached }
         var entry = cached ?? Entry(checkedAt: now)

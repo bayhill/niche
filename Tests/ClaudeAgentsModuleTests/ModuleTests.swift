@@ -35,13 +35,56 @@ final class RecordingActivator: SessionActivating {
         #expect(states.contains { if case .needsPermission = $0 { true } else { false } })
         #expect(states.contains { if case .needsInput = $0 { true } else { false } })
         #expect(states.contains(.working))
+        #expect(states.contains { if case .waitingOnBackground = $0 { true } else { false } })
         #expect(states.contains { if case .finished = $0 { true } else { false } })
         #expect(states.contains { if case .idle = $0 { true } else { false } })
         #expect(m.sessions.prefix(2).allSatisfy { $0.state.needsUser })
         #expect(m.liveActivity?.priority == .attention)
         #expect(m.liveActivity?.trailingText == "2 sessions" && m.liveActivity?.leadingText == m.sessions.first?.title)
         let card = SessionCardContent.make(sessions: m.sessions, alerts: m.alertsState)
-        #expect(card.rows.count == 2 && card.hiddenCount == 3 && card.showsEnableAlerts)
+        #expect(card.rows.count == 2 && card.hiddenCount == 4 && card.showsEnableAlerts)
+    }
+
+    /// Stopping a background task fires no hook: the module reads the notice from the waiting session's transcript.
+    @Test func aTaskStoppedInTheTranscriptEndsTheWait() async throws {
+        let env = try TestEnvironment()
+        defer { env.cleanUp() }
+        let me = ProcessInfo.processInfo.processIdentifier
+        let started = try #require(SystemProcessInspector().startTime(of: me))
+        let ms = Int(started.timeIntervalSince1970 * 1000)
+        let cwd = "/Users/dev/projects/demo"
+        let sessions = env.directories.home.appending(path: ".claude/sessions")
+        try FileManager.default.createDirectory(at: sessions, withIntermediateDirectories: true)
+        try Data(#"{"pid":\#(me),"sessionId":"s1","cwd":"\#(cwd)","name":"demo-task","nameSource":"auto","startedAt":\#(ms),"status":"idle","statusUpdatedAt":\#(ms),"entrypoint":"cli"}"#.utf8)
+            .write(to: sessions.appending(path: "\(me).json"))
+        let project = env.directories.home.appending(path: ".claude/projects/\(TranscriptTitleReader.slug(cwd))")
+        try FileManager.default.createDirectory(at: project, withIntermediateDirectories: true)
+        let transcript = project.appending(path: "s1.jsonl")
+        try Data(TranscriptTaskTests.filler.utf8).write(to: transcript)
+        let spool = env.directories.appSupport.appending(path: "claude-events")
+        try FileManager.default.createDirectory(at: spool, withIntermediateDirectories: true)
+        try Fixture.hook("Stop", extra: #","background_tasks":[{"id":"b1","type":"shell","status":"running","kind":"build"}]"#)
+            .write(to: spool.appending(path: "1-1-1.json"))
+
+        let runner = RecordingRunner(settings: env.directories.home.appending(path: ".claude/settings.json"))
+        let module = ClaudeAgentsModule(
+            directories: nil, bundledPlugin: nil, runner: runner, activator: RecordingActivator(), pollInterval: .seconds(60)
+        )
+        env.settings.set(ClaudeAgentsModule.alertsEnabled, true)
+        await module.start(env.context(for: .claudeAgents))
+        await module.refresh()
+        #expect(module.sessions.first?.state == .waitingOnBackground(BackgroundWork(builds: 1)))
+        await module.refresh()
+        #expect(module.sessions.first?.state == .waitingOnBackground(BackgroundWork(builds: 1)), "nothing in the transcript yet")
+
+        let handle = try FileHandle(forWritingTo: transcript)
+        try handle.seekToEnd(); try handle.write(contentsOf: Data(TranscriptTaskTests.notice("b1", "killed").utf8)); try handle.close()
+        await module.refresh()
+        guard case .finished? = module.sessions.first?.state else {
+            Issue.record("still \(String(describing: module.sessions.first?.state))")
+            return
+        }
+        module.stop()
     }
 
     @Test func liveModuleReadsRegistryAndSpoolFromInjectedDirectories() async throws {

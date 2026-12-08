@@ -8,6 +8,7 @@ public enum SessionPresentation {
         case .needsPermission: "hand.raised.fill"
         case .needsInput: "questionmark.bubble.fill"
         case .working: "ellipsis.circle.fill"
+        case .waitingOnBackground: "hourglass.circle.fill"
         case .finished: "checkmark.circle.fill"
         case .idle: "moon.zzz.fill"
         }
@@ -16,7 +17,7 @@ public enum SessionPresentation {
     public static func tint(for state: SessionState) -> TintRole {
         switch state {
         case .needsPermission, .needsInput: .warning
-        case .working: .accent
+        case .working, .waitingOnBackground: .accent
         case .finished: .success
         case .idle: .secondary
         }
@@ -27,9 +28,26 @@ public enum SessionPresentation {
         case .needsPermission: "Needs permission"
         case .needsInput: "Needs input"
         case .working: "Working"
+        case .waitingOnBackground(let work): waitingLine(for: work)
         case .finished: "Done"
         case .idle: "Idle"
         }
+    }
+
+    /// "Waiting on 3 agents", "Waiting on a build", "Waiting on tests", "Waiting on CI", "Waiting on 2 agents and a
+    /// build", "Waiting on 2 agents, a build and CI". Kinds come in a fixed order (agents, builds, tests, CI); with more than three, the first two are named and the rest is "more", so
+    /// the line still fits a card row.
+    public static func waitingLine(for work: BackgroundWork) -> String {
+        func counted(_ n: Int, _ one: String, _ many: String) -> String { n == 1 ? one : "\(n) \(many)" }
+        var parts: [String] = []
+        if work.agents > 0 { parts.append(counted(work.agents, "an agent", "agents")) }
+        if work.builds > 0 { parts.append(counted(work.builds, "a build", "builds")) }
+        if work.tests > 0 { parts.append("tests") }
+        if work.ci > 0 { parts.append("CI") }
+        if parts.isEmpty { parts.append("background work") }
+        if parts.count > 3 { parts = Array(parts.prefix(2)) + ["more"] }
+        let list = parts.count == 1 ? parts[0] : parts.dropLast().joined(separator: ", ") + " and " + parts.last!
+        return "Waiting on \(list)"
     }
 
     /// Longer description for tooltips and accessibility: names the tool or the question when known.
