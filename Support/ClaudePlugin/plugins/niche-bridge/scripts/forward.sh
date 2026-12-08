@@ -7,7 +7,9 @@
 #   Notification:                                 notification_type, message
 #   SessionStart: source    SessionEnd: reason    StopFailure: error
 #   Stop, SubagentStop:                           background_tasks, each entry cut to its id, type and status
-#                                                 (at most 20 entries; never its description, command or prompt)
+#                                                 (at most 20 entries; never its description, command or prompt),
+#                                                 and for shell and monitor tasks a `kind` (build, tests or ci)
+#                                                 read from the command in memory; the command is never written
 # Prompts, tool input and tool output are never written (a failed tool call's `error` can hold its output, so `error`
 # is kept for StopFailure alone). The JSON is read with /usr/bin/plutil (ships with macOS), held in memory, and the
 # reduced event is built as a property list and converted to JSON by plutil, so escaping is always valid.
@@ -56,6 +58,28 @@ for key in $keys; do
   value="${value:0:200}"
   "$plutil" -insert "$key" -string "$value" "$tmp" || { rm -f "$tmp"; exit 0; }
 done
+# What a shell or monitor task runs, as one word: build, tests or ci; nothing when it is none of those. Matches the
+# program and its subcommand as whole words (a program may follow a path, `&&`, `;` or `|`), so an argument that
+# merely contains "build" does not count. Tests are checked before builds, as `xcodebuild test` is both.
+kind_of() {
+  local s="$1" b='(^|[[:space:];&|(/])' e='([[:space:];&|)]|$)' js='(npm|pnpm|yarn|bun)[[:space:]]+(run[[:space:]]+)?'
+  local gradle='(gradlew|gradle)[[:space:]]+([^;&|]*[[:space:]])?([^[:space:];&|]*:)?'
+  shopt -s nocasematch
+  local ci="${b}gh[[:space:]]+run[[:space:]]+watch${e}|${b}gh[[:space:]]+pr[[:space:]]+checks[[:space:]][^;&|]*--watch${e}"
+  local tests="${b}swift[[:space:]]+test${e}|${b}${js}test${e}|${b}(pytest|py\.test|jest|vitest)${e}"
+  tests="$tests|${b}python3?[[:space:]]+-m[[:space:]]+pytest${e}|${b}cargo[[:space:]]+(test|nextest)${e}|${b}go[[:space:]]+test${e}"
+  tests="$tests|${b}xcodebuild[[:space:]]([^;&|]*[[:space:]])?test(-without-building)?${e}|${b}${gradle}(test|check)${e}"
+  tests="$tests|${b}make[[:space:]]+(test|check)${e}"
+  local build="${b}swift[[:space:]]+build${e}|${b}xcodebuild${e}|${b}[[:alnum:]_.-]*bundle\.sh${e}|${b}${js}build${e}"
+  build="$build|${b}${gradle}(assemble[[:alnum:]]*|build|bundle[[:alnum:]]*)${e}|${b}make${e}|${b}(cargo|go|dotnet)[[:space:]]+build${e}"
+  build="$build|${b}docker[[:space:]]+(compose[[:space:]]+)?build${e}|${b}(bazel|bazelisk)[[:space:]]+build${e}"
+  if [[ $s =~ $ci ]]; then echo ci
+  elif [[ $s =~ $tests ]]; then echo tests
+  elif [[ $s =~ $build ]]; then echo build
+  fi
+  shopt -u nocasematch
+}
+
 # Background work still in flight when the turn ended. Older Claude Code sends no `background_tasks`: then the key is
 # left out, which Niche reads as "nothing known", unlike an empty list ("nothing in flight").
 if [ -n "$tasks" ] && [ "$(printf '%s' "$input" | "$plutil" -type background_tasks - 2>/dev/null)" = array ]; then
@@ -72,6 +96,16 @@ if [ -n "$tasks" ] && [ "$(printf '%s' "$input" | "$plutil" -type background_tas
       value="${value:0:200}"
       "$plutil" -insert "background_tasks.$i.$key" -string "$value" "$tmp" || { rm -f "$tmp"; exit 0; }
     done
+    case "$(field "background_tasks.$i.type")" in
+      shell | monitor)
+        what="$(field "background_tasks.$i.command")"
+        [ -n "$what" ] || what="$(field "background_tasks.$i.description")"
+        kind="$(kind_of "$what")"
+        if [ -n "$kind" ]; then
+          "$plutil" -insert "background_tasks.$i.kind" -string "$kind" "$tmp" || { rm -f "$tmp"; exit 0; }
+        fi
+        ;;
+    esac
     i=$((i + 1))
   done
 fi

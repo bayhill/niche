@@ -121,6 +121,16 @@ import Testing
         #expect(line(0, 2) == "Waiting on 2 background tasks")
         #expect(line(2, 1) == "Waiting on 2 agents and a task")
         #expect(line(1, 3) == "Waiting on an agent and 3 tasks")
+        func line(_ work: BackgroundWork) -> String { SessionPresentation.stateLine(for: .waitingOnBackground(work)) }
+        #expect(line(BackgroundWork(builds: 1)) == "Waiting on a build")
+        #expect(line(BackgroundWork(builds: 2)) == "Waiting on 2 builds")
+        #expect(line(BackgroundWork(tests: 1)) == "Waiting on tests")
+        #expect(line(BackgroundWork(tests: 2)) == "Waiting on tests", "already plural")
+        #expect(line(BackgroundWork(ci: 2)) == "Waiting on CI")
+        #expect(line(BackgroundWork(agents: 2, builds: 1)) == "Waiting on 2 agents and a build")
+        #expect(line(BackgroundWork(agents: 2, builds: 1, ci: 1)) == "Waiting on 2 agents, a build and CI")
+        #expect(line(BackgroundWork(tests: 1, tasks: 2)) == "Waiting on tests and 2 tasks")
+        #expect(line(BackgroundWork(agents: 1, builds: 2, tests: 1, ci: 1, tasks: 1)) == "Waiting on an agent, 2 builds and more")
         let state = SessionState.waitingOnBackground(BackgroundWork(agents: 1))
         #expect(SessionPresentation.symbol(for: state) == "hourglass.circle.fill")
         #expect(NSImage(systemSymbolName: SessionPresentation.symbol(for: state), accessibilityDescription: nil) != nil)
@@ -136,16 +146,23 @@ import Testing
             BackgroundTask(type: "shell", status: "failed"), BackgroundTask(type: nil, status: "something new"),
         ]
         #expect(BackgroundWork(list) == BackgroundWork(agents: 2, tasks: 2))
+        let kinds = [
+            BackgroundTask(type: "shell", kind: "build"), BackgroundTask(type: "monitor", kind: "ci"),
+            BackgroundTask(type: "shell", kind: "tests"), BackgroundTask(type: "shell", kind: "tests"),
+            BackgroundTask(type: "shell", kind: "something new"), BackgroundTask(type: "subagent", kind: "build"),
+            BackgroundTask(type: "shell", status: "completed", kind: "build"),
+        ]
+        #expect(BackgroundWork(kinds) == BackgroundWork(agents: 1, builds: 1, tests: 2, ci: 1, tasks: 1))
     }
 }
 
 @Suite struct BackgroundTaskParsingTests {
     @Test func readsTheCompactListAndAgentID() throws {
-        let data = Fixture.hook("SubagentStop", extra: #","agent_id":"a1","background_tasks":[{"id":"a1","type":"subagent","status":"running"},{"type":"shell"},"odd"]"#)
+        let data = Fixture.hook("SubagentStop", extra: #","agent_id":"a1","background_tasks":[{"id":"a1","type":"subagent","status":"running"},{"type":"shell","kind":"build"},"odd"]"#)
         let e = try #require(HookEvent.parse(data, at: Fixture.t0))
         #expect(e.kind == .subagentStop && e.agentID == "a1")
         #expect(e.backgroundTasks == [
-            BackgroundTask(id: "a1", type: "subagent", status: "running"), BackgroundTask(type: "shell", status: nil),
+            BackgroundTask(id: "a1", type: "subagent", status: "running"), BackgroundTask(type: "shell", status: nil, kind: "build"),
             BackgroundTask(type: nil, status: nil),
         ])
     }

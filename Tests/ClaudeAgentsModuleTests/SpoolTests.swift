@@ -212,6 +212,65 @@ import Testing
         #expect(events.map(\.kind) == [.stop] && events.first?.backgroundTasks?.count == 20)
     }
 
+    /// Shell and monitor tasks get a kind read from their command (or, without one, their description): the program
+    /// and subcommand as whole words, so a mere mention of "build" in an argument does not count. Only the kind is
+    /// written, never the command.
+    @Test func shellAndMonitorTasksAreClassifiedByTheirCommand() throws {
+        let cases: [(type: String, command: String?, description: String?, kind: String?)] = [
+            ("shell", "swift build -c release", nil, "build"),
+            ("shell", "cd app && xcodebuild -scheme Niche archive", nil, "build"),
+            ("shell", "./scripts/bundle.sh --sign", nil, "build"),
+            ("shell", "pnpm run build", nil, "build"),
+            ("shell", "./gradlew :app:assembleRelease", nil, "build"),
+            ("shell", "make -j8", nil, "build"),
+            ("shell", "cargo build --release", nil, "build"),
+            ("shell", "/usr/bin/swift test --filter Spool", nil, "tests"),
+            ("shell", "xcodebuild -scheme Niche test", nil, "tests"),
+            ("shell", "npm test -- --watch", nil, "tests"),
+            ("shell", "python3 -m pytest -q", nil, "tests"),
+            ("shell", "cargo test", nil, "tests"),
+            ("monitor", "gh run watch 1234", nil, "ci"),
+            ("shell", "gh pr checks 42 --watch", nil, "ci"),
+            ("shell", nil, "Run swift build in the background", "build"),
+            ("shell", "", "Run the tests with yarn test", "tests"),
+            ("shell", "tail -f build.log", nil, nil),
+            ("shell", "rm -rf .build && ls build/", nil, nil),
+            ("shell", #"grep -rn "swift build" Sources"#, nil, nil),
+            ("shell", "git commit -m 'fix the build'", nil, nil),
+            ("shell", "npm install --save build-tools", nil, nil),
+            ("shell", "gh pr checks 42", nil, nil),
+            ("shell", "swiftbuild && xcodebuildx", nil, nil),
+            ("shell", "sleep 120", "Wait, then build", nil),
+            ("subagent", "swift build", nil, nil),
+            ("workflow", nil, "swift build", nil),
+        ]
+        let list = cases.enumerated().map { i, c -> [String: String] in
+            var entry = ["id": "t\(i)", "type": c.type, "status": "running"]
+            if let command = c.command { entry["command"] = command }
+            if let description = c.description { entry["description"] = description }
+            return entry
+        }
+        // The script keeps at most 20 entries, so the cases go in two events.
+        for chunk in [Array(0..<13), Array(13..<cases.count)] {
+            let (home, spool) = try makeSpool()
+            defer { try? FileManager.default.removeItem(at: home) }
+            let json = try JSONSerialization.data(withJSONObject: [
+                "session_id": "s1", "hook_event_name": "Stop", "cwd": "/Users/dev", "background_tasks": chunk.map { list[$0] },
+            ])
+            let r = try run(home: home, input: json)
+            #expect(r.status == 0 && r.out.isEmpty && r.err.isEmpty)
+            let name = try FileManager.default.contentsOfDirectory(atPath: spool.path)[0]
+            let raw = try String(contentsOf: spool.appending(path: name), encoding: .utf8)
+            #expect(!raw.contains("swift") && !raw.contains("gradlew") && !raw.contains("Run "), "no command or description text")
+            let written = try #require(try written(spool)["background_tasks"] as? [[String: String]])
+            #expect(written.count == chunk.count)
+            for (entry, i) in zip(written, chunk) {
+                #expect(entry["kind"] == cases[i].kind, "\(cases[i])")
+                #expect(Set(entry.keys).isSubset(of: ["id", "type", "status", "kind"]))
+            }
+        }
+    }
+
     @Test func skipsWhenNobodyDrains() throws {
         let (home, spool) = try makeSpool()
         defer { try? FileManager.default.removeItem(at: home) }

@@ -149,7 +149,7 @@ public final class ClaudeAgentsModule: NotchModule {
             s("sample-1", "niche", "/Users/dev/projects/niche", .needsPermission(detail: "Bash"), ago: 95),
             s("sample-2", "fix-login-redirect", "/Users/dev/projects/webshop", .needsInput(detail: nil), ago: 20, .vscode),
             s("sample-3", "lanternfly", "/Users/dev/projects/lanternfly", .working, ago: 380),
-            s("sample-6", "release-notes", "/Users/dev/projects/release-notes", .waitingOnBackground(BackgroundWork(agents: 2, tasks: 1)), ago: 150),
+            s("sample-6", "release-notes", "/Users/dev/projects/release-notes", .waitingOnBackground(BackgroundWork(agents: 2, builds: 1)), ago: 150),
             s("sample-4", "garden-clock", "/Users/dev/projects/garden-clock", .finished(at: now.addingTimeInterval(-40)), ago: 40),
             s("sample-5", "dotfiles", "/Users/dev/dotfiles", .idle(since: now.addingTimeInterval(-3900)), ago: 3900),
         ], now: now, apps: ["sample-1": "iTerm", "sample-3": "Ghostty"])

@@ -1,21 +1,34 @@
 import Foundation
 import NotchCore
 
-/// What a session still waits on after its turn ended: agents (subagents and teammates) and other background tasks
-/// (shells, monitors, workflows, ...). Never empty.
+/// What a session still waits on after its turn ended: agents (subagents and teammates), builds, test runs and CI
+/// watches (shell and monitor tasks the bridge recognised by their command), and other background tasks. Never empty.
 public struct BackgroundWork: Sendable, Equatable {
     public var agents: Int
+    public var builds: Int
+    public var tests: Int
+    public var ci: Int
     public var tasks: Int
 
-    public init(agents: Int = 0, tasks: Int = 0) { self.agents = agents; self.tasks = tasks }
+    public init(agents: Int = 0, builds: Int = 0, tests: Int = 0, ci: Int = 0, tasks: Int = 0) {
+        self.agents = agents; self.builds = builds; self.tests = tests; self.ci = ci; self.tasks = tasks
+    }
 
     /// The in-flight entries of `list`, leaving out the one named `excluded` (the subagent a SubagentStop reports on,
     /// which may still be listed as it stops). `nil` when nothing is in flight.
     public init?(_ list: [BackgroundTask], excluding excluded: String? = nil) {
         let running = list.filter { $0.isInFlight && (excluded == nil || $0.id != excluded) }
         guard !running.isEmpty else { return nil }
-        agents = running.filter(\.isAgent).count
-        tasks = running.count - agents
+        self.init()
+        for task in running {
+            switch (task.isAgent, task.kind) {
+            case (true, _): agents += 1
+            case (false, "build"?): builds += 1
+            case (false, "tests"?): tests += 1
+            case (false, "ci"?): ci += 1
+            default: tasks += 1
+            }
+        }
     }
 }
 

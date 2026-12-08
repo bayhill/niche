@@ -8,9 +8,12 @@ public struct BackgroundTask: Sendable, Equatable {
     public var type: String?
     /// Undocumented; seen as `running`.
     public var status: String?
+    /// What a shell or monitor task runs, as the bridge read it from the command: `build`, `tests` or `ci`; `nil`
+    /// for anything else. The command itself is never forwarded.
+    public var kind: String?
 
-    public init(id: String? = nil, type: String?, status: String? = "running") {
-        self.id = id; self.type = type; self.status = status
+    public init(id: String? = nil, type: String?, status: String? = "running", kind: String? = nil) {
+        self.id = id; self.type = type; self.status = status; self.kind = kind
     }
 
     /// Statuses that say the task is over. Claude Code does not document its statuses, so anything else, an unknown
@@ -39,7 +42,8 @@ public struct BackgroundTask: Sendable, Equatable {
         return array.map { entry in
             let fields = entry as? [String: Any] ?? [:]
             return BackgroundTask(
-                id: JSONValue.string(fields["id"]), type: JSONValue.string(fields["type"]), status: JSONValue.string(fields["status"])
+                id: JSONValue.string(fields["id"]), type: JSONValue.string(fields["type"]), status: JSONValue.string(fields["status"]),
+                kind: JSONValue.string(fields["kind"])
             )
         }
     }
