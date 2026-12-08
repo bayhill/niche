@@ -35,13 +35,14 @@ final class RecordingActivator: SessionActivating {
         #expect(states.contains { if case .needsPermission = $0 { true } else { false } })
         #expect(states.contains { if case .needsInput = $0 { true } else { false } })
         #expect(states.contains(.working))
+        #expect(states.contains { if case .waitingOnBackground = $0 { true } else { false } })
         #expect(states.contains { if case .finished = $0 { true } else { false } })
         #expect(states.contains { if case .idle = $0 { true } else { false } })
         #expect(m.sessions.prefix(2).allSatisfy { $0.state.needsUser })
         #expect(m.liveActivity?.priority == .attention)
         #expect(m.liveActivity?.trailingText == "2 sessions" && m.liveActivity?.leadingText == m.sessions.first?.title)
         let card = SessionCardContent.make(sessions: m.sessions, alerts: m.alertsState)
-        #expect(card.rows.count == 2 && card.hiddenCount == 3 && card.showsEnableAlerts)
+        #expect(card.rows.count == 2 && card.hiddenCount == 4 && card.showsEnableAlerts)
     }
 
     @Test func liveModuleReadsRegistryAndSpoolFromInjectedDirectories() async throws {

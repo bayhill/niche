@@ -2,10 +2,12 @@
 # Niche bridge: hands one Claude Code hook event (JSON on stdin) to the Niche app.
 #
 # Privacy: only the fields Niche reads are written to disk, each cut to 200 characters:
-#   every event:                                  session_id, hook_event_name, cwd, session_title
+#   every event:                                  session_id, hook_event_name, cwd, session_title, agent_id
 #   PermissionRequest, PostToolUse(Failure):      tool_name
 #   Notification:                                 notification_type, message
 #   SessionStart: source    SessionEnd: reason    StopFailure: error
+#   Stop, SubagentStop:                           background_tasks, each entry cut to its id, type and status
+#                                                 (at most 20 entries; never its description, command or prompt)
 # Prompts, tool input and tool output are never written (a failed tool call's `error` can hold its output, so `error`
 # is kept for StopFailure alone). The JSON is read with /usr/bin/plutil (ships with macOS), held in memory, and the
 # reduced event is built as a property list and converted to JSON by plutil, so escaping is always valid.
@@ -38,19 +40,41 @@ umask 077
 tmp="$(mktemp "$spool/.event.XXXXXX")" || exit 0
 "$plutil" -create xml1 "$tmp" || { rm -f "$tmp"; exit 0; }
 keys="session_id hook_event_name cwd session_title"
+tasks=
 case "$event" in
   PermissionRequest | PostToolUse | PostToolUseFailure) keys="$keys tool_name" ;;
   Notification) keys="$keys notification_type message" ;;
   SessionStart) keys="$keys source" ;;
   SessionEnd) keys="$keys reason" ;;
   StopFailure) keys="$keys error" ;;
+  Stop | SubagentStop) tasks=yes ;;
 esac
+keys="$keys agent_id"
 for key in $keys; do
   value="$(field "$key")"
   [ -n "$value" ] || continue
   value="${value:0:200}"
   "$plutil" -insert "$key" -string "$value" "$tmp" || { rm -f "$tmp"; exit 0; }
 done
+# Background work still in flight when the turn ended. Older Claude Code sends no `background_tasks`: then the key is
+# left out, which Niche reads as "nothing known", unlike an empty list ("nothing in flight").
+if [ -n "$tasks" ] && [ "$(printf '%s' "$input" | "$plutil" -type background_tasks - 2>/dev/null)" = array ]; then
+  count="$(field background_tasks)"
+  case "$count" in '' | *[!0-9]*) count=0 ;; esac
+  [ "$count" -gt 20 ] && count=20
+  "$plutil" -insert background_tasks -array "$tmp" || { rm -f "$tmp"; exit 0; }
+  i=0
+  while [ "$i" -lt "$count" ]; do
+    "$plutil" -insert "background_tasks.$i" -dictionary "$tmp" || { rm -f "$tmp"; exit 0; }
+    for key in id type status; do
+      value="$(field "background_tasks.$i.$key")"
+      [ -n "$value" ] || continue
+      value="${value:0:200}"
+      "$plutil" -insert "background_tasks.$i.$key" -string "$value" "$tmp" || { rm -f "$tmp"; exit 0; }
+    done
+    i=$((i + 1))
+  done
+fi
 "$plutil" -convert json "$tmp" || { rm -f "$tmp"; exit 0; }
 mv -f "$tmp" "$spool/$(date +%s)-$$-$RANDOM$RANDOM.json" || rm -f "$tmp"
 exit 0

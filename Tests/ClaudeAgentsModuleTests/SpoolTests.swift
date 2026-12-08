@@ -183,6 +183,35 @@ import Testing
         #expect(SpoolReader(directory: spool).drain().map(\.kind) == [.postToolUse(tool: "Read")])
     }
 
+    /// Stop and SubagentStop pass on the shape of the background work (id, type, status), never its description,
+    /// command or prompt; a missing list stays missing, an empty one stays empty, and a long one is capped.
+    @Test func backgroundWorkKeepsOnlyItsShape() throws {
+        let tasks = #","agent_id":"a1","agent_type":"Explore","last_assistant_message":"secret reply","background_tasks":[{"id":"a1","type":"subagent","status":"running","description":"secret plan","agent_type":"Explore"},{"id":"b2","type":"shell","status":"running","command":"secret --token"}],"session_crons":[{"id":"c1","prompt":"secret cron"}]"#
+        for (event, extra, expected) in [
+            ("SubagentStop", tasks, [["id": "a1", "type": "subagent", "status": "running"], ["id": "b2", "type": "shell", "status": "running"]]),
+            ("Stop", #","background_tasks":[]"#, []),
+            ("Stop", "", nil),
+            ("PostToolUse", tasks, nil),
+        ] as [(String, String, [[String: String]]?)] {
+            let (home, spool) = try makeSpool()
+            defer { try? FileManager.default.removeItem(at: home) }
+            let r = try run(home: home, input: Fixture.hook(event, extra: extra))
+            #expect(r.status == 0 && r.out.isEmpty && r.err.isEmpty)
+            let name = try FileManager.default.contentsOfDirectory(atPath: spool.path)[0]
+            let raw = try String(contentsOf: spool.appending(path: name), encoding: .utf8)
+            #expect(!raw.contains("secret") && !raw.contains("Explore") && !raw.contains("session_crons"), "\(event)")
+            let fields = try written(spool)
+            #expect(fields["background_tasks"] as? [[String: String]] == expected, "\(event)")
+            #expect(fields["agent_id"] as? String == (extra == tasks ? "a1" : nil), "\(event)")
+        }
+        let (home, spool) = try makeSpool()
+        defer { try? FileManager.default.removeItem(at: home) }
+        let many = (0..<25).map { #"{"id":"t\#($0)","type":"shell","status":"running","command":"x"}"# }.joined(separator: ",")
+        _ = try run(home: home, input: Fixture.hook("Stop", extra: #","background_tasks":["# + many + "]"))
+        let events = SpoolReader(directory: spool).drain()
+        #expect(events.map(\.kind) == [.stop] && events.first?.backgroundTasks?.count == 20)
+    }
+
     @Test func skipsWhenNobodyDrains() throws {
         let (home, spool) = try makeSpool()
         defer { try? FileManager.default.removeItem(at: home) }
@@ -247,7 +276,7 @@ import Testing
         #expect(plugins.first?["name"] as? String == HookInstaller.plugin)
         let hooks = try #require(try JSONSerialization.jsonObject(with: Data(contentsOf: root.appending(path: "plugins/niche-bridge/hooks/hooks.json"))) as? [String: Any])
         let events = try #require(hooks["hooks"] as? [String: [[String: Any]]])
-        #expect(Set(events.keys) == ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "StopFailure", "SessionEnd"])
+        #expect(Set(events.keys) == ["SessionStart", "UserPromptSubmit", "PermissionRequest", "PostToolUse", "PostToolUseFailure", "Notification", "Stop", "SubagentStop", "StopFailure", "SessionEnd"])
         let handlers = events.values.flatMap { $0 }.flatMap { ($0["hooks"] as? [[String: Any]]) ?? [] }
         #expect(handlers.allSatisfy { $0["args"] == nil }, "shell form only: no exec-form args to be ignored by older versions")
     }

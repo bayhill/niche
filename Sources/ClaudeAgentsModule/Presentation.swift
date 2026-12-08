@@ -8,6 +8,7 @@ public enum SessionPresentation {
         case .needsPermission: "hand.raised.fill"
         case .needsInput: "questionmark.bubble.fill"
         case .working: "ellipsis.circle.fill"
+        case .waitingOnBackground: "hourglass.circle.fill"
         case .finished: "checkmark.circle.fill"
         case .idle: "moon.zzz.fill"
         }
@@ -16,7 +17,7 @@ public enum SessionPresentation {
     public static func tint(for state: SessionState) -> TintRole {
         switch state {
         case .needsPermission, .needsInput: .warning
-        case .working: .accent
+        case .working, .waitingOnBackground: .accent
         case .finished: .success
         case .idle: .secondary
         }
@@ -27,8 +28,20 @@ public enum SessionPresentation {
         case .needsPermission: "Needs permission"
         case .needsInput: "Needs input"
         case .working: "Working"
+        case .waitingOnBackground(let work): waitingLine(for: work)
         case .finished: "Done"
         case .idle: "Idle"
+        }
+    }
+
+    /// "Waiting on 3 agents", "Waiting on a background task", "Waiting on 2 agents and a task".
+    public static func waitingLine(for work: BackgroundWork) -> String {
+        func count(_ n: Int, _ noun: String) -> String { n == 1 ? "an \(noun)" : "\(n) \(noun)s" }
+        func tasks(_ n: Int, _ noun: String) -> String { n == 1 ? "a \(noun)" : "\(n) \(noun)s" }
+        switch (work.agents, work.tasks) {
+        case (0, let t): return "Waiting on \(tasks(max(t, 1), "background task"))"
+        case (let a, 0): return "Waiting on \(count(a, "agent"))"
+        case (let a, let t): return "Waiting on \(count(a, "agent")) and \(tasks(t, "task"))"
         }
     }
 

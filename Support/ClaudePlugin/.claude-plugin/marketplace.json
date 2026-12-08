@@ -6,7 +6,7 @@
     {
       "name": "niche-bridge",
       "source": "./plugins/niche-bridge",
-      "description": "Forwards session events (needs permission, waiting for input, finished) to the Niche app."
+      "description": "Forwards session events (needs permission, waiting for input, waiting on background work, finished) to the Niche app."
     }
   ]
 }
