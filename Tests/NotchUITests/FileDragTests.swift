@@ -132,8 +132,8 @@ struct FileDragTests {
     // MARK: Hint
 
     @Test func theHintMentionsDraggingWhenThereAreFiles() {
-        #expect(HoverHint.text(hasFiles: true) == "Drag out, or click to expand")
-        #expect(HoverHint.text(hasFiles: false) == "Click to expand Niche")
-        #expect(HoverHint.text == "Click to expand Niche")
+        #expect(HoverHint.text(hasFiles: true) == HoverHint.dragText)
+        #expect(HoverHint.text(hasFiles: false) == HoverHint.text)
+        #expect(HoverHint.dragText != HoverHint.text)
     }
 }

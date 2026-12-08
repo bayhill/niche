@@ -204,13 +204,106 @@ struct GeometryTests {
         #expect(NotchGeometry.isNearForDrop(CGPoint(x: centre.x, y: centre.y - 60), layout: NotchGeometry.layout(metrics: m, state: .closed)))
     }
 
+    @Test func theWindowHoldsHomeAtItsLargestGrid() {
+        // The narrowest a notched Mac's display can be set: a 13-inch MacBook Air at its largest text, 1024 × 665 pt.
+        let air13Larger = ScreenMetrics(
+            frame: CGRect(x: 0, y: 0, width: 1024, height: 665), visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 632),
+            safeTop: 33, auxLeft: CGRect(x: 0, y: 632, width: 437, height: 33), auxRight: CGRect(x: 587, y: 632, width: 437, height: 33)
+        )
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace, air13Larger] {
+            let l = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: HomeGrid.maximum)
+            #expect(l.grid == HomeGrid.maximum)
+            #expect(l.visibleRect.size == CGSize(width: 928, height: l.bandHeight + 301))
+            #expect(l.windowFrame.contains(l.visibleRect) && metrics.frame.contains(l.visibleRect))
+        }
+        // Only the expanded panel follows the grid.
+        #expect(NotchGeometry.layout(metrics: .mbp14Default, state: .drop, grid: HomeGrid.maximum).grid == HomeGrid.standard)
+    }
+
+    // MARK: Home's grid in the panel
+
+    static let air13Larger = ScreenMetrics(
+        frame: CGRect(x: 0, y: 0, width: 1024, height: 665), visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 632),
+        safeTop: 33, auxLeft: CGRect(x: 0, y: 632, width: 437, height: 33), auxRight: CGRect(x: 587, y: 632, width: 437, height: 33)
+    )
+
+    static let grids: [HomeSize] = (3...4).flatMap { columns in (2...3).map { HomeSize(columns: columns, rows: $0) } }
+
+    /// The window holds the panel and the panel holds the grid, for every grid, arranged or not, centred or grown to
+    /// one side, on the displays the notch is drawn on.
+    @Test func theGridIsInsideThePanelInsideTheWindow() {
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace, Self.air13Larger] {
+            for grid in Self.grids {
+                for (arranging, offset) in [(false, 0.0), (true, 0), (true, 110), (true, -110)] {
+                    let l = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: grid, arranging: arranging, offset: offset)
+                    let label = "\(metrics.frame.width) \(grid) arranging \(arranging) offset \(offset)"
+                    #expect(l.visibleRect.contains(l.homeGridRect), "\(label)")
+                    #expect(l.windowFrame.contains(l.visibleRect), "\(label)")
+                    #expect(metrics.frame.contains(l.visibleRect), "\(label)")
+                    // Arranging leaves the room for the "+" on each side of the grid.
+                    if arranging {
+                        // The same room left, right and below the grid (to the body, inside the ears' curves), and
+                        // enough for the "+".
+                        let ear = Tokens.Radius.notchOpenTop
+                        let left = l.homeGridRect.minX - (l.visibleRect.minX + ear)
+                        let right = (l.visibleRect.maxX - ear) - l.homeGridRect.maxX
+                        let below = l.homeGridRect.minY - l.visibleRect.minY
+                        #expect(abs(left - right) <= 0.5, "\(label): \(left) \(right)")
+                        #expect(abs(left - below) <= HomeGrid.inset, "\(label): \(left) \(below)")
+                        #expect(left >= PanelLayout.arrangingMargins.width + PanelLayout.contentInsets.leading, "\(label)")
+                    }
+                }
+            }
+        }
+    }
+
+    /// A column added while arranging grows the panel to its own side: the grid's other edge, and so every box,
+    /// stays where it was.
+    @Test func aColumnAddedWhileArrangingKeepsTheBoxesStill() {
+        let m = ScreenMetrics.mbp14Default
+        let start = NotchGeometry.layout(metrics: m, state: .expanded, grid: HomeGrid.standard, arranging: true)
+        let half = HomeGrid.pitch.width / 2
+        // A column from the right edge's "+" or from the band's "+" making room: the trailing side.
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 1, leading: false) == half)
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 1, leading: true) == -half)
+        #expect(NotchGeometry.arrangingOffset(addingColumns: 0, leading: false) == 0)
+        let right = NotchGeometry.layout(metrics: m, state: .expanded, grid: HomeSize(columns: 4, rows: 2), arranging: true, offset: half)
+        #expect(right.homeGridRect.minX == start.homeGridRect.minX)
+        #expect(right.homeGridRect.maxX == start.homeGridRect.maxX + HomeGrid.pitch.width)
+        let left = NotchGeometry.layout(metrics: m, state: .expanded, grid: HomeSize(columns: 4, rows: 2), arranging: true, offset: -half)
+        #expect(left.homeGridRect.maxX == start.homeGridRect.maxX)
+        // Off-centre: the band's gap is still over the notch.
+        #expect(right.notchOffsetInShape == -half && left.notchOffsetInShape == half)
+    }
+
+    /// When arranging ends the panel is centred again: the grid's middle is under the notch's.
+    @Test func afterDoneTheGridIsCentredUnderTheNotch() {
+        for metrics in [ScreenMetrics.mbp14Default, .mbp14MoreSpace, Self.air13Larger] {
+            for grid in Self.grids {
+                let l = NotchGeometry.layout(metrics: metrics, state: .expanded, grid: grid)
+                #expect(abs(l.homeGridRect.midX - l.notchRect.midX) <= 0.5, "\(grid)")
+                #expect(abs(l.visibleRect.midX - l.notchRect.midX) <= 0.5, "\(grid)")
+            }
+        }
+    }
+
+    /// Near the screen's edge an off-centre panel moves back toward the middle rather than off the screen.
+    @Test func anOffCentrePanelStaysOnScreen() {
+        let l = NotchGeometry.layout(
+            metrics: Self.air13Larger, state: .expanded, grid: HomeGrid.maximum, arranging: true, offset: 110
+        )
+        #expect(Self.air13Larger.frame.contains(l.visibleRect))
+        #expect(l.visibleRect.maxX <= Self.air13Larger.frame.maxX)
+    }
+
     @Test func dumpForTheDevMachine() {
         let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
-        // Wide enough for both wings at the 320 pt cap while hovering (888 pt) plus overshoot.
-        #expect(l.windowFrame == CGRect(x: 420, y: 891, width: 960, height: 278))
+        // Wide and tall enough for Home at its largest grid arranged, off-centre by a column either way; the open panel
+        // stays 708 pt.
+        #expect(l.windowFrame == CGRect(x: 272, y: 775, width: 1256, height: 394))
         #expect(l.hitRect == CGRect(x: 546, y: 927, width: 708, height: 242))
         #expect(l.visibleRect == l.hitRect)
-        #expect(l.shapeRect == CGRect(x: 126, y: 0, width: 708, height: 242))
+        #expect(l.shapeRect == CGRect(x: 274, y: 0, width: 708, height: 242))
         #expect(l.centerOffset == 0)
     }
 
@@ -489,7 +582,10 @@ struct WingAndHoverTests {
     @Test func devMachineWindowForTheNewCap() {
         let l = NotchGeometry.layout(metrics: m, state: .closed)
         let widestHover = 220 + 2 * PanelLayout.wingMaxWidth + PanelLayout.hoverGrowth.width + 2 * Tokens.Radius.notchClosedTop
-        #expect(l.windowFrame.width == widestHover + 2 * NotchGeometry.windowMargin)
+        // Home at its largest grid is wider still than both wings at the cap.
+        let widestHome = PanelLayout.expandedSize(for: HomeGrid.maximum, arranging: true).width + 2 * Tokens.Radius.notchOpenTop
+        #expect(widestHome > widestHover)
+        #expect(l.windowFrame.width == widestHome + 2 * NotchGeometry.maxArrangingOffset + 2 * NotchGeometry.windowMargin)
         #expect(l.windowFrame.midX == notch.midX)
         #expect(l.windowFrame.maxY == 1169)
     }
@@ -535,55 +631,11 @@ struct WingAndHoverTests {
             #expect(HoverHint.isVisible(state: state, openOnHover: false) == (state == .hover))
             #expect(!HoverHint.isVisible(state: state, openOnHover: true))
         }
-        #expect(HoverHint.text == "Click to expand Niche")
         #expect(HoverHint.scale(progress: 0, reduceMotion: false) == HoverHint.startScale)
         #expect(HoverHint.scale(progress: 1, reduceMotion: false) == 1)
         #expect(abs(HoverHint.scale(progress: 0.5, reduceMotion: false) - 0.91) < 0.0001)
         #expect(HoverHint.scale(progress: 0, reduceMotion: true) == 1)
         #expect(HoverHint.scale(progress: 2, reduceMotion: false) == 1)
-    }
-}
-
-@Suite("Dashboard layout")
-struct DashboardLayoutTests {
-    let area = PanelLayout.pageSize
-
-    @Test func allSlotsUseTheirCardSizesAndFitTheArea() {
-        let frames = DashboardLayout.frames(for: Set(DashboardSlot.allCases))
-        #expect(frames.count == 4)
-        for slot in DashboardSlot.allCases {
-            let f = frames[slot]!
-            #expect(f.size == PanelLayout.cardSize(for: slot))
-            #expect(CGRect(origin: .zero, size: area).contains(f))
-        }
-        let lt = frames[.leadingTop]!, lb = frames[.leadingBottom]!, c = frames[.center]!, t = frames[.trailing]!
-        #expect(lt.minX == lb.minX && lt.minY == 0)
-        #expect(lb.minY == lt.maxY + PanelLayout.gap)
-        #expect(c.minX == lt.maxX + PanelLayout.gap)
-        #expect(t.minX == c.maxX + PanelLayout.gap)
-        #expect(c.minY == 0 && t.minY == 0)
-    }
-
-    @Test func missingColumnsAreRemovedAndTheRestCentred() {
-        let frames = DashboardLayout.frames(for: [.center, .trailing])
-        let c = frames[.center]!, t = frames[.trailing]!
-        #expect(t.minX - c.maxX == PanelLayout.gap)
-        let left = c.minX, right = area.width - t.maxX
-        #expect(abs(left - right) <= 1)
-
-        let single = DashboardLayout.frames(for: [.trailing])[.trailing]!
-        #expect(abs(single.midX - area.width / 2) <= 1)
-    }
-
-    @Test func aLoneLeadingCardKeepsItsSizeAndRow() {
-        let top = DashboardLayout.frames(for: [.leadingTop, .center])[.leadingTop]!
-        #expect(top.minY == 0 && top.size == PanelLayout.cardSize(for: .leadingTop))
-        let bottom = DashboardLayout.frames(for: [.leadingBottom, .center])[.leadingBottom]!
-        #expect(bottom.maxY == area.height && bottom.size == PanelLayout.cardSize(for: .leadingBottom))
-    }
-
-    @Test func nothingToLayOut() {
-        #expect(DashboardLayout.frames(for: []).isEmpty)
     }
 }
 
@@ -655,17 +707,3 @@ struct FrameStatsTests {
     }
 }
 
-@Suite struct PageHitTests {
-    @Test func thePageIsBelowTheBand() {
-        let l = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .expanded, hasActivity: true)
-        let band = l.hitRect.maxY - l.bandHeight
-        #expect(l.hitsPage(CGPoint(x: l.hitRect.midX, y: l.hitRect.midY)))
-        #expect(l.hitsPage(CGPoint(x: l.hitRect.midX, y: band - 1)))
-        // The page icons live in the band: choosing one is not using the page.
-        #expect(!l.hitsPage(CGPoint(x: l.hitRect.midX, y: band + 1)))
-        #expect(!l.hitsPage(CGPoint(x: l.hitRect.midX, y: l.hitRect.maxY)))
-        #expect(!l.hitsPage(CGPoint(x: l.hitRect.midX, y: l.hitRect.minY - 1)))
-        let hover = NotchGeometry.layout(metrics: .mbp14MoreSpace, state: .hover, hasActivity: true)
-        #expect(!hover.hitsPage(CGPoint(x: hover.hitRect.midX, y: hover.hitRect.midY)))
-    }
-}

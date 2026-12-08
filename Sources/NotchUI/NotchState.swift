@@ -38,6 +38,15 @@ public enum NotchTimer: Sendable, Hashable, CaseIterable {
 public enum NotchEvent: Sendable, Equatable {
     /// The pointer moved into / out of the interactive rect.
     case pointerEntered, pointerExited
+    /// The panel shrank or moved out from under a pointer that did not move (a trim, a tab change): it is outside now,
+    /// but nothing closes until it moves again.
+    case pointerLeftByLayout
+    /// The pointer really moved (not the panel under it).
+    case pointerMoved
+    /// A mouse button went down / up anywhere: while one is held (a drag, a resize), the panel does not close.
+    case mouseButton(held: Bool)
+    /// A menu or popover of ours opened / every one closed: its window is outside the panel, which stays open.
+    case menuShown(Bool)
     /// Primary click inside the interactive rect.
     case click
     /// Any click outside the interactive rect.
@@ -52,8 +61,6 @@ public enum NotchEvent: Sendable, Equatable {
     case toggle
     /// A page icon in the band (`nil` = Home).
     case selectPage(ModuleID?)
-    /// A click or the start of a drag in the open page's content, below the band: the page was put to use.
-    case pageUsed
     /// Whether the arbiter currently has an activity to show.
     case activityChanged(Bool)
     /// Whether `NudgeArbiter` currently has a nudge to show.
@@ -71,6 +78,12 @@ public enum NotchEvent: Sendable, Equatable {
     case ownDragBegan
     /// `accepted`: the drag ended with a non-empty operation (the files landed somewhere).
     case ownDragEnded(accepted: Bool)
+    /// The Edit button on Home / Done. While editing Home, the panel holds open: leaving it, a click outside and drags
+    /// do not close it, and Escape ends the editing instead.
+    case beginEditing, endEditing
+    /// The welcome card on first launch opens the panel on Home and holds it, like arranging, until it is answered
+    /// (its button or Escape). The same holds for a click outside: it is the one time the notch speaks unasked.
+    case beginWelcome, endWelcome
     case timer(NotchTimer)
 }
 
@@ -92,9 +105,13 @@ public struct NotchStateMachine: Sendable, Equatable {
     /// After the grace expires on a highlighted target, a drop that still arrives is accepted for this long.
     public static let lateDropWindow: Duration = .milliseconds(1500)
 
-    /// How the panel was opened.
+    /// After the panel moved out from under a still pointer, movement for this long does not count toward closing:
+    /// the pointer may be settling as the panel animates.
+    public static let layoutGrace: Duration = .milliseconds(400)
+
+    /// How the panel was opened. Every way closes after the pointer leaves it, a click inside included.
     public enum Opening: Sendable, Equatable {
-        /// A click on the notch: stays until dismissed.
+        /// A click on the notch.
         case click
         /// Dwell with `openOnHover`: closes after the pointer leaves.
         case hover
@@ -105,8 +122,16 @@ public struct NotchStateMachine: Sendable, Equatable {
     public private(set) var state: NotchState
     /// Page shown while expanded (`nil` = Home).
     public private(set) var page: ModuleID?
-    /// Opened by hover, hotkey or API and not yet clicked: closes by itself when not in use. A click inside pins it.
+    /// Closes by itself when not in use: after the pointer leaves, or, opened away from it, if it never comes. True
+    /// whenever expanded; kept for the drop's resume.
     public private(set) var transient = false
+    /// A mouse button is held: a drag or a resize may take the pointer outside, and the panel waits for the release.
+    public private(set) var buttonHeld = false
+    /// A menu or popover of ours is open, outside the panel.
+    public private(set) var menuOpen = false
+    /// The pointer is outside because the panel moved, not the pointer: closing waits for it to move, after
+    /// `layoutGrace`.
+    public private(set) var awaitingMove: NotchInstant?
     public private(set) var dropTargeted: Bool
     public private(set) var hasActivity: Bool
     /// A nudge is pending: it is the rest state, and shows as soon as nothing more important (a drop, the panel) is up.
@@ -115,11 +140,14 @@ public struct NotchStateMachine: Sendable, Equatable {
     /// A drag of the activity's files out of the bar is in flight: it never opens our own drop target, and leaving
     /// the bar mid-drag does not end hover until the drag is over.
     public private(set) var ownDragInFlight = false
+    /// Home is being arranged (expanded, on Home): the panel holds open until editing ends or the user closes it.
+    public private(set) var editing = false
+    /// The welcome card is up (expanded, on Home): the panel holds open until it is answered.
+    public private(set) var welcoming = false
     public var openOnHover: Bool
     /// Opening without naming a page lands on `rememberedPage` rather than Home.
     public var remembersPage: Bool
-    /// The page last put to use (`pageUsed`), `nil` for Home. Choosing Home in the band forgets it. A page that was
-    /// only looked at is not remembered.
+    /// The page last shown in the open panel, `nil` for Home.
     public var rememberedPage: ModuleID?
     /// Pending timers and when they are due.
     public private(set) var deadlines: [NotchTimer: NotchInstant] = [:]
@@ -143,7 +171,9 @@ public struct NotchStateMachine: Sendable, Equatable {
             && a.openOnHover == b.openOnHover && a.ownDragInFlight == b.ownDragInFlight
             && a.deadlines == b.deadlines && a.resume?.page == b.resume?.page && a.resume?.transient == b.resume?.transient
             && a.lateDropUntil == b.lateDropUntil
-            && a.remembersPage == b.remembersPage && a.rememberedPage == b.rememberedPage
+            && a.remembersPage == b.remembersPage && a.rememberedPage == b.rememberedPage && a.editing == b.editing
+            && a.welcoming == b.welcoming
+            && a.buttonHeld == b.buttonHeld && a.menuOpen == b.menuOpen && a.awaitingMove == b.awaitingMove
     }
 
     /// Where the notch returns to when nothing is going on: a pending nudge, else the activity, else nothing.
@@ -159,10 +189,15 @@ public struct NotchStateMachine: Sendable, Equatable {
         public var dropTargeted: Bool
         public var hasActivity: Bool
         public var hasNudge: Bool
+        public var editing: Bool
+        public var welcoming: Bool
     }
 
     public var visual: Visual {
-        Visual(state: state, page: page, dropTargeted: dropTargeted, hasActivity: hasActivity, hasNudge: hasNudge)
+        Visual(
+            state: state, page: page, dropTargeted: dropTargeted, hasActivity: hasActivity, hasNudge: hasNudge,
+            editing: editing, welcoming: welcoming
+        )
     }
 
     /// Whether a drop delivered now should be taken: while the target is showing, or shortly after a highlighted
@@ -177,6 +212,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         switch event {
         case .pointerEntered:
             pointerInside = true
+            awaitingMove = nil
             switch state {
             case .closed, .activity: schedule(.dwell, at: now + Self.dwellDelay, &fx)
             case .expanded: cancel(.leave, &fx); cancel(.idle, &fx)
@@ -186,12 +222,35 @@ public struct NotchStateMachine: Sendable, Equatable {
 
         case .pointerExited:
             pointerInside = false
+            awaitingMove = nil
             switch state {
             case .closed, .activity: cancel(.dwell, &fx)
             case .hover: if !ownDragInFlight { go(restState, &fx) }
-            case .expanded: if transient { cancel(.idle, &fx); schedule(.leave, at: now + Self.leaveDelay, &fx) }
+            case .expanded: scheduleLeave(now: now, &fx)
             case .nudge, .drop: break
             }
+
+        case .pointerLeftByLayout:
+            pointerInside = false
+            switch state {
+            case .closed, .activity: cancel(.dwell, &fx)
+            case .hover: if !ownDragInFlight { go(restState, &fx) }
+            case .expanded: awaitingMove = now + Self.layoutGrace
+            case .nudge, .drop: break
+            }
+
+        case .pointerMoved:
+            guard let after = awaitingMove, now >= after, !pointerInside else { break }
+            awaitingMove = nil
+            if state == .expanded { scheduleLeave(now: now, &fx) }
+
+        case .mouseButton(let held):
+            buttonHeld = held
+            if held { cancel(.leave, &fx) } else if state == .expanded { scheduleLeave(now: now, &fx) }
+
+        case .menuShown(let open):
+            menuOpen = open
+            if open { cancel(.leave, &fx) } else if state == .expanded { scheduleLeave(now: now, &fx) }
 
         case .timer(let timer):
             guard let due = deadlines[timer] else { return fx }
@@ -203,7 +262,7 @@ public struct NotchStateMachine: Sendable, Equatable {
                 guard pointerInside else { break }
                 if openOnHover { expand(page: landingPage, opening: .hover, now: now, &fx) } else { go(.hover, &fx) }
             case (.leave, .expanded), (.idle, .expanded):
-                if transient && !pointerInside { go(restState, &fx) }
+                if transient && !pointerInside && !holdsOpen { go(restState, &fx) }
             case (.dropGrace, .drop):
                 if dropTargeted { lateDropUntil = now + Self.lateDropWindow }
                 endDrag(now: now, &fx)
@@ -213,21 +272,29 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .click:
             switch state {
             case .closed, .activity, .hover: expand(page: landingPage, opening: .click, now: now, &fx)
-            case .expanded:
-                if transient { transient = false; cancel(.leave, &fx); cancel(.idle, &fx) }
+            // A click inside does not pin the panel: it still closes once the pointer leaves.
+            case .expanded: break
             // The nudge's own buttons take its clicks; a click on its body must not open the panel under them.
             case .nudge, .drop: break
             }
 
         case .clickOutside:
-            if state == .expanded { go(restState, &fx) }
+            if state == .expanded && !editing && !welcoming { go(restState, &fx) }
 
         case .escape:
-            if state == .expanded || state == .hover { go(restState, &fx) }
+            if welcoming {
+                welcoming = false
+                if state == .expanded { scheduleLeave(now: now, &fx) }
+            } else if editing {
+                editing = false
+                if state == .expanded { scheduleLeave(now: now, &fx) }
+            } else if state == .expanded || state == .hover {
+                go(restState, &fx)
+            }
 
         case .hotkey, .toggle:
             switch state {
-            case .expanded: go(restState, &fx)
+            case .expanded: if !welcoming { go(restState, &fx) }
             case .drop: break
             case .closed, .activity, .hover, .nudge: expand(page: landingPage, opening: .request, now: now, &fx)
             }
@@ -235,7 +302,7 @@ public struct NotchStateMachine: Sendable, Equatable {
         case .expand(let target):
             switch state {
             case .drop: resume = (target, resume?.transient ?? true)
-            case .expanded: page = target
+            case .expanded: if !editing && !welcoming { page = target; rememberedPage = target }
             case .closed, .activity, .hover, .nudge: expand(page: target, opening: .request, now: now, &fx)
             }
 
@@ -243,13 +310,9 @@ public struct NotchStateMachine: Sendable, Equatable {
             if state == .drop { resume = nil } else if state != restState { go(restState, &fx) }
 
         case .selectPage(let target):
-            guard state == .expanded else { break }
+            guard state == .expanded, !editing, !welcoming else { break }
             page = target
-            // Going Home is a choice in itself: the next opening lands there too.
-            if target == nil { rememberedPage = nil }
-
-        case .pageUsed:
-            if state == .expanded { rememberedPage = page }
+            rememberedPage = target
 
         case .activityChanged(let value):
             hasActivity = value
@@ -270,8 +333,8 @@ public struct NotchStateMachine: Sendable, Equatable {
             openOnHover = value
 
         case .dragNear:
-            // Our own outgoing drag is never a drop candidate.
-            guard !ownDragInFlight else { break }
+            // Our own outgoing drag is never a drop candidate, and no drop target opens over Home being edited.
+            guard !ownDragInFlight, !editing, !welcoming else { break }
             switch state {
             case .drop: break
             case .expanded:
@@ -305,6 +368,30 @@ public struct NotchStateMachine: Sendable, Equatable {
             // Files delivered, or the pointer ended up elsewhere: settle back. Never expand.
             if state == .hover && (accepted || !pointerInside) { go(restState, &fx) }
 
+        case .beginEditing:
+            // Only Home is edited. Until Done or Escape the panel stays open: drags go outside it.
+            guard state == .expanded, page == nil, !welcoming else { break }
+            editing = true
+            cancel(.leave, &fx)
+            cancel(.idle, &fx)
+
+        case .endEditing:
+            editing = false
+            if state == .expanded { scheduleLeave(now: now, &fx) }
+
+        case .beginWelcome:
+            guard state != .drop else { break }
+            if state != .expanded { expand(page: nil, opening: .request, now: now, &fx) }
+            page = nil
+            editing = false
+            welcoming = true
+            cancel(.leave, &fx)
+            cancel(.idle, &fx)
+
+        case .endWelcome:
+            welcoming = false
+            if state == .expanded { scheduleLeave(now: now, &fx) }
+
         case .dropped:
             if state == .drop {
                 resume = nil
@@ -332,7 +419,11 @@ public struct NotchStateMachine: Sendable, Equatable {
 
     private mutating func go(_ next: NotchState, _ fx: inout [NotchEffect]) {
         if next != .closed && next != .activity { cancel(.dwell, &fx) }
-        if next != .expanded { cancel(.leave, &fx); cancel(.idle, &fx); transient = false }
+        if next != .expanded {
+            cancel(.leave, &fx); cancel(.idle, &fx); transient = false; editing = false; welcoming = false; awaitingMove = nil
+            // A menu whose end never came must not hold the next opening of the panel (`OpenMenus.reset`).
+            menuOpen = false
+        }
         if next != .drop { cancel(.dropGrace, &fx) }
         if next == .drop { lateDropUntil = nil }
         dropTargeted = false
@@ -342,7 +433,7 @@ public struct NotchStateMachine: Sendable, Equatable {
     private mutating func expand(page target: ModuleID?, opening: Opening, now: NotchInstant, _ fx: inout [NotchEffect]) {
         go(.expanded, &fx)
         page = target
-        transient = opening != .click
+        transient = true
         if opening == .request && !pointerInside { schedule(.idle, at: now + Self.idleDelay, &fx) }
     }
 
@@ -352,10 +443,22 @@ public struct NotchStateMachine: Sendable, Equatable {
             go(.expanded, &fx)
             page = resume.page
             transient = resume.transient
-            if transient && !pointerInside { schedule(.leave, at: now + Self.leaveDelay, &fx) }
+            scheduleLeave(now: now, &fx)
         } else {
             go(restState, &fx)
         }
+    }
+
+    /// Something other than the pointer keeps the panel open: the welcome card, arranging Home, a held button, a menu
+    /// of ours.
+    private var holdsOpen: Bool { welcoming || editing || buttonHeld || menuOpen }
+
+    /// The pointer is outside the expanded panel: close after `leaveDelay`, unless something holds it open or the
+    /// panel moved away from a still pointer (then the next real move outside does this).
+    private mutating func scheduleLeave(now: NotchInstant, _ fx: inout [NotchEffect]) {
+        guard state == .expanded, transient, !pointerInside, !holdsOpen, awaitingMove == nil else { return }
+        cancel(.idle, &fx)
+        schedule(.leave, at: now + Self.leaveDelay, &fx)
     }
 
     private mutating func schedule(_ timer: NotchTimer, at instant: NotchInstant, _ fx: inout [NotchEffect]) {

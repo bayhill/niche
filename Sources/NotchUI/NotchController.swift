@@ -9,13 +9,15 @@ import os
 /// Settings owned by NotchUI.
 public enum NotchSettings {
     /// Hovering the notch opens the panel (otherwise hover only swells it and a click opens).
-    public static let openOnHover = SettingsKey("notch.openOnHover", default: false)
+    public static let openOnHover = SettingsKey("notch.openOnHover", default: true)
     /// ⌃⌥N toggles the panel.
     public static let hotkeyEnabled = SettingsKey("notch.hotkeyEnabled", default: true)
     /// The panel opens on the tab that was used last rather than on Home.
-    public static let reopenLastPage = SettingsKey("notch.reopenLastPage", default: true)
+    public static let reopenLastPage = SettingsKey("notch.reopenLastPage", default: false)
     /// The tab used last (a module id), empty for Home. Written by the notch, not shown in Settings.
     public static let lastPage = SettingsKey("notch.lastPage", default: "")
+    /// How the user arranged Home; `nil` until it is first edited, which keeps the default Home.
+    public static let homeArrangement = SettingsKey<HomeArrangement?>("notch.homeArrangement", default: nil)
 }
 
 /// Owns the notch window: placement, click-through, hover/drag/drop detection, the hotkey and the expanded panel.
@@ -30,6 +32,11 @@ public final class NotchController: NotchControlling {
 
     let model: NotchViewModel
     private var machine = NotchStateMachine()
+    /// What arranging Home has stored and how far the panel has moved for it.
+    private var arranging = HomeSaving()
+    /// An arrangement with a new grid (`nil` inside: none stored), not yet in the model: the next render sizes the panel
+    /// for it and gives it to the model in the same transaction.
+    private var pendingArrangement: HomeArrangement??
     private var metrics: ScreenMetrics = NotchController.placeholderMetrics
     private var running = false
     /// `--force-state` / `--demo`: user input does not change the state.
@@ -39,6 +46,9 @@ public final class NotchController: NotchControlling {
     private var container: NotchContainerView?
     private var monitors: [Any] = []
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
+    /// Menus and popovers of the panel's open now.
+    private var openMenus = OpenMenus()
+    private var buttonHeld = false
     private var timerTasks: [NotchTimer: Task<Void, Never>] = [:]
     /// Bumped whenever a timer is (re)scheduled or cancelled; a firing task whose token is stale does nothing.
     private var timerGenerations: [NotchTimer: Int] = [:]
@@ -64,6 +74,8 @@ public final class NotchController: NotchControlling {
     /// The pointer left the bar; a held activity is released at this instant (the leave delay).
     private var holdReleaseAt: NotchInstant?
     private var holdTask: Task<Void, Never>?
+    /// Called once when the welcome card is answered.
+    private var welcomeAnswered: (@MainActor () -> Void)?
 
     private struct ModuleSignature: Equatable { var id: ModuleID; var placement: PanelPlacement }
 
@@ -110,6 +122,10 @@ public final class NotchController: NotchControlling {
             self.services.openSettings?(nil)
             self.send(.collapse)
         }
+        model.onEditHome = { [weak self] on in self?.send(on ? .beginEditing : .endEditing) }
+        model.onWelcomeDone = { [weak self] in self?.send(.endWelcome) }
+        model.onArrange = { [weak self] arrangement in self?.saveArrangement(arrangement) }
+        model.onAddColumn = { [weak self] arrangement, leading in self?.growArrangement(arrangement, toLeading: leading) }
         // The module clears its nudge; observing `nudge` brings the notch back to rest.
         model.onNudgeAction = { [weak self] nudge in self?.nudgeOwner(nudge)?.performNudgeAction(nudge.id) }
         model.onNudgeDismiss = { [weak self] nudge in self?.nudgeOwner(nudge)?.dismissNudge(nudge.id) }
@@ -187,6 +203,71 @@ public final class NotchController: NotchControlling {
     public func collapse() { send(.collapse) }
     public func toggle() { send(.toggle) }
 
+    /// Opens the panel on the welcome card, a moment after launch so the notch has settled, and calls `answered` once
+    /// it is answered (its button, Escape, or the panel closing some other way). For a fresh install only.
+    public func welcome(answered: @escaping @MainActor () -> Void) {
+        welcomeAnswered = answered
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(1))
+            guard let self, self.running else { return }
+            self.send(.beginWelcome)
+        }
+    }
+
+    /// Opens the panel on Home in edit mode (the playground's `--edit-home`).
+    public func editHome() {
+        if machine.state != .expanded { send(.expand(page: nil)) }
+        send(.selectPage(nil))
+        send(.beginEditing)
+    }
+
+    /// Stores an edit of Home at once. Modules that are switched off keep their entries, off Home where their
+    /// box would now overlap one.
+    ///
+    /// The model takes it at once, and a grid that changed size resizes the panel in the same pass: waiting for the
+    /// settings observer let the editor draw the new grid for a moment in a panel still sized for the old one. That
+    /// grid reaches the model inside the render (`pendingArrangement`), never just before it.
+    ///
+    /// While arranging, columns it added (by a "+" past an edge, or by "+" in the band making room) grow the panel to
+    /// their side, `leading` or the trailing one, so the boxes already there stay where they are on screen.
+    private func saveArrangement(_ arrangement: HomeArrangement, leading: Bool = false, render shouldRender: Bool = true) {
+        let save = arranging.save(
+            arrangement, over: settings.get(NotchSettings.homeArrangement), shown: model.arrangement,
+            editing: machine.editing, leading: leading
+        )
+        settings.set(NotchSettings.homeArrangement, save.stored)
+        let stored = settings.get(NotchSettings.homeArrangement)
+        if save.regridded {
+            // Given to the model by the render that sizes the panel for it: this one, or the caller's next (arranging
+            // ending).
+            pendingArrangement = stored
+            if shouldRender { render(from: machine) }
+        } else {
+            model.arrangement = stored
+        }
+    }
+
+    /// A column added while arranging: on the side it was added, so the panel grows that way and the boxes stay put.
+    private func growArrangement(_ arrangement: HomeArrangement, toLeading: Bool) {
+        saveArrangement(arrangement, leading: toLeading)
+    }
+
+    /// When arranging ends (Done, Escape or the panel closing): the columns and rows left empty are removed, so Home
+    /// never keeps blank space it grew for, and the panel goes back under the notch's centre, in the same render.
+    private func trimArrangement() {
+        let stored = settings.get(NotchSettings.homeArrangement)
+        if let trimmed = arranging.end(stored: stored, modules: PanelContent.homeModules(model.modules)) {
+            saveArrangement(trimmed, render: false)
+        }
+    }
+
+    /// The grid the expanded panel is sized for: Home's on Home, and on a tab the same wherever Home's is larger than
+    /// the standard one (`HomeGrid.tabGrid(forHome:)`), so moving between Home and a tab never resizes the panel.
+    private var panelGrid: HomeSize {
+        let home = (pendingArrangement ?? model.arrangement)?.grid
+        return machine.page == nil ? home ?? HomeGrid.standard : HomeGrid.tabGrid(forHome: home)
+    }
+
     // MARK: - State
 
     private func send(_ event: NotchEvent) {
@@ -195,6 +276,14 @@ public final class NotchController: NotchControlling {
         perform(effects)
         if before.rememberedPage != machine.rememberedPage {
             settings.set(NotchSettings.lastPage, machine.rememberedPage?.rawValue ?? "")
+        }
+        if !before.editing, machine.editing { arranging.begin() }
+        if before.editing, !machine.editing { trimArrangement() }
+        // The machine forgets an open menu as the panel collapses; so do the menus counted here.
+        if before.state == .expanded, machine.state != .expanded { openMenus.reset() }
+        if before.welcoming, !machine.welcoming, let answered = welcomeAnswered {
+            welcomeAnswered = nil
+            answered()
         }
         if before.visual != machine.visual { render(from: before) }
         updateHold(from: before)
@@ -248,18 +337,35 @@ public final class NotchController: NotchControlling {
         }
     }
 
-    private func render(from before: NotchStateMachine) {
+    /// Lays the panel out for the machine's state, in one transaction with `alongside`: whatever else of the model the
+    /// new layout is for.
+    ///
+    /// Nothing the new layout is sized for may change in the model just before it, outside the transaction. SwiftUI
+    /// then applies that earlier change on its own as the layout is being set, while the layout still holds its old
+    /// value, and the views it updates keep the old layout until the next render: the panel's outline or its content,
+    /// whichever it reached, stayed at the old size or place while the rest moved on. A column added to Home showed it,
+    /// with the grid cut off at both sides or shifted right until arranging ended.
+    private func render(from before: NotchStateMachine, alongside changes: () -> Void = {}) {
         let layout = currentLayout()
         let animation = Self.animation(from: before.state, to: machine.state)
         let machine = machine
+        let arrangement = pendingArrangement
+        pendingArrangement = nil
         Motion.animate(animation) {
+            changes()
+            if let arrangement { model.arrangement = arrangement }
             model.state = machine.state
             model.page = machine.page
             model.dropTargeted = machine.dropTargeted
             model.hintVisible = HoverHint.isVisible(state: machine.state, openOnHover: machine.openOnHover)
             model.layout = layout
+            model.editing = machine.editing
+            model.welcoming = machine.welcoming
         }
-        if before.state == .expanded, machine.state != .expanded { relinquishKeyFocus() }
+        // Escape reaches the panel only while it is key: take key focus for editing and the welcome, hand it back after.
+        let holding = machine.editing || machine.welcoming, held = before.editing || before.welcoming
+        if holding, !held { panel?.makeKey() }
+        if before.state == .expanded, machine.state != .expanded || (held && !holding) { relinquishKeyFocus() }
         // Level with the status items (`NotchPanel.level`), one made since could sit over the open panel.
         if machine.state == .expanded, before.state != .expanded { panel?.orderFrontRegardless() }
         updatePointer(NSEvent.mouseLocation)
@@ -268,7 +374,8 @@ public final class NotchController: NotchControlling {
     private func currentLayout() -> NotchLayout {
         NotchGeometry.layout(
             metrics: metrics, state: machine.state, hasActivity: machine.hasActivity, wings: wingRequest,
-            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch
+            statusRoom: statusRoom, hoverHint: !machine.openOnHover, simulatedNotch: debug.simulateNotch, grid: panelGrid,
+            arranging: machine.editing, offset: machine.editing ? arranging.offset : 0
         )
     }
 
@@ -309,12 +416,13 @@ public final class NotchController: NotchControlling {
         switch type {
         case .mouseMoved:
             refreshDragBaselineIfIdle()
-            updatePointer(location)
+            updatePointer(location, moved: true)
         case .leftMouseDown, .rightMouseDown, .otherMouseDown:
+            holdWhileButtonDown()
             if type == .leftMouseDown { beginMouseDown(fromPanel: false) }
             if !pinned, machine.state == .expanded, !model.layout.hits(location) { send(.clickOutside) }
         case .leftMouseDragged:
-            updatePointer(location)
+            updatePointer(location, moved: true)
             checkForDrag(at: location)
         default: break
         }
@@ -324,13 +432,13 @@ public final class NotchController: NotchControlling {
         switch type {
         case .mouseMoved, .leftMouseDragged:
             if type == .mouseMoved { refreshDragBaselineIfIdle() }
-            updatePointer(location)
+            updatePointer(location, moved: true)
         case .leftMouseDown, .rightMouseDown:
+            holdWhileButtonDown()
             if type == .leftMouseDown { beginMouseDown(fromPanel: inPanel) }
             guard !pinned else { break }
             if inPanel, model.layout.hits(location) {
                 guard type == .leftMouseDown else { break }
-                if model.layout.hitsPage(location) { send(.pageUsed) }
                 let files = (machine.state == .activity || machine.state == .hover) ? (model.activity?.files ?? []) : []
                 let press = BarPress(at: location, hasFiles: !files.isEmpty)
                 if press.onPress == .click { send(.click) } else { self.press = press }
@@ -370,13 +478,19 @@ public final class NotchController: NotchControlling {
     }
 
     /// Makes the panel take mouse events exactly while the pointer is inside the interactive rect, and reports
-    /// enter/exit to the state machine.
-    private func updatePointer(_ location: CGPoint) {
+    /// enter/exit to the state machine. `moved`: the pointer moved; otherwise the panel changed under it, and leaving
+    /// that way waits for the pointer to move before the panel closes.
+    private func updatePointer(_ location: CGPoint, moved: Bool = false) {
         guard let panel else { return }
-        let inside = model.layout.hits(location)
+        // A box dragged in Home's editor keeps the panel taking events past its edge until the button is up.
+        let dragging = machine.editing && NSEvent.pressedMouseButtons & 1 != 0
+        let inside = model.layout.hits(location) || (dragging && !panel.ignoresMouseEvents)
         if panel.ignoresMouseEvents == inside { panel.ignoresMouseEvents = !inside }
-        if !pinned, let event = NotchGeometry.pointerEvent(at: location, layout: model.layout, wasInside: machine.pointerInside) {
-            send(event)
+        guard !pinned else { return }
+        switch NotchGeometry.pointerEvent(at: location, layout: model.layout, wasInside: machine.pointerInside) {
+        case .pointerExited? where !moved: send(.pointerLeftByLayout)
+        case let event?: send(event)
+        case nil: if moved, !inside, machine.awaitingMove != nil { send(.pointerMoved) }
         }
     }
 
@@ -401,6 +515,32 @@ public final class NotchController: NotchControlling {
     private func refreshDragBaselineIfIdle() {
         guard !drag.active, clock.now - drag.baselineTakenAt > .milliseconds(250), NSEvent.pressedMouseButtons == 0 else { return }
         refreshDragBaseline()
+    }
+
+    /// A menu or popover began (`began`) or ended. One opened from the panel holds it open until it ends; any other
+    /// (the status item's menu, Settings' pickers) is none of the panel's.
+    private func menuChanged(_ menu: ObjectIdentifier?, began: Bool) {
+        guard let menu else { return }
+        let changed = began
+            ? openMenus.began(menu, fromPanel: model.layout.hits(NSEvent.mouseLocation))
+            : openMenus.ended(menu)
+        if changed { send(.menuShown(openMenus.any)) }
+    }
+
+    /// A button went down: the panel does not close while it is held (a drag or a resize may take the pointer
+    /// outside). Its release is read from the button state, since a drag session can swallow the mouse-up.
+    private func holdWhileButtonDown() {
+        guard !buttonHeld else { return }
+        buttonHeld = true
+        send(.mouseButton(held: true))
+        Task { [weak self] in
+            while NSEvent.pressedMouseButtons != 0 {
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+            guard let self else { return }
+            self.buttonHeld = false
+            self.send(.mouseButton(held: false))
+        }
     }
 
     private func beginMouseDown(fromPanel: Bool) {
@@ -444,7 +584,7 @@ public final class NotchController: NotchControlling {
 
     private func evaluateDrag(at location: CGPoint) {
         guard drag.active else { return }
-        updatePointer(location)
+        updatePointer(location, moved: true)
         let near = NotchGeometry.isNearForDrop(location, layout: model.layout)
         guard near else {
             if machine.state == .drop { send(.dragFar) }
@@ -493,14 +633,26 @@ public final class NotchController: NotchControlling {
 
     private func refreshModules() {
         let modules = enabledModules
+        let arrangement = settings.get(NotchSettings.homeArrangement)
         let signature = modules.map { ModuleSignature(id: $0.id, placement: $0.placement) }
-        if signature != moduleSignature {
+        if signature != moduleSignature || arrangement != model.arrangement {
             moduleSignature = signature
-            model.modules = modules
+            let regridded = arrangement?.grid != model.arrangement?.grid
+            if regridded {
+                // A column or row added or removed: the panel grows or shrinks to the grid, in one transaction.
+                pendingArrangement = arrangement
+                render(from: machine, alongside: { model.modules = modules })
+            } else {
+                model.modules = modules
+                model.arrangement = arrangement
+            }
             // The open page's module was disabled or stopped being a page: fall back to Home.
-            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules) == nil { send(.selectPage(nil)) }
+            if machine.page != nil, PanelContent.pageModule(machine.page, in: modules) == nil {
+                send(.selectPage(nil))
+            }
             // The remembered page went the same way: the next opening is Home.
-            if let remembered = machine.rememberedPage, PanelContent.pageModule(remembered, in: modules) == nil {
+            if let remembered = machine.rememberedPage,
+               PanelContent.pageModule(remembered, in: modules) == nil {
                 machine.rememberedPage = nil
                 settings.set(NotchSettings.lastPage, "")
             }
@@ -515,6 +667,7 @@ public final class NotchController: NotchControlling {
             }
             _ = settings.get(CoreSettings.disabledModules)
             _ = settings.get(CoreSettings.enabledModules)
+            _ = settings.get(NotchSettings.homeArrangement)
         } onChange: { [weak self] in
             Task { @MainActor in
                 guard let self, self.running else { return }
@@ -666,6 +819,18 @@ public final class NotchController: NotchControlling {
                 controller?.measureStatusItems()
             }
         }
+        // A menu or popover of the panel's (the Show menu, a picker) sits outside the panel: it holds the panel open.
+        func observeMenu(_ name: Notification.Name, began: Bool) {
+            let token = center.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                let menu = (note.object as AnyObject?).map(ObjectIdentifier.init)
+                MainActor.assumeIsolated { self?.menuChanged(menu, began: began) }
+            }
+            observers.append((center, token))
+        }
+        observeMenu(NSMenu.didBeginTrackingNotification, began: true)
+        observeMenu(NSMenu.didEndTrackingNotification, began: false)
+        observeMenu(NSPopover.willShowNotification, began: true)
+        observeMenu(NSPopover.didCloseNotification, began: false)
         // "Hide Others" can hide an accessory app; the notch must never disappear with it.
         observe(center, NSApplication.didHideNotification) { _ in NSApp.unhideWithoutActivation() }
         observe(workspace, NSWorkspace.didActivateApplicationNotification) { controller in

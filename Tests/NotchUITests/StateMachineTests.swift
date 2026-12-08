@@ -86,7 +86,8 @@ struct StateMachineTests {
             var d = Driver(NotchStateMachine(state: setup, hasActivity: setup != .closed))
             d.send(.click)
             #expect(d.state == .expanded)
-            #expect(!d.machine.transient)
+            // It closes once the pointer leaves, as a panel opened any other way does.
+            #expect(d.machine.transient)
             #expect(d.machine.page == nil)
         }
     }
@@ -124,25 +125,83 @@ struct StateMachineTests {
         #expect(d.state == .closed)
     }
 
-    @Test func aClickPinsAHoverOpenedPanel() {
+    /// A click inside (a tab, a button) does not pin the panel: leaving it still closes it.
+    @Test func aClickInsideDoesNotPinTheHoverOpenedPanel() {
         var d = Driver(NotchStateMachine(openOnHover: true))
         d.send(.pointerEntered)
         d.wait(0.12)
         d.send(.click)
-        #expect(!d.machine.transient)
+        d.send(.selectPage(.shelf))
         d.send(.pointerExited)
-        #expect(d.effects.isEmpty)
-        d.wait(2)
-        #expect(d.state == .expanded)
+        #expect(d.effects == [.schedule(.leave, at: d.now + NotchStateMachine.leaveDelay)])
+        d.wait(0.3)
+        #expect(d.state == .closed)
     }
 
-    @Test func aClickOpenedPanelIgnoresTheLeaveTimer() {
-        var d = Driver(NotchStateMachine(openOnHover: true))
+    @Test func aClickOpenedPanelClosesAfterLeaving() {
+        var d = Driver()
         d.send(.pointerEntered)
         d.send(.click)
-        d.send(.pointerExited)
-        d.wait(1)
         #expect(d.state == .expanded)
+        d.send(.pointerExited)
+        d.wait(0.2)
+        #expect(d.state == .expanded)
+        d.wait(0.1)
+        #expect(d.state == .closed)
+    }
+
+    /// While a button is held (a drag, a resize), leaving does not close the panel; releasing it outside does, after
+    /// the usual delay.
+    @Test func aHeldButtonKeepsThePanelOpen() {
+        var d = Driver()
+        d.send(.pointerEntered)
+        d.send(.click)
+        d.send(.mouseButton(held: true))
+        d.send(.pointerExited)
+        d.wait(2)
+        #expect(d.state == .expanded)
+        d.send(.mouseButton(held: false))
+        d.wait(0.3)
+        #expect(d.state == .closed)
+        // Released back inside: open.
+        var e = Driver()
+        e.send(.pointerEntered)
+        e.send(.click)
+        e.send(.mouseButton(held: true))
+        e.send(.pointerExited)
+        e.send(.pointerEntered)
+        e.send(.mouseButton(held: false))
+        e.wait(2)
+        #expect(e.state == .expanded)
+    }
+
+    /// A menu or popover of ours lies outside the panel: going to it does not close the panel; leaving after it closes
+    /// does.
+    @Test func anOpenMenuKeepsThePanelOpen() {
+        var d = Driver()
+        d.send(.pointerEntered)
+        d.send(.click)
+        d.send(.menuShown(true))
+        d.send(.pointerExited)
+        d.wait(5)
+        #expect(d.state == .expanded)
+        d.send(.menuShown(false))
+        d.wait(0.3)
+        #expect(d.state == .closed)
+    }
+
+    /// A menu whose end never came holds the panel only until it collapses: opened again, it closes as usual.
+    @Test func aMenuLeftOpenDoesNotHoldTheNextOpening() {
+        var d = Driver()
+        d.send(.pointerEntered)
+        d.send(.click)
+        d.send(.menuShown(true))
+        d.send(.clickOutside)
+        #expect(d.state == .closed)
+        d.send(.click)
+        d.send(.pointerExited)
+        d.wait(5)
+        #expect(d.state == .closed)
     }
 
     @Test func openOnHoverCanBeToggledAtRuntime() {
@@ -197,15 +256,14 @@ struct StateMachineTests {
         #expect(d.state == .closed)
     }
 
-    @Test func clickingAHotkeyPanelPinsIt() {
+    @Test func aClickedHotkeyPanelStillClosesAfterLeaving() {
         var d = Driver()
         d.send(.hotkey)
         d.send(.pointerEntered)
         d.send(.click)
-        #expect(!d.machine.transient)
         d.send(.pointerExited)
-        d.wait(10)
-        #expect(d.state == .expanded)
+        d.wait(0.3)
+        #expect(d.state == .closed)
     }
 
     @Test func aHotkeyWithThePointerAlreadyInsideArmsNoIdleTimer() {
@@ -242,7 +300,6 @@ struct StateMachineTests {
         d.send(.click)
         #expect(d.machine.page == nil)
         d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
         #expect(d.machine.rememberedPage == .shelf)
         d.send(.clickOutside)
         // Every way of opening without naming a page lands there.
@@ -258,37 +315,24 @@ struct StateMachineTests {
         #expect(d.state == .expanded && d.machine.page == .shelf)
     }
 
-    @Test func aPageOnlyLookedAtIsNotRemembered() {
-        var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
-        d.send(.click)
-        d.send(.selectPage(.clipboard))
-        d.send(.clickOutside)
-        d.send(.click)
-        #expect(d.machine.page == .shelf)
-    }
-
-    @Test func choosingHomeForgetsThePage() {
+    @Test func choosingHomeIsRememberedToo() {
         var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
         d.send(.click)
         d.send(.selectPage(nil))
-        #expect(d.machine.rememberedPage == nil)
         d.send(.clickOutside)
         d.send(.click)
         #expect(d.machine.page == nil)
-        // Using Home after using a page does the same.
-        d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
-        d.send(.selectPage(.clipboard))
-        d.send(.expand(page: nil))
-        d.send(.pageUsed)
-        #expect(d.machine.rememberedPage == nil)
+        // A tab opened while the panel is open, as a widget's double click does, is remembered as well.
+        d.send(.expand(page: .clipboard))
+        d.send(.clickOutside)
+        d.send(.click)
+        #expect(d.machine.page == .clipboard)
     }
 
     @Test func withTheSettingOffThePanelOpensOnHome() {
         var d = Driver()
         d.send(.click)
         d.send(.selectPage(.shelf))
-        d.send(.pageUsed)
         d.send(.clickOutside)
         d.send(.click)
         #expect(d.machine.page == nil)
@@ -308,15 +352,6 @@ struct StateMachineTests {
         d.send(.expand(page: nil))
         #expect(d.machine.page == nil)
         #expect(d.machine.rememberedPage == .shelf)
-    }
-
-    @Test func pageUsedIsIgnoredWhenNotExpanded() {
-        var d = Driver(NotchStateMachine(remembersPage: true, rememberedPage: .shelf))
-        for state in [NotchState.closed, .activity, .hover, .nudge, .drop] {
-            d.machine = NotchStateMachine(state: state, remembersPage: true, rememberedPage: .shelf)
-            d.send(.pageUsed)
-            #expect(d.machine.rememberedPage == .shelf)
-        }
     }
 
     @Test func selectPageIsIgnoredWhenNotExpanded() {

@@ -19,7 +19,7 @@ place it is defined), or the two copies share preferences and permissions.
 
 ## Layout
 
-`Sources/NotchCore` is the contract and the design kit. `Sources/NotchUI` is the notch window. Each `Sources/*Module`
+`Sources/NotchCore` is the contract and the design kit. `Sources/NotchUI` is the notch window, and keeps how Home is arranged. Each `Sources/*Module`
 target is one feature and depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`); modules never import
 each other and talk through the service protocols in `NotchCore`. `Sources/NicheApp` wires everything together. The README has the full table.
 
@@ -31,22 +31,50 @@ wrong or missing something, change it there, deliberately, rather than working a
 1. **Read `Sources/NotchCore` first.** It is the contract: `NotchModule`, `LiveActivity`, drop routing, services,
    `SettingsStore`, `AppDirectories`, and the design kit in `Sources/NotchCore/Design`.
 2. **Design kit only.** Views are built from `GlassCard` (including `ambient:` for Now Playing), `GlassButton`,
-   `GlassIconButton`, `RowButtonStyle`, `SectionHeader`, `ResultRow`, `EmptyState`, `ProgressRing`, `SpinnerRing`,
-   `PositionBar`, `StatusDot`, `EqualizerBars`, `CountdownText`, `Text(...).notchStyle(_)`, `Format`, `Tokens`,
-   `PanelLayout`, and `Motion`. No literal colours, fonts, corner radii, materials or animation curves in module code.
-   Text follows the content rules: sentence case, no "you" or "we", no exclamation marks, and an empty state names
-   the next action.
+   `GlassIconButton`, `GlassIconMenuButton`, `GlassMenuButton`, `RowButtonStyle` with `.rowBleed()`, `CardPressStyle`, `SectionHeader`,
+   `ResultRow`, `CardRow`, `MenuRow`, `StatePrompt`, `EmptyState`, `ProgressRing`, `SpinnerRing`, `PositionBar`,
+   `StatusDot`, `EqualizerBars`, `Swatch`, `AgeText`, `CountdownText`, `Text(...).notchStyle(_)`, `Format`,
+   `Tokens`, `PanelLayout`, `HomeFit` and `Motion`. The kit wraps Apple's own controls wherever one fits (the glass
+   button styles, the spinner, the progress bar, symbol effects), so module code never styles a control itself. No
+   literal colours, fonts, corner radii, materials or animation curves in module code, and no private copy of a kit
+   component.
+   Text follows the content rules, written the way Apple writes for macOS:
+   - Buttons and menu items in title case ("Turn On", "Open System Settings", "Remove from Home"); headers, titles,
+     messages and captions in sentence case.
+   - "You" where it reads naturally; never "we". No exclamation marks.
+   - Each feature by its own name; a card on Home is a "widget". "Module" and "box" are code words and never appear
+     in the UI.
+   - "Turn on" and "Turn off", not switch, enable or show. "Allow" for permissions, "Remove" for taking away,
+     "Copied" to confirm. "Open System Settings" opens macOS's, "Open Niche Settings" ours.
+   - Every state before content is a `StatePrompt`: its title names the next action where there is one, else the
+     state; one sentence of message; at most one button, never "Try Again". It is the whole widget or page, and lays
+     itself out for the box. `EmptyState` is only for one empty part of a view that shows more (a section under its
+     header, a line above rows): never a button, and it shrinks to leave the rest its room.
    Animate with `.motion(Motion.x, value:)`, `Motion.animate`, `.motionAppear(index)`; SF Symbol effects and
    `contentTransition(.numericText())` are encouraged. Keep it simple: few controls, generous spacing.
-3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets `PanelLayout.pageSize`.
-   Never assume more room; truncate text instead of growing.
+3. **A dashboard card fills the frame it is given** (`PanelLayout.cardSize(for:)`); a page gets the page for its tab's grid
+   (`PanelLayout.roomSize(box:tabGrid:)` with `\.tabGrid`): today's `PanelLayout.pageSize`, larger, like the panel,
+   wherever Home grew past 3 × 2 (`HomeGrid.tabGrid(forHome:)`), up to 4 × 3.
+   Never assume more room; truncate text instead of growing. Home is a grid the user arranges, 3 × 2 unless columns
+   or rows were added: a module declares its smallest sizes in `homeSizes`
+   (`HomeSizes(minimum:)`; default: its own card's, or 3×2 for a page), and every span at least that large, up to the
+   grid, is allowed. It reads the size it got from `\.homeBoxSize` (`nil` on its own tab), never its placement, lays
+   out by its shape (`HomeFit`) given the room, which can be wider than the size: where columns are empty Home fills
+   its width, and `\.homeBoxRoom` (`PanelLayout.roomSize(box:tabGrid:drawn:)`) is the room the box is drawn in, showing more whole rows rather than more kinds of thing, and returns
+   `hasHomeContent` false to leave its cells empty while it has nothing to show. Lower a minimum only after its
+   snapshot (`ViewSnapshot.writeSizes`, run with `NICHE_SNAPSHOTS=1`) looks right. A widget's own card takes the Home margins `GlassCard` gives it
+   (`PanelLayout.cardInsets(for:)`); a tile among others passes its padding. Every module's smallest size is small
+   (two cells or fewer), and it draws a page of its own at `nil`: every module that is switched on and has a
+   panel has its tab, on Home or not, placed by `tabOrder` (a page's `order` unless it says), and double-clicking its
+   Home box selects that tab. Only the switch in Settings takes a tab away.
 4. **Module shape.** Each module is a `@MainActor @Observable public final class` conforming to `NotchModule`, with:
    - `public static func live() -> Self`-style factory that works inside the app bundle, and
    - `public static func sample() -> Self`-style factory showing built-in sample data and touching nothing on the system
      (used by `--fixtures`, the playground and screenshots), plus
    - an initializer taking its dependencies (clock, file roots, process runner, data source protocols) for tests.
    `start` logs `context.log.notice("started")` when ready. `start` must not trigger a system permission prompt unless
-   `context.mayPrompt` is true. Settings keys are `SettingsKey("<moduleID>.<name>", default:)`.
+   `context.mayPrompt` is true, which it is when the module was just turned on in Settings. Settings keys are
+   `SettingsKey("<moduleID>.<name>", default:)`.
 5. **Hero element.** Put `.notchHero(id)` on the one element the module's live-activity glyph should morph into.
 6. **Swift 6 concurrency, explicit.** No default actor isolation is configured: annotate UI and module types
    `@MainActor`; keep parsing, reducers and engines `nonisolated` and `Sendable`. No `@unchecked Sendable` or
@@ -59,7 +87,11 @@ wrong or missing something, change it there, deliberately, rather than working a
    no installs (Homebrew, npm, pip). Use `TestEnvironment` from `NotchCoreTesting` for roots and fakes.
 9. **Tests use Swift Testing** (`import Testing`). Put the logic in pure types so it is testable without a GUI.
    To look at a view, render it off-screen with `ViewSnapshot` from `NotchCoreTesting` and open the PNG, or run
-   the app or `NotchPlayground` with `--fixtures --force-state …`.
+   the app or `NotchPlayground` with `--fixtures --force-state …`. A test that writes a PNG for a person to look at,
+   or puts a real window on screen, is `@Test(.enabled(if: ViewSnapshot.enabled))`, and runs only with
+   `NICHE_SNAPSHOTS=1 swift test`: drawing holds the main actor, and on CI's machine, which has no GPU, long enough
+   for the suite's wall-clock tests to run out of time. What such a test checks about sizes or layout goes in a plain
+   test beside it, which always runs.
 10. **Few dependencies.** Apple frameworks, plus what `Package.swift` already declares. A new package needs a reason
     that survives the question "could this be fifty lines of our own code?", and an entry in `THIRD_PARTY_NOTICES.md`.
 
@@ -67,6 +99,7 @@ wrong or missing something, change it there, deliberately, rather than working a
 
     swift build                      # everything
     swift test --filter <Target>Tests
+    NICHE_SNAPSHOTS=1 swift test     # also the size sheets and real-window tests, written under $TMPDIR/niche-snapshots
     scripts/bundle.sh && scripts/run.sh --force-state expanded --fixtures
     scripts/smoke.sh                 # tests, bundle, a conversion and a capture of every state
 

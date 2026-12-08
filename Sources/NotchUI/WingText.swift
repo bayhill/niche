@@ -111,11 +111,11 @@ public enum StatusItemClearance {
     }
 }
 
-/// The "Click to expand Niche" line shown below the notch while it swells on hover.
+/// The "Click to open" line shown below the notch while it swells on hover.
 public enum HoverHint {
-    public static let text = "Click to expand Niche"
+    public static let text = "Click to open"
     /// When the activity carries files that can be dragged out of the bar.
-    public static let dragText = "Drag out, or click to expand"
+    public static let dragText = "Drag out, or click to open"
 
     public static func text(hasFiles: Bool) -> String { hasFiles ? dragText : text }
     /// Scale at the start of the swell; it grows to 1 with the shape.
