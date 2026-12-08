@@ -279,6 +279,63 @@ struct HomeArrangementTests {
         }
     }
 
+    /// Whatever is moved wherever, the answer is a Home with every box on the grid and clear of the others, at the
+    /// size it had, or a refusal. Over arrangements drawn from a fixed seed, on every grid Home can have.
+    @Test func everyMoveLeavesEveryBoxOnTheGridAndClearOfTheOthers() {
+        var random = SeededGenerator(seed: 20_261_208)
+        let shapes: [HomeSize] = [.small, .small, .small, .tall, .wide, .large]
+        var moves = 0
+        for columns in HomeGrid.standard.columns...HomeGrid.maximum.columns {
+            for rows in HomeGrid.standard.rows...HomeGrid.maximum.rows {
+                let grid = HomeSize(columns: columns, rows: rows)
+                for _ in 0..<100 {
+                    var placed: [(ModuleID, HomeBox)] = []
+                    for index in 0..<Int.random(in: 2...(columns * rows), using: &random) {
+                        let size = shapes.randomElement(using: &random)!
+                        let candidate = box(Int.random(in: 0..<columns, using: &random), Int.random(in: 0..<rows, using: &random), size)
+                        if candidate.isInBounds(grid), !placed.contains(where: { $0.1.overlaps(candidate) }) {
+                            placed.append((ModuleID(rawValue: "m\(index)"), candidate))
+                        }
+                    }
+                    let start = HomeArrangement(boxes: placed.shuffled(using: &random), grid: grid)
+                    for (id, _) in placed {
+                        for column in 0..<columns {
+                            for row in 0..<rows {
+                                guard let moved = start.moving(id, toColumn: column, row: row) else { continue }
+                                moves += 1
+                                // Not always at the cell asked for: a swap puts it as near as the two fit.
+                                let fine = Self.isClear(moved) && moved.boxes.count == placed.count
+                                    && placed.allSatisfy { moved.box($0.0)?.size == $0.1.size }
+                                if !fine { Issue.record("\(id) to \(column),\(row) in \(start.boxes) made \(moved.boxes)") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        #expect(moves > 1000)
+    }
+
+    /// Every box on the grid and no two overlapping.
+    private static func isClear(_ arrangement: HomeArrangement) -> Bool {
+        let boxes = arrangement.boxes.map(\.box)
+        return boxes.allSatisfy { $0.isInBounds(arrangement.grid) }
+            && boxes.indices.allSatisfy { index in !boxes[(index + 1)...].contains { $0.overlaps(boxes[index]) } }
+    }
+
+    /// The same numbers every run (SplitMix64), so a failure names an arrangement that fails again.
+    private struct SeededGenerator: RandomNumberGenerator {
+        var state: UInt64
+        init(seed: UInt64) { state = seed }
+        mutating func next() -> UInt64 {
+            state &+= 0x9E37_79B9_7F4A_7C15
+            var z = state
+            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
+            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
+            return z ^ (z >> 31)
+        }
+    }
+
     /// A box pushed along a row takes what is in its way in other rows with it; where that would push one off the
     /// grid the move trades places as before, or is refused.
     @Test func aPushThatWouldLeaveTheGridTradesPlacesInstead() throws {

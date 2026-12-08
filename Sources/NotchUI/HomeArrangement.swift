@@ -181,22 +181,25 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
             if columns != 0 { return columns > 0 ? box.column : -(box.column + box.size.columns) }
             return rows > 0 ? box.row : -(box.row + box.size.rows)
         }
-        // Every box that has moved, in the order it did; one pushed further is looked at again.
-        var pushers = [id]
-        var next = 0
-        while next < pushers.count {
-            defer { next += 1 }
-            guard let pusher = place(pushers[next]) else { continue }
-            for other in boxes.map(\.id) where other != id && other != pushers[next] {
-                guard var box = place(other), box.overlaps(pusher) else { continue }
-                if pushers[next] != id, along(other) < along(pushers[next]) { continue }
-                if columns > 0 { box.column = pusher.column + pusher.size.columns }
-                if columns < 0 { box.column = pusher.column - box.size.columns }
-                if rows > 0 { box.row = pusher.row + pusher.size.rows }
-                if rows < 0 { box.row = pusher.row - box.size.rows }
-                guard box.isInBounds(grid) else { return nil }
-                placed[other] = box
-                pushers.append(other)
+        // Until nothing is in the way of anything that has moved. Every push is forward and stops at the grid's edge,
+        // so this ends.
+        let others = boxes.map(\.id).filter { $0 != id }
+        var settled = false
+        while !settled {
+            settled = true
+            for pusher in [id] + others {
+                guard let pushing = placed[pusher] else { continue }
+                for other in others where other != pusher {
+                    guard var box = place(other), box.overlaps(pushing) else { continue }
+                    if pusher != id, along(other) < along(pusher) { continue }
+                    if columns > 0 { box.column = pushing.column + pushing.size.columns }
+                    if columns < 0 { box.column = pushing.column - box.size.columns }
+                    if rows > 0 { box.row = pushing.row + pushing.size.rows }
+                    if rows < 0 { box.row = pushing.row - box.size.rows }
+                    guard box.isInBounds(grid) else { return nil }
+                    placed[other] = box
+                    settled = false
+                }
             }
         }
         return replacing(placed)
