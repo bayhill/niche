@@ -107,6 +107,17 @@ import Testing
         #expect(PullRequestRecall.changes(since: waiting, now: ready, left: []).summary == "1 ready to merge")
     }
 
+    /// A review not yet asked for is yours to ask: the row says "No reviewer yet", and the launch says nothing of
+    /// it, whether the request was withdrawn while Niche was closed or the memory is from before rows said it.
+    @Test func noReviewerYetIsNotRecalled() {
+        let unreviewed = tracker(snapshot(authored: [makePR(1, review: .none, unreviewed: true)]))
+        let asked = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none, pending: 1, reviewers: ["Emil"])])), savedAt: now)
+        #expect(PullRequestRecall.changes(since: asked, now: unreviewed, left: []).isEmpty)
+        let ready = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none)])), savedAt: now)
+        #expect(PullRequestRecall.changes(since: ready, now: unreviewed, left: []).isEmpty)
+        #expect(!PullRequestMemory(unreviewed, savedAt: now).entries.isEmpty)
+    }
+
     /// Fixes pushed while Niche was closed are your own doing: quiet, as they are while it runs. Another round of
     /// changes asked for after a re-request is recalled.
     @Test func pushedFixesAreNotRecalled() {

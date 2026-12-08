@@ -83,7 +83,8 @@ final class Harness {
         #expect(module.status == .ready)
         #expect(module.sections.map(\.group) == PullRequestGroup.allCases, "the sample fills every group")
         let headlines = Set(module.rows.map(\.headline))
-        #expect(headlines.isSuperset(of: [.reviewRequested, .checksFailed, .checksRunning, .changesRequested, .readyToMerge, .waitingForReview, .draft, .merged]))
+        #expect(headlines.isSuperset(of: [.reviewRequested, .checksFailed, .checksRunning, .changesRequested, .readyToMerge, .waitingForReview, .noReviewer, .draft, .merged]))
+        #expect(module.rows.contains { $0.label.hasPrefix("Review requested from ") })
         #expect(module.rows.allSatisfy { $0.pullRequest.repository.hasPrefix("acme/") })
         #expect(module.rows.contains { $0.isUnseen })
         #expect(module.liveActivity == nil)
@@ -212,6 +213,35 @@ final class Harness {
 
         h.env.settings.set(PullRequestsModule.showBesideNotchKey, false)
         #expect(h.module.liveActivity == nil)
+    }
+
+    /// Yours read from gh: one asked of Emil names him, one asked of no one says so in Needs action, a reviewed one
+    /// keeps its review's state and a draft its own. A request withdrawn says nothing beside the notch.
+    @Test func showsWhetherAReviewWasAskedFor() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        let asked = PRJSON(number: 1, reviewDecision: nil, requested: ["emil"], names: ["emil": "Emil"], filteredCount: 0)
+        let unasked = PRJSON(number: 2, reviewDecision: nil, filteredCount: 0)
+        let approved = PRJSON(number: 3, reviewDecision: "APPROVED", reviews: [("sam", "APPROVED", "c0ffee")], filteredCount: 1)
+        var draft = PRJSON(number: 4, reviewDecision: nil, filteredCount: 0)
+        draft.isDraft = true
+        h.gh.list(authored: [asked, unasked, approved, draft])
+        await h.start()
+        await h.waitForSleep()
+        func row(_ id: String) -> PullRequestRow? { h.module.rows.first { $0.id == id } }
+        #expect(row("PR_1")?.label == "Review requested from Emil")
+        #expect(row("PR_1")?.group == .waiting)
+        #expect(row("PR_2")?.label == "No reviewer yet")
+        #expect(row("PR_2")?.group == .needsAction)
+        #expect(row("PR_3")?.label == "Ready to merge")
+        #expect(row("PR_4")?.label == "Draft")
+        #expect(row("PR_4")?.group == .drafts)
+
+        var withdrawn = asked
+        withdrawn.requested = []
+        h.gh.list(authored: [withdrawn, unasked, approved, draft])
+        await h.nextRound()
+        #expect(row("PR_1")?.label == "No reviewer yet")
+        #expect(h.module.liveActivity == nil, "your own to ask: nothing beside the notch")
     }
 
     @Test func nothingIsAnnouncedWhileThePageShows() async throws {

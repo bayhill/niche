@@ -115,12 +115,57 @@ import Testing
         #expect(try review(PRJSON(number: 1, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "COMMENTED", "old")], requested: ["sam"])) == .required)
     }
 
+    /// Who a review was asked of, by display name, else login, else a team's name; and whether anyone but you
+    /// reviewed, known only from a timeline read whole.
+    @Test func readsWhoIsAskedAndWhetherAnyoneReviewed() throws {
+        func read(_ pr: PRJSON) throws -> PullRequest {
+            let answer = GraphQL.list(viewer: "you", authored: [pr], toReview: nil)
+            return try #require(try PullRequestDecoder.snapshot(Data(answer.utf8)).authored?.pullRequests.first)
+        }
+        var asked = PRJSON(number: 1, reviewDecision: nil, requested: ["emil", "kim", nil], names: ["emil": "Emil Bergwik"], filteredCount: 0)
+        asked.teamName = "Design"
+        let requested = try read(asked)
+        #expect(requested.requestedReviewers == ["Emil Bergwik", "kim", "Design"])
+        #expect(requested.pendingReviewRequests == 3)
+        #expect(requested.isUnreviewed, "no review yet: the request is what the row says")
+        #expect(PullRequestStatus.headline(requested, in: .authored) == .waitingForReview)
+        #expect(PullRequestStatus.label(.waitingForReview, for: requested) == "Review requested from Emil Bergwik and 2 others")
+        #expect(PullRequestDecoder.requestedReviewers(try JSONDecoder().decode(
+            PullRequestDecoder.ReviewRequests.self,
+            from: Data(#"{"nodes":[{"requestedReviewer":{"__typename":"User","login":"sam","name":"  "}},{"requestedReviewer":{"__typename":"Bot","login":"copilot"}},{"requestedReviewer":null},null]}"#.utf8)
+        )) == ["sam"], "a blank name falls back to the login; a bot, a hidden reviewer and a null are not named")
+
+        let none = try read(PRJSON(number: 2, reviewDecision: nil, comments: [("IC_1", "sam", 5, false)], filteredCount: 1))
+        #expect(none.isUnreviewed, "a comment is not a review")
+        #expect(none.requestedReviewers.isEmpty)
+        #expect(PullRequestStatus.headline(none, in: .authored) == .noReviewer)
+
+        let commented = try read(PRJSON(number: 3, reviewDecision: nil, timelineReviews: [("sam", "COMMENTED")], filteredCount: 1))
+        #expect(!commented.isUnreviewed, "a review that only commented, its request gone with it")
+        #expect(PullRequestStatus.headline(commented, in: .authored) == .readyToMerge)
+        let approved = try read(PRJSON(number: 4, reviewDecision: "APPROVED", reviews: [("sam", "APPROVED", "c0ffee")], filteredCount: 0))
+        #expect(!approved.isUnreviewed)
+        #expect(PullRequestStatus.headline(approved, in: .authored) == .readyToMerge)
+        let yours = try read(PRJSON(number: 5, reviewDecision: nil, timelineReviews: [("you", "COMMENTED"), ("sam", "PENDING")], filteredCount: 2))
+        #expect(yours.isUnreviewed, "your own replies and a review still being written are no one's review")
+
+        #expect(!(try read(PRJSON(number: 6, reviewDecision: nil, filteredCount: 12))).isUnreviewed, "cut at its last 10: cannot tell")
+        #expect(!(try read(PRJSON(number: 7, reviewDecision: nil))).isUnreviewed, "no count: cannot tell")
+
+        var draft = PRJSON(number: 8, reviewDecision: nil, filteredCount: 0)
+        draft.isDraft = true
+        let drafted = try read(draft)
+        #expect(drafted.isUnreviewed)
+        #expect(PullRequestStatus.headline(drafted, in: .authored) == .draft, "a draft is not nagged")
+    }
+
     @Test func missingFieldsMakeAQuieterRow() throws {
         let json = #"{"data":{"viewer":{"login":"you"},"authored":{"nodes":[{"id":"PR_1","number":3}]}}}"#
         let snapshot = try PullRequestDecoder.snapshot(Data(json.utf8))
         let pr = try #require(snapshot.authored?.pullRequests.first)
         #expect(pr.title == "" && pr.url == nil && pr.checks == ChecksState.none && pr.review == ReviewState.none)
         #expect(pr.mergeable == .unknown)
+        #expect(pr.requestedReviewers.isEmpty && !pr.isUnreviewed, "nothing read: no reviewer named, no nag")
         #expect(snapshot.authored?.total == 1)
         #expect(snapshot.toReview == nil, "a list not asked for")
         #expect(snapshot.rateLimit == nil)

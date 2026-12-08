@@ -8,6 +8,8 @@ public struct PullRequestRow: Identifiable, Equatable, Sendable {
     public var isUnseen: Bool
 
     public var id: String { pullRequest.id }
+    /// The words under the title, which VoiceOver reads too (`PullRequestStatus.label`).
+    public var label: String { PullRequestStatus.label(headline, for: pullRequest) }
     public var group: PullRequestGroup {
         PullRequestStatus.group(headline, isDraft: pullRequest.isDraft, isTeamReviewRequest: pullRequest.isTeamReviewRequest)
     }

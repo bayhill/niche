@@ -3,7 +3,7 @@ import NotchCore
 /// The one thing a row says about a pull request: the first of these that applies, in this order.
 public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
     case merged
-    case conflicts, checksFailed, newComment, changesPushed, changesRequested, checksRunning, checksCancelled
+    case conflicts, checksFailed, newComment, changesPushed, changesRequested, noReviewer, checksRunning, checksCancelled
     case reviewRequested, waitingForReReview, waitingForReview, readyToMerge, draft, open
 
     public var label: String {
@@ -14,6 +14,7 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .newComment: "New comment"
         case .changesPushed: "Changes pushed · re-request review"
         case .changesRequested: "Changes requested"
+        case .noReviewer: "No reviewer yet"
         case .checksRunning: "Checks running"
         case .checksCancelled: "Checks cancelled"
         case .reviewRequested: "Review requested"
@@ -27,7 +28,7 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
 
     /// The row's mark for this headline: the one place a headline is given a shape and a tint, so the mark and the
     /// headline's words (`tint`) never disagree. Red for what is broken or cancelled, amber for changes asked for and while checks
-    /// run, purple once merged, green when ready, the accent for a review asked of you, grey for the rest. Every headline has a shape of
+    /// run, purple once merged, green when ready, the accent for a review asked of you or still to ask for, grey for the rest. Every headline has a shape of
     /// its own but the two waits on reviewers, which share the clock: to the author they are the same wait.
     var mark: HeadlineMark {
         switch self {
@@ -37,6 +38,8 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .newComment: HeadlineMark(.symbol("text.bubble"), .warning)
         // Changes asked for and made: what is left is to ask again.
         case .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning)
+        // No one asked to review yet: a person to add, in the accent, calmer than amber, as nothing has gone wrong.
+        case .noReviewer: HeadlineMark(.symbol("person.crop.circle.badge.plus"), .accent)
         case .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed)
         case .conflicts: HeadlineMark(.symbol("exclamationmark.triangle"), .failed)
         case .checksRunning: HeadlineMark(.dot, .warning)
@@ -101,7 +104,7 @@ public enum PullRequestGroup: Sendable, Equatable, Hashable, CaseIterable {
     /// Review requested only from a team you are on.
     case needsYourTeamsReview
     /// Yours with conflicts, failed checks, a comment from a person not yet seen, or changes requested and not yet
-    /// asked to be reviewed again, a draft included.
+    /// asked to be reviewed again, a draft included; or yours with no reviewer yet, never a draft.
     case needsAction
     /// Yours, approved or needing no review, checks passed or none, mergeable. Never a draft.
     case readyToMerge
@@ -219,8 +222,10 @@ public enum PullRequestStatus {
     /// Conflicts, then failed checks, outrank what reviewers said: a broken build needs work before anyone reviews
     /// it again. A comment from a person not yet seen comes next, as GitHub's Inbox puts it among what needs action,
     /// until the row has been seen. Changes pushed but not re-requested sit with changes requested, above running checks, as both ask
-    /// something of you. Waiting for re-review is a wait on reviewers like any other, so it comes after running and
-    /// cancelled checks, just before waiting for review.
+    /// something of you; so does no reviewer yet (`PullRequest.isUnreviewed`, with no request outstanding), which
+    /// outranks ready to merge too, as asking for a review comes before merging; a draft is never nagged for one.
+    /// Waiting for re-review is a wait on reviewers like any other, so it comes after running and cancelled checks,
+    /// just before waiting for review.
     /// - Parameter unreadComment: a person other than you commented or reviewed since the row was last seen
     ///   (`PullRequestTracker.unreadComments`).
     public static func headline(_ pullRequest: PullRequest, in list: PullRequestList, unreadComment: Bool = false) -> Headline {
@@ -231,6 +236,7 @@ public enum PullRequestStatus {
         if unreadComment { return .newComment }
         if pr.review == .changesPushed { return .changesPushed }
         if pr.review == .changesRequested { return .changesRequested }
+        if !pr.isDraft, pr.isUnreviewed, pr.pendingReviewRequests == 0 { return .noReviewer }
         if pr.checks == .running { return .checksRunning }
         if pr.checks == .cancelled { return .checksCancelled }
         if pr.review == .reReviewRequested { return .waitingForReReview }
@@ -239,6 +245,31 @@ public enum PullRequestStatus {
         if pr.isDraft { return .draft }
         if pr.review == .approved || pr.review == .none, pr.mergeable == .mergeable { return .readyToMerge }
         return .open
+    }
+
+    /// The words under a row's title: the headline's, but for one of yours waiting on a review request to someone
+    /// GitHub names, who it is to, "Review requested from Emil", as GitHub says it of a requested reviewer. The row and
+    /// VoiceOver both read this.
+    public static func label(_ headline: Headline, for pullRequest: PullRequest) -> String {
+        guard headline == .waitingForReview,
+              let reviewers = reviewers(pullRequest.requestedReviewers, total: pullRequest.pendingReviewRequests)
+        else { return headline.label }
+        return "Review requested from \(reviewers)"
+    }
+
+    /// "Emil", "Emil and Anna", "Emil and 2 others": the named reviewers, with any GitHub gives no name for counted
+    /// among the others; `nil` with none named.
+    /// - Parameter total: how many requests there are, `reviewRequests.totalCount`; more than the names when some
+    ///   have none or the list was cut.
+    static func reviewers(_ names: [String], total: Int) -> String? {
+        guard let first = names.first else { return nil }
+        let count = max(total, names.count)
+        switch count {
+        case 1: return first
+        case 2 where names.count == 2: return "\(first) and \(names[1])"
+        case 2: return "\(first) and 1 other"
+        default: return "\(first) and \(count - 1) others"
+        }
     }
 
     /// The row's group, from its headline: the headline already ranks what a pull request needs, so the group follows
@@ -251,7 +282,7 @@ public enum PullRequestStatus {
         switch headline {
         case .merged: return .recentlyMerged
         case .reviewRequested: return isTeamReviewRequest ? .needsYourTeamsReview : .needsYourReview
-        case .conflicts, .checksFailed, .newComment, .changesPushed, .changesRequested: return .needsAction
+        case .conflicts, .checksFailed, .newComment, .changesPushed, .changesRequested, .noReviewer: return .needsAction
         default: break
         }
         if isDraft { return .drafts }

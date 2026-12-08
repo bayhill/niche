@@ -153,6 +153,8 @@ public struct PullRequestRecall: Sendable, Equatable {
                 guard headline != before.headline else { continue }
                 // Pushing fixes to changes asked for is your own doing, quiet as it is while Niche runs.
                 if before.headline == .changesRequested, headline == .changesPushed { continue }
+                // A review not yet asked for is yours to ask: the row says it, and nothing is said at launch.
+                if headline == .noReviewer { continue }
                 if PullRequestStatus.group(headline, isDraft: pr.isDraft) == .needsAction {
                     recall.needsAction += 1
                     recall.ids.insert(pr.id)
