@@ -1,3 +1,4 @@
+import GitHubSupport
 import NotchCore
 import SwiftUI
 

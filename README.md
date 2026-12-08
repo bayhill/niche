@@ -158,7 +158,8 @@ The debug flags are documented in `Sources/NotchCore/DebugOptions.swift`; `--pag
 | `Sources/NotchCore` | The contract every module implements, and the design kit (tokens, motion, components) |
 | `Sources/NotchUI` | The notch window: shape, states, hover, drag and drop, the expanded panel |
 | `Sources/ImageEngine`, `Sources/webpify` | Decode, normalise and encode to WebP; the command-line tool |
-| `Sources/*Module` | One target per module; each depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`) |
+| `Sources/GitHubSupport` | What the features that read GitHub through `gh` share: finding and running `gh`, GitHub's dates, "Updated …" |
+| `Sources/*Module` | One target per module; each depends on `NotchCore` (`ConvertModule` also on `ImageEngine`, `BuildsModule` on `GitHubSupport`) |
 | `Sources/NicheApp` | The app: wires modules together, Settings, launch at login |
 | `Sources/Updates` | Whether `main` has pull requests the installed copy lacks, and starting `scripts/update.sh` |
 | `Sources/NotchCoreTesting`, `Sources/NotchPlayground` | Fakes and off-screen rendering for tests; the notch layer as a stand-alone program |

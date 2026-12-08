@@ -1,3 +1,4 @@
+import GitHubSupport
 import NotchCore
 import SwiftUI
 
@@ -35,27 +36,6 @@ struct BuildsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { module.pageAppeared() }
-    }
-}
-
-/// "Updated 2m ago", kept fresh; "Checking" while a refresh runs.
-private struct UpdatedText: View {
-    let lastFetched: Date?
-    let fetching: Bool
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(text(at: context.date))
-                .notchStyle(.caption)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-        }
-    }
-
-    private func text(at date: Date) -> String {
-        if fetching || lastFetched == nil { return "Checking" }
-        let age = Format.age(seconds: date.timeIntervalSince(lastFetched ?? date))
-        return age == "now" ? "Updated just now" : "Updated \(age) ago"
     }
 }
 

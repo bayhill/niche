@@ -1,4 +1,5 @@
 import Foundation
+import GitHubSupport
 import NotchCore
 
 /// Why one repository's runs could not be loaded. The repository stays listed and is tried again at the next refresh.
@@ -37,17 +38,14 @@ enum FetchOutcome: Sendable, Equatable {
     case problem(RepositoryProblem)
 }
 
-/// How the module talks to the user's own GitHub CLI. It never installs gh, never signs in and never asks for a token.
-enum GitHubCLI {
-    /// Where Homebrew (Apple silicon, Intel) and a system install put gh. Nothing is looked up on `PATH`.
-    static let candidates = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
+/// How the module talks to the user's own GitHub CLI, on top of what every GitHub feature shares (`GitHubCLI` in
+/// GitHubSupport). It never installs gh, never signs in and never asks for a token.
+extension GitHubCLI {
     static let jsonFields = [
         "databaseId", "displayTitle", "workflowName", "headBranch", "headSha", "status", "conclusion", "event",
         "createdAt", "startedAt", "updatedAt", "url",
     ]
     static let limit = 5
-    /// What "Copy Command" copies while gh is missing.
-    static let installCommand = "brew install gh"
 
     /// What "Copy Command" copies while gh is signed out: `gh auth login`, with `--hostname` for each host other than
     /// github.com, joined so one paste signs in to every host the repositories use. A host that is not a plain name
@@ -58,14 +56,6 @@ enum GitHubCLI {
         let commands = unique.map { $0 == "github.com" ? "gh auth login" : "gh auth login --hostname \($0)" }
         return commands.isEmpty ? "gh auth login" : commands.joined(separator: " && ")
     }
-    static let timeout: Duration = .seconds(20)
-    /// gh's exit code for "authentication required".
-    static let signedOutStatus: Int32 = 4
-
-    /// The first candidate that exists and is executable.
-    static func locate(isExecutable: (String) -> Bool) -> URL? {
-        candidates.first(where: isExecutable).map { URL(filePath: $0) }
-    }
 
     /// `gh run list --repo=[HOST/]OWNER/NAME [--branch=<branch>] --limit=5 --json=<fields>`.
     /// Values are joined to their flags so a branch name can never read as a flag.
@@ -74,20 +64,6 @@ enum GitHubCLI {
         if let branch { arguments.append("--branch=\(branch)") }
         arguments += ["--limit=\(limit)", "--json=\(jsonFields.joined(separator: ","))"]
         return arguments
-    }
-
-    /// Variables never handed to gh. An enterprise token would go to whichever enterprise host a repository names,
-    /// and `GH_HOST` would pick a host without the user choosing it.
-    static let withheldVariables = ["GH_ENTERPRISE_TOKEN", "GITHUB_ENTERPRISE_TOKEN", "GH_HOST"]
-
-    /// The app's environment without `withheldVariables`, with gh told never to prompt, colour or check for updates.
-    static func environment(base: [String: String]) -> [String: String] {
-        var environment = base
-        for name in withheldVariables { environment[name] = nil }
-        environment["GH_PROMPT_DISABLED"] = "1"
-        environment["NO_COLOR"] = "1"
-        environment["GH_NO_UPDATE_NOTIFIER"] = "1"
-        return environment
     }
 
     static func interpret(_ result: CommandResult) -> Result<[BuildRun], RepositoryProblem> {

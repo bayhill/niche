@@ -20,8 +20,9 @@ place it is defined), or the two copies share preferences and permissions.
 ## Layout
 
 `Sources/NotchCore` is the contract and the design kit. `Sources/NotchUI` is the notch window, and keeps how Home is arranged. Each `Sources/*Module`
-target is one feature and depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`); modules never import
-each other and talk through the service protocols in `NotchCore`. `Sources/NicheApp` wires everything together. The README has the full table.
+target is one feature and depends on `NotchCore` only (`ConvertModule` also on `ImageEngine`, and those that read
+GitHub through gh also on `GitHubSupport`, the gh helpers they share); modules never import each other and talk
+through the service protocols in `NotchCore`. `Sources/NicheApp` wires everything together. The README has the full table.
 
 A change to one module should stay inside that module's target and its tests. If the contract in `NotchCore` is
 wrong or missing something, change it there, deliberately, rather than working around it with a private copy.
