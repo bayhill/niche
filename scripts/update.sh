@@ -107,8 +107,10 @@ main() {
   # What the installed copy was built from. A commit main does not have is a branch, which the update keeps.
   local plist="$install_dir/Niche.app/Contents/Info.plist"
   local built="${NICHE_BUILD_COMMIT:-$(plutil -extract NicheBuildCommit raw -o - "$plist" 2>/dev/null || true)}"
+  [[ "$built" =~ ^[0-9a-fA-F]{40}([0-9a-fA-F]{24})?$ ]] || built=""
   local branch
   branch="$(plutil -extract NicheBuildBranch raw -o - "$plist" 2>/dev/null || true)"
+  git check-ref-format --branch "$branch" > /dev/null 2>&1 || branch=""
   local combine=0
   if [ -n "$built" ]; then
     git --git-dir="$git_dir" cat-file -e "$built^{commit}" 2>/dev/null \
@@ -151,6 +153,8 @@ main() {
     if ! git -C "$source" -c user.name="Niche updater" -c user.email="updater@niche.invalid" \
       -c commit.gpgsign=false -c core.hooksPath=/dev/null \
       merge --quiet --no-edit --no-ff -m "Add main to ${branch:-the build}" "$main_commit"; then
+      echo "Changed on both sides:"
+      git -C "$source" diff --name-only --diff-filter=U | sed 's/^/  /'
       git -C "$source" merge --abort 2>/dev/null || git -C "$source" reset --quiet --hard 2>/dev/null || true
       fail "Your branch and main change the same lines, so they could not be put together; update it from your copy of the code."
     fi

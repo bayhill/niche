@@ -215,6 +215,7 @@ struct UpdateScriptTests {
         #expect(setup.installedCommit == mine)
         #expect(setup.installed("main") == "unset", "the installed copy is the hand-built one")
         #expect(setup.logText.contains("change the same lines"))
+        #expect(setup.logText.contains("  shared.txt"), "the log names the file both changed")
         #expect(setup.logText.contains("The installed Niche was not changed."))
         #expect(try git.run(["status", "--porcelain"], in: setup.sourceDir).isEmpty, "the stopped merge is put back")
 
@@ -225,6 +226,19 @@ struct UpdateScriptTests {
         try git.mergePullRequest(4, title: "Another change")
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == (try git.head(git.clone)))
+    }
+
+    /// A copy whose Info.plist records no build (one made before the updater, or by hand) gets main.
+    @Test func aCopyThatRecordsNoBuildGetsMain() async throws {
+        let setup = try Setup()
+        let plist = setup.installDir.appending(path: "Niche.app/Contents/Info.plist")
+        for key in ["NicheBuildCommit", "NicheBuildBranch"] {
+            #expect(try UpdateScriptTests.runTool("/usr/bin/plutil", ["-remove", key, plist.path]) == 0)
+        }
+        let main = try setup.git.mergePullRequest(1, title: "A change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == main)
+        #expect(setup.installed("main") == "unset")
     }
 
     @Test func aFailedBuildKeepsTheInstalledCopyAndSaysSoInTheLog() async throws {

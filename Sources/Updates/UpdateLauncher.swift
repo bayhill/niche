@@ -18,7 +18,8 @@ public enum UpdateRunStatus: String, Sendable, Equatable {
     case running, installed, failed
 }
 
-/// Runs `scripts/update.sh`, the copy in the app's bundle: main from the clone the app was built from, built in the
+/// Runs `scripts/update.sh`, the copy in the app's bundle: main from the clone the app was built from (added to the
+/// branch, for a copy built from one), built in the
 /// updater's own copy of the code.
 ///
 /// The script detaches itself before it does anything, so this returns as soon as it has. It gets a bare environment

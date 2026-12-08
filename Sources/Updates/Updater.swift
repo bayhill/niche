@@ -206,7 +206,8 @@ public final class Updater: NudgeSource {
 
     // MARK: Updating
 
-    /// Starts the updater, which builds main and, once that has worked, quits and reopens Niche.
+    /// Starts the updater, which builds main (added to the branch, for a copy built from one) and, once that has
+    /// worked, quits and reopens Niche.
     public func update() {
         guard canUpdate, let launcher else { return }
         phase = .updating(since: now())
