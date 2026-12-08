@@ -176,4 +176,38 @@ struct HomeEditorTests {
         spin(0.1)
         #expect(done == 1)
     }
+
+    /// Home hands its boxes over to arranging, and takes them back, without a fade: the two views draw a box in its
+    /// cell alike, to the pixel, so nothing is seen to change. Compared where the boxes are; arranging alone draws
+    /// the empty cells. The off-screen renderer leaves the system's glass out of both, the "–" with it.
+    @Test(.enabled(if: ViewSnapshot.enabled, "draws the two views; set NICHE_SNAPSHOTS to run it"))
+    func homesBoxesInTheirCellsLookAsArrangingsDo() throws {
+        let model = NotchViewModel(layout: NotchGeometry.layout(metrics: .mbp14Default, state: .expanded))
+        let small = FakeModule("a", title: "Alpha", placement: .page(order: 1))
+        small.homeSizes = HomeSizes(minimums: [.small, .tall])
+        let tall = FakeModule("b", title: "Beta", placement: .page(order: 2))
+        tall.homeSizes = HomeSizes(minimums: [.tall])
+        model.modules = [small, tall]
+        model.editing = true
+        let arrangement = HomeArrangement(boxes: [("a", box(0, 0, .small)), ("b", box(1, 0, .tall))])
+        model.arrangement = arrangement
+        let page = PanelLayout.pageSize(for: HomeGrid.standard)
+        func drawn(_ view: some View) throws -> NSBitmapImageRep {
+            let png = try #require(ViewSnapshot.png(of: view.background(.black), size: page, scale: 1))
+            return try #require(NSBitmapImageRep(data: png))
+        }
+        let home = try drawn(HomeView(modules: model.modules, arrangement: arrangement).environment(\.homeFilled, false))
+        let arranging = try drawn(HomeEditView(model: model, margins: .zero))
+        var differing = 0
+        for id in ["a", "b"] as [ModuleID] {
+            // The box and the controls past its corners, in the picture's pixels (12 pt of backdrop around the page).
+            let frame = HomeGrid.frame(for: try #require(arrangement.box(id))).insetBy(dx: -4, dy: -4).offsetBy(dx: 12, dy: 12)
+            for x in Int(frame.minX)..<Int(frame.maxX) {
+                for y in Int(frame.minY)..<Int(frame.maxY) where home.colorAt(x: x, y: y) != arranging.colorAt(x: x, y: y) {
+                    differing += 1
+                }
+            }
+        }
+        #expect(differing == 0)
+    }
 }
