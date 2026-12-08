@@ -147,6 +147,83 @@ struct UpdateScriptTests {
         #expect(setup.logText.contains("uncommitted changes"))
     }
 
+    // MARK: install.sh
+
+    /// A tiny signed Niche.app at `dir`, marked so a test can tell copies apart.
+    static func stubApp(in dir: URL, marker: String) throws -> URL {
+        let app = dir.appending(path: "Niche.app", directoryHint: .isDirectory)
+        let script = """
+            set -euo pipefail
+            APP="$1"
+            mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
+            printf '#!/bin/sh\\nexit 0\\n' > "$APP/Contents/MacOS/Niche"
+            chmod +x "$APP/Contents/MacOS/Niche"
+            printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Niche</string><key>CFBundleIdentifier</key><string>test.niche.stub</string></dict></plist>' > "$APP/Contents/Info.plist"
+            echo "$2" > "$APP/Contents/Resources/commit"
+            codesign --force --sign - "$APP" 2>/dev/null
+            """
+        #expect(try runTool("/bin/bash", ["-c", script, "stub", app.path, marker]) == 0)
+        return app
+    }
+
+    /// Runs install.sh on `app` into `installDir`, as update.sh does; its exit status.
+    static func install(_ app: URL, into installDir: URL) throws -> Int32 {
+        try runTool(
+            "/bin/bash", [repo.appending(path: "scripts/install.sh").path, app.path],
+            environment: ["PATH": "/usr/bin:/bin:/usr/sbin:/sbin", "NICHE_INSTALL_DIR": installDir.path]
+        )
+    }
+
+    @discardableResult
+    static func runTool(_ tool: String, _ arguments: [String], environment: [String: String]? = nil) throws -> Int32 {
+        let process = Process()
+        process.executableURL = URL(filePath: tool)
+        process.arguments = arguments
+        if let environment { process.environment = environment }
+        process.standardOutput = FileHandle.nullDevice
+        process.standardError = FileHandle.nullDevice
+        try process.run()
+        process.waitUntilExit()
+        return process.terminationStatus
+    }
+
+    static func marker(of app: URL) -> String? {
+        try? String(contentsOf: app.appending(path: "Contents/Resources/commit"), encoding: .utf8)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    @Test func installSwapsTheCopyAndLeavesNothingBeside() throws {
+        let git = try ScratchGit()
+        let installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
+        let builds = git.root.appending(path: "builds", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: builds, withIntermediateDirectories: true)
+        _ = try Self.stubApp(in: installDir, marker: "old")
+        let new = try Self.stubApp(in: builds, marker: "new")
+
+        #expect(try Self.install(new, into: installDir) == 0)
+        #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "new")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+    }
+
+    @Test func installPutsBackACopyLeftAsideAndRefusesOneThatDoesNotVerify() throws {
+        let git = try ScratchGit()
+        let installDir = git.root.appending(path: "Applications", directoryHint: .isDirectory)
+        let builds = git.root.appending(path: "builds", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: builds, withIntermediateDirectories: true)
+        // An install stopped between its renames: the old copy aside, none in place.
+        try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
+        let aside = try Self.stubApp(in: builds, marker: "old")
+        try FileManager.default.moveItem(at: aside, to: installDir.appending(path: ".Niche.app.old"))
+        // A new copy whose signature no longer matches its contents.
+        let broken = try Self.stubApp(in: builds, marker: "new")
+        try "tampered".write(to: broken.appending(path: "Contents/Resources/commit"), atomically: true, encoding: .utf8)
+
+        #expect(try Self.install(broken, into: installDir) != 0)
+        #expect(Self.marker(of: installDir.appending(path: "Niche.app")) == "old", "the copy left aside is back")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: installDir.path) == ["Niche.app"])
+    }
+
     @Test func theUpdaterIsGivenABareEnvironment() throws {
         let launcher = ScriptUpdateLauncher(
             script: URL(filePath: "/x/update.sh"), gitDir: URL(filePath: "/Users/someone/niche/.git"),

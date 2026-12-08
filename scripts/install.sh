@@ -1,6 +1,8 @@
 #!/bin/bash
-# Puts a built Niche.app in place of the installed one: quits the copy that is running and copies the new one over
-# it. It does not open the app. Used by bundle.sh, and by update.sh once a build has succeeded.
+# Puts a built Niche.app in place of the installed one: copies it beside the installed copy and checks its signature
+# there, quits the copy that is running, and only then swaps the two with renames, keeping the old copy until the new
+# one is in place and verified. On any failure the old copy is put back. It does not open the app. Used by bundle.sh,
+# and by update.sh once a build has succeeded.
 #   scripts/install.sh [path/to/Niche.app]          default build/Niche.app
 #   NICHE_INSTALL_DIR=<dir> scripts/install.sh      install there instead of ~/Applications
 # With the default folder every running Niche is quit, as bundle.sh always has. With NICHE_INSTALL_DIR only the copy
@@ -12,10 +14,21 @@ APP_NAME="Niche"
 APP="${1:-$ROOT/build/$APP_NAME.app}"
 INSTALL_DIR="${NICHE_INSTALL_DIR:-$HOME/Applications}"
 TARGET="$INSTALL_DIR/$APP_NAME.app"
+# Beside the target, so both renames stay on one volume and are atomic. Hidden, so Finder and Spotlight skip them.
+STAGED="$INSTALL_DIR/.$APP_NAME.app.new"
+OLD="$INSTALL_DIR/.$APP_NAME.app.old"
 
 [ -d "$APP" ] || { echo "error: $APP does not exist; build it first." >&2; exit 1; }
-codesign --verify --strict "$APP"
 mkdir -p "$INSTALL_DIR"
+
+# An install stopped between the two renames left the old copy aside and none in place: put it back first.
+if [ ! -e "$TARGET" ] && [ -d "$OLD" ]; then mv "$OLD" "$TARGET"; fi
+rm -rf "$STAGED" "$OLD"
+codesign --verify --strict "$APP"
+
+# The new copy, checked where it will live, before anything running is touched.
+ditto "$APP" "$STAGED"
+codesign --verify --strict "$STAGED" || { rm -rf "$STAGED"; echo "error: the copy beside $TARGET does not verify." >&2; exit 1; }
 
 # The processes to quit: by name, or only the one whose executable is the installed copy's.
 PIDS=()
@@ -34,6 +47,13 @@ if [ "${#PIDS[@]}" -gt 0 ]; then
   done
 fi
 
-rsync -a --delete "$APP/" "$TARGET/"
-codesign --verify --strict "$TARGET"
-echo "==> Installed $TARGET"
+if [ -e "$TARGET" ]; then mv "$TARGET" "$OLD"; fi
+if mv "$STAGED" "$TARGET" && codesign --verify --strict "$TARGET"; then
+  rm -rf "$OLD"
+  echo "==> Installed $TARGET"
+else
+  rm -rf "$TARGET" "$STAGED"
+  if [ -d "$OLD" ]; then mv "$OLD" "$TARGET"; fi
+  echo "error: the new copy could not be put in place; the old one was kept." >&2
+  exit 1
+fi
