@@ -99,9 +99,8 @@ private struct UpdateLines: View {
         case .idle:
             if updater.isChecking, updater.notice == nil {
                 Text("Checking for updates…").foregroundStyle(.secondary)
-            } else if updater.notice == nil, let quiet = updater.lastQuiet {
-                Text(quiet == .upToDate ? "Niche is up to date." : "Could not check for updates.")
-                    .foregroundStyle(.secondary)
+            } else if updater.notice == nil, let line = updater.lastQuiet?.line {
+                Text(line).foregroundStyle(.secondary)
             }
             if let notice = updater.notice {
                 Text("\(notice.countText) since this copy was built:").padding(.top, 6)

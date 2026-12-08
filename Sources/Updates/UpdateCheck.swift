@@ -62,11 +62,24 @@ public enum UpdateCheckResult: Equatable, Sendable {
     case found(UpdateNotice)
     /// Main has nothing this copy lacks.
     case upToDate
-    /// Nothing could be learnt: no network, no clone, or a commit the clone does not know.
+    /// Nothing could be learnt: no network, no clone, or git failed.
     case couldNotCheck
+    /// The clone no longer has the commit this copy was built from (a branch deleted and cleaned up, or history
+    /// rewritten), so nothing can be compared and no update can start from it, however often it is asked.
+    case buildNotInClone
 
     public var notice: UpdateNotice? {
         if case .found(let notice) = self { notice } else { nil }
+    }
+
+    /// What a check that found no updates says, in one plain line; `nil` when it found some.
+    public var line: String? {
+        switch self {
+        case .found: nil
+        case .upToDate: "Niche is up to date."
+        case .couldNotCheck: "Could not check for updates."
+        case .buildNotInClone: "The commit this copy was built from is no longer in your clone; build it again."
+        }
     }
 }
 
@@ -101,8 +114,10 @@ public struct GitUpdateCheck: UpdateChecking {
     public func check() async -> UpdateCheckResult {
         guard let main = await refreshMain() else { return .couldNotCheck }
         guard main != build.commit, main != build.combinedMain else { return .upToDate }
-        guard let onMain = await git.isAncestor(build.commit, of: main) else { return .couldNotCheck }
-        let merges = await newMerges(main: main)
+        guard let onMain = await git.isAncestor(build.commit, of: main) else {
+            return await hasBuildCommit() == false ? .buildNotInClone : .couldNotCheck
+        }
+        guard let merges = await newMerges(main: main) else { return .couldNotCheck }
         guard !merges.isEmpty else { return .upToDate }
         let path = UpdatePath.classify(builtOnMain: onMain, builtDirty: build.dirty)
         return .found(UpdateNotice(mainCommit: main, merges: merges, path: path))
@@ -124,14 +139,22 @@ public struct GitUpdateCheck: UpdateChecking {
         return remote
     }
 
-    /// Main's merges since the build, newest first, without those whose branch the build already has. A build the
-    /// updater combined with main counts from that main: the branch commit alone never has main's merges.
-    func newMerges(main: String) async -> [Merge] {
+    /// Whether the clone has the commit the copy was built from; `nil` when git cannot be asked. Only asked once the
+    /// clone has answered about main, so a missing clone is not taken for a missing commit.
+    func hasBuildCommit() async -> Bool? {
+        let result = await git.run(["cat-file", "-e", "\(build.commit)^{commit}"])
+        return result.timedOut ? nil : result.succeeded
+    }
+
+    /// Main's merges since the build, newest first, without those whose branch the build already has; `nil` when git
+    /// could not list them, which is not the same as there being none. A build the updater combined with main counts
+    /// from that main: the branch commit alone never has main's merges.
+    func newMerges(main: String) async -> [Merge]? {
         let since = build.combinedMain ?? build.commit
         guard let text = await git.output([
             "log", "--first-parent", "--merges", "--max-count=\(Self.mergeLimit)", MergeLog.format,
             "\(since)..\(main)", "--",
-        ]) else { return [] }
+        ]) else { return nil }
         var merges: [Merge] = []
         for merge in MergeLog.parse(text) {
             if await git.isAncestor(merge.mergedTip, of: build.commit) == true { continue }

@@ -38,8 +38,8 @@ public final class Updater: NudgeSource {
     public private(set) var phase: Phase = .idle
     /// Whether a check is under way.
     public private(set) var isChecking = false
-    /// How the last check that found nothing to install ended, for Settings' line under the version: `.upToDate` or
-    /// `.couldNotCheck`; `nil` before the first check and while there is a notice.
+    /// How the last check that found nothing to install ended, for Settings' line under the version (its `line`);
+    /// `nil` before the first check and while there is a notice.
     public private(set) var lastQuiet: UpdateCheckResult?
     /// When the last check finished. Read by `nudge`, so a nudge held back for the day is looked at again by the next
     /// check even when that check finds the same notice.

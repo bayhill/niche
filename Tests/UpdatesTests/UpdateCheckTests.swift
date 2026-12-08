@@ -19,6 +19,18 @@ final class RecordingRunner: CommandRunning {
     }
 }
 
+/// Runs commands for real, except one git subcommand, which fails.
+struct FailingRunner: CommandRunning {
+    let subcommand: String
+    private let real = ProcessCommandRunner()
+
+    func run(_ executable: URL, arguments: [String], environment: [String: String]?, timeout: Duration) async -> CommandResult {
+        let name = arguments.first { !$0.hasPrefix("-") }
+        let fails = name == subcommand
+        return await real.run(fails ? URL(filePath: "/usr/bin/false") : executable, arguments: fails ? [] : arguments, environment: environment, timeout: timeout)
+    }
+}
+
 @Suite("Update check, against scratch git repositories")
 struct UpdateCheckTests {
     @Test func aBuildOnMainIsOfferedTheMergesSinceWithTheirTitles() async throws {
@@ -62,7 +74,7 @@ struct UpdateCheckTests {
         try git.run(["checkout", "--quiet", "main"], in: git.clone)
         try git.mergePullRequest(1, title: "Someone else's change")
 
-        let notice = try #require(await git.check(built: built).check().notice)
+        let notice = try #require(await git.check(built: built, branch: "feature").check().notice)
         #expect(notice.path == .withBranch)
         #expect(notice.canInstall)
         #expect(notice.path.reason == nil)
@@ -78,9 +90,9 @@ struct UpdateCheckTests {
         try git.run(["checkout", "--quiet", "main"], in: git.clone)
         let combined = try git.mergePullRequest(1, title: "Already added")
 
-        #expect(await git.check(built: built, combinedMain: combined).check() == .upToDate)
+        #expect(await git.check(built: built, branch: "feature", combinedMain: combined).check() == .upToDate)
         try git.mergePullRequest(2, title: "New since")
-        let notice = try #require(await git.check(built: built, combinedMain: combined).check().notice)
+        let notice = try #require(await git.check(built: built, branch: "feature", combinedMain: combined).check().notice)
         #expect(notice.merges.map(\.title) == ["New since"])
         #expect(notice.path == .withBranch)
     }
@@ -90,7 +102,7 @@ struct UpdateCheckTests {
         try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
         let built = try git.commit("Unmerged work", file: "feature.txt", in: git.clone)
         try git.mergePullRequest(1, title: "One")
-        let notice = try #require(await git.check(built: built, dirty: true).check().notice)
+        let notice = try #require(await git.check(built: built, branch: "feature", dirty: true).check().notice)
         #expect(notice.path == .builtWithChanges)
         #expect(!notice.canInstall)
     }
@@ -147,15 +159,33 @@ struct UpdateCheckTests {
         #expect(await git.check(built: built).check() == .upToDate)
     }
 
-    @Test func anUnreachableRemoteOrAnUnknownCommitCannotCheck() async throws {
+    @Test func anUnreachableRemoteCannotCheck() async throws {
         let git = try ScratchGit()
         let built = try git.head(git.clone)
         try git.mergePullRequest(1, title: "One")
-
-        #expect(await git.check(built: String(repeating: "a", count: 40)).check() == .couldNotCheck)
-
         try git.run(["remote", "set-url", "origin", git.root.appending(path: "gone.git").path], in: git.clone)
         #expect(await git.check(built: built).check() == .couldNotCheck)
+        // Not even for a commit the clone lacks: without the remote, nothing is said about the build.
+        #expect(await git.check(built: String(repeating: "a", count: 40)).check() == .couldNotCheck)
+    }
+
+    /// A branch deleted and cleaned out of the clone: asking again never helps, so it is not "could not check".
+    @Test func aBuildTheCloneNoLongerHasSaysSo() async throws {
+        let git = try ScratchGit()
+        try git.mergePullRequest(1, title: "One")
+        let result = await git.check(built: String(repeating: "a", count: 40), branch: "gone").check()
+        #expect(result == .buildNotInClone)
+        #expect(result.notice == nil, "there is nothing to offer")
+        #expect(result.line == "The commit this copy was built from is no longer in your clone; build it again.")
+    }
+
+    /// Git failing to list the merges is not main having none.
+    @Test func aLogThatFailsCannotCheck() async throws {
+        let git = try ScratchGit()
+        let built = try git.head(git.clone)
+        try git.mergePullRequest(1, title: "One")
+        #expect(await git.check(built: built, runner: FailingRunner(subcommand: "log")).check() == .couldNotCheck)
+        #expect(await git.check(built: built).check().notice != nil, "the same check finds the merge when the log works")
     }
 
     @Test func aMissingCloneCannotCheck() async throws {

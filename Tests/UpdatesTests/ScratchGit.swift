@@ -86,11 +86,12 @@ final class ScratchGit {
         return try head(upstream)
     }
 
-    /// The check as the app runs it, against `clone`, for a build of `commit`.
+    /// The check as the app runs it, against `clone`, for a build of `commit` on `branch` (`nil` for a detached one).
     func check(
-        built commit: String, dirty: Bool = false, combinedMain: String? = nil, runner: any CommandRunning = ProcessCommandRunner()
+        built commit: String, branch: String? = "main", dirty: Bool = false, combinedMain: String? = nil,
+        runner: any CommandRunning = ProcessCommandRunner()
     ) -> GitUpdateCheck {
-        let build = BuildInfo(commit: commit, gitDir: cloneGitDir, branch: "main", dirty: dirty, combinedMain: combinedMain)
+        let build = BuildInfo(commit: commit, gitDir: cloneGitDir, branch: branch, dirty: dirty, combinedMain: combinedMain)
         return GitUpdateCheck(build: build, git: Git(gitDir: cloneGitDir, runner: runner, baseEnvironment: environment))
     }
 }

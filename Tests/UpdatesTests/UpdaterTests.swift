@@ -234,6 +234,13 @@ struct UpdaterTests {
         checker.quiet.withLock { $0 = .couldNotCheck }
         await updater.check()
         #expect(updater.lastQuiet == .couldNotCheck)
+        #expect(updater.lastQuiet?.line == "Could not check for updates.", "a check that failed does not read as up to date")
+
+        checker.quiet.withLock { $0 = .buildNotInClone }
+        await updater.check()
+        #expect(updater.lastQuiet?.line == "The commit this copy was built from is no longer in your clone; build it again.")
+        #expect(!updater.canUpdate, "a reason, and no Update button")
+        #expect(updater.nudge == nil)
 
         checker.answer.withLock { $0 = Self.notice(["m1"]) }
         await updater.check()
