@@ -492,7 +492,7 @@ struct PhonesPageContent: View {
         }
         ForEach(page.servers) { server in
             HStack(spacing: Tokens.Spacing.s) {
-                StatusDot(server.tone.tint).frame(width: 14)
+                StatusDot(server.tone.tint, pulsing: server.tone == .working).frame(width: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)

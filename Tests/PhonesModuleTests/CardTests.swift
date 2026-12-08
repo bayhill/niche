@@ -50,7 +50,9 @@ struct PhonesCardTests {
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
-        #expect(card.servers?.text == "Ready to run: develop · HB-1204")
+        // The sample builds for HB-1204: that leads, with working's dot.
+        #expect(card.servers?.text == "Building iOS for HB-1204 · Ready to run: develop")
+        #expect(card.servers?.tone == .working)
     }
 
     /// The 1×2 column: what it lists.

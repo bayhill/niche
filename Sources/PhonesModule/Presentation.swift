@@ -95,6 +95,11 @@ extension SessionFile.Build.Platform {
 
 /// The card's words for what went wrong, in Niche's voice.
 enum PhonesCopy {
+    /// A server's line while something builds for it: "Building iOS", "Building iOS and Android".
+    static func building(_ platforms: [SessionFile.Build.Platform]) -> String {
+        "Building " + platforms.map(\.label).joined(separator: " and ")
+    }
+
     /// The module's name: its tab, its Settings pane and its cards' header.
     static let title = "Test devices"
 
@@ -433,6 +438,17 @@ struct PhonesReading {
         return rules.shortBranch(server.branch ?? session(server.ownerSessionID)?.branch)
     }
 
+    /// What is building for `server` now: the platforms of the running builds whose session it serves, or, for a
+    /// session no server serves, whose command named its port. As an iOS install connects its phone (`Actions`).
+    func building(on server: AppServer) -> [SessionFile.Build.Platform] {
+        let platforms = appSessions.flatMap { s in
+            s.allBuilds.filter { b in
+                b.status == .running && (PhonesLogic.servingPort(for: s, servers: servers) ?? b.port) == server.port
+            }.map(\.platform)
+        }
+        return [.iOS, .android].filter(platforms.contains)
+    }
+
     func branch(port: Int) -> String {
         servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
     }
@@ -679,10 +695,14 @@ extension PhonesCardModel {
         // none is the page's to show.
         let roomForServers = rows.count + (reachable.isEmpty ? 1 : 0) < Self.maxRows
         if roomForServers, !reading.servers.isEmpty {
-            // By name alone: a port says nothing on a card, and the pointer gives it.
-            let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
+            // By name alone: a port says nothing on a card, and the pointer gives it. A server something is building
+            // for leads, saying so, with working's pulsing dot.
+            let building = reading.servers.filter { !reading.building(on: $0).isEmpty }
+            let ready = reading.servers.filter { reading.building(on: $0).isEmpty }
+            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
+                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
             self.servers = ServerLine(
-                text: "Ready to run: \(list)", tone: .live,
+                text: parts.joined(separator: " · "), tone: building.isEmpty ? .live : .working,
                 help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
             )
         } else {
@@ -763,9 +783,13 @@ struct PhonesPageModel: Sendable, Equatable {
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
             let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
-            let detail = ([liveText, branch, project].compactMap(\.self) + ["port \(server.port)"])
+            // A build for it leads the line, with working's pulsing dot, until it ends.
+            let building = reading.building(on: server)
+            let buildText = building.isEmpty ? nil : PhonesCopy.building(building)
+            let detail = ([buildText, liveText, branch, project].compactMap(\.self) + ["port \(server.port)"])
                 .joined(separator: " · ")
-            return Server(port: server.port, title: title, detail: detail, tone: live.isEmpty ? .off : .live)
+            let tone: PhonesCardModel.Tone = !building.isEmpty ? .working : live.isEmpty ? .off : .live
+            return Server(port: server.port, title: title, detail: detail, tone: tone)
         }
         let unserved = reading.unserved
         noServer = onHome ? [] : unserved.map(reading.noServerLine)
