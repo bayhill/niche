@@ -120,7 +120,8 @@ public enum PullRequestDecoder {
             if item.state == "PENDING" { return nil }
             return PullRequestComment(
                 id: id, at: at, author: login, isBot: item.author?.typeName == "Bot",
-                isVerdict: item.state == "APPROVED" || item.state == "CHANGES_REQUESTED"
+                isVerdict: item.state == "APPROVED" || item.state == "CHANGES_REQUESTED" || item.state == "DISMISSED",
+                isReview: item.state != nil
             )
         }
         return PullRequest(

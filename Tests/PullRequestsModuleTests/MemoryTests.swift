@@ -156,8 +156,8 @@ import Testing
     /// A review not yet asked for is yours to ask: the row says "No reviewer yet", and the launch says nothing of
     /// it, whether the request was withdrawn while Niche was closed or the memory is from before rows said it.
     @Test func noReviewerYetIsNotRecalled() {
-        let unreviewed = tracker(snapshot(authored: [makePR(1, review: .none, unreviewed: true)]))
-        let asked = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none, pending: 1)])), savedAt: now)
+        let unreviewed = tracker(snapshot(authored: [makePR(1, review: .required, unreviewed: true)]))
+        let asked = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .required, pending: 1)])), savedAt: now)
         #expect(PullRequestRecall.changes(since: asked, now: unreviewed, left: []).isEmpty)
         let ready = PullRequestMemory(tracker(snapshot(authored: [makePR(1, review: .none)])), savedAt: now)
         #expect(PullRequestRecall.changes(since: ready, now: unreviewed, left: []).isEmpty)

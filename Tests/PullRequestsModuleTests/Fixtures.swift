@@ -149,6 +149,8 @@ struct PRJSON {
     var isDraft = false
     /// Who opened it: you by default; someone else's for To review.
     var author = "you"
+    /// The host in its `url`: anything but github.com leaves the pull request without one to open.
+    var host = "github.com"
 
     var id: String { "PR_\(number)" }
 
@@ -176,7 +178,7 @@ struct PRJSON {
             login.map { #"{"requestedReviewer":{"__typename":"User","login":"\#($0)"}}"# } ?? #"{"requestedReviewer":{"__typename":"Team"}}"#
         }.joined(separator: ",")
         return #"""
-        {"id":"\#(id)","number":\#(number),"title":"\#(title)","url":"https://github.com/acme/widget/pull/\#(number)",\#
+        {"id":"\#(id)","number":\#(number),"title":"\#(title)","url":"https://\#(host)/acme/widget/pull/\#(number)",\#
         "isDraft":\#(isDraft),"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
         "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeState)",\#
         "reviewRequests":{"totalCount":\#(requested.count),"nodes":[\#(requests)]},"latestOpinionatedReviews":{"nodes":[\#(opinions)]},\#

@@ -179,6 +179,9 @@ public final class PullRequestsModule: NotchModule {
     /// Lookups for the recall that failed in a row: after `recallTries` it is worked out without one.
     @ObservationIgnored private var recallFailures = 0
     static let recallTries = 3
+    /// The tracker as the recall first saw it, at the first answer after a launch. A recall that waits on a lookup
+    /// still compares the memory with this, not with a later answer: `observe` has already said what changed since.
+    @ObservationIgnored private var recallBaseline: PullRequestTracker?
     /// The memory from the last run, until the first answer has been taken: what it carries over (the review
     /// requests already seen) goes into the tracker then.
     @ObservationIgnored private var restoring: PullRequestMemory?
@@ -319,6 +322,7 @@ public final class PullRequestsModule: NotchModule {
         fullDue = nil
         recalled = nil
         recallFailures = 0
+        recallBaseline = nil
         restoring = nil
         savedMemory = nil
         feedETag = nil
@@ -511,6 +515,7 @@ public final class PullRequestsModule: NotchModule {
         defer { if current == generation { isFetching = false } }
         let (authored, toReview) = (showsAuthored, showsReviewRequests)
         guard authored || toReview else {
+            recallBaseline = nil
             Motion.animate(Motion.morph) {
                 tracker = PullRequestTracker()
                 problem = nil
@@ -604,7 +609,9 @@ public final class PullRequestsModule: NotchModule {
     /// been said: a restart of the loop during the lookup, or a lookup that fails, leaves it for the next answer, and
     /// the file keeps it meanwhile. After `recallTries` failed lookups it is said without them, as it was before.
     private func recall(_ memory: PullRequestMemory, fetcher: any PullRequestFetching, generation current: Int) async {
-        let missing = PullRequestRecall.missing(memory, in: tracker)
+        let baseline = recallBaseline ?? tracker
+        recallBaseline = baseline
+        let missing = PullRequestRecall.missing(memory, in: baseline)
         var left: [LeftPullRequest] = []
         if !missing.isEmpty {
             let found = await fetcher.lookUp(missing)
@@ -619,7 +626,8 @@ public final class PullRequestsModule: NotchModule {
         }
         recalled = nil
         recallFailures = 0
-        let recall = PullRequestRecall.changes(since: memory, now: tracker, left: left)
+        recallBaseline = nil
+        let recall = PullRequestRecall.changes(since: memory, now: baseline, left: left)
         if !recall.isEmpty { Motion.animate(Motion.quick) { tracker.markUnread(recall.ids) } }
         remember(at: now())
         guard !recall.isEmpty else { return }
@@ -682,10 +690,9 @@ public final class PullRequestsModule: NotchModule {
     // MARK: User actions
 
     /// Opens a pull request in the browser, and marks its row read: its dot goes, and the file says so, so it stays
-    /// gone after a relaunch.
+    /// gone after a relaunch. A row with no address to open (`PullRequest.url`) is still read by clicking it.
     public func open(_ row: PullRequestRow) {
-        guard let url = row.pullRequest.url else { return }
-        openURL(url)
+        if let url = row.pullRequest.url { openURL(url) }
         guard tracker.unread.contains(row.id) || tracker.unreadComments.contains(row.id) else { return }
         Motion.animate(Motion.quick) { tracker.markRead(row.id) }
         remember(at: now())

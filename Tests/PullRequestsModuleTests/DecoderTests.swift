@@ -29,6 +29,7 @@ import Testing
         #expect(cancelled.pendingReviewRequests == 1)
         #expect(cancelled.comments.map(\.id) == ["PRR_kwAAAA01", "IC_kwAAAA02"])
         #expect(cancelled.comments.map(\.isVerdict) == [true, false], "a review asking for changes is a verdict, a comment is not")
+        #expect(cancelled.comments.map(\.isReview) == [true, false])
         #expect(cancelled.comments.map(\.author) == ["sam", "you"])
         #expect(PullRequestStatus.headline(cancelled, in: .authored) == .changesRequested)
 
@@ -116,10 +117,13 @@ import Testing
         #expect(PullRequestStatus.label(.waitingForReview, for: requested) == "Review requested")
         #expect(!PullRequestsCLI.listQuery.contains("name }"), "no reviewer's name is asked for")
 
-        let none = try read(PRJSON(number: 2, reviewDecision: nil, comments: [("IC_1", "sam", 5, false)], filteredCount: 1))
+        let none = try read(PRJSON(number: 2, comments: [("IC_1", "sam", 5, false)], filteredCount: 1))
         #expect(none.isUnreviewed, "a comment is not a review")
         #expect(none.pendingReviewRequests == 0)
-        #expect(PullRequestStatus.headline(none, in: .authored) == .noReviewer)
+        #expect(PullRequestStatus.headline(none, in: .authored) == .noReviewer, "a review is required, and no one asked")
+        let optional = try read(PRJSON(number: 9, reviewDecision: nil, filteredCount: 0))
+        #expect(optional.isUnreviewed)
+        #expect(PullRequestStatus.headline(optional, in: .authored) == .readyToMerge, "no review rule: no review to ask for")
 
         let commented = try read(PRJSON(number: 3, reviewDecision: nil, timelineReviews: [("sam", "COMMENTED")], filteredCount: 1))
         #expect(!commented.isUnreviewed, "a review that only commented, its request gone with it")
@@ -141,6 +145,24 @@ import Testing
     }
 
     /// `mergeStateStatus` tells a blocked merge and a branch behind its base.
+    /// A dismissed review was a verdict, so it never reads as "New comment"; every review, commented-only included,
+    /// is a review, which a plain comment is not.
+    @Test func readsWhichItemsAreReviews() throws {
+        let pr = PRJSON(number: 1, comments: [("IC_1", "kim", 5, false)], timelineReviews: [("sam", "DISMISSED"), ("kim", "COMMENTED")])
+        let answer = GraphQL.list(viewer: "you", authored: [pr], toReview: nil)
+        let read = try #require(try PullRequestDecoder.snapshot(Data(answer.utf8)).authored?.pullRequests.first)
+        #expect(read.comments.map(\.id) == ["IC_1", "PRR_0", "PRR_1"])
+        #expect(read.comments.map(\.isVerdict) == [false, true, false])
+        #expect(read.comments.map(\.isReview) == [false, true, true])
+
+        var tracker = PullRequestTracker()
+        _ = tracker.observe(snapshot(authored: [makePR(1)], toReview: []), left: [])
+        let dismissed = PRJSON(number: 1, timelineReviews: [("sam", "DISMISSED")])
+        let next = try PullRequestDecoder.snapshot(Data(GraphQL.list(viewer: "you", authored: [dismissed], toReview: nil).utf8))
+        #expect(!tracker.observe(next, left: []).contains { $0.kind == .comment }, "not a new comment")
+        #expect(tracker.unreadComments.isEmpty)
+    }
+
     @Test func readsWhetherTheMergeIsBlocked() throws {
         func read(_ state: String) throws -> PullRequest {
             var pr = PRJSON(number: 1, reviewDecision: "APPROVED")

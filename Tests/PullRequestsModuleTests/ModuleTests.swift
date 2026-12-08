@@ -247,8 +247,8 @@ final class Harness {
     /// keeps its review's state and a draft its own. A request withdrawn says nothing beside the notch.
     @Test func showsWhetherAReviewWasAskedFor() async throws {
         let h = try Harness(); defer { h.cleanUp() }
-        let asked = PRJSON(number: 1, reviewDecision: nil, requested: ["emil"], filteredCount: 0)
-        let unasked = PRJSON(number: 2, reviewDecision: nil, filteredCount: 0)
+        let asked = PRJSON(number: 1, requested: ["emil"], filteredCount: 0)
+        let unasked = PRJSON(number: 2, filteredCount: 0)
         let approved = PRJSON(number: 3, reviewDecision: "APPROVED", reviews: [("sam", "APPROVED", "c0ffee")], filteredCount: 1)
         var draft = PRJSON(number: 4, reviewDecision: nil, filteredCount: 0)
         draft.isDraft = true
@@ -672,6 +672,22 @@ final class Harness {
         #expect(h.outside.opened == [URL(string: "https://github.com/acme/widget/pull/3")!])
         #expect(h.outside.copied == ["https://github.com/acme/widget/pull/3"])
     }
+
+    /// A row with no address to open is still read by clicking it.
+    @Test func aRowWithoutAnAddressIsReadByOpeningIt() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.gh.list(authored: [PRJSON(number: 3, host: "example.com")])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [PRJSON(number: 3, comments: [("c1", "sam", 5, false)], host: "example.com")])
+        await h.nextRound()
+        let row = try #require(h.module.rows.first)
+        #expect(row.pullRequest.url == nil)
+        #expect(row.isUnread)
+        h.module.open(row)
+        #expect(h.outside.opened.isEmpty)
+        #expect(h.module.rows.first?.isUnread == false)
+    }
 }
 
 /// The memory across launches, through the module.
@@ -793,6 +809,29 @@ final class Harness {
         #expect(h.module.liveActivity?.leadingText == "While Niche was closed")
         #expect(h.module.liveActivity?.trailingText == "1 merged")
         #expect(PullRequestFiles.load(from: url, now: h.clock.now)?.entries.map(\.id) == ["PR_1"], "written once said")
+    }
+
+    /// What changed after the first answer was said as it happened: a recall that waited on its lookup still says
+    /// only what changed while Niche was closed, not that again.
+    @Test func aLateRecallDoesNotRepeatWhatWasSaidSince() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        h.outside.lowPower = true
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        var before = PullRequestTracker()
+        _ = before.observe(snapshot(authored: [makePR(1), makePR(4)], toReview: []), left: [])
+        try PullRequestFiles.save(PullRequestMemory(before, savedAt: h.clock.now.addingTimeInterval(-3600)), to: url)
+        h.gh.list(authored: [PRJSON(number: 1)])
+        h.gh.lookup(CommandResult(status: 1, stderr: Data("gh: HTTP 502".utf8)))
+        await h.start()
+        await h.waitForSleep()
+        #expect(h.module.liveActivity == nil)
+
+        // Checks fail on #1 after the first answer: said now, by the round itself.
+        h.gh.list(authored: [PRJSON(number: 1, rollup: "FAILURE", runs: ["FAILURE": 1])])
+        h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_4", "MERGED", "sam")]).utf8)))
+        await h.nextRound(after: 300)
+        #expect(h.module.liveActivity?.leadingText == "While Niche was closed")
+        #expect(h.module.liveActivity?.trailingText == "1 merged", "the failed checks are not counted again")
     }
 
     @Test func theSampleWritesNothing() async throws {

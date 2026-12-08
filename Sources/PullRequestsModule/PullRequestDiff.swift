@@ -116,9 +116,9 @@ public struct PullRequestTracker: Sendable, Equatable {
 
     public init() {}
 
-    /// A review request as last seen: its pull request, and when you last commented on or reviewed it, from its
-    /// timeline. One that comes back after you reviewed it since is asked again, and new; one that comes back without
-    /// is the same request.
+    /// A review request as last seen: its pull request, and when you last reviewed it, from its timeline. One that
+    /// comes back after you reviewed it since is asked again, and new; one that comes back without is the same
+    /// request. (A memory from before kept your comments' times too: those only ever hold an old request back.)
     public struct SeenRequest: Codable, Sendable, Equatable {
         public var id: String
         public var yoursUpTo: Date?
@@ -130,11 +130,12 @@ public struct PullRequestTracker: Sendable, Equatable {
     public static let seenRequestsLimit = 200
 
     /// Whether a pull request in To review is a request not seen before: never seen, or seen before you last
-    /// commented on or reviewed it, which took the old request away.
+    /// reviewed it, which took the old request away. A plain comment does not: the request stands, so a row that drops
+    /// out of the search for a round and comes back after one is the same request.
     public static func isNewRequest(_ pr: PullRequest, seen: SeenRequest?, viewer: String) -> Bool {
         guard let seen else { return true }
         let since = seen.yoursUpTo ?? .distantPast
-        return pr.comments.contains { $0.author.lowercased() == viewer.lowercased() && $0.at > since }
+        return pr.comments.contains { $0.isReview && $0.author.lowercased() == viewer.lowercased() && $0.at > since }
     }
 
     /// The pull requests with a baseline that are not in the new answer's list: these are looked up, to tell
@@ -339,7 +340,7 @@ public struct PullRequestTracker: Sendable, Equatable {
     /// Notes a review request as seen now, newest last, keeping at most `seenRequestsLimit`.
     private mutating func noteRequest(_ pr: PullRequest, viewer: String) {
         let earlier = seenRequests.first { $0.id == pr.id }?.yoursUpTo
-        let yours = pr.comments.filter { $0.author.lowercased() == viewer.lowercased() }.map(\.at).max()
+        let yours = pr.comments.filter { $0.isReview && $0.author.lowercased() == viewer.lowercased() }.map(\.at).max()
         seenRequests.removeAll { $0.id == pr.id }
         seenRequests.append(SeenRequest(id: pr.id, yoursUpTo: [earlier, yours].compactMap { $0 }.max()))
         if seenRequests.count > Self.seenRequestsLimit { seenRequests.removeFirst(seenRequests.count - Self.seenRequestsLimit) }
