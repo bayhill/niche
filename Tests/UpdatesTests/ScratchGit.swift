@@ -87,8 +87,10 @@ final class ScratchGit {
     }
 
     /// The check as the app runs it, against `clone`, for a build of `commit`.
-    func check(built commit: String, dirty: Bool = false, runner: any CommandRunning = ProcessCommandRunner()) -> GitUpdateCheck {
-        let build = BuildInfo(commit: commit, gitDir: cloneGitDir, branch: "main", dirty: dirty)
+    func check(
+        built commit: String, dirty: Bool = false, combinedMain: String? = nil, runner: any CommandRunning = ProcessCommandRunner()
+    ) -> GitUpdateCheck {
+        let build = BuildInfo(commit: commit, gitDir: cloneGitDir, branch: "main", dirty: dirty, combinedMain: combinedMain)
         return GitUpdateCheck(build: build, git: Git(gitDir: cloneGitDir, runner: runner, baseEnvironment: environment))
     }
 }

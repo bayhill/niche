@@ -13,9 +13,13 @@ public struct BuildInfo: Sendable, Equatable {
     public var branch: String?
     /// The checkout had uncommitted changes, so the commit does not describe the build.
     public var dirty: Bool
+    /// The main the updater added to `commit` when it updated a copy built from a branch; `nil` for any other build.
+    /// The combined commit lives only in the updater's own copy of the code, so the clone is asked about these two.
+    public var combinedMain: String?
 
-    public init(commit: String, gitDir: URL, branch: String? = nil, dirty: Bool = false) {
+    public init(commit: String, gitDir: URL, branch: String? = nil, dirty: Bool = false, combinedMain: String? = nil) {
         self.commit = commit; self.gitDir = gitDir; self.branch = branch; self.dirty = dirty
+        self.combinedMain = combinedMain
     }
 
     /// Read from an Info.plist dictionary; `nil` when the commit or the git directory is missing or malformed (a
@@ -25,9 +29,10 @@ public struct BuildInfo: Sendable, Equatable {
               let dir = info["NicheGitDir"] as? String, dir.hasPrefix("/")
         else { return nil }
         let branch = (info["NicheBuildBranch"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+        let main = (info["NicheBuildMain"] as? String).flatMap { Self.isFullSHA($0) ? $0.lowercased() : nil }
         self.init(
             commit: commit.lowercased(), gitDir: URL(filePath: dir, directoryHint: .isDirectory), branch: branch,
-            dirty: info["NicheBuildDirty"] as? Bool ?? false
+            dirty: info["NicheBuildDirty"] as? Bool ?? false, combinedMain: main
         )
     }
 

@@ -111,8 +111,8 @@ private struct UpdateLines: View {
                 if notice.merges.count > Self.shownTitles {
                     Text("and \(notice.merges.count - Self.shownTitles) more").foregroundStyle(.secondary)
                 }
-                if let reason = notice.path.reason {
-                    Text(reason).foregroundStyle(.secondary).padding(.top, 2)
+                if let line = notice.path.reason ?? notice.path.note {
+                    Text(line).foregroundStyle(.secondary).padding(.top, 2)
                 }
             }
         }
@@ -126,6 +126,12 @@ private struct UpdateButtons: View {
         if case .updating = updater.phase { true } else { false }
     }
 
+    private var helpText: String {
+        updater.notice?.path == .withBranch
+            ? "Adds the newest main to this copy's branch in a copy of the code kept for updating, builds it and reopens Niche"
+            : "Builds the newest main in a copy of the code kept for updating, and reopens Niche"
+    }
+
     var body: some View {
         HStack {
             if updater.phase == .failed, updater.logFile != nil {
@@ -133,7 +139,7 @@ private struct UpdateButtons: View {
             }
             if updater.canUpdate {
                 Button("Update") { updater.update() }
-                    .help("Builds the newest main in a copy of the code kept for updating, and reopens Niche")
+                    .help(helpText)
             } else if !isUpdating {
                 Button("Check Now") { updater.checkNow() }
                     .disabled(updater.isChecking)

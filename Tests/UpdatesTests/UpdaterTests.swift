@@ -108,9 +108,9 @@ struct UpdaterTests {
 
     @Test func aBuildThatCannotUpdateIsNotNudgedAndHasNoButton() async {
         let updater = makeUpdater()
-        checker.answer.withLock { $0 = Self.notice(["m1"], path: .builtFromBranch) }
+        checker.answer.withLock { $0 = Self.notice(["m1"], path: .builtWithChanges) }
         await updater.check()
-        #expect(updater.notice?.path.reason == "Built from a branch; update it from your copy of the code.", "Settings says why")
+        #expect(updater.notice?.path.reason == "Built with uncommitted changes; update it from your copy of the code.", "Settings says why")
         #expect(updater.nudge == nil, "the notch only tells about an update it can install")
         #expect(!updater.canUpdate)
         updater.update()

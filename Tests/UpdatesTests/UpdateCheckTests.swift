@@ -55,7 +55,7 @@ struct UpdateCheckTests {
         #expect(!second.subcommands.contains("fetch"))
     }
 
-    @Test func aBuildFromABranchIsToldButNeverOfferedOneClick() async throws {
+    @Test func aBuildFromABranchIsOfferedMainAddedToIt() async throws {
         let git = try ScratchGit()
         try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
         let built = try git.commit("Unmerged work", file: "feature.txt", in: git.clone)
@@ -63,10 +63,36 @@ struct UpdateCheckTests {
         try git.mergePullRequest(1, title: "Someone else's change")
 
         let notice = try #require(await git.check(built: built).check().notice)
-        #expect(notice.path == .builtFromBranch)
-        #expect(!notice.canInstall)
-        #expect(notice.path.reason == "Built from a branch; update it from your copy of the code.")
+        #expect(notice.path == .withBranch)
+        #expect(notice.canInstall)
+        #expect(notice.path.reason == nil)
+        #expect(notice.path.note == "Built from a branch; Update keeps its changes and adds these.")
         #expect(notice.merges.map(\.title) == ["Someone else's change"])
+    }
+
+    /// A branch build the updater added main to: counted from that main, not from the branch commit.
+    @Test func aBuildCombinedWithMainCountsFromThatMain() async throws {
+        let git = try ScratchGit()
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        let built = try git.commit("Unmerged work", file: "feature.txt", in: git.clone)
+        try git.run(["checkout", "--quiet", "main"], in: git.clone)
+        let combined = try git.mergePullRequest(1, title: "Already added")
+
+        #expect(await git.check(built: built, combinedMain: combined).check() == .upToDate)
+        try git.mergePullRequest(2, title: "New since")
+        let notice = try #require(await git.check(built: built, combinedMain: combined).check().notice)
+        #expect(notice.merges.map(\.title) == ["New since"])
+        #expect(notice.path == .withBranch)
+    }
+
+    @Test func aBranchBuildWithUncommittedChangesIsToldOnly() async throws {
+        let git = try ScratchGit()
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        let built = try git.commit("Unmerged work", file: "feature.txt", in: git.clone)
+        try git.mergePullRequest(1, title: "One")
+        let notice = try #require(await git.check(built: built, dirty: true).check().notice)
+        #expect(notice.path == .builtWithChanges)
+        #expect(!notice.canInstall)
     }
 
     /// The owner builds their branch, then it is merged: that merge brings nothing the build lacks.
@@ -141,19 +167,20 @@ struct UpdateCheckTests {
 @Suite("Update path")
 struct UpdatePathTests {
     @Test func onlyWhatTheBuildIsMadeOfDecides() {
-        #expect(UpdatePath.classify(builtOnMain: false, builtDirty: true) == .builtFromBranch)
+        #expect(UpdatePath.classify(builtOnMain: false, builtDirty: true) == .builtWithChanges)
         #expect(UpdatePath.classify(builtOnMain: true, builtDirty: true) == .builtWithChanges)
+        #expect(UpdatePath.classify(builtOnMain: false, builtDirty: false) == .withBranch)
         #expect(UpdatePath.classify(builtOnMain: true, builtDirty: false) == .oneClick)
     }
 
-    @Test func everyPathButOneClickSaysWhy() {
-        let paths: [UpdatePath] = [.builtFromBranch, .builtWithChanges]
-        for path in paths {
-            let reason = path.reason ?? ""
-            #expect(reason.hasSuffix("."))
-            #expect(!reason.contains("!"))
+    @Test func onlyAPathWithoutUpdateSaysWhyAndOnlyABranchSaysWhatUpdateDoes() {
+        for line in [UpdatePath.builtWithChanges.reason, UpdatePath.withBranch.note] {
+            let text = line ?? ""
+            #expect(text.hasSuffix("."))
+            #expect(!text.contains("!"))
         }
-        #expect(UpdatePath.oneClick.reason == nil)
+        #expect(UpdatePath.oneClick.reason == nil && UpdatePath.withBranch.reason == nil)
+        #expect(UpdatePath.oneClick.note == nil && UpdatePath.builtWithChanges.note == nil)
     }
 }
 
@@ -192,6 +219,13 @@ struct BuildInfoTests {
         #expect(BuildInfo(infoDictionary: ["NicheBuildCommit": Self.sha]) == nil)
         #expect(BuildInfo(infoDictionary: ["NicheBuildCommit": Self.sha, "NicheGitDir": ".git"]) == nil)
         #expect(BuildInfo(infoDictionary: ["NicheBuildCommit": "HEAD", "NicheGitDir": "/x/.git"]) == nil)
+    }
+
+    @Test func aBuildTheUpdaterCombinedWithMainSaysWhichMain() {
+        let main = "fedcba9876543210fedcba9876543210fedcba98"
+        let info: [String: Any] = ["NicheBuildCommit": Self.sha, "NicheGitDir": "/x/.git", "NicheBuildMain": main.uppercased()]
+        #expect(BuildInfo(infoDictionary: info)?.combinedMain == main)
+        #expect(BuildInfo(infoDictionary: ["NicheBuildCommit": Self.sha, "NicheGitDir": "/x/.git", "NicheBuildMain": "HEAD"])?.combinedMain == nil)
     }
 
     @Test func aDetachedHeadHasNoBranch() {

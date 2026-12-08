@@ -6,25 +6,33 @@ public enum UpdatePath: Sendable, Equatable {
     /// Built from a commit on main with nothing uncommitted: building the newest main loses nothing. The updater
     /// builds in a copy of its own, so what the clone is doing does not matter.
     case oneClick
-    /// Built from a commit main does not have (a feature branch). Installing main would take its changes away.
-    case builtFromBranch
-    /// Built with uncommitted changes, which installing main would take away.
+    /// Built from a commit main does not have (a feature branch), with nothing uncommitted. The updater adds the newest
+    /// main to that commit and builds the result, so the branch's changes stay; it stops when the two change the same
+    /// lines.
+    case withBranch
+    /// Built with uncommitted changes, which no update can keep: the updater cannot see them.
     case builtWithChanges
 
     /// Why there is no Update button, in one plain line; `nil` when there is one.
     public var reason: String? {
         switch self {
-        case .oneClick: nil
-        case .builtFromBranch: "Built from a branch; update it from your copy of the code."
+        case .oneClick, .withBranch: nil
         case .builtWithChanges: "Built with uncommitted changes; update it from your copy of the code."
         }
     }
 
-    /// A branch first: its changes would go whether or not it was also built with uncommitted ones.
+    /// What Update does to a copy built from a branch, in one plain line; `nil` when it simply installs main.
+    public var note: String? {
+        switch self {
+        case .withBranch: "Built from a branch; Update keeps its changes and adds these."
+        case .oneClick, .builtWithChanges: nil
+        }
+    }
+
+    /// Uncommitted changes first: no update can keep them, whether or not the copy was also built from a branch.
     static func classify(builtOnMain: Bool, builtDirty: Bool) -> UpdatePath {
-        if !builtOnMain { return .builtFromBranch }
         if builtDirty { return .builtWithChanges }
-        return .oneClick
+        return builtOnMain ? .oneClick : .withBranch
     }
 }
 
@@ -40,7 +48,7 @@ public struct UpdateNotice: Sendable, Equatable {
         self.mainCommit = mainCommit; self.merges = merges; self.path = path
     }
 
-    public var canInstall: Bool { path == .oneClick }
+    public var canInstall: Bool { path.reason == nil }
     /// The newest merge: a new one is a new update, worth telling about once.
     public var newestMerge: String { merges.first?.commit ?? mainCommit }
 
@@ -92,7 +100,7 @@ public struct GitUpdateCheck: UpdateChecking {
 
     public func check() async -> UpdateCheckResult {
         guard let main = await refreshMain() else { return .couldNotCheck }
-        guard main != build.commit else { return .upToDate }
+        guard main != build.commit, main != build.combinedMain else { return .upToDate }
         guard let onMain = await git.isAncestor(build.commit, of: main) else { return .couldNotCheck }
         let merges = await newMerges(main: main)
         guard !merges.isEmpty else { return .upToDate }
@@ -116,11 +124,13 @@ public struct GitUpdateCheck: UpdateChecking {
         return remote
     }
 
-    /// Main's merges since the build, newest first, without those whose branch the build already has.
+    /// Main's merges since the build, newest first, without those whose branch the build already has. A build the
+    /// updater combined with main counts from that main: the branch commit alone never has main's merges.
     func newMerges(main: String) async -> [Merge] {
+        let since = build.combinedMain ?? build.commit
         guard let text = await git.output([
             "log", "--first-parent", "--merges", "--max-count=\(Self.mergeLimit)", MergeLog.format,
-            "\(build.commit)..\(main)", "--",
+            "\(since)..\(main)", "--",
         ]) else { return [] }
         var merges: [Merge] = []
         for merge in MergeLog.parse(text) {

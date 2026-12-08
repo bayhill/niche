@@ -52,9 +52,12 @@ The first update makes that copy and builds everything, so it takes a while. The
 the installed one was, and the update stops rather than sign it ad-hoc, which would make macOS ask for every
 permission again.
 
-Update is offered only when it loses nothing: your copy was built from a commit on `main` with nothing uncommitted.
-Then Niche also says so beside the notch, at most once a day. A copy built from a branch is told about new merges in
-Settings only, and updated by hand.
+Update is offered whenever it loses nothing, and Niche then also says so beside the notch, at most once a day. A copy
+built from `main` gets the newest `main`. A copy built from a branch you have not merged yet keeps it: Update takes the
+commit your copy was built from, adds the newest `main` to it with a merge in the updater's copy of the code, and
+builds that, so you keep your changes and get everyone else's. When your branch and `main` change the same lines, the
+update stops before building and your copy stays as it was. A copy built with uncommitted changes is told about new
+merges in Settings only, and updated by hand: the updater cannot see those changes.
 
 `scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`) and
 falls back to ad-hoc signing when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
@@ -173,7 +176,8 @@ What it changes on the Mac:
   has been clicked, the updater's copy of the code and its build folders (several hundred MB). Deleting it is safe;
   the next update makes it again.
 - The clone Niche was built from: only its `origin/main`, fetched when an update check finds `main` has moved and
-  when **Update** is clicked. And the installed app, which an update replaces.
+  when **Update** is clicked. A branch is put together with `main` in the updater's copy, never in the clone. And the
+  installed app, which an update replaces.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS

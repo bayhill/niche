@@ -21,7 +21,12 @@ struct UpdateScriptTests {
         printf '#!/bin/sh\\nexit 0\\n' > "$APP/Contents/MacOS/Niche"
         chmod +x "$APP/Contents/MacOS/Niche"
         printf '<?xml version="1.0" encoding="UTF-8"?><plist version="1.0"><dict><key>CFBundleExecutable</key><string>Niche</string><key>CFBundleIdentifier</key><string>test.niche.stub</string></dict></plist>' > "$APP/Contents/Info.plist"
-        git rev-parse HEAD > "$APP/Contents/Resources/commit"
+        git rev-parse HEAD > "$APP/Contents/Resources/head"
+        echo "${NICHE_BUILD_COMMIT:-$(git rev-parse HEAD)}" > "$APP/Contents/Resources/commit"
+        echo "${NICHE_BUILD_MAIN:-unset}" > "$APP/Contents/Resources/main"
+        plutil -insert NicheBuildCommit -string "${NICHE_BUILD_COMMIT:-$(git rev-parse HEAD)}" "$APP/Contents/Info.plist"
+        plutil -insert NicheBuildBranch -string "$(git symbolic-ref --quiet --short HEAD || true)" "$APP/Contents/Info.plist"
+        if [ -n "${NICHE_BUILD_MAIN:-}" ]; then plutil -insert NicheBuildMain -string "$NICHE_BUILD_MAIN" "$APP/Contents/Info.plist"; fi
         echo "${INSTALL:-unset}" > "$APP/Contents/Resources/install"
         echo "${NICHE_BUILD_GIT_DIR:-unset}" > "$APP/Contents/Resources/gitdir"
         echo "${NICHE_SIGN_IDENTITY:-unset} ${NICHE_SIGN_REQUIRED:-unset}" > "$APP/Contents/Resources/signing"
@@ -62,12 +67,25 @@ struct UpdateScriptTests {
                 environment: ["NICHE_RELAUNCH": "0", "GIT_CONFIG_GLOBAL": "/dev/null", "GIT_CONFIG_NOSYSTEM": "1"]
             )
             // What is installed now: a build of the clone as it is.
+            try installBuildOfClone()
+        }
+
+        /// Builds the clone as it is checked out now and installs that, as a person does by hand.
+        func installBuildOfClone() throws {
             let built = try run("/bin/bash", [git.clone.appending(path: "scripts/bundle.sh").path])
             #expect(built == 0)
             try FileManager.default.createDirectory(at: installDir, withIntermediateDirectories: true)
-            try FileManager.default.copyItem(
-                at: git.clone.appending(path: "build/Niche.app"), to: installDir.appending(path: "Niche.app")
-            )
+            let app = installDir.appending(path: "Niche.app")
+            if FileManager.default.fileExists(atPath: app.path) { try FileManager.default.removeItem(at: app) }
+            try FileManager.default.copyItem(at: git.clone.appending(path: "build/Niche.app"), to: app)
+        }
+
+        /// What the installed copy's Info.plist says about its build, as the app reads it.
+        var installedBuild: BuildInfo? {
+            let plist = installDir.appending(path: "Niche.app/Contents/Info.plist")
+            guard var info = NSDictionary(contentsOf: plist) as? [String: Any] else { return nil }
+            info["NicheGitDir"] = git.cloneGitDir.path
+            return BuildInfo(infoDictionary: info)
         }
 
         var installedCommit: String? { installed("commit") }
@@ -129,6 +147,84 @@ struct UpdateScriptTests {
         let last = try setup.git.mergePullRequest(3, title: "A third change")
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == last)
+    }
+
+    /// A copy built from an unmerged branch: Update adds main to that branch, and the next check knows the result.
+    @Test func aCopyBuiltFromABranchKeepsItsChangesAndGetsMain() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        let mine = try git.commit("My unmerged work", file: "feature.txt", in: git.clone)
+        try setup.installBuildOfClone()
+        try git.run(["checkout", "--quiet", "main"], in: git.clone)
+        let main = try git.mergePullRequest(1, title: "Someone else's change")
+
+        let notice = try #require(await git.check(built: mine).check().notice)
+        #expect(notice.path == .withBranch)
+        #expect(notice.canInstall)
+
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        let head = try #require(setup.installed("head"))
+        #expect(setup.installedCommit == mine, "the build names the branch commit, which the clone knows")
+        #expect(setup.installed("main") == main)
+        // The updater's copy holds the merge of the branch and main; the clone is not changed.
+        #expect(try git.run(["rev-parse", "\(head)^1", "\(head)^2"], in: setup.sourceDir) == "\(mine)\n\(main)")
+        #expect(try git.run(["symbolic-ref", "--short", "HEAD"], in: setup.sourceDir) == "feature")
+        #expect(try git.run(["symbolic-ref", "--short", "HEAD"], in: git.clone) == "main")
+        #expect(try git.run(["rev-parse", "feature"], in: git.clone) == mine)
+
+        // The next check, from what the new copy recorded: nothing new, then only what merged since.
+        let built = try #require(setup.installedBuild)
+        #expect(built.commit == mine)
+        #expect(built.combinedMain == main)
+        #expect(built.branch == "feature")
+        let check = GitUpdateCheck(build: built, git: Git(gitDir: git.cloneGitDir, runner: ProcessCommandRunner(), baseEnvironment: git.environment))
+        #expect(await check.check() == .upToDate)
+        try git.mergePullRequest(2, title: "A later change")
+        let later = try #require(await check.check().notice)
+        #expect(later.merges.map(\.title) == ["A later change"])
+        #expect(later.path == .withBranch)
+
+        // With the updater's copy gone, it starts again from the branch commit, not from the last merge.
+        try FileManager.default.removeItem(at: setup.sourceDir)
+        let newest = try git.run(["rev-parse", "origin/main"], in: git.upstream)
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        let again = try #require(setup.installed("head"))
+        #expect(try git.run(["rev-parse", "\(again)^1", "\(again)^2"], in: setup.sourceDir) == "\(mine)\n\(newest)")
+        #expect(setup.installedCommit == mine)
+    }
+
+    @Test func aBranchThatClashesWithMainKeepsTheInstalledCopy() async throws {
+        let setup = try Setup()
+        let git = setup.git
+        let shared = git.clone.appending(path: "shared.txt")
+        try git.run(["checkout", "--quiet", "-b", "feature"], in: git.clone)
+        try "mine\n".write(to: shared, atomically: true, encoding: .utf8)
+        try git.run(["add", "shared.txt"], in: git.clone)
+        try git.run(["commit", "--quiet", "-m", "My version"], in: git.clone)
+        let mine = try git.head(git.clone)
+        try setup.installBuildOfClone()
+
+        try git.run(["checkout", "--quiet", "-b", "theirs", "main"], in: git.upstream)
+        try "theirs\n".write(to: git.upstream.appending(path: "shared.txt"), atomically: true, encoding: .utf8)
+        try git.run(["add", "shared.txt"], in: git.upstream)
+        try git.run(["commit", "--quiet", "-m", "Their version"], in: git.upstream)
+        try git.mergeIntoMain("theirs", number: 3, title: "Their version")
+
+        #expect(try await setup.update() == .failed)
+        #expect(setup.installedCommit == mine)
+        #expect(setup.installed("main") == "unset", "the installed copy is the hand-built one")
+        #expect(setup.logText.contains("change the same lines"))
+        #expect(setup.logText.contains("The installed Niche was not changed."))
+        #expect(try git.run(["status", "--porcelain"], in: setup.sourceDir).isEmpty, "the stopped merge is put back")
+
+        // Once main no longer clashes (here: the branch takes main's line), the next update works from the same copy.
+        try git.run(["checkout", "--quiet", "feature"], in: git.clone)
+        try git.run(["pull", "--quiet", "--no-rebase", "-X", "theirs", "origin", "main"], in: git.clone)
+        try setup.installBuildOfClone()
+        try git.mergePullRequest(4, title: "Another change")
+        #expect(try await setup.update() == .installed, "\(setup.logText)")
+        #expect(setup.installedCommit == (try git.head(git.clone)))
     }
 
     @Test func aFailedBuildKeepsTheInstalledCopyAndSaysSoInTheLog() async throws {
