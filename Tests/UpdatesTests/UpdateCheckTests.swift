@@ -31,7 +31,9 @@ struct FailingRunner: CommandRunning {
     }
 }
 
-@Suite("Update check, against scratch git repositories")
+/// One test at a time: `ScratchGit` waits for each git it starts on a thread of the concurrency pool, and a dozen of
+/// these at once hold every thread of a small machine, so tests elsewhere that wait on the clock time out.
+@Suite("Update check, against scratch git repositories", .serialized)
 struct UpdateCheckTests {
     @Test func aBuildOnMainIsOfferedTheMergesSinceWithTheirTitles() async throws {
         let git = try ScratchGit()
