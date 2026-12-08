@@ -34,7 +34,11 @@ final class FakeLauncher: UpdateLaunching {
 }
 
 @MainActor
-final class OpenedFiles { var urls: [URL] = [] }
+final class OpenedFiles {
+    var urls: [URL] = []
+    /// How often Settings › General was opened.
+    var settings = 0
+}
 
 @MainActor
 final class FakeClock {
@@ -67,7 +71,7 @@ struct UpdaterTests {
 
     func makeUpdater(
         launcher: FakeLauncher? = nil, builtCommit: String? = nil, dailyCheck: Duration = .seconds(3600),
-        updateTimeout: Duration = .seconds(3600)
+        updateTimeout: Duration = .seconds(3600), signedAdHoc: Bool = false
     ) -> Updater {
         let opened = self.opened
         let wakeStream = self.wakeStream
@@ -75,7 +79,8 @@ struct UpdaterTests {
         return Updater(
             checker: checker, launcher: launcher ?? self.launcher, settings: settings, builtCommit: builtCommit, launchDelay: .zero,
             wakes: { wakeStream }, statusPoll: .milliseconds(10), dailyCheck: dailyCheck, updateTimeout: updateTimeout,
-            now: { clock.now }, openFile: { url in opened.urls.append(url) }
+            now: { clock.now }, openFile: { url in opened.urls.append(url) },
+            showSettings: { opened.settings += 1 }, signedAdHoc: signedAdHoc
         )
     }
 
@@ -89,7 +94,7 @@ struct UpdaterTests {
         #expect(nudge?.module == Updater.source)
         #expect(nudge?.title == "Niche has 2 updates")
         #expect(nudge?.message == "Title m2, and 1 more")
-        #expect(nudge?.actionTitle == "Update")
+        #expect(nudge?.actionTitle == "Review…", "it opens Settings, and builds nothing")
 
         updater.dismissNudge("updates.m2")
         #expect(updater.nudge == nil)
@@ -121,14 +126,27 @@ struct UpdaterTests {
         #expect(launcher.launches.withLock { $0 } == 0)
     }
 
-    @Test func updateFromTheNudgeStartsTheUpdaterAndAFailureOffersTheLog() async throws {
+    /// One click beside the notch never builds and installs: it shows the update in Settings, where Update is.
+    @Test func theNudgeOpensSettingsAndOnlyUpdateThereStartsTheUpdater() async throws {
         let updater = makeUpdater()
         checker.answer.withLock { $0 = Self.notice(["m1"]) }
         await updater.check()
         updater.performNudgeAction("updates.m1")
+        #expect(opened.settings == 1)
+        #expect(updater.phase == .idle)
+        #expect(updater.nudge == nil, "answered")
+        #expect(updater.canUpdate, "Settings has the button")
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(launcher.launches.withLock { $0 } == 0, "nothing was started")
+
+        updater.performNudgeAction("updates.m1")
+        #expect(opened.settings == 1, "a nudge that is gone does nothing")
+
+        updater.update()
         guard case .updating = updater.phase else { Issue.record("not updating"); return }
         #expect(!updater.canUpdate, "one update at a time")
         #expect(updater.nudge?.id == "updates.updating.m1")
+        #expect(updater.nudge?.actionTitle == nil)
         #expect(updater.nudge?.expiresAt != nil, "it does not hold the notch open for the whole build")
 
         try await waitUntil { launcher.launches.withLock { $0 } == 1 }
@@ -139,9 +157,10 @@ struct UpdaterTests {
         #expect(updater.canUpdate, "it can be tried again")
         updater.performNudgeAction("updates.failed.m1")
         #expect(opened.urls == [launcher.log])
+        #expect(opened.settings == 1)
         #expect(updater.nudge == nil)
 
-        // A newer merge starts afresh, told once the day since Update was clicked has passed.
+        // A newer merge starts afresh, told once the day since the nudge was answered has passed.
         checker.answer.withLock { $0 = Self.notice(["m2", "m1"]) }
         await updater.check()
         #expect(updater.phase == .idle)
@@ -149,6 +168,26 @@ struct UpdaterTests {
         clock.advance(hours: 25)
         await updater.check()
         #expect(updater.nudge?.id == "updates.m2")
+    }
+
+    /// A copy with no signing identity can be updated, and is told what that costs: once, beside the update.
+    @Test func aCopySignedAdHocIsToldWhatAnUpdateCostsBesideTheUpdate() async {
+        let adHoc = makeUpdater(signedAdHoc: true)
+        #expect(adHoc.signingNote == nil, "nothing to install, nothing to say")
+        checker.answer.withLock { $0 = Self.notice(["m1"]) }
+        await adHoc.check()
+        #expect(adHoc.canUpdate, "it is not held back")
+        #expect(adHoc.signingNote == "After each update, macOS will ask for Niche's permissions again, until Niche is built with a signing identity.")
+        #expect(adHoc.nudge?.message == "Title m1", "the notch says nothing about it")
+
+        let signed = makeUpdater()
+        await signed.check()
+        #expect(signed.canUpdate)
+        #expect(signed.signingNote == nil)
+
+        checker.answer.withLock { $0 = Self.notice(["m1"], path: .builtWithChanges) }
+        await adHoc.check()
+        #expect(adHoc.signingNote == nil, "no Update, so nothing it could cost")
     }
 
     /// The branch and main change the same lines: Update fails the same way every time, so it is offered once.
@@ -295,6 +334,11 @@ struct UpdaterTests {
         await updater.check()
         #expect(updater.lastQuiet?.line == "The commit this copy was built from is no longer in your clone; build it again.")
         #expect(!updater.canUpdate, "a reason, and no Update button")
+        #expect(updater.nudge == nil)
+
+        checker.quiet.withLock { $0 = .cloneMissing(path: "~/Code/niche") }
+        await updater.check()
+        #expect(updater.lastQuiet?.line == "The copy of the code Niche was built from is no longer at ~/Code/niche; build Niche again from your clone.")
         #expect(updater.nudge == nil)
 
         checker.answer.withLock { $0 = Self.notice(["m1"]) }

@@ -88,7 +88,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         self.shelf = shelf
         self.playback = nowPlaying
 
-        let updater = isDebugRun || !isInstalledApp ? nil : Updater.live(settings: settings, directories: directories)
+        let updater = isDebugRun || !isInstalledApp ? nil : Updater.live(settings: settings, directories: directories) { [weak self] in
+            self?.notch?.collapse()
+            self?.settingsWindow?.showGeneral()
+        }
         self.updater = updater
         let settingsWindow = SettingsWindowController(
             modules: modules, settings: settings, notchSettings: AnyView(NotchSettingsRows(settings: settings)), updater: updater

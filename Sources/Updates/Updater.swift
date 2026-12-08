@@ -19,9 +19,10 @@ public enum UpdateSettings {
 /// icon's "Update Niche…" all read it.
 ///
 /// It checks a short while after launch, a short while after each wake from sleep, and once a day for a Mac that
-/// never sleeps, while "Check for updates" is on. It never updates on its own: only `update()`, from an Update button,
-/// starts the updater. The notch is told about an update only when one click can install it, and at most once a day;
-/// Settings and the menu always say what there is.
+/// never sleeps, while "Check for updates" is on. It never updates on its own: only `update()`, from the Update button
+/// in Settings › General, starts the updater. The notch is told about an update only when Update can install it, and
+/// at most once a day; its nudge opens Settings, where the update is described beside that button, and builds
+/// nothing itself. Settings and the menu always say what there is.
 @MainActor
 @Observable
 public final class Updater: NudgeSource {
@@ -68,6 +69,10 @@ public final class Updater: NudgeSource {
     @ObservationIgnored private let updateTimeout: Duration
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let openFile: @MainActor (URL) -> Void
+    /// Opens Settings › General, where the update is described and its button is.
+    @ObservationIgnored private let showSettings: @MainActor () -> Void
+    /// This copy is signed ad-hoc: with no certificate, so macOS takes each new copy for another app.
+    @ObservationIgnored private let signedAdHoc: Bool
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var daily: Task<Void, Never>?
     @ObservationIgnored private var watch: Task<Void, Never>?
@@ -80,21 +85,27 @@ public final class Updater: NudgeSource {
         statusPoll: Duration = .seconds(2), dailyCheck: Duration = .seconds(24 * 60 * 60),
         updateTimeout: Duration = .seconds(60 * 60),
         now: @escaping @MainActor () -> Date = { Date() },
-        openFile: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
+        openFile: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
+        showSettings: @escaping @MainActor () -> Void = {}, signedAdHoc: Bool = false
     ) {
         self.checker = checker; self.launcher = launcher; self.settings = settings; self.builtCommit = builtCommit
         self.launchDelay = launchDelay; self.wakes = wakes; self.statusPoll = statusPoll
         self.dailyCheck = dailyCheck; self.updateTimeout = updateTimeout
         self.now = now; self.openFile = openFile
+        self.showSettings = showSettings; self.signedAdHoc = signedAdHoc
     }
 
     /// For the running app; `nil` when it was not bundled from a git checkout, so there is nothing to compare.
-    public static func live(settings: SettingsStore, directories: AppDirectories) -> Updater? {
+    /// `showSettings` opens Settings › General.
+    public static func live(
+        settings: SettingsStore, directories: AppDirectories, showSettings: @escaping @MainActor () -> Void
+    ) -> Updater? {
         guard let build = BuildInfo.current else { return nil }
         return Updater(
             checker: GitUpdateCheck(build: build),
             launcher: ScriptUpdateLauncher.live(build: build, caches: directories.caches),
-            settings: settings, builtCommit: build.commit
+            settings: settings, builtCommit: build.commit,
+            showSettings: showSettings, signedAdHoc: CodeSignature.isAdHoc(at: Bundle.main.bundleURL)
         )
     }
 
@@ -105,6 +116,13 @@ public final class Updater: NudgeSource {
         guard launcher != nil, notice?.canInstall == true else { return false }
         if case .updating = phase { return false }
         return true
+    }
+
+    /// What an update costs a copy signed ad-hoc, in one plain line for Settings; `nil` for a copy signed with a
+    /// certificate, which the updater signs the new copy with too, and while there is no update to install.
+    public var signingNote: String? {
+        guard signedAdHoc, canUpdate else { return nil }
+        return "After each update, macOS will ask for Niche's permissions again, until Niche is built with a signing identity."
     }
 
     /// The updater's log, to show after a failure.
@@ -272,7 +290,7 @@ public final class Updater: NudgeSource {
 
     public var nudge: Nudge? {
         guard isOn, let notice else { return nil }
-        // Telling about an update the notch cannot install only interrupts: Settings says why instead. That holds for
+        // Telling about an update that cannot be installed only interrupts: Settings says why instead. That holds for
         // a branch that clashed with main too, however many merges follow.
         if phase == .idle, !canUpdate || answeredRecently { return nil }
         let candidate = Self.nudge(for: notice, phase: phase)
@@ -283,7 +301,8 @@ public final class Updater: NudgeSource {
         guard let current = nudge, current.id == id else { return }
         answer(id)
         switch phase {
-        case .idle: update()
+        // Settings says what the update brings, and has its button: a click beside the notch builds nothing.
+        case .idle: showSettings()
         case .failed: showLog()
         case .updating: break
         }
@@ -314,7 +333,7 @@ public final class Updater: NudgeSource {
             let message = notice.path.reason ?? UpdateText.titles(notice.merges)
             return Nudge(
                 id: "updates.\(key)", module: source, symbol: "arrow.down.circle", title: title, message: message,
-                actionTitle: notice.canInstall ? "Update" : nil, accessibilityLabel: "\(title). \(message)"
+                actionTitle: notice.canInstall ? "Review…" : nil, accessibilityLabel: "\(title). \(message)"
             )
         case .updating(let since):
             let message = "Niche reopens when the new copy is built."

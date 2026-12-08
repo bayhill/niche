@@ -83,8 +83,8 @@ private struct AboutRow: View {
     }
 }
 
-/// What the last check found, in a few lines under the version: how many updates, their titles, and why there is no
-/// Update button when there is none.
+/// What the last check found, in a few lines under the version: how many updates, their titles, why there is no
+/// Update button when there is none, and what Update costs a copy that has no signing identity.
 private struct UpdateLines: View {
     let updater: Updater
     /// Titles shown before "and N more".
@@ -111,6 +111,9 @@ private struct UpdateLines: View {
                     Text("and \(notice.merges.count - Self.shownTitles) more").foregroundStyle(.secondary)
                 }
                 if let line = notice.path.reason ?? notice.path.note {
+                    Text(line).foregroundStyle(.secondary).padding(.top, 2)
+                }
+                if let line = updater.signingNote {
                     Text(line).foregroundStyle(.secondary).padding(.top, 2)
                 }
             }

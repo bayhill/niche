@@ -34,7 +34,7 @@ struct NudgeTests {
         let source = Source()
         source.nudge = Nudge(
             id: "updates.abc", module: "updates", symbol: "arrow.down.circle", title: "Niche has an update",
-            message: "Fix the shelf", actionTitle: "Update", accessibilityLabel: "Niche has an update."
+            message: "Fix the shelf", actionTitle: "Review…", accessibilityLabel: "Niche has an update."
         )
         let sources = NotchController.nudgeSources(modules: [module], others: [source])
         #expect(sources.compactMap { $0.nudge?.id } == ["sample.nudge", "updates.abc"])
