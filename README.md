@@ -44,11 +44,17 @@ The panel opens on the tab that was used last; a setting in General makes it alw
 only builds `build/Niche.app`.
 
 There are no releases: an update is a pull request merged into `main` since your copy was built. Niche checks for
-them (see Privacy) and says so beside the notch, once per update, and in Settings › General. **Update** there pulls
-`main` in the clone your copy was built from, builds it and, if the build succeeds, reopens Niche on the new copy;
-nothing is replaced when it fails, and Settings shows the log. It is offered only when updating loses nothing: your
-copy was built from a commit on `main` with nothing uncommitted, and the clone is on `main` and clean. A copy built
-from a branch is told about new merges but updated by hand.
+them (see Privacy) and lists them in Settings › General. **Update** there fetches `main` into the clone your copy was
+built from and builds it in a copy of the code kept for updating alone, in `~/Library/Caches/Niche/source`, so your
+clone's branch, checkout and uncommitted work are never touched. If the build succeeds, the new app is put in place
+of the old one and Niche reopens; when anything fails, the installed copy stays as it was and Settings shows the log.
+The first update makes that copy and builds everything, so it takes a while. The new copy is signed with the identity
+the installed one was, and the update stops rather than sign it ad-hoc, which would make macOS ask for every
+permission again.
+
+Update is offered only when it loses nothing: your copy was built from a commit on `main` with nothing uncommitted.
+Then Niche also says so beside the notch, at most once a day. A copy built from a branch is told about new merges in
+Settings only, and updated by hand.
 
 `scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`) and
 falls back to ad-hoc signing when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every
@@ -138,8 +144,8 @@ falls back to AppleScript for Spotify, it downloads the album artwork from the a
 without keeping a copy on disk); and when
 Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
-`main` (`git ls-remote`) a little after launch and after each wake from sleep, and fetches `main` only when that has moved. An
-Nothing is pulled or built until **Update** is clicked.
+`main` (`git ls-remote`) a little after launch, after each wake from sleep and once a day, and fetches `main` only
+when that has moved. Nothing is built until **Update** is clicked.
 
 What it reads:
 
@@ -163,9 +169,11 @@ What it changes on the Mac:
 - Settings in macOS preferences (`dev.bayhill.niche`).
 - `~/Library/Application Support/Niche`: the Shelf's list of file references, colour picks, and, with Claude Code
   alerts on, the plugin copy, an event folder and up to three backups of `~/.claude/settings.json`.
-- `~/Library/Caches/Niche`: things that can be rebuilt; today only the log and status of the last update.
-- The clone Niche was built from: its `origin/main` when an update check finds `main` has moved, and, when **Update**
-  is clicked, its `main` (pulled), its `build` folder and the installed app.
+- `~/Library/Caches/Niche`: things that can be rebuilt: the log and status of the last update, and, once **Update**
+  has been clicked, the updater's copy of the code and its build folders (several hundred MB). Deleting it is safe;
+  the next update makes it again.
+- The clone Niche was built from: only its `origin/main`, fetched when an update check finds `main` has moved and
+  when **Update** is clicked. And the installed app, which an update replaces.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.
 - With launch at login on: a login item, or `~/Library/LaunchAgents/dev.bayhill.niche.login.plist` when macOS
