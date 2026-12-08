@@ -71,6 +71,8 @@ public enum ActivityGlyph: Equatable, Sendable {
 
 public enum TintRole: Sendable, Equatable, CaseIterable {
     case primary, secondary, accent, success, warning
+    /// Something broke and needs fixing: a failed run or check, a conflict. Red.
+    case failed
 }
 
 /// A `CGImage` that can cross actors. Images are immutable; equality is identity.

@@ -346,11 +346,13 @@ public final class BuildsModule: NotchModule {
         }
     }
 
-    /// A check for a pass, a cross for anything else that finished.
+    /// As on the run's row: a check for a pass, a red cross for a failure, an amber exclamation mark for a run
+    /// held for approval. Anything else that finished (cancelled, skipped) gets a quiet outlined cross.
     static func finishedGlyph(_ state: BuildState) -> (symbol: String, tint: TintRole) {
         switch state {
         case .passed: ("checkmark.circle.fill", .success)
-        case .failed, .needsApproval: ("xmark.circle.fill", .warning)
+        case .failed: ("xmark.circle.fill", .failed)
+        case .needsApproval: ("exclamationmark.circle.fill", .warning)
         default: ("xmark.circle", .secondary)
         }
     }
