@@ -87,13 +87,53 @@ final class ScratchGit {
     }
 
     /// The check as the app runs it, against `clone`, for a build of `commit` on `branch` (`nil` for a detached one).
+    /// The scratch origin is a folder, which has no public address; `publicURL` gives it one.
     func check(
         built commit: String, branch: String? = "main", dirty: Bool = false, combinedMain: String? = nil,
-        runner: any CommandRunning = ProcessCommandRunner()
+        runner: any CommandRunning = ProcessCommandRunner(),
+        publicURL: @escaping @Sendable (String) -> String? = PublicRemote.gitHubURL(forOrigin:)
     ) -> GitUpdateCheck {
         let build = BuildInfo(commit: commit, gitDir: cloneGitDir, branch: branch, dirty: dirty, combinedMain: combinedMain)
-        return GitUpdateCheck(build: build, git: Git(gitDir: cloneGitDir, runner: runner, baseEnvironment: environment))
+        return GitUpdateCheck(
+            build: build, git: Git(gitDir: cloneGitDir, runner: runner, baseEnvironment: environment), publicURL: publicURL
+        )
     }
+
+    /// What a fetch nobody asked for must leave alone in the clone: a `FETCH_HEAD` of the user's own, and a hook that
+    /// runs on every change of a ref. `untouched` says whether both were.
+    func watchClone() throws {
+        try "the user's own fetch\n".write(to: fetchHead, atomically: true, encoding: .utf8)
+        let hooks = cloneGitDir.appending(path: "hooks", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: hooks, withIntermediateDirectories: true)
+        let hook = hooks.appending(path: "reference-transaction")
+        try "#!/bin/sh\ntouch '\(hookRan.path)'\n".write(to: hook, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: hook.path)
+    }
+
+    var fetchHead: URL { cloneGitDir.appending(path: "FETCH_HEAD") }
+    var hookRan: URL { root.appending(path: "hook-ran") }
+    var cloneWasLeftAlone: Bool {
+        (try? String(contentsOf: fetchHead, encoding: .utf8)) == "the user's own fetch\n"
+            && !FileManager.default.fileExists(atPath: hookRan.path)
+    }
+
+    /// Makes the clone's origin an SSH address, and its `core.sshCommand` a stand-in that notes each call in
+    /// `sshCalls` and then runs the git command it was given here, as the far end would. No network, no real ssh.
+    func reachOriginOverSSH() throws {
+        let ssh = root.appending(path: "their-ssh")
+        try """
+            #!/bin/bash
+            echo "$@" >> '\(sshCalls.path)'
+            [ "$1" != "-G" ] || exit 1
+            eval "${@: -1}"
+
+            """.write(to: ssh, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: ssh.path)
+        try run(["remote", "set-url", "origin", "ssh://localhost\(origin.path)"], in: clone)
+        try run(["config", "core.sshCommand", ssh.path], in: clone)
+    }
+
+    var sshCalls: URL { root.appending(path: "ssh-calls") }
 }
 
 enum ScratchError: Error { case git([String], Int32) }
