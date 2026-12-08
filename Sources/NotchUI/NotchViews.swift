@@ -663,6 +663,8 @@ private struct PageContainer: View {
     /// Counts the presses, so that a step waiting on an earlier one is dropped.
     @State private var run = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The notch's namespace for heroes, left out of Home while it is being arranged.
+    @Environment(\.notchNamespace) private var namespace
 
     var body: some View {
         let page = PanelLayout.pageSize(for: grid)
@@ -688,6 +690,9 @@ private struct PageContainer: View {
                     if showsEditor {
                         HomeEditView(model: model, grid: grid, margins: margins)
                             .environment(\.homeArrangingBoxesHidden, showsHome)
+                            // No hero while arranging: a widget's mark tied to its glyph beside the notch would trail
+                            // its box as the box moves, rather than move with it.
+                            .environment(\.notchNamespace, nil)
                             .opacity(editorLeaving ? 0 : 1)
                             .allowsHitTesting(model.editing)
                             .transition(.opacity)
@@ -697,6 +702,7 @@ private struct PageContainer: View {
                         onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
                     )
                     .environment(\.homeFilled, filled)
+                    .environment(\.notchNamespace, model.editing ? nil : namespace)
                     // At once, whatever else the same update animates: arranging's boxes are exactly under Home's as
                     // they trade places, so nothing is seen to change.
                     .animation(nil) { $0.opacity(showsHome ? 1 : 0) }
