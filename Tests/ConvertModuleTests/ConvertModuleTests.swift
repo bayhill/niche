@@ -1,6 +1,6 @@
 import CoreGraphics
 import Foundation
-import ImageEngine
+@testable import ImageEngine
 import NotchCore
 import NotchCoreTesting
 import Synchronization
@@ -570,25 +570,26 @@ extension ImageSource {
 
     @Test func stopCancelsARealEncode() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
-        let queue = ConversionQueue(maxConcurrent: 1)
+        // Stop is pressed from inside libwebp's first progress report, which is held until the cancellation reaches
+        // the encode, so a small image is stopped mid-way for certain. The main queue, not Swift's pool, carries it to
+        // the main actor: the held thread may be the pool's only one. The encode waits to begin until the card
+        // shows the job, so the card is already listening for events when Stop ends its stream.
+        let hold = EncodeHold()
+        let (shown, show) = AsyncStream.makeStream(of: Void.self)
+        let queue = ConversionQueue(maxConcurrent: 1, probes: .init(beforeEncode: { for await _ in shown { break } }, progress: hold.probe))
         let module = ConvertModule(runner: queue, reveal: { _ in }, haptic: {})
+        hold.whenHeld { DispatchQueue.main.async { MainActor.assumeIsolated { module.stop() } } }
         await module.start(env.context(for: .convert))
         let folder = env.root.appending(path: "Pictures", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        // Noise is slow to encode at quality 100, method 6.
-        var bytes = [UInt8](repeating: 0, count: 2400 * 2400 * 4)
-        var seed: UInt64 = 42
-        for i in bytes.indices { seed = seed &* 6364136223846793005 &+ 1; bytes[i] = UInt8(truncatingIfNeeded: seed >> 56) }
-        let image = CGImage(width: 2400, height: 2400, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: 9600,
-                            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
-                            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent)!
-        let src = try TestImage.write(image, to: folder.appending(path: "noise.png"))
-        module.setQuality(100)
+        let src = try TestImage.write(EncodeHold.noise(side: 128), to: folder.appending(path: "noise.png"))
         module.convert([.file(src)])
-        await eventually("encoding") { if case .converting(let p?) = module.rows.first?.state { p > 0.2 } else { false } }
-        module.stop()
+        await eventually("job shown", timeout: .seconds(30)) { if case .converting = module.rows.first?.state { true } else { false } }
+        show.yield()
+        await eventually("encode held and released", timeout: .seconds(30)) { hold.outcome.isSettled }
+        #expect(hold.outcome == .cancelledWhileHeld)
         let clock = ContinuousClock(), stoppedAt = clock.now
-        while await queue.runningCount > 0, clock.now - stoppedAt < .seconds(5) { try await Task.sleep(for: .milliseconds(10)) }
+        while await queue.runningCount > 0, clock.now - stoppedAt < .seconds(30) { try await Task.sleep(for: .milliseconds(10)) }
         #expect(await queue.runningCount == 0)
         #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == ["noise.png"])
         #expect(env.shelf.added.isEmpty)
@@ -648,5 +649,48 @@ extension ImageSource {
         r.module.showingOptions = true
         try ViewSnapshot.write(module: r.module, to: dir.appending(path: "7-options.png"))
         print("snapshots in \(dir.path)")
+    }
+}
+
+/// Runs an action from inside libwebp's first progress report and holds that report until the encode's cancellation
+/// lands (or thirty seconds pass), recording which came first.
+final class EncodeHold: Sendable {
+    enum Outcome: Equatable, Sendable {
+        case notReached, holding, cancelledWhileHeld, timedOut
+        var isSettled: Bool { self == .cancelledWhileHeld || self == .timedOut }
+    }
+    private let state = Mutex(Outcome.notReached)
+    private let action = Mutex<(@Sendable () -> Void)?>(nil)
+    var outcome: Outcome { state.withLock { $0 } }
+
+    func whenHeld(_ action: @escaping @Sendable () -> Void) { self.action.withLock { $0 = action } }
+
+    /// Reports above 0.1 come from libwebp (decoding is the first tenth); 1 is the conversion's own last report.
+    var probe: @Sendable (Double, CancellationFlag) -> Void {
+        { [self] fraction, flag in
+            guard fraction > 0.1, fraction < 1 else { return }
+            let first = state.withLock { s -> Bool in
+                guard s == .notReached else { return false }
+                s = .holding
+                return true
+            }
+            guard first else { return }
+            action.withLock { $0 }?()
+            let clock = ContinuousClock(), started = clock.now
+            while !flag.isCancelled, clock.now - started < .seconds(30) { usleep(200) }
+            state.withLock { $0 = flag.isCancelled ? .cancelledWhileHeld : .timedOut }
+        }
+    }
+
+    /// Opaque noise, which libwebp reports on in several steps even at this size.
+    static func noise(side: Int) -> CGImage {
+        var bytes = [UInt8](repeating: 0, count: side * side * 4)
+        var seed: UInt64 = 42
+        for i in bytes.indices { seed = seed &* 6364136223846793005 &+ 1; bytes[i] = UInt8(truncatingIfNeeded: seed >> 56) }
+        return CGImage(
+            width: side, height: side, bitsPerComponent: 8, bitsPerPixel: 32, bytesPerRow: side * 4,
+            space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipLast.rawValue),
+            provider: CGDataProvider(data: Data(bytes) as CFData)!, decode: nil, shouldInterpolate: false, intent: .defaultIntent
+        )!
     }
 }

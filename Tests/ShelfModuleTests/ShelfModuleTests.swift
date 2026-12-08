@@ -7,6 +7,10 @@ import Testing
 @MainActor
 private final class Revealed { var urls: [[URL]] = [] }
 
+/// Stands in for Niche's own windows: whether one, such as Settings, is open.
+@MainActor
+private final class OwnWindow { var isOpen = false }
+
 /// Stands in for Quick Look: records what it was asked to show.
 @MainActor
 private final class FakePreview: ShelfPreviewing {
@@ -36,11 +40,11 @@ private final class FakeFocus: ShelfFocusReturning {
 @MainActor
 private func makeShelf(
     capacity: Int = ShelfList.defaultCapacity, revealed: Revealed = Revealed(), copied: Revealed = Revealed(),
-    preview: FakePreview = FakePreview(), focus: FakeFocus = FakeFocus()
+    preview: FakePreview = FakePreview(), focus: FakeFocus = FakeFocus(), ownWindowOpen: @escaping @MainActor () -> Bool = { false }
 ) -> ShelfModule {
     ShelfModule(
         thumbnails: NoThumbnails(), reveal: { revealed.urls.append($0) }, copy: { copied.urls.append($0) }, preview: preview,
-        focus: focus, pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
+        focus: focus, ownWindowOpen: ownWindowOpen, pruneInterval: .seconds(3600), confirmationDuration: .milliseconds(100), capacity: capacity
     )
 }
 
@@ -431,8 +435,8 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.stop()
     }
 
-    /// However Quick Look closes, the app that had the keyboard before it opened gets it back; moving the panel to
-    /// another item is not opening it.
+    /// However Quick Look closes, the app that had the keyboard before it opened gets it back while Niche has no window
+    /// of its own open; moving the panel to another item is not opening it.
     @Test func everyWayQuickLookClosesGivesTheKeyboardBack() async throws {
         let env = try TestEnvironment(); defer { env.cleanUp() }
         let (preview, focus) = (FakePreview(), FakeFocus())
@@ -480,6 +484,43 @@ private func files(_ env: TestEnvironment, _ names: [String]) throws -> [URL] {
         shelf.clickQuickLook(c)
         shelf.stop()
         #expect(!preview.isVisible && focus.givenBack == 6 && focus.forgotten == 1)
+    }
+
+    /// With no window of Niche's own open, closing Quick Look gives the keyboard back to the app the user was in.
+    @Test func closingQuickLookWithNoWindowOpenGivesTheKeyboardBack() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let (preview, focus) = (FakePreview(), FakeFocus())
+        let shelf = makeShelf(preview: preview, focus: focus, ownWindowOpen: { false })
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt"]), origin: .dropped)
+
+        shelf.clickQuickLook(shelf.items[0])
+        preview.closeByItself()
+        #expect(focus.remembered == 1 && focus.givenBack == 1 && focus.forgotten == 0)
+        shelf.stop()
+    }
+
+    /// With Settings open, closing Quick Look leaves the keyboard with Niche, so the app the user was in does not
+    /// come forward over Settings.
+    @Test func closingQuickLookWithSettingsOpenKeepsTheKeyboard() async throws {
+        let env = try TestEnvironment(); defer { env.cleanUp() }
+        let (preview, focus) = (FakePreview(), FakeFocus())
+        let settings = OwnWindow()
+        settings.isOpen = true
+        let shelf = makeShelf(preview: preview, focus: focus, ownWindowOpen: { settings.isOpen })
+        await shelf.start(env.context(for: .shelf))
+        shelf.add(try files(env, ["a.txt"]), origin: .dropped)
+
+        shelf.clickQuickLook(shelf.items[0])
+        preview.closeByItself()
+        #expect(focus.remembered == 1 && focus.givenBack == 0 && focus.forgotten == 1)
+
+        // Settings closed again: the next Quick Look gives the keyboard back as usual.
+        settings.isOpen = false
+        shelf.clickQuickLook(shelf.items[0])
+        preview.closeByItself()
+        #expect(focus.remembered == 2 && focus.givenBack == 1)
+        shelf.stop()
     }
 
     @Test func startIsIdempotentAndLogsReady() async throws {

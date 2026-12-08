@@ -36,6 +36,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     @ObservationIgnored private let copyFiles: @MainActor ([URL]) -> Void
     @ObservationIgnored private let previewer: any ShelfPreviewing
     @ObservationIgnored private let focus: any ShelfFocusReturning
+    @ObservationIgnored private let ownWindowOpen: @MainActor () -> Bool
     @ObservationIgnored private let pruneInterval: Duration
     @ObservationIgnored private let confirmationDuration: Duration
     /// Fixture mode: no loading, saving or pruning.
@@ -63,6 +64,8 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     ///   - preview: what an item's Quick Look shows it in (Quick Look in the app).
     ///   - focus: gives the keyboard back to the app that had it when Quick Look closes (the frontmost app before it
     ///     opened, in the app).
+    ///   - ownWindowOpen: whether Niche shows a window of its own when Quick Look closes, such as Settings; if it
+    ///     does, Niche keeps the keyboard and `focus` gives nothing back (`hasOwnWindowOpen` in the app).
     ///   - pruneInterval: how often entries whose file disappeared are dropped while running.
     ///   - confirmationDuration: how long the "+3" confirmation stays beside the notch after a drop.
     ///   - capacity: maximum number of items.
@@ -73,6 +76,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         copy: @escaping @MainActor ([URL]) -> Void = ShelfModule.copyToGeneralPasteboard,
         preview: any ShelfPreviewing = QuickLookPreviewer(),
         focus: any ShelfFocusReturning = PreviousAppFocus(),
+        ownWindowOpen: @escaping @MainActor () -> Bool = ShelfModule.hasOwnWindowOpen,
         pruneInterval: Duration = .seconds(60),
         confirmationDuration: Duration = .seconds(2),
         capacity: Int = ShelfList.defaultCapacity
@@ -83,6 +87,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.copyFiles = copy
         self.previewer = preview
         self.focus = focus
+        self.ownWindowOpen = ownWindowOpen
         self.pruneInterval = pruneInterval
         self.confirmationDuration = confirmationDuration
         self.list = ShelfList(capacity: capacity)
@@ -98,6 +103,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
         self.copyFiles = { _ in }
         self.previewer = NoPreview()
         self.focus = NoFocusReturn()
+        self.ownWindowOpen = { false }
         self.pruneInterval = .seconds(3600)
         self.confirmationDuration = .seconds(2)
         self.list = ShelfList(fixtureItems)
@@ -107,6 +113,12 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
 
     /// The shelf the app runs: QuickLook thumbnails, persisted under `appSupport`.
     public static func live() -> ShelfModule { ShelfModule() }
+
+    /// The app's: a visible window of Niche's own that can become main, such as Settings. The notch's panel, Quick
+    /// Look's and the menu bar item's window never can.
+    public static func hasOwnWindowOpen() -> Bool {
+        NSApp.windows.contains { $0.isVisible && $0.canBecomeMain && !($0 is NSPanel) }
+    }
 
     /// The app's copy: the files on the general pasteboard, as Finder's Copy puts them, so a paste copies them.
     public static func copyToGeneralPasteboard(_ urls: [URL]) {
@@ -249,7 +261,7 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
 
     /// Quick Look from an item's menu: the shelf takes the keyboard, so Space and Esc reach the panel and the shelf,
     /// and opens the panel on the item. While it is up, pointing at another item shows that one. Closing it gives the
-    /// keyboard back to the app that had it.
+    /// keyboard back (`quickLookEnded`).
     public func quickLook(_ item: ShelfItem) {
         // Already up, the panel has the keyboard and only moves to the item.
         if !previewer.isVisible { keyAnchor?.claimKeys() }
@@ -278,12 +290,15 @@ public final class ShelfModule: NotchModule, ShelfAccepting {
     }
 
     /// Quick Look closed, whichever way: the shelf closed it, or it closed itself (Esc, its close button, Space while
-    /// it has the keyboard, a click in another app) or with the shelf. The notch and then the app the user was in get
-    /// the keyboard back. Safe to call more than once.
+    /// it has the keyboard, a click in another app) or with the shelf. The notch gives up the keyboard, and the app
+    /// the user was in gets it back, unless Niche has a window of its own open. Safe to call more than once.
     func quickLookEnded() {
         preview.close()
         keyAnchors.allObjects.forEach { $0.releaseKeys() }
-        focus.giveBack()
+        // Niche is an accessory app, so with none of its windows open, keys typed now would go nowhere: they go back to
+        // the app the user was in, as a menu bar extra's do. With one open, such as Settings, Niche keeps them, and
+        // that window is not covered by the other app.
+        if ownWindowOpen() { focus.forget() } else { focus.giveBack() }
     }
 
     private func apply(_ effect: ShelfPreview.Effect) {

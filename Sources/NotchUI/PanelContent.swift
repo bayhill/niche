@@ -83,8 +83,9 @@ enum PanelContent {
         let first = columns.count == 1 ? 1 : 0
         var boxes: [ModuleID: HomeBox] = [:]
         for card in cards {
-            guard let index = columns.firstIndex(where: { $0.contains(card.slot) }) else { continue }
-            var box = card.slot.homeBox
+            guard let index = columns.firstIndex(where: { $0.contains(card.slot) }),
+                var box = PanelPlacement.dashboard(card.slot).defaultHomeBox
+            else { continue }
             box.column = first + index
             boxes[card.id] = box
         }

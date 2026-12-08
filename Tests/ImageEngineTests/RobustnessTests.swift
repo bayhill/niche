@@ -1,6 +1,7 @@
 import CoreGraphics
 import Foundation
 import ImageIO
+import Synchronization
 import Testing
 import UniformTypeIdentifiers
 @testable import ImageEngine
@@ -158,31 +159,46 @@ import UniformTypeIdentifiers
 
     @Test func cancellingMidEncodeLeavesNothingBehind() async throws {
         let fx = try Fixture()
-        try Img.write(Img.pattern(width: 3000, height: 3000, seed: 3, noise: true).0, to: fx.url("huge.png"))
-        let queue = ConversionQueue(maxConcurrent: 1)
-        let job = fx.job("huge.png")
-        let clock = ContinuousClock()
-        // Like ConvertModule.stop(): the task consuming the events is cancelled while libwebp is encoding.
-        let consumer = Task {
-            var seen: [ConversionEvent] = []
-            for await e in queue.submit([job], options: EncodeOptions(quality: 95, method: 6)) {
-                seen.append(e)
-                if case .fileProgress(_, let f) = e, f > 0.2 { withUnsafeCurrentTask { $0?.cancel() } }
+        try Img.write(Img.pattern(width: 128, height: 128, seed: 3, noise: true).0, to: fx.url("noise.png"))
+        // Like ConvertModule.stop(): the task consuming the events is cancelled while libwebp is encoding. It is
+        // cancelled from inside libwebp's first progress report (decoding is the first tenth), and that report is held
+        // until the cancellation reaches the encode, so a small image is cancelled mid-way for certain. While the
+        // consumer waits in `for await`, cancelling it ends the stream at once, so the hold seldom waits at all.
+        let consumer = Mutex<Task<[ConversionEvent], Never>?>(nil)
+        let landed = Mutex<Bool?>(nil)  // nil until held; then whether the cancellation reached the encode in time
+        let queue = ConversionQueue(maxConcurrent: 1, probes: .init(progress: { fraction, flag in
+            guard fraction > 0.1, fraction < 1 else { return }
+            let first = landed.withLock { state -> Bool in
+                guard state == nil else { return false }
+                state = false
+                return true
             }
+            guard first else { return }
+            consumer.withLock { $0 }?.cancel()
+            let clock = ContinuousClock(), started = clock.now
+            while !flag.isCancelled, clock.now - started < .seconds(30) { usleep(200) }
+            landed.withLock { $0 = flag.isCancelled }
+        }))
+        let job = fx.job("noise.png")
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)  // submits only once the probe can reach the task
+        let task = Task {
+            for await _ in gate { break }
+            var seen: [ConversionEvent] = []
+            for await e in queue.submit([job], options: EncodeOptions(quality: 95, method: 6)) { seen.append(e) }
             return seen
         }
-        let seen = await consumer.value
-        #expect(!seen.contains { if case .succeeded = $0 { true } else { false } })
+        consumer.withLock { $0 = task }
+        open.yield()
+        let seen = await task.value
         #expect(seen.contains { if case .fileProgress = $0 { true } else { false } })
-        let cancelledAt = clock.now
-        while await queue.runningCount > 0 {
-            #expect(clock.now - cancelledAt < .seconds(30), "encode kept running after cancellation")
-            if clock.now - cancelledAt > .seconds(5) { break }
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        print("encode stopped \(clock.now - cancelledAt) after cancellation")
+        #expect(!seen.contains { if case .succeeded = $0 { true } else { false } })
+        // The waits here and in the hold are generous, because a shared CI machine can stall for seconds.
+        let clock = ContinuousClock(), cancelledAt = clock.now
+        while await queue.runningCount > 0, clock.now - cancelledAt < .seconds(30) { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await queue.runningCount == 0, "encode kept running after cancellation")
+        #expect(landed.withLock { $0 } == true, "the cancellation did not reach the held encode")  // read once it ended
         let files = try FileManager.default.contentsOfDirectory(atPath: fx.dir.path)
-        #expect(Set(files) == ["huge.png", "Fallback"], "\(files)")
+        #expect(Set(files) == ["noise.png", "Fallback"], "\(files)")
     }
 
     @Test func cancelledEncoderThrowsCancelled() {

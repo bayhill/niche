@@ -177,6 +177,66 @@ struct HomeEditorTests {
         #expect(done == 1)
     }
 
+    /// A widget with a repeating effect on Home (a working Claude session's pulse, a playing track's bars) still lets
+    /// arranging take over from Home, so its boxes can be moved. The effect started in the handover's own animation,
+    /// which was then never over, so Home's inert boxes stayed in front and no press reached arranging's.
+    @Test(.enabled(if: ViewSnapshot.enabled, "draws in a real window; set NICHE_SNAPSHOTS to run it"))
+    func aBoxWithARepeatingEffectCanBeMovedOnceArrangingIsUp() async throws {
+        let model = NotchViewModel(layout: NotchGeometry.layout(metrics: .mbp14Default, state: .expanded))
+        let pulsing = FakeModule("pulsing", title: "Pulsing", placement: .page(order: 1), view: AnyView(
+            Image(systemName: "circle.fill").symbolEffect(.pulse, options: .repeating, isActive: true)
+        ))
+        pulsing.homeSizes = HomeSizes(minimum: .small)
+        model.modules = [pulsing]
+        let start = HomeArrangement(boxes: [("pulsing", box(0, 0, .small))])
+        model.arrangement = start
+        var saved: [HomeBox?] = []
+        model.onArrange = { saved.append($0.box("pulsing")); model.arrangement = $0 }
+        let grid = start.grid
+        let margins = PanelLayout.arrangingMargins
+        let insets = PanelLayout.contentInsets
+        let page = PanelLayout.pageSize(for: grid)
+        let band: CGFloat = 38
+        let host = NSHostingView(rootView: ExpandedView(
+            model: model, notchWidth: 200, bodyWidth: page.width + 2 * margins.width + insets.leading + insets.trailing,
+            bandHeight: band, grid: grid, arranging: true
+        ))
+        let size = host.fittingSize
+        let window = NSWindow(
+            contentRect: CGRect(x: -20000, y: -20000, width: size.width, height: size.height),
+            styleMask: .borderless, backing: .buffered, defer: false
+        )
+        window.contentView = host
+        window.orderFrontRegardless()
+        defer { window.orderOut(nil) }
+        func spin(_ seconds: Double) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
+        var timestamp = ProcessInfo.processInfo.systemUptime
+        func send(_ type: NSEvent.EventType, _ point: CGPoint) {
+            timestamp += 0.01
+            window.sendEvent(NSEvent.mouseEvent(
+                with: type, location: CGPoint(x: point.x, y: size.height - point.y), modifierFlags: [], timestamp: timestamp,
+                windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 1, pressure: 1
+            )!)
+            spin(0.01)
+        }
+        spin(0.2)
+        model.editing = true
+        // The box's centre, dragged one cell to the right. Until Home hands over, a press lands on nothing, so the
+        // drag is tried again until it lands: the other suites keep the main actor busy.
+        let frame = HomeGrid.frame(for: box(0, 0, .small))
+        let press = CGPoint(x: (size.width - page.width) / 2 + frame.midX, y: band + insets.top + frame.midY)
+        let pitch = HomeGrid.pitch.width
+        let deadline = ContinuousClock.now + .seconds(10)
+        while saved.isEmpty, ContinuousClock.now < deadline {
+            try await Task.sleep(for: .milliseconds(100))
+            send(.leftMouseDown, press)
+            for step in 1...10 { send(.leftMouseDragged, CGPoint(x: press.x + pitch * CGFloat(step) / 10, y: press.y)) }
+            send(.leftMouseUp, CGPoint(x: press.x + pitch, y: press.y))
+            spin(0.1)
+        }
+        #expect(saved == [box(1, 0, .small)])
+    }
+
     /// Home hands its boxes over to arranging, and takes them back, without a fade: the two views draw a box in its
     /// cell alike, to the pixel, so nothing is seen to change. Compared where the boxes are; arranging alone draws
     /// the empty cells. The off-screen renderer leaves the system's glass out of both, the "–" with it.
