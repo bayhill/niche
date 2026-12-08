@@ -644,19 +644,24 @@ private struct PageContainer: View {
     let grid: HomeSize
     /// The room around the grid while arranging (zero otherwise), which the editor's "+" buttons live in.
     var margins: CGSize = .zero
-    /// Home is back from being arranged: its boxes are already in view, so they do not arrive again one by one.
-    @State private var settlesFromArranging = false
-    /// The arranging view is up. A box going between two views as they cross-fade would only jump, so Home's own
-    /// boxes do the moving, on a view that stays put. On the way in arranging fades in under them as they glide from
-    /// filling the width to their cells, its own boxes hidden, and Home hands over once they are there. On the way
-    /// out Home fades back in over arranging, its boxes in their cells, then they glide out to fill the width.
+    /// The arranging view is up, under Home or instead of it.
+    ///
+    /// A box going between two views as they cross-fade would only jump, and one fading into its twin dims and
+    /// doubles its outline, so Home's own boxes do all the moving, on a view that stays put, and the two views trade
+    /// places only when their boxes look the same in the same place. To arranging: the grid fades in under Home as its
+    /// boxes go from filling the width to their cells and take arranging's resting look on the way (`ArrangedLook`),
+    /// all in one movement; once they are there Home goes and arranging's boxes are simply there instead. Back: the
+    /// reverse, Home's boxes there instead of arranging's and setting off at once, as the grid fades out.
     @State private var showsEditor = false
-    /// Home is drawn: alone, or over arranging while handing over in either direction.
+    /// Arranging is fading out under Home, still up so that it can leave its boxes out (`homeArrangingBoxesHidden`).
+    @State private var editorLeaving = false
+    /// Home is in view: alone, or over arranging while its boxes move. It stays up, unseen, while arranging is, so
+    /// that it is there, at rest, the moment it is needed.
     @State private var showsHome = true
-    /// Arranging's boxes wait under Home's while those glide in (`homeArrangingBoxesHidden`).
-    @State private var editorBoxesHidden = false
-    /// Home's boxes fill its width, rather than sit in their cells (`homeFilled`).
+    /// Home's boxes fill its width, rather than sit in their cells looking as arranging's do (`homeFilled`).
     @State private var filled = true
+    /// Counts the presses, so that a step waiting on an earlier one is dropped.
+    @State private var run = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
@@ -676,57 +681,69 @@ private struct PageContainer: View {
                     .id(module.id)
                     .transition(.notchContent(reduceMotion: reduceMotion))
             } else {
-                // Home and its arranging cross-fade inside one container, while the boxes go between filling Home's
-                // width and their cells; the container is what arrives and leaves with a tab. Centred on each other:
-                // the arranging view has the same room on both sides, so the two grids coincide whichever sets the
-                // width.
+                // Home and its arranging in one container, which is what arrives and leaves with a tab. Centred on
+                // each other: the arranging view has the same room on both sides, so the two grids coincide whichever
+                // sets the width.
                 ZStack(alignment: .top) {
                     if showsEditor {
                         HomeEditView(model: model, grid: grid, margins: margins)
-                            .environment(\.homeArrangingBoxesHidden, editorBoxesHidden)
-                            .transition(ArrangeTransition())
+                            .environment(\.homeArrangingBoxesHidden, showsHome)
+                            .opacity(editorLeaving ? 0 : 1)
+                            .allowsHitTesting(model.editing)
+                            .transition(.opacity)
                     }
-                    if showsHome {
-                        HomeView(
-                            modules: model.modules, arrangement: model.arrangement, grid: grid,
-                            arrives: !settlesFromArranging, onOpen: model.onSelectPage,
-                            onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
-                        )
-                        .environment(\.homeFilled, filled)
-                        .transition(.opacity)
-                    }
+                    HomeView(
+                        modules: model.modules, arrangement: model.arrangement, grid: grid, onOpen: model.onSelectPage,
+                        onArrange: { model.onEditHome(true) }, onOpenSettings: model.onOpenSettings
+                    )
+                    .environment(\.homeFilled, filled)
+                    // At once, whatever else the same update animates: arranging's boxes are exactly under Home's as
+                    // they trade places, so nothing is seen to change.
+                    .animation(nil) { $0.opacity(showsHome ? 1 : 0) }
+                    .allowsHitTesting(showsHome && !model.editing)
+                    .accessibilityHidden(!showsHome)
                 }
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
         .onAppear { showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing }
-        .onChange(of: model.editing) { _, editing in
-            if editing { settlesFromArranging = true }
-            arrange(editing)
-        }
-        .onChange(of: model.page) { settlesFromArranging = false }
+        .onChange(of: model.editing) { _, editing in arrange(editing) }
     }
 
-    /// To arranging and back (`showsEditor`). A step's end is checked against `model.editing`, so a quick second
-    /// press turns back from wherever the first had got to.
+    /// To arranging and back (`showsEditor`). Each press is one movement on `Motion.morph`, the curve the panel makes
+    /// and takes back the room around the grid with, so a quick second press turns everything back from wherever the
+    /// first had got to. What a press leaves for later is dropped when another has come since (`run`).
     private func arrange(_ editing: Bool) {
         let morph = Motion.resolve(Motion.morph, reduceMotion: reduceMotion)
-        let fade = Motion.resolve(Motion.quick, reduceMotion: reduceMotion)
+        run += 1
+        let press = run
+        // Either way Home has its boxes, still or back from arranging at once (its opacity is never animated): they
+        // are the same boxes in the same place, so that is not seen.
         if editing {
-            // One movement: the boxes glide to their cells as the grid and its controls fade in around them.
-            editorBoxesHidden = true
-            withAnimation(fade) { showsEditor = true }
-            withAnimation(morph, completionCriteria: .logicallyComplete) { filled = false } completion: {
-                guard model.editing else { return }
-                // The boxes are in their cells, where arranging draws its own: they take over as Home fades.
-                withAnimation(fade) { editorBoxesHidden = false; showsHome = false }
+            // One movement: the boxes go to their cells and take arranging's look as the grid fades in around them.
+            // Home hands over when the spring is over and gone (`.removed`), not when it is logically complete: it is
+            // then still some 1% past its end, 3 pt or so for one widget going from the whole width to a cell, which
+            // would show as a twitch. Timed in a window, that is 0.33 to 0.54 s after the press, later the further
+            // the boxes go; the boxes take no clicks until then.
+            withAnimation(morph, completionCriteria: .removed) {
+                showsHome = true
+                showsEditor = true
+                editorLeaving = false
+                filled = false
+            } completion: {
+                // The boxes are in their cells, looking as arranging's own do: those are there instead.
+                guard press == run else { return }
+                showsHome = false
             }
         } else {
-            editorBoxesHidden = false
-            filled = false
-            withAnimation(fade, completionCriteria: .logicallyComplete) { showsHome = true; showsEditor = false } completion: {
-                guard !model.editing else { return }
-                withAnimation(morph) { filled = true }
+            withAnimation(morph, completionCriteria: .removed) {
+                showsHome = true
+                editorLeaving = true
+                filled = true
+            } completion: {
+                guard press == run else { return }
+                showsEditor = false
+                editorLeaving = false
             }
         }
     }
@@ -737,50 +754,44 @@ struct HomeView: View {
     let arrangement: HomeArrangement?
     /// The grid the page is sized for: the arrangement's, unless the panel has not grown to it yet.
     var grid: HomeSize = HomeGrid.standard
-    /// The boxes arrive one by one (`motionAppear`); false when Home only fades back in from being arranged.
-    var arrives = true
     /// Selects a module's tab, which it always has: a double click on its box, anywhere its own controls do not take
     /// the click.
     var onOpen: (ModuleID) -> Void = { _ in }
     /// The empty Home's buttons.
     var onArrange: () -> Void = {}
     var onOpenSettings: () -> Void = {}
-    /// False while Home arrives from arranging or leaves for it (`HomeFillTransition`): the boxes are in their cells.
+    /// False on the way to arranging, while it is up, and until Home is back: the boxes are in their cells, looking as
+    /// arranging draws them at rest (`ArrangedLook`).
     @Environment(\.homeFilled) private var filled
 
     var body: some View {
         ZStack(alignment: .topLeading) {
             let cards = PanelContent.drawnHome(modules, arrangement: arrangement, filled: filled)
             let anyBox = arrangement.map { !PanelContent.homeCards(modules, arrangement: $0, all: true).isEmpty } ?? !cards.isEmpty
-            if !anyBox { empty }
+            // Arranging has its own empty grid: the prompt goes as the boxes would.
+            if !anyBox { empty.opacity(filled ? 1 : 0) }
+            let editable = PanelContent.editable(modules, arrangement: arrangement)
             ForEach(Array(cards.enumerated()), id: \.element.id) { index, card in
-                box(card.module, size: card.box.size, frame: card.frame, index: index)
+                box(card, index: index, resizable: PanelContent.resizable(card, in: editable))
             }
         }
         .frame(width: PanelLayout.pageSize(for: grid).width, height: PanelLayout.pageSize(for: grid).height, alignment: .topLeading)
     }
 
-    private func box(_ module: any NotchModule, size: HomeSize, frame: CGRect, index: Int) -> some View {
-        module.panelView()
+    private func box(_ card: HomeCard, index: Int, resizable: Bool) -> some View {
+        let module = card.module, frame = card.frame
+        return module.panelView()
             // Its size in cells, which picks its layout, and the room it is drawn in, wider where Home fills its width.
-            .environment(\.homeBoxSize, size)
+            .environment(\.homeBoxSize, card.box.size)
             .environment(\.homeBoxRoom, frame.size)
             .frame(width: frame.width, height: frame.height)
+            .modifier(ArrangedLook(arranged: !filled, title: module.title, resizable: resizable))
             // Only a double click: a single one is the card's own, and is not held back waiting for a second.
             .contentShape(.rect)
             .onTapGesture(count: 2) { onOpen(module.id) }
             .accessibilityAction(named: "Open \(module.title)") { onOpen(module.id) }
-            .modifier(Arrival(index: index + 1, arrives: arrives))
+            .motionAppear(index + 1)
             .offset(x: frame.minX, y: frame.minY)
-    }
-
-    /// `motionAppear`, or nothing when the box is already in view.
-    private struct Arrival: ViewModifier {
-        let index: Int
-        let arrives: Bool
-        func body(content: Content) -> some View {
-            if arrives { content.motionAppear(index) } else { content }
-        }
     }
 
     /// Every feature that is on has a tab, so with any on, arranging is the way to fill Home; with none, Settings.

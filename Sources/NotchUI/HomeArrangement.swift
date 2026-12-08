@@ -134,10 +134,16 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
 
     // MARK: Editing
 
-    /// Moves a box so its top-left cell is (`column`, `row`). Boxes it lands on move into the cells it freed (its old
-    /// cells that its new place does not cover): together by the smallest shift that fits them all, keeping their places
-    /// relative to each other; failing that, one by one, each as close to where it was as the others allow. Refused
-    /// when they cannot all fit there. Moving to where it already is changes nothing.
+    /// Moves a box so its top-left cell is (`column`, `row`). Moving to where it already is changes nothing.
+    ///
+    /// Along its own row or column it is a reorder, as in a list: the boxes it lands on make way toward where it came
+    /// from, and push on whatever is in their way in turn (`pushing`). Three in a row, the last dragged to the first
+    /// place, sends the other two one place along each, in the order they were in.
+    ///
+    /// Any other move (to another row and column at once), and a push that would send a box off the grid, trades
+    /// places instead. The boxes it lands on move into the cells it freed (its old cells that its new place does not
+    /// cover): together by the smallest shift that fits them all, keeping their places relative to each other; failing
+    /// that, one by one, each as close to where it was as the others allow. Refused when they cannot all fit there.
     ///
     /// When they cannot, and the box landed on exactly one other, the two swap (`swapping`), so a small box dropped on
     /// a large one does what the large one dropped on the small one does.
@@ -148,12 +154,55 @@ public struct HomeArrangement: Codable, Sendable, Equatable {
         if to == from { return self }
         let landedOn = boxes.filter { $0.id != id && $0.box.overlaps(to) }
         if landedOn.isEmpty { return replacing([id: to]) }
+        if let pushed = pushing(id, from: from, to: to) { return pushed }
         let freed = Set(from.cells).subtracting(to.cells)
         if let placed = Self.place(landedOn, in: freed, grid: grid) {
             return replacing(placed.merging([id: to]) { _, new in new })
         }
         guard landedOn.count == 1 else { return nil }
         return swapping(id, from: from, with: landedOn[0].id, droppedAt: to)
+    }
+
+    /// The box `id` moved from `from` to `to` along its row or its column, pushing what it lands on out of its way:
+    /// each box in the way goes just clear of the one that pushes it, toward where `id` came from, and pushes on what
+    /// it meets there in turn. Nothing else moves, the boxes keep their order along the line, and a gap on the way
+    /// takes up the push, so no box goes further than it must. The cells `id` left are as much room as it takes at
+    /// its new place, so boxes of its own row or column always fit; a larger one that reaches into other rows may
+    /// push boxes there too. `nil` when the move is not along one line, or when a box would be pushed off the grid.
+    private func pushing(_ id: ModuleID, from: HomeBox, to: HomeBox) -> HomeArrangement? {
+        let columns = (from.column - to.column).signum(), rows = (from.row - to.row).signum()
+        guard (columns == 0) != (rows == 0) else { return nil }
+        var placed = [id: to]
+        func place(_ id: ModuleID) -> HomeBox? { placed[id] ?? box(id) }
+        // How far along the push a box was to begin with. Two that are pushed to the same place keep their order:
+        // the one that was further along makes way for the other.
+        func along(_ id: ModuleID) -> Int {
+            guard let box = box(id) else { return 0 }
+            if columns != 0 { return columns > 0 ? box.column : -(box.column + box.size.columns) }
+            return rows > 0 ? box.row : -(box.row + box.size.rows)
+        }
+        // Until nothing is in the way of anything that has moved. Every push is forward and stops at the grid's edge,
+        // so this ends.
+        let others = boxes.map(\.id).filter { $0 != id }
+        var settled = false
+        while !settled {
+            settled = true
+            for pusher in [id] + others {
+                guard let pushing = placed[pusher] else { continue }
+                for other in others where other != pusher {
+                    guard var box = place(other), box.overlaps(pushing) else { continue }
+                    if pusher != id, along(other) < along(pusher) { continue }
+                    if columns > 0 { box.column = pushing.column + pushing.size.columns }
+                    if columns < 0 { box.column = pushing.column - box.size.columns }
+                    if rows > 0 { box.row = pushing.row + pushing.size.rows }
+                    if rows < 0 { box.row = pushing.row - box.size.rows }
+                    guard box.isInBounds(grid) else { return nil }
+                    placed[other] = box
+                    settled = false
+                }
+            }
+        }
+        return replacing(placed)
     }
 
     /// The arrangement a box dragged `translation` points from its place makes if let go now: moved to the nearest
