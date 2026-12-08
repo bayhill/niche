@@ -1216,28 +1216,41 @@ async function readTail($: EngineInterface, path: string): Promise<{ text: strin
   }
 }
 
-/** Read a background build's output every second until it ends. */
+/**
+ * Read a background build's output every second until it ends, or until it is dismissed while still running. A
+ * finished or failed build keeps its row until it is dismissed, with nothing left to read. A build gone quiet
+ * (isQuietBuild), which may have been killed without an exit line, is read at the idle pace instead, and every second
+ * again once it prints.
+ */
 function watchBuild($: EngineInterface, platform: Platform, outputPath: string): void {
   stopWatching(platform)
-  buildPolls.set(
-    platform,
-    $.clock.every(1000, async () => {
-      const now = await $.clock.now()
-      const tail = await readTail($, outputPath)
-      const reading = readOutput(tail?.text ?? '')
-      if (reading.exitCode !== null) {
-        await finishBuild($, platform, reading)
-        return
-      }
-      await setBuild($, platform, b => {
-        if (b === null) return b
-        // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
-        const size = tail?.size ?? b.outputBytes ?? 0
-        const grew = size !== (b.outputBytes ?? 0)
-        return { ...b, now, phase: reading.phase ?? b.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
-      })
-    }),
-  )
+  let readAt = -Infinity
+  const poll = $.clock.every(1000, async () => {
+    const b = await buildOf($, platform)
+    if (b === null || b.status !== 'running') {
+      // Only this watch's own timer: a newer build of the platform may have one of its own by now.
+      poll.cancel()
+      if (buildPolls.get(platform) === poll) buildPolls.delete(platform)
+      return
+    }
+    const now = await $.clock.now()
+    if (isQuietBuild(b, now) && now - readAt < IDLE_POLL_MS) return
+    readAt = now
+    const tail = await readTail($, outputPath)
+    const reading = readOutput(tail?.text ?? '')
+    if (reading.exitCode !== null) {
+      await finishBuild($, platform, reading)
+      return
+    }
+    await setBuild($, platform, x => {
+      if (x === null) return x
+      // The output grew since the last read (kept with the build, so a reload of the plugin reads on from it).
+      const size = tail?.size ?? x.outputBytes ?? 0
+      const grew = size !== (x.outputBytes ?? 0)
+      return { ...x, now, phase: reading.phase ?? x.phase, ...(grew ? { outputAt: now, outputBytes: size } : {}) }
+    })
+  })
+  buildPolls.set(platform, poll)
 }
 
 /**
