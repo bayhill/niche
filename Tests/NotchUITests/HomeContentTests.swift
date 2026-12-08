@@ -174,6 +174,39 @@ struct HomeContentTests {
         #expect(!PanelContent.pages(modules).contains { $0.id == "phones" })
     }
 
+    /// Going to arranging and back, Home moves the boxes it draws and arranging leaves exactly those out: one more
+    /// and a box would be missing as Home goes, one fewer and it would be drawn twice.
+    @Test func arrangingLeavesOutExactlyTheBoxesHomeDraws() {
+        let modules = appModules()
+        let phones = modules.first { $0.id == "phones" }!
+        let arrangement = HomeArrangement(boxes: [("phones", box(1, 0, .large))])
+        #expect(PanelContent.drawnOnHome(modules, arrangement: arrangement) == [.calendar, .claudeAgents, "phones"])
+        phones.hasHomeContent = false
+        #expect(PanelContent.drawnOnHome(modules, arrangement: arrangement) == [.calendar, .claudeAgents])
+        // Arranging draws it too, and it comes and goes with the grid.
+        let editable = PanelContent.editable(modules, arrangement: arrangement)
+        #expect(PanelContent.homeCards(modules, arrangement: editable, all: true, filled: false).map(\.id).contains("phones"))
+        // With nothing stored Home draws every card of today's, with content or not.
+        #expect(PanelContent.drawnOnHome(modules, arrangement: nil) == Set(PanelContent.seed(modules).boxes.map(\.id)))
+    }
+
+    /// Home's box in its cell and arranging's are the same size in the same place, and get a grip by the same rule,
+    /// so one can stand in for the other unseen.
+    @Test func homesBoxInItsCellIsWhereAndWhatArrangingDraws() {
+        let modules = appModules()
+        let arrangement = HomeArrangement(boxes: [(.calendar, box(0, 0, .small)), (.nowPlaying, box(1, 0, .tall))])
+        let editable = PanelContent.editable(modules, arrangement: arrangement)
+        let home = PanelContent.drawnHome(modules, arrangement: arrangement, filled: false)
+        let editor = PanelContent.homeCards(modules, arrangement: editable, all: true, filled: false)
+        #expect(!home.isEmpty)
+        for card in home {
+            let twin = editor.first { $0.id == card.id }
+            #expect(twin?.frame == card.frame)
+            #expect(card.frame.size == PanelLayout.boxSize(for: card.box.size))
+            #expect(twin.map { PanelContent.resizable($0, in: editable) } == PanelContent.resizable(card, in: editable))
+        }
+    }
+
     /// Home is an extra: every module that is switched on has its tab, on Home or not, in the same order either way.
     @Test func everyModuleSwitchedOnHasATabOnHomeOrNot() {
         let modules = appModules()
