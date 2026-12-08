@@ -1,8 +1,8 @@
 import NotchCore
 import SwiftUI
 
-/// The Builds page: a header, then one row per repository with its newest run that matters. Four rows fit;
-/// more scroll.
+/// The Builds page: a header, then one row per repository with its newest run that matters, the name taking any
+/// extra width. Four rows fit today's page and six one three rows tall; more scroll.
 struct BuildsPage: View {
     let module: BuildsModule
     /// `false` lays the rows out without a scroll view; only for off-screen snapshots, which cannot draw one.
@@ -23,34 +23,9 @@ struct BuildsPage: View {
             }
 
             ZStack {
-                switch status {
-                case .noRepositories:
-                    StatusMessage(
-                        symbol: "folder.badge.plus", title: "Add a repository in Settings",
-                        message: "CI runs for the checked-out branch show here, through the GitHub CLI."
-                    ) {
-                        if module.canOpenSettings {
-                            GlassButton("Open Settings", symbol: "gear", prominence: .accent) { module.openSettings() }
-                        }
-                    }
-                    .transition(.opacity)
-                case .ghMissing:
-                    StatusMessage(
-                        symbol: "terminal", title: "Install the GitHub CLI to see builds",
-                        message: "Homebrew installs it with brew install gh. Sign in with gh auth login, then try again."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { module.refreshNow() }
-                    }
-                    .transition(.opacity)
-                case .signedOut:
-                    StatusMessage(
-                        symbol: "person.crop.circle.badge.questionmark", title: "Sign in to the GitHub CLI",
-                        message: "Run gh auth login in Terminal, then try again."
-                    ) {
-                        GlassButton("Try again", symbol: "arrow.clockwise") { module.refreshNow() }
-                    }
-                    .transition(.opacity)
-                case .ready:
+                if let prompt = module.prompt {
+                    BuildsStatePrompt(prompt: prompt, module: module).transition(.opacity)
+                } else {
                     RowList(module: module, scrolls: scrolls)
                         .transition(.opacity)
                 }
@@ -60,23 +35,6 @@ struct BuildsPage: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .onAppear { module.pageAppeared() }
-    }
-}
-
-/// Explanation plus one action, centred.
-private struct StatusMessage<Actions: View>: View {
-    let symbol: String
-    let title: String
-    let message: String
-    @ViewBuilder let actions: Actions
-
-    var body: some View {
-        VStack(spacing: Tokens.Spacing.m) {
-            EmptyState(symbol: symbol, title: title, message: message).fixedSize(horizontal: false, vertical: true)
-            actions
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .motionAppear()
     }
 }
 
@@ -117,8 +75,10 @@ private struct RowList: View {
         }
         .motion(Motion.morph, value: rows.map(\.id))
         if scrolls {
+            // To the panel's edges, which cut the rows.
             ScrollView(.vertical, showsIndicators: false) { list }
                 .scrollEdgeEffectStyle(.soft, for: .vertical)
+                .scrollsToEdges(.panel(spacing: Tokens.Spacing.s))
         } else {
             Color.clear.overlay(alignment: .top) { list.fixedSize(horizontal: false, vertical: true) }.clipped()
         }
@@ -141,7 +101,7 @@ struct BuildRowView: View {
             HStack(spacing: Tokens.Spacing.m) {
                 StatusMark(content: row.content)
                     .frame(width: 18, height: 18)
-                    .modifier(HeroIf(active: isHero))
+                    .notchHero(.builds, if: isHero)
                 name
                     .frame(maxWidth: .infinity, alignment: .leading)
                 details
@@ -161,7 +121,7 @@ struct BuildRowView: View {
     private var name: some View {
         HStack(alignment: .firstTextBaseline, spacing: 0) {
             Text("\(row.repository.owner)/").notchStyle(.caption).lineLimit(1).layoutPriority(-1)
-            Text(row.repository.name).notchStyle(.title).lineLimit(1).layoutPriority(1)
+            Text(row.repository.name).notchStyle(.body).lineLimit(1).layoutPriority(1)
         }
     }
 
@@ -178,7 +138,7 @@ struct BuildRowView: View {
                     .foregroundStyle(Self.tint(run.state).color)
                     .lineLimit(1)
                     .contentTransition(.opacity)
-                AgeText(date: run.state.isActive ? run.createdAt : run.updatedAt).frame(width: 34, alignment: .trailing)
+                RunTime(run: run).frame(minWidth: 34, alignment: .trailing)
             }
             .frame(width: Self.outcomeWidth, alignment: .trailing)
             .motion(Motion.quick, value: run.state)
@@ -228,7 +188,7 @@ struct BuildRowView: View {
 }
 
 /// The run's state at a glance: a spinner while running, a pulsing dot while waiting, a symbol once finished.
-private struct StatusMark: View {
+struct StatusMark: View {
     let content: BuildRow.Content
 
     var body: some View {
@@ -269,7 +229,27 @@ private struct StatusMark: View {
     }
 }
 
-private struct BranchLabel: View {
+/// Beside a run's state: a running build's elapsed time, counting each second ("2:14"), else how long ago it was
+/// created (in flight) or finished ("4m").
+struct RunTime: View {
+    let run: BuildRun
+
+    var body: some View {
+        if let since = run.runningSince {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                Text(Format.playback(seconds: context.date.timeIntervalSince(since)))
+                    .notchStyle(.captionNumeric)
+                    .contentTransition(.numericText())
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+        } else {
+            AgeText(since: run.state.isActive ? run.createdAt : run.updatedAt)
+        }
+    }
+}
+
+struct BranchLabel: View {
     let branch: String
 
     var body: some View {
@@ -279,30 +259,6 @@ private struct BranchLabel: View {
                 .foregroundStyle(Tokens.Colors.textTertiary)
             Text(branch).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
         }
-    }
-}
-
-/// "now", "4m", "1h", kept fresh.
-private struct AgeText: View {
-    let date: Date
-
-    var body: some View {
-        TimelineView(.periodic(from: .now, by: 30)) { context in
-            Text(Format.age(seconds: context.date.timeIntervalSince(date)))
-                .font(NotchTextStyle.numeric.font)
-                .foregroundStyle(Tokens.Colors.textSecondary)
-                .lineLimit(1)
-                .contentTransition(.numericText())
-                .fixedSize()
-        }
-    }
-}
-
-/// `.notchHero(.builds)` on one status mark only.
-private struct HeroIf: ViewModifier {
-    let active: Bool
-    func body(content: Content) -> some View {
-        if active { content.notchHero(.builds) } else { content }
     }
 }
 
@@ -323,7 +279,7 @@ struct BuildsSettings: View {
                         }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.borderless)
-                        .help("Remove \(repository.slug)")
+                        .accessibilityLabel("Remove \(repository.slug)")
                     } label: {
                         Text(repository.isGitHubDotCom ? repository.slug : repository.repoArgument)
                         Text((repository.folderPath as NSString).abbreviatingWithTildeInPath)
@@ -337,7 +293,7 @@ struct BuildsSettings: View {
                     }
                 }
                 HStack {
-                    Button("Add repository…") { Task { await module.chooseRepository() } }
+                    Button("Add Repository…") { Task { await module.chooseRepository() } }
                     if let error = module.addError {
                         Text(error.message).foregroundStyle(.secondary).lineLimit(2)
                     }

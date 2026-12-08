@@ -51,6 +51,28 @@ actor FakeThumbnails: ScreenshotThumbnailing {
     }
 }
 
+/// Never reads a file: hands back the result the test set, and holds its answer until released when asked to.
+actor FakeText: ScreenshotTextRecognizing {
+    private(set) var requests: [URL] = []
+    private var result: RecognizedText = .text("Invoice 42")
+    private var holds = false
+    private var held: [CheckedContinuation<Void, Never>] = []
+
+    func set(_ result: RecognizedText) { self.result = result }
+    func hold() { holds = true }
+    func release() { holds = false; held.forEach { $0.resume() }; held = [] }
+
+    func text(in url: URL) async -> RecognizedText {
+        requests.append(url)
+        if holds { await withCheckedContinuation { held.append($0) } }
+        return result
+    }
+}
+
+/// What would have gone on the pasteboard as text; the real one is never touched.
+@MainActor
+final class Strings { var written: [String] = [] }
+
 @MainActor
 final class TestClock {
     var now: Date
@@ -67,15 +89,17 @@ struct Rig {
     let thumbnails = FakeThumbnails()
     let clock = TestClock()
     let revealed = Revealed()
+    let text = FakeText()
+    let strings = Strings()
     let module: ScreenshotsModule
 
-    init(enabled: Bool = false, activityDuration: Duration = .seconds(30)) throws {
+    init(activityDuration: Duration = .seconds(30)) throws {
         env = try TestEnvironment()
-        if enabled { env.settings.set(ScreenshotsModule.enabledKey, true) }
-        let clock = clock, revealed = revealed
+        let clock = clock, revealed = revealed, strings = strings
         module = ScreenshotsModule(
             source: source, thumbnails: thumbnails, now: { clock.now }, reveal: { revealed.urls.append($0) },
-            openPrivacySettings: {}, activityDuration: activityDuration, pruneInterval: .seconds(3600)
+            openPrivacySettings: {}, copy: { _ in }, text: text, copyString: { strings.written.append($0) },
+            activityDuration: activityDuration, pruneInterval: .seconds(3600)
         )
     }
 
@@ -173,33 +197,24 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(ScreenshotsModule.showBesideNotchKey.defaultValue == true)
     }
 
-    @Test func dormantUntilTheUserAsks() async throws {
+    /// Settings' switch is the consent: nothing is touched until the module is started, and starting it as the switch
+    /// is turned on (`mayPrompt`) asks for the folder first, then queries.
+    @Test func touchesNothingUntilTurnedOn() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
-        await rig.start()
         #expect(rig.module.status == .off)
-        #expect(rig.source.calls.isEmpty)  // no query, no folder access
+        #expect(rig.source.calls.isEmpty)
         #expect(await rig.thumbnails.requests.isEmpty)
-        #expect(rig.module.settingsView() != nil)
 
-        // The click on "Show screenshots": folder first, then the query.
-        rig.module.enable()
+        await rig.start(mayPrompt: true)
         try await eventually { rig.source.isRunning }
         #expect(rig.source.calls == ["access", "start"])
         #expect(rig.module.status == .watching)
         #expect(rig.module.folderAccess == .granted)
-        #expect(rig.env.settings.get(ScreenshotsModule.enabledKey))
+        #expect(rig.module.settingsView() != nil)
     }
 
-    @Test func mayPromptTurnsItOn() async throws {
+    @Test func aStartAtLaunchRunsOnlyTheQuery() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
-        await rig.start(mayPrompt: true)
-        try await eventually { rig.source.isRunning }
-        #expect(rig.source.calls == ["access", "start"])
-        #expect(rig.env.settings.get(ScreenshotsModule.enabledKey))
-    }
-
-    @Test func enabledEarlierStartsOnlyTheQuery() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
         await rig.start()
         // Without mayPrompt: no folder access, just the index.
         #expect(rig.source.calls == ["start"])
@@ -211,14 +226,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func startIsIdempotent() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         await rig.start()
         #expect(rig.source.startCount == 1)
     }
 
     @Test func onlyNewScreenshotsAreAnnounced() async throws {
-        let rig = try Rig(enabled: true, activityDuration: .milliseconds(150)); defer { rig.cleanUp() }
+        let rig = try Rig(activityDuration: .milliseconds(150)); defer { rig.cleanUp() }
         await rig.start()
         let old = rig.shot("old", minutesAgo: 10)
         rig.source.send([old], initial: true)
@@ -252,7 +267,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func settingTurnsTheActivityOff() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         rig.source.send([rig.shot("one")])
@@ -268,7 +283,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func unreadableNewScreenshotStillAnnouncedWithASymbol() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         let shot = rig.shot("locked")
@@ -281,7 +296,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func goneFileIsDropped() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let gone = rig.shot("gone", minutesAgo: 2), kept = rig.shot("kept", minutesAgo: 3)
         await rig.thumbnails.set(.missing, for: gone.url)
@@ -295,7 +310,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func unreadableTileStaysAndCanRetry() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let shot = rig.shot("locked", minutesAgo: 1)
         await rig.thumbnails.set(.unreadable, for: shot.url)
@@ -314,7 +329,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func thumbnailsAreCachedPerFileAndModification() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         var shot = rig.shot("edited", minutesAgo: 1)
         rig.source.send([shot], initial: true)
@@ -328,20 +343,118 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         #expect(await rig.thumbnails.requests.count == 2)
     }
 
-    @Test func deniedFolderAccessIsKnown() async throws {
+    /// Refused, then allowed in System Settings: the next panel open reads the folder again, in place, with no
+    /// button to press and without the page passing through its off state.
+    @Test func deniedFolderAccessIsRecheckedAsThePanelOpens() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         rig.source.access = .denied
-        await rig.start()
-        rig.module.enable()
+        await rig.start(mayPrompt: true)
         try await eventually { rig.source.isRunning }
+        rig.source.send([], initial: true)
         #expect(rig.module.folderAccess == .denied)
-        rig.module.retry()
-        try await eventually { rig.source.accessRequests == 2 && rig.source.isRunning }
-        #expect(rig.source.calls == ["access", "start", "stop", "access", "start"])
+
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .denied)
+        #expect(rig.source.calls == ["access", "start", "access"])
+
+        rig.source.access = .granted
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .granted)
+        #expect(rig.module.status == .watching)
+        #expect(rig.source.calls == ["access", "start", "access", "access", "stop", "start"])
+        rig.source.send([rig.shot("a", minutesAgo: 2)], initial: true)
+        #expect(rig.module.screenshots.count == 1)
+        // What was there all along is listed, not announced.
+        #expect(rig.module.liveActivity == nil)
+
+        // Granted: opening the panel reads nothing more.
+        await rig.module.recheckAccess()
+        #expect(rig.source.accessRequests == 3)
+    }
+
+    /// At launch nothing asks first, so a refusal is only known once the panel opens on an empty page.
+    @Test func aRefusalAtLaunchIsFoundAsThePanelOpens() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.module.recheckAccess()
+        #expect(rig.source.calls.isEmpty)  // not started: nothing is touched
+
+        rig.source.access = .denied
+        await rig.start()
+        rig.source.send([], initial: true)
+        #expect(rig.module.folderAccess == nil)
+        await rig.module.recheckAccess()
+        #expect(rig.module.folderAccess == .denied)
+        #expect(rig.source.calls == ["start", "access"])
+    }
+
+    /// With screenshots listed, the folder was read: nothing is rechecked.
+    @Test func aListedPageIsNotRechecked() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        rig.source.send([rig.shot("a", minutesAgo: 1)], initial: true)
+        await rig.module.recheckAccess()
+        #expect(rig.source.calls == ["start"])
+    }
+
+    @Test func copyTextPutsTheTextOnThePasteboard() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        let shot = rig.shot("receipt", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+
+        rig.module.copyText(shot)
+        #expect(rig.module.textOutcome(for: shot) == .reading)
+        try await eventually { rig.module.textOutcome(for: shot) == .copied }
+        #expect(rig.module.textOutcome(for: shot) == .copied)
+        #expect(rig.strings.written == ["Invoice 42"])
+        #expect(await rig.text.requests == [shot.url])
+        #expect(rig.module.textOutcome(for: rig.shot("other")) == nil)
+    }
+
+    /// No text, or a file that cannot be read: said on the screenshot, and the pasteboard is left as it was.
+    @Test func copyTextWithNothingToCopyLeavesThePasteboard() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        await rig.start()
+        let shot = rig.shot("blank", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+
+        await rig.text.set(.noText)
+        rig.module.copyText(shot)
+        try await eventually { rig.module.textOutcome(for: shot) == .noText }
+        #expect(rig.module.textOutcome(for: shot) == .noText)
+
+        await rig.text.set(.unreadable)
+        rig.module.copyText(shot)
+        try await eventually { rig.module.textOutcome(for: shot) == .unreadable }
+        #expect(rig.module.textOutcome(for: shot) == .unreadable)
+        #expect(rig.strings.written.isEmpty)
+    }
+
+    /// Chosen twice while reading: read once. Stopped meanwhile: the late result is dropped.
+    @Test func copyTextReadsOnceAndDropsALateResult() async throws {
+        let rig = try Rig(); defer { rig.cleanUp() }
+        rig.module.copyText(rig.shot("early"))
+        #expect(await rig.text.requests.isEmpty)  // not started: nothing is read
+
+        await rig.start()
+        let shot = rig.shot("slow", minutesAgo: 1)
+        rig.source.send([shot], initial: true)
+        await rig.text.hold()
+        rig.module.copyText(shot)
+        rig.module.copyText(shot)
+        for _ in 0..<1500 where await rig.text.requests.isEmpty { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(await rig.text.requests.count == 1)
+
+        rig.module.stop()
+        #expect(rig.module.textOutcome(for: shot) == nil)
+        await rig.text.release()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(rig.strings.written.isEmpty)
+        #expect(rig.module.textOutcome(for: shot) == nil)
     }
 
     @Test func convertAndShelfGoThroughServices() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         let shot = rig.shot("pr", minutesAgo: 1)
         #expect(rig.module.canConvert)
@@ -364,14 +477,14 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
     }
 
     @Test func revealGoesToTheInjectedClosure() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         let shot = rig.shot("find-me")
         rig.module.reveal(shot)
         #expect(rig.revealed.urls == [[shot.url]])
     }
 
     @Test func stopStopsTheSourceAndForgets() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
+        let rig = try Rig(); defer { rig.cleanUp() }
         await rig.start()
         rig.source.send([], initial: true)
         rig.source.send([rig.shot("new")])
@@ -388,17 +501,6 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         rig.source.send([rig.shot("new")], initial: true)
         #expect(rig.module.screenshots.count == 1)
         #expect(rig.module.liveActivity == nil)
-    }
-
-    @Test func disableStopsAndForgets() async throws {
-        let rig = try Rig(enabled: true); defer { rig.cleanUp() }
-        await rig.start()
-        rig.source.send([rig.shot("a")], initial: true)
-        rig.module.disable()
-        #expect(!rig.source.isRunning)
-        #expect(rig.module.status == .off)
-        #expect(rig.module.screenshots.isEmpty)
-        #expect(!rig.env.settings.get(ScreenshotsModule.enabledKey))
     }
 
     @Test func sampleTouchesNothing() async throws {
@@ -450,24 +552,23 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
 
 /// Writes the page in each state to $TMPDIR/niche-snapshots for visual review.
 @MainActor @Suite struct SnapshotTests {
-    static let dir = FileManager.default.temporaryDirectory.appending(path: "niche-snapshots", directoryHint: .isDirectory)
+    static let dir = HomeSizesTests.dir
 
     @Test func pages() async throws {
         let dormant = try Rig(); defer { dormant.cleanUp() }
         await dormant.start()
 
-        let empty = try Rig(enabled: true); defer { empty.cleanUp() }
+        let empty = try Rig(); defer { empty.cleanUp() }
         await empty.start()
         empty.source.send([], initial: true)
 
         let denied = try Rig(); defer { denied.cleanUp() }
         denied.source.access = .denied
-        await denied.start()
-        denied.module.enable()
+        await denied.start(mayPrompt: true)
         try await eventually { denied.source.isRunning }
         denied.source.send([], initial: true)
 
-        let locked = try Rig(enabled: true); defer { locked.cleanUp() }
+        let locked = try Rig(); defer { locked.cleanUp() }
         await locked.start()
         let shots = [locked.shot("a", minutesAgo: 1), locked.shot("b", minutesAgo: 14)]
         await locked.thumbnails.set(.unreadable, for: shots[0].url)
@@ -479,7 +580,7 @@ func eventually(_ condition: @MainActor () -> Bool) async throws {
         await sample.start(env.context(for: .screenshots))
 
         let cases: [(String, ScreenshotsModule)] = [
-            ("screenshots", sample), ("screenshots-empty", empty.module), ("screenshots-prompt", dormant.module),
+            ("screenshots", sample), ("screenshots-empty", empty.module), ("screenshots-starting", dormant.module),
             ("screenshots-denied", denied.module), ("screenshots-locked", locked.module),
         ]
         for (name, module) in cases {
@@ -654,5 +755,99 @@ struct ShotFolder {
         #expect(await eventually { !batches.isEmpty })
         #expect(batches.first == ScreenshotBatch(screenshots: [], isInitial: true))
         #expect(await source.requestFolderAccess() == .unknown)
+    }
+}
+
+// MARK: - Copying
+
+@Suite("Screenshots: copying")
+@MainActor
+struct CopyTests {
+    /// Records what would have gone on the pasteboard; the real one is never touched.
+    final class Clips { var written: [ScreenshotClip] = [] }
+    final class Counter { var value = 0 }
+
+    /// Holds a read until it is opened; each opening lets the waiting reads go.
+    actor Gate {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func wait() async { await withCheckedContinuation { waiting.append($0) } }
+        func open() {
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+        /// Returns once `count` reads are held here.
+        func reached(_ count: Int) async {
+            for _ in 0..<400 where waiting.count < count { try? await Task.sleep(for: .milliseconds(5)) }
+        }
+    }
+
+    func shot(_ name: String) -> Screenshot {
+        Screenshot(url: URL(fileURLWithPath: "/Users/Shared/Niche Tests/\(name)"), createdAt: Date())
+    }
+
+    @Test func aCopyHandsTheFileAndItsImageTypeToThePasteboard() async throws {
+        let clips = Clips()
+        let module = ScreenshotsModule(
+            source: NoScreenshotSource(), openPrivacySettings: {}, copy: { clips.written.append($0) },
+            readImage: { _ in Data([1, 2, 3]) }, pasteboardChangeCount: { 0 }, copiedDuration: .milliseconds(50)
+        )
+        let png = shot("Screenshot 1.png")
+        module.copy(png)
+        // The button shows a tick for this one only, at once.
+        #expect(module.isCopied(png) && !module.isCopied(shot("Screenshot 2.png")))
+        for _ in 0..<200 where clips.written.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(clips.written == [ScreenshotClip(png, imageData: Data([1, 2, 3]))])
+        #expect(clips.written.first?.fileURL == png.url && clips.written.first?.imageType == "public.png")
+        // Waits for the tick to go, however busy the machine is.
+        for _ in 0..<200 where module.isCopied(png) { try await Task.sleep(for: .milliseconds(25)) }
+        #expect(!module.isCopied(png))
+    }
+
+    /// The file is read before the pasteboard is written. A read that ends after something else was copied, or
+    /// after another screenshot was, writes nothing.
+    @Test func aSlowReadNeverOverwritesANewerCopy() async throws {
+        let clips = Clips()
+        let count = Counter()
+        let gate = Gate()
+        let module = ScreenshotsModule(
+            source: NoScreenshotSource(), openPrivacySettings: {}, copy: { clips.written.append($0) },
+            readImage: { url in
+                if url.lastPathComponent == "slow.png" { await gate.wait() }
+                return nil
+            },
+            pasteboardChangeCount: { count.value }
+        )
+        module.copy(shot("slow.png"))
+        await gate.reached(1)
+        count.value += 1  // something else was copied meanwhile
+        await gate.open()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(clips.written.isEmpty)
+
+        module.copy(shot("slow.png"))
+        await gate.reached(1)
+        module.copy(shot("fast.png"))
+        await gate.open()
+        for _ in 0..<200 where clips.written.isEmpty { try await Task.sleep(for: .milliseconds(5)) }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(clips.written.map(\.fileURL.lastPathComponent) == ["fast.png"])
+        #expect(clips.written.first?.imageData == nil, "a file that cannot be read goes as its URL alone")
+    }
+
+    @Test func aSecondCopyMovesTheTick() {
+        let module = ScreenshotsModule(source: NoScreenshotSource(), openPrivacySettings: {}, copy: { _ in }, pasteboardChangeCount: { 0 })
+        let a = shot("a.png"), b = shot("b.png")
+        module.copy(a)
+        module.copy(b)
+        #expect(!module.isCopied(a) && module.isCopied(b))
+    }
+
+    @Test func thePictureGoesUnderItsOwnImageType() {
+        #expect(ScreenshotClip(shot("a.jpg")).imageType == "public.jpeg")
+        #expect(ScreenshotClip(shot("a.heic")).imageType == "public.heic")
+        #expect(ScreenshotClip(shot("a.PNG")).imageType == "public.png")
+        // Not an image type: PNG, which is what macOS saves screenshots as.
+        #expect(ScreenshotClip(shot("a.txt")).imageType == "public.png")
+        #expect(ScreenshotClip(shot("noextension")).imageType == "public.png")
     }
 }

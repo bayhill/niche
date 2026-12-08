@@ -19,13 +19,13 @@ public enum RepositoryProblem: Error, Sendable, Equatable {
     /// One quiet line for the repository's row.
     public func message(host: String) -> String {
         switch self {
-        case .signedOut: "Not signed in to \(host). Run gh auth login in Terminal, then refresh."
+        case .signedOut: "Not signed in to \(host). Run \(GitHubCLI.signInCommand(hosts: [host])) in Terminal, then refresh."
         case .notFound: "Not found, or not visible to this gh sign-in. Tries again at the next refresh."
         case .timedOut: "GitHub did not answer in time. Tries again at the next refresh."
         case .unreadable: "The gh output was not understood. Updating gh may help."
         case .failed: "Could not load runs. Tries again at the next refresh."
-        case .hostNotConfirmed: "Not checked: \(host) is not confirmed. Confirm it in Settings to load runs."
-        case .invalidEntry: "This entry is not valid. Remove it in Settings and add the folder again."
+        case .hostNotConfirmed: "Not checked: \(host) is not confirmed. Confirm it in Niche Settings to load runs."
+        case .invalidEntry: "This entry is not valid. Remove it in Niche Settings and add the folder again."
         }
     }
 }
@@ -43,9 +43,21 @@ enum GitHubCLI {
     static let candidates = ["/opt/homebrew/bin/gh", "/usr/local/bin/gh", "/usr/bin/gh"]
     static let jsonFields = [
         "databaseId", "displayTitle", "workflowName", "headBranch", "headSha", "status", "conclusion", "event",
-        "createdAt", "updatedAt", "url",
+        "createdAt", "startedAt", "updatedAt", "url",
     ]
     static let limit = 5
+    /// What "Copy Command" copies while gh is missing.
+    static let installCommand = "brew install gh"
+
+    /// What "Copy Command" copies while gh is signed out: `gh auth login`, with `--hostname` for each host other than
+    /// github.com, joined so one paste signs in to every host the repositories use. A host that is not a plain name
+    /// is left out, since the user pastes this into a shell and the host comes from a folder's Git config.
+    static func signInCommand(hosts: [String]) -> String {
+        var seen = Set<String>()
+        let unique = hosts.filter { RemoteURL.isName($0, allowDots: true) && seen.insert($0).inserted }
+        let commands = unique.map { $0 == "github.com" ? "gh auth login" : "gh auth login --hostname \($0)" }
+        return commands.isEmpty ? "gh auth login" : commands.joined(separator: " && ")
+    }
     static let timeout: Duration = .seconds(20)
     /// gh's exit code for "authentication required".
     static let signedOutStatus: Int32 = 4

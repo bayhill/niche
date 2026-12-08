@@ -358,6 +358,37 @@ private func activity(_ id: String, _ p: LiveActivity.Priority, updated: TimeInt
         #expect(!CoreSettings.isEnabled(.builds, in: settings))
         #expect(settings.get(CoreSettings.enabledModules).isEmpty)
     }
+
+    /// The clipboard and the screenshot folder are read only after they are turned on.
+    @Test func clipboardAndScreenshotsAreOffOnAFreshInstall() {
+        let settings = SettingsStore.ephemeral()
+        #expect(!CoreSettings.isEnabled(.clipboard, in: settings))
+        #expect(!CoreSettings.isEnabled(.screenshots, in: settings))
+    }
+
+    /// On after the migration exactly when it was on before: the module not switched off in Settings, and its tab's
+    /// switch on. Nobody's clipboard starts or stops being read.
+    @Test func theTabSwitchMovesIntoSettings() {
+        let tabSwitch = SettingsKey<Bool>("clipboard.enabled", default: false)
+        for (moduleOn, tabOn) in [(true, true), (true, false), (false, true), (false, false)] {
+            let settings = SettingsStore.ephemeral()
+            if !moduleOn { settings.set(CoreSettings.disabledModules, ["clipboard"]) }
+            if tabOn { settings.set(tabSwitch, true) }
+            CoreSettings.migrateTabSwitch(.clipboard, tabSwitch: tabSwitch, in: settings)
+            #expect(CoreSettings.isEnabled(.clipboard, in: settings) == (moduleOn && tabOn), "\(moduleOn) \(tabOn)")
+            #expect(!settings.get(tabSwitch), "the old switch is gone")
+        }
+    }
+
+    @Test func theMigrationNeverTurnsAModuleBackOn() {
+        let tabSwitch = SettingsKey<Bool>("screenshots.enabled", default: false)
+        let settings = SettingsStore.ephemeral()
+        settings.set(tabSwitch, true)
+        CoreSettings.migrateTabSwitch(.screenshots, tabSwitch: tabSwitch, in: settings)
+        CoreSettings.setEnabled(.screenshots, false, in: settings)
+        CoreSettings.migrateTabSwitch(.screenshots, tabSwitch: tabSwitch, in: settings)
+        #expect(!CoreSettings.isEnabled(.screenshots, in: settings))
+    }
 }
 
 @Suite struct CommandRunnerTests {

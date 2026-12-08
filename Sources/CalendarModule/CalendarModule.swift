@@ -23,10 +23,18 @@ public final class CalendarModule: NotchModule {
     public let title = "Calendar"
     public let symbol = "calendar"
     public let placement = PanelPlacement.dashboard(.leadingTop)
+    /// First of the tabs: the next meeting is what is looked at most.
+    public let tabOrder = 2
+    /// Any span: one row high, the next meeting; one column, the next meeting, then the rest of today (1×2 is where a
+    /// fresh install's Home puts it); larger, a day a column (today and tomorrow two columns wide, the page's three
+    /// from three columns up).
+    public let homeSizes = HomeSizes(minimum: .small)
     public let requirements = [PermissionRequirement(.calendar, rationale: "Shows the next meeting beside the notch and joins it with one click.")]
 
     public private(set) var access: CalendarAccess
     public private(set) var meeting: NextMeeting?
+    /// Today's and the next days' meetings, for the page. Empty while access is not granted.
+    public private(set) var agenda: [AgendaDay] = []
     public private(set) var liveActivity: LiveActivity?
     public private(set) var nudge: Nudge?
     /// Join button gets the accent once the countdown has started.
@@ -40,6 +48,8 @@ public final class CalendarModule: NotchModule {
     @ObservationIgnored private let openURL: @MainActor (URL) -> Void
     /// Whether an app is installed for a meeting's app link (`MeetingLink.appURL`).
     @ObservationIgnored private let canOpenInApp: @MainActor (URL) -> Bool
+    /// Puts text on the pasteboard. Injected so tests never touch the real one.
+    @ObservationIgnored private let copy: @MainActor (String) -> Void
     @ObservationIgnored private var services: AppServices?
     @ObservationIgnored private var settings: SettingsStore?
     /// Overrides the `nudgeMinutes` setting (the sample uses it so its meeting 12 minutes away nudges).
@@ -62,10 +72,11 @@ public final class CalendarModule: NotchModule {
         sleep: (@Sendable (Duration) async throws -> Void)? = nil,
         openURL: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) },
         canOpenInApp: @escaping @MainActor (URL) -> Bool = { _ in false },
+        copy: @escaping @MainActor (String) -> Void = CalendarModule.writeToPasteboard,
         settings: SettingsStore? = nil, nudgeLead: TimeInterval? = nil
     ) {
         self.source = source; self.now = now; self.sleep = sleep; self.openURL = openURL; self.settings = settings
-        self.canOpenInApp = canOpenInApp
+        self.canOpenInApp = canOpenInApp; self.copy = copy
         nudgeLeadOverride = nudgeLead
         access = source.access
         refreshedAt = now()
@@ -78,7 +89,7 @@ public final class CalendarModule: NotchModule {
     /// Sample meetings relative to now, already loaded. No EventKit. Nudges 15 minutes ahead whatever the setting
     /// says and whether or not the meeting is a call, so the design review 12 minutes away shows a nudge.
     public static func sample() -> CalendarModule {
-        let module = CalendarModule(source: SampleEventSource.demo(), openURL: { _ in }, nudgeLead: 15 * 60)
+        let module = CalendarModule(source: SampleEventSource.demo(), openURL: { _ in }, copy: { _ in }, nudgeLead: 15 * 60)
         module.refresh()
         return module
     }
@@ -117,7 +128,7 @@ public final class CalendarModule: NotchModule {
         wakeObserver = nil
     }
 
-    /// Shows the system calendar prompt (user clicked "Connect calendar").
+    /// Shows the system calendar prompt (the user clicked "Connect Calendar").
     public func connect() async {
         access = await source.requestAccess()
         log.notice("calendar access: \(String(describing: self.access), privacy: .public)")
@@ -126,6 +137,12 @@ public final class CalendarModule: NotchModule {
 
     public func join() {
         guard let link = meeting?.link else { return }
+        open(link)
+    }
+
+    /// Joins a meeting on the page.
+    public func join(_ meeting: AgendaMeeting) {
+        guard let link = meeting.link else { return }
         open(link)
     }
 
@@ -150,6 +167,24 @@ public final class CalendarModule: NotchModule {
     private func answer(_ id: Nudge.ID) {
         answered[id] = nudge?.expiresAt ?? now()
         refresh()
+    }
+
+    /// Copies a meeting's link, the one a browser opens, for pasting into a chat.
+    public func copyLink(_ link: MeetingLink) { copy(link.url.absoluteString) }
+
+    /// The live copy: the general pasteboard.
+    public static func writeToPasteboard(_ text: String) {
+        NSPasteboard.general.clearContents()
+        NSPasteboard.general.setString(text, forType: .string)
+    }
+
+    /// The button of a state's prompt.
+    func perform(_ state: CalendarState) {
+        switch state {
+        case .connect: Task { await connect() }
+        case .denied: openPrivacySettings()
+        case .empty: services?.openSettings?(.calendar)
+        }
     }
 
     public func openPrivacySettings() {
@@ -178,12 +213,20 @@ public final class CalendarModule: NotchModule {
         guard access == .granted else {
             nudgedEvent = nil
             set(meeting: nil, activity: nil, imminent: false, nudge: nil)
+            if !agenda.isEmpty { agenda = [] }
             if running { schedule(at: t.addingTimeInterval(60)) }
             return
         }
         let excluded = Set(settings?.get(Self.excludedCalendars) ?? [])
-        let window = source.events(from: t.addingTimeInterval(-NextMeetingSelector.horizon / 2), to: t.addingTimeInterval(NextMeetingSelector.horizon))
+        // One read covers the card's horizon and the page's days; each keeps only its own.
+        let days = CalendarAgenda.window(now: t)
+        let window = source.events(
+            from: min(t.addingTimeInterval(-NextMeetingSelector.horizon / 2), days.lowerBound),
+            to: max(t.addingTimeInterval(NextMeetingSelector.horizon), days.upperBound)
+        )
         let candidates = NextMeetingSelector.candidates(window, now: t, excludedCalendars: excluded)
+        let newAgenda = CalendarAgenda.make(events: window, now: t, excludedCalendars: excluded)
+        if newAgenda != agenda { Motion.animate(Motion.morph) { agenda = newAgenda } }
         let next = NextMeetingSelector.select(candidates: candidates, now: t)
         let activity = MeetingActivity.make(candidates: candidates, now: t, lead: lead)
         let imminent = next.map { $0.isNow || $0.event.start.timeIntervalSince(t) <= lead } ?? false
@@ -215,7 +258,7 @@ public final class CalendarModule: NotchModule {
         }
     }
 
-    public func panelView() -> AnyView { AnyView(CalendarCard(module: self)) }
+    public func panelView() -> AnyView { AnyView(CalendarPanel(module: self)) }
 
     public func settingsView() -> AnyView? { AnyView(CalendarSettings(module: self, settings: settings)) }
 }

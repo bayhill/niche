@@ -1,5 +1,6 @@
 import Darwin
 import Foundation
+import NotchCore
 
 // MARK: - Process inspection
 
@@ -9,31 +10,19 @@ public protocol ProcessInspecting: Sendable {
     func startTime(of pid: Int32) -> Date?
     /// The parent process id, or `nil` when unknown.
     func parent(of pid: Int32) -> Int32?
+    /// The controlling terminal, such as "/dev/ttys012", or `nil` when the process has none.
+    func tty(of pid: Int32) -> String?
 }
 
-/// Reads the kernel's process table with `sysctl(KERN_PROC_PID)`. Needs no permission.
+/// The kernel's process table, read through NotchCore's `SystemProcessTable`. Needs no permission.
 public struct SystemProcessInspector: ProcessInspecting {
+    private let table = SystemProcessTable()
+
     public init() {}
 
-    private func info(_ pid: Int32) -> kinfo_proc? {
-        guard pid > 0 else { return nil }
-        var info = kinfo_proc()
-        var size = MemoryLayout<kinfo_proc>.stride
-        var mib: [Int32] = [CTL_KERN, KERN_PROC, KERN_PROC_PID, pid]
-        guard sysctl(&mib, u_int(mib.count), &info, &size, nil, 0) == 0, size > 0 else { return nil }
-        return info
-    }
-
-    public func startTime(of pid: Int32) -> Date? {
-        guard let info = info(pid), info.kp_proc.p_stat != SZOMB else { return nil }
-        let tv = info.kp_proc.p_un.__p_starttime
-        return Date(timeIntervalSince1970: TimeInterval(tv.tv_sec) + TimeInterval(tv.tv_usec) / 1_000_000)
-    }
-
-    public func parent(of pid: Int32) -> Int32? {
-        guard let ppid = info(pid)?.kp_eproc.e_ppid, ppid > 0 else { return nil }
-        return ppid
-    }
+    public func startTime(of pid: Int32) -> Date? { table.startTime(of: pid) }
+    public func parent(of pid: Int32) -> Int32? { table.parent(of: pid) }
+    public func tty(of pid: Int32) -> String? { table.tty(of: pid) }
 }
 
 // MARK: - Registry record

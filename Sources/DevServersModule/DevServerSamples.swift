@@ -4,6 +4,8 @@ import Synchronization
 /// Invented servers for `--fixtures`, the playground and screenshots. No real path, user or project.
 enum DevServerSamples {
     static let home = "/Users/sample"
+    /// A private-range address, as a Wi-Fi network would hand out.
+    static let lanAddresses = ["192.168.1.24"]
 
     static let servers: [DevServer] = [
         DevServer(
