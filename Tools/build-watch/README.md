@@ -82,8 +82,8 @@ no shell file is touched. Android builds are left as they are.
     "pluginConfigs": { "build-watch": { "options": { "ipconfigStandIn": true } } }
 
 The plugin reads the setting at each iOS build, so turning it off again stops the rewrite from the next build on,
-with no restart; the script stays in `~/.claude/build-watch/bin/` until you remove it, and nothing runs it without
-the rewrite.
+with no restart. A setting reset, or a row missing from `/config`, counts as off. The script stays in
+`~/.claude/build-watch/bin/` until you remove it, and nothing runs it without the rewrite.
 
 ## Tests
 

@@ -1,5 +1,5 @@
 import { atom, read, update } from 'claude-code'
-import type { EngineInterface, Register } from 'claude-code'
+import type { ConfigRow, EngineInterface, Register } from 'claude-code'
 
 import type { Build, Connect, Device } from '../types'
 
@@ -1041,16 +1041,18 @@ let standInAtStart = false
 
 /**
  * Whether the person has the stand-in on now: its `/config` row, read at each iOS build, so turning it off takes
- * effect at the next build, not at the next start. The value it registered with only when the row can't be read.
+ * effect at the next build, not at the next start. `$.config.list` lists each enabled plugin's fields with the value
+ * the menu shows, which can't be unset, so a reset row reads as its default: off. No row (one a `config.describe`
+ * hook hid) is off too, never the value it registered with: that one is read only when the rows can't be read at all.
  */
 async function isStandInOn($: EngineInterface): Promise<boolean> {
+  let rows: ConfigRow[]
   try {
-    const row = (await $.config.list()).find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))
-    if (row !== undefined) return row.value === true
+    rows = await $.config.list()
   } catch {
-    // Read as it registered, below.
+    return standInAtStart
   }
-  return standInAtStart
+  return rows.find(r => /^build-watch(@[^.]*)?\.ipconfigStandIn$/.test(r.key))?.value === true
 }
 
 /** The folder the stand-in lives in, written once per session; null when it can't be. */

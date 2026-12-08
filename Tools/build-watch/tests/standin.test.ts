@@ -2,6 +2,7 @@ import { expect, mock, test } from 'claude-code/testing'
 import { IPCONFIG_SHIM, WRITE_SHIM, shellQuote, withShim } from '../hooks/register'
 import { memoryState } from './state'
 import type { TestBody } from 'claude-code/testing'
+import type { ConfigRow } from 'claude-code'
 
 type On = Parameters<TestBody>[1]
 
@@ -80,21 +81,18 @@ test('the stand-in answers only getifaddr, by full paths, and is written atomica
   expect(shellQuote("a'b")).toBe(`'a'\\''b'`)
 })
 
-/** The `/config` rows as the person has them now, the stand-in's among them. */
-function configRows(on: On, isOn: boolean) {
-  on('config.list', () => ({
-    value: [
-      { key: 'theme', label: 'Theme', kind: 'choice', value: 'dark', provider: { plugin: 'engine', tier: 'core' }, isLocked: false },
-      {
-        key: 'build-watch.ipconfigStandIn',
-        label: "Build iOS apps with the Mac's .local name",
-        kind: 'boolean',
-        value: isOn,
-        provider: { plugin: 'build-watch', tier: 'user' },
-        isLocked: false,
-      },
-    ],
-  }))
+/** The `/config` rows as the person has them now: the stand-in's among them, unless `isOn` is null. */
+function configRows(on: On, isOn: boolean | null) {
+  const theme: ConfigRow = { key: 'theme', label: 'Theme', kind: 'choice', value: 'dark', provider: { plugin: 'engine', tier: 'core' }, isLocked: false }
+  const standIn: ConfigRow = {
+    key: 'build-watch.ipconfigStandIn',
+    label: "Build iOS apps with the Mac's .local name",
+    kind: 'boolean',
+    value: isOn === true,
+    provider: { plugin: 'build-watch', tier: 'user' },
+    isLocked: false,
+  }
+  on('config.list', () => ({ value: isOn === null ? [theme] : [theme, standIn] }))
 }
 
 test('turned off after the plugin started, the next iOS build runs as Claude wrote it', { options: { ipconfigStandIn: true } }, async ($, on) => {
@@ -112,4 +110,13 @@ test('turned on after the plugin started, the next iOS build gets the stand-in',
   await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
   await settle()
   expect(ran).toEqual([`export PATH='/Users/o'\\''test user/.claude/build-watch/bin':"$PATH"; ${BUILD}`])
+})
+
+test('on at the start, then no row for it in /config: off, never the value it started with', { options: { ipconfigStandIn: true } }, async ($, on) => {
+  const { runs, ran, settle } = rig(on)
+  configRows(on, null)
+  await $.tool.call({ tool: 'Bash', command: BUILD, description: 'Build', run_in_background: true })
+  await settle()
+  expect(ran).toEqual([BUILD])
+  expect(runs.some(r => r.argv[2] === WRITE_SHIM)).toBe(false)
 })
