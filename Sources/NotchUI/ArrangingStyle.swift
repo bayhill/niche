@@ -52,13 +52,26 @@ extension PanelLayout {
     /// The "+" past an edge of Home's grid while it is arranged.
     static let addButtonSize: CGFloat = 24
 
-    /// Room around Home's grid while it is arranged, the same on each side and below: just the "+" that adds a column
-    /// or a row, with `Tokens.Spacing.xs` around it (28 pt). The same at every grid size, so the grid does not move when
-    /// the last column or row is added and its "+" goes. None above: there is no "+" there, and room would move every
-    /// box down as arranging starts; the band keeps its own gap.
+    /// The gap on either side of a "+": to the panel's edge, and to the boxes, the same.
+    static let addButtonGap: CGFloat = 6
+    /// How far an arranged box's resting look (`restScale`) draws it in from its cell, near enough for every size.
+    static let arrangedBoxInset: CGFloat = 3
+
+    /// Room around Home's grid while it is arranged, the same on each side and below: what the "+" that adds a column
+    /// or a row needs, with `addButtonGap` to the panel's edge and to the boxes, less the room already there (the
+    /// panel's `contentInsets`, the grid's inset, and how far a resting box is drawn in). The same at every grid size,
+    /// so the grid does not move when the last column or row is added and its "+" goes. None above: there is no "+"
+    /// there, and room would move every box down as arranging starts; the band keeps its own gap.
     static let arrangingMargins = CGSize(
-        width: addButtonSize + Tokens.Spacing.xs, height: addButtonSize + Tokens.Spacing.xs
+        width: addButtonSize + 2 * addButtonGap - contentInsets.leading - HomeGrid.inset - arrangedBoxInset,
+        height: addButtonSize + 2 * addButtonGap - contentInsets.bottom - arrangedBoxInset
     )
+
+    /// How far a "+" sits from the middle of its margin towards the panel's edge, so its gap to the edge, across the
+    /// panel's inset, matches its gap to the boxes. Across the margin (width, or height below the grid).
+    static func addButtonShift(margin: CGFloat, inset: CGFloat) -> CGFloat {
+        margin / 2 - (addButtonGap + addButtonSize / 2 - inset)
+    }
 
     /// Expanded panel content for Home with a grid of `grid` cells, with `arrangingMargins` while it is arranged.
     static func expandedSize(for grid: HomeSize, arranging: Bool) -> CGSize {

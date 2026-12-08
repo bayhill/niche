@@ -102,18 +102,21 @@ struct HomeEditView: View {
             if margins.width > 0, let wider = current.addingColumnAtLeft() {
                 AddEdge(label: "Add Column on Left", shown: showsAddButtons) { addColumn(wider, leading: true) }
                     .frame(width: margins.width, height: page.height)
+                    .offset(x: -PanelLayout.addButtonShift(margin: margins.width, inset: PanelLayout.contentInsets.leading))
             }
         }
         .background(alignment: .topTrailing) {
             if margins.width > 0, let wider = current.addingColumn() {
                 AddEdge(label: "Add Column on Right", shown: showsAddButtons) { addColumn(wider, leading: false) }
                     .frame(width: margins.width, height: page.height)
+                    .offset(x: PanelLayout.addButtonShift(margin: margins.width, inset: PanelLayout.contentInsets.trailing))
             }
         }
         .background(alignment: .bottom) {
             if margins.height > 0, let taller = current.addingRow() {
                 AddEdge(label: "Add Row Below", shown: showsAddButtons) { add(taller) }
                     .frame(width: page.width, height: margins.height)
+                    .offset(y: PanelLayout.addButtonShift(margin: margins.height, inset: PanelLayout.contentInsets.bottom))
             }
         }
     }
