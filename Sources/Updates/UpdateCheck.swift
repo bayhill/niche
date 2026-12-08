@@ -28,7 +28,7 @@ public enum UpdatePath: Sendable, Equatable {
     /// What Update does to a copy built from a branch, in one plain line; `nil` when it simply installs main.
     public var note: String? {
         switch self {
-        case .withBranch: "Built from a branch; Update keeps its changes and adds these."
+        case .withBranch: "Built from your branch. Update keeps your changes and adds these updates."
         case .oneClick, .clashesWithMain, .builtWithChanges: nil
         }
     }

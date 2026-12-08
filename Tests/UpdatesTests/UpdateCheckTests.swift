@@ -78,7 +78,7 @@ struct UpdateCheckTests {
         #expect(notice.path == .withBranch)
         #expect(notice.canInstall)
         #expect(notice.path.reason == nil)
-        #expect(notice.path.note == "Built from a branch; Update keeps its changes and adds these.")
+        #expect(notice.path.note == "Built from your branch. Update keeps your changes and adds these updates.")
         #expect(notice.merges.map(\.title) == ["Someone else's change"])
     }
 

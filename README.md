@@ -56,8 +56,11 @@ Update is offered whenever it loses nothing, and Niche then also says so beside 
 built from `main` gets the newest `main`. A copy built from a branch you have not merged yet keeps it: Update takes the
 commit your copy was built from, adds the newest `main` to it with a merge in the updater's copy of the code, and
 builds that, so you keep your changes and get everyone else's. When your branch and `main` change the same lines, the
-update stops before building and your copy stays as it was. A copy built with uncommitted changes is told about new
-merges in Settings only, and updated by hand: the updater cannot see those changes.
+update stops before building and your copy stays as it was; Settings then says to merge `main` into your branch and
+build again, and Update is not offered until you have. A copy built with uncommitted changes is told about new
+merges in Settings only, and updated by hand: the updater cannot see those changes. Updates assume pull requests are
+merged with merge commits: after a squash or rebase merge, `main` no longer has your branch's commits, so Update keeps
+adding `main` to the old branch.
 
 `scripts/bundle.sh` signs with the identity named in `NICHE_SIGN_IDENTITY` (default `Niche Local Signing`) and
 falls back to ad-hoc signing when that identity is not in the keychain. Ad-hoc builds work, but macOS treats every

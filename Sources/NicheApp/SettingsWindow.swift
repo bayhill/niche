@@ -127,7 +127,7 @@ private struct UpdateButtons: View {
 
     private var helpText: String {
         updater.notice?.path == .withBranch
-            ? "Adds the newest main to this copy's branch in a copy of the code kept for updating, builds it and reopens Niche"
+            ? "Merges the newest main into your branch in Niche's own copy of the code, builds it and reopens Niche. Your clone is not changed."
             : "Builds the newest main in a copy of the code kept for updating, and reopens Niche"
     }
 
