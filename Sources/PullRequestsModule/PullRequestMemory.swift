@@ -4,8 +4,8 @@ import NotchCore
 
 /// The least that is kept on disk between launches, so the first answer after one can say what changed while Niche
 /// was closed: per pull request its id, number, repository (`owner/name`, which can name a private repository), list,
-/// state, headline and when it last changed; and the review requests already seen, by id. No titles, no bodies, no
-/// people's names. The account is kept only as a hash of its login, to tell whether the next answer is the same
+/// state, headline and when it last changed; the review requests already seen, by id; and which rows are unread, by
+/// id. No titles, no bodies, no people's names. The account is kept only as a hash of its login, to tell whether the next answer is the same
 /// account's.
 public struct PullRequestMemory: Codable, Sendable, Equatable {
     public struct Entry: Codable, Sendable, Equatable {
@@ -36,6 +36,9 @@ public struct PullRequestMemory: Codable, Sendable, Equatable {
     /// The review requests already seen (`PullRequestTracker.seenRequests`); `nil` in a file from before they were
     /// kept, which is read as none.
     public var requests: [PullRequestTracker.SeenRequest]?
+    /// The pull requests whose rows are unread (`PullRequestTracker.unread`), sorted; `nil` in a file from before
+    /// they were kept, which is read as none.
+    public var unread: [String]?
 
     /// What the tracker holds now, as a memory. A pull request in both lists is kept as yours.
     public init(_ tracker: PullRequestTracker, savedAt: Date) {
@@ -61,11 +64,13 @@ public struct PullRequestMemory: Codable, Sendable, Equatable {
         }
         self.entries = entries
         requests = tracker.seenRequests
+        unread = tracker.unread.sorted()
     }
 
     /// Whether this memory says the same as another, whenever each was saved.
     public func sameContent(as other: PullRequestMemory) -> Bool {
         account == other.account && lists == other.lists && entries == other.entries && requests == other.requests
+            && unread == other.unread
     }
 
     /// A hash of a login (SHA-256, unsalted), so the file does not spell out the name and still tells one account from

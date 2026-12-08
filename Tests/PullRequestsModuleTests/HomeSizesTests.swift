@@ -48,7 +48,7 @@ import Testing
 
     /// With only merged pull requests, the widget says none are open while the tab lists the merges.
     @Test func aWidgetWithOnlyMergesSaysNoneAreOpen() {
-        let merged = PullRequestRow(pullRequest: makePR(3), headline: .merged, isUnseen: false)
+        let merged = PullRequestRow(pullRequest: makePR(3), headline: .merged, isUnread: false)
         let sections = [PullRequestSection(group: .recentlyMerged, rows: [merged])]
         #expect(PullRequestBoard.homeSections(sections).isEmpty)
         #expect(PullRequestsPrompt(.ready, isEmpty: true, retry: nil)?.title == "No open pull requests")

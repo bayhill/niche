@@ -97,8 +97,8 @@ private struct SectionList: View {
     }
 }
 
-/// One pull request: its headline as a mark, the title over the headline (and, with room, where it is), a dot while it
-/// has a change not yet seen, and how long ago it changed. A click opens it in the browser.
+/// One pull request: a blue dot while something on it is unread, its headline as a mark, the title over the headline
+/// (and, with room, where it is), and how long ago it changed. A click opens it in the browser, which reads it.
 struct PullRequestRowView: View {
     let row: PullRequestRow
     let isHero: Bool
@@ -108,33 +108,35 @@ struct PullRequestRowView: View {
 
     var body: some View {
         Button { module.open(row) } label: {
-            HStack(spacing: Tokens.Spacing.s) {
-                PullRequestMark(row: row)
-                    .frame(width: 18, height: 18)
-                    .notchHero(.pullRequests, if: isHero)
-                VStack(alignment: .leading, spacing: 1) {
-                    Text(row.pullRequest.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                    HStack(spacing: Tokens.Spacing.xs) {
-                        Text(row.label)
-                            .font(NotchTextStyle.caption.font)
-                            .foregroundStyle(row.headline.tint.color)
-                            .lineLimit(1)
-                            .contentTransition(.opacity)
-                            .layoutPriority(1)
-                        if !compact {
-                            Text(row.pullRequest.reference).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
+            // The dot's column is kept whether or not it shows, so a row read does not shift; the dot sits on the
+            // title's line, as Mail's does, whatever the row's height.
+            HStack(alignment: .pullRequestTitle, spacing: UnreadDot.gap) {
+                UnreadDot(isUnread: row.isUnread)
+                HStack(spacing: Tokens.Spacing.s) {
+                    PullRequestMark(row: row)
+                        .frame(width: 18, height: 18)
+                        .notchHero(.pullRequests, if: isHero)
+                    VStack(alignment: .leading, spacing: 1) {
+                        Text(row.pullRequest.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                            .alignmentGuide(.pullRequestTitle) { $0[VerticalAlignment.center] }
+                        HStack(spacing: Tokens.Spacing.xs) {
+                            Text(row.label)
+                                .font(NotchTextStyle.caption.font)
+                                .foregroundStyle(row.headline.tint.color)
+                                .lineLimit(1)
+                                .contentTransition(.opacity)
+                                .layoutPriority(1)
+                            if !compact {
+                                Text(row.pullRequest.reference).notchStyle(.caption).lineLimit(1).truncationMode(.middle)
+                            }
                         }
+                        .motion(Motion.quick, value: row.label)
                     }
-                    .motion(Motion.quick, value: row.label)
+                    .frame(minHeight: 30)
+                    Spacer(minLength: 0)
+                    if !compact { AgeText(since: row.pullRequest.updatedAt) }
                 }
-                .frame(minHeight: 30)
-                Spacer(minLength: 0)
-                if row.isUnseen {
-                    StatusDot(.accent).transition(.scale.combined(with: .opacity)).accessibilityHidden(true)
-                }
-                if !compact { AgeText(since: row.pullRequest.updatedAt) }
             }
-            .motion(Motion.quick, value: row.isUnseen)
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
@@ -145,14 +147,38 @@ struct PullRequestRowView: View {
         }
         .help(row.pullRequest.reference)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(accessibilityText)
+        .accessibilityLabel(row.accessibilityLabel)
         .accessibilityHint(row.pullRequest.url == nil ? "" : "Opens the pull request in the browser")
         .accessibilityAddTraits(.isButton)
     }
+}
 
-    private var accessibilityText: String {
-        let changed = row.isUnseen ? ", changed" : ""
-        return "\(row.pullRequest.title), \(row.pullRequest.reference), \(row.label)\(changed)"
+extension VerticalAlignment {
+    private enum PullRequestTitle: AlignmentID {
+        static func defaultValue(in context: ViewDimensions) -> CGFloat { context[VerticalAlignment.center] }
+    }
+
+    /// The middle of a row's title line, which the unread dot sits on.
+    static let pullRequestTitle = VerticalAlignment(PullRequestTitle.self)
+}
+
+/// Mail's unread dot: the accent, in a column of its own at the start of the row that stays when the dot goes.
+/// Silent to VoiceOver: the row's label says "Unread".
+struct UnreadDot: View {
+    let isUnread: Bool
+
+    /// The dot's size, as Mail draws its own beside a 12 pt title.
+    static let size: CGFloat = 8
+    /// Between the dot's column and the row's mark.
+    static let gap: CGFloat = Tokens.Spacing.xs
+
+    var body: some View {
+        StatusDot(.accent, size: Self.size)
+            .scaleEffect(isUnread ? 1 : 0.4)
+            .opacity(isUnread ? 1 : 0)
+            .frame(width: Self.size, height: Self.size)
+            .motion(Motion.quick, value: isUnread)
+            .accessibilityHidden(true)
     }
 }
 

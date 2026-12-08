@@ -37,8 +37,9 @@ Glass.
   ("Checks failed", "Ready to merge"), through the GitHub CLI that is already signed in. They are grouped as
   GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
   review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
-  the tab. When one changes in a way that matters it says so beside the notch, never with a banner or a sound. Off
-  until turned on in Settings.
+  the tab. A blue dot marks a row with something new on it (a comment, a review, new commits on one you review,
+  checks finishing, a request, a merge) until you open it. When one changes in a way that matters it says so beside
+  the notch, never with a banner or a sound. Off until turned on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
@@ -180,8 +181,9 @@ What it reads:
   To say what changed while Niche was closed, it keeps a small file,
   `~/Library/Application Support/Niche/PullRequests/memory.json`: for each pull request its id, number, repository, the
   list it is in, its state and status and when it last changed; the review requests already seen, by id, with the time
-  of your own last comment or review on each, so one is not announced twice; and a hash of your login (SHA-256, unsalted: it tells
-  one account from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older
+  of your own last comment or review on each, so one is not announced twice; which rows are unread, by id; and a hash
+  of your login (SHA-256, unsalted: it tells one account from another, but anyone who guesses your login can check
+  it). No titles, no descriptions. A file older
   than a week is deleted when read, and one of another account is replaced by the first answer. Turning Pull requests
   off deletes it, and leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show
   titles beside the notch is turned off in its Settings.

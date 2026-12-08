@@ -59,6 +59,28 @@ import Testing
         #expect(try JSONDecoder().decode(PullRequestMemory.self, from: data).requests == nil)
     }
 
+    /// Unread rows are kept by id and come back after a relaunch, those still listed; another account's do not.
+    @Test func unreadOutlivesARelaunch() throws {
+        var before = tracker(snapshot(authored: [makePR(1), makePR(2), makePR(3)]))
+        _ = before.observe(snapshot(authored: [makePR(1, review: .approved), makePR(2, review: .approved), makePR(3)]), left: [])
+        before.markRead("PR_1")
+        let memory = PullRequestMemory(before, savedAt: now)
+        #expect(memory.unread == ["PR_2"])
+        #expect(!memory.sameContent(as: PullRequestMemory(tracker(snapshot(authored: [makePR(1), makePR(2), makePR(3)])), savedAt: now)))
+
+        var after = tracker(snapshot(authored: [makePR(1, review: .approved), makePR(2, review: .approved), makePR(3)]))
+        #expect(after.unread.isEmpty, "the first answer after a launch is a baseline")
+        after.restore(from: memory)
+        #expect(after.unread == ["PR_2"])
+
+        var gone = tracker(snapshot(authored: [makePR(1)]))
+        gone.restore(from: memory)
+        #expect(gone.unread.isEmpty, "only what is still listed")
+        var stranger = tracker(snapshot(viewer: "someone", authored: [makePR(2)]))
+        stranger.restore(from: memory)
+        #expect(stranger.unread.isEmpty)
+    }
+
     /// A file that is there but ignored is deleted.
     @Test func missingCorruptOldOrForeignIsAFirstRun() throws {
         let root = FileManager.default.temporaryDirectory.appending(path: "pr-memory-\(UUID().uuidString)")

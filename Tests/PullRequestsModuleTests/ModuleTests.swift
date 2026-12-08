@@ -81,7 +81,7 @@ final class Harness {
         #expect(headlines.isSuperset(of: [.reviewRequested, .checksFailed, .checksRunning, .changesRequested, .readyToMerge, .waitingForReview, .noReviewer, .draft, .merged]))
         #expect(module.rows.contains { $0.label == "Review requested" && $0.headline == .waitingForReview })
         #expect(module.rows.allSatisfy { $0.pullRequest.repository.hasPrefix("acme/") })
-        #expect(module.rows.contains { $0.isUnseen })
+        #expect(module.rows.contains { $0.isUnread })
         #expect(module.liveActivity == nil)
         module.refreshNow()
         #expect(!module.isFetching)
@@ -223,7 +223,7 @@ final class Harness {
         #expect(activity.trailingText == "Checks failed")
         #expect(activity.expiresAt == h.clock.now.addingTimeInterval(30), "needs you: 30 s")
         #expect(h.module.announcedID == "PR_1")
-        #expect(h.module.rows.first?.isUnseen == true)
+        #expect(h.module.rows.first?.isUnread == true)
 
         // Titles turned off hide the one already showing.
         h.env.settings.set(PullRequestsModule.showTitlesInNotchKey, false)
@@ -290,28 +290,48 @@ final class Harness {
         #expect(h.module.liveActivity?.trailingText == "New comment")
     }
 
-    @Test func marksClearOnceThePageHasBeenSeen() async throws {
+    /// A row is unread from a change until it is opened from its row: being seen on the page does not read it. Read,
+    /// it stays read across a relaunch; what is still unread stays so.
+    @Test func aRowStaysUnreadUntilOpened() async throws {
         let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
+        CoreSettings.setEnabled(.pullRequests, true, in: h.env.settings)
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
         h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
         await h.start()
         await h.waitForSleep()
+        #expect(!h.module.rows.contains { $0.isUnread }, "the first answer marks nothing")
+
         h.gh.list(authored: [PRJSON(number: 1, comments: [("c1", "sam", 5, false)])])
         h.gh.lookup(CommandResult(status: 0, stdout: Data(GraphQL.lookup([("PR_2", "MERGED", "sam")]).utf8)))
         await h.nextRound()
         #expect(h.gh.lookupCalls.last?.arguments.last == "ids[]=PR_2")
         #expect(h.module.rows.map(\.headline) == [.newComment, .merged])
-        #expect(h.module.rows.allSatisfy { $0.isUnseen })
+        #expect(h.module.rows.allSatisfy { $0.isUnread })
 
         h.module.pageAppeared()
-        await waitUntil { !h.module.rows.contains { $0.isUnseen } }
-        #expect(!h.module.rows.contains { $0.isUnseen })
+        await waitUntil { h.module.rows.first?.headline != .newComment }
+        #expect(h.module.rows.allSatisfy { $0.isUnread }, "seen is not read")
         #expect(h.module.rows.count == 2, "the merged row stays while the page shows")
         h.module.pageDisappeared()
         #expect(h.module.rows.map(\.id) == ["PR_1", "PR_2"], "and after: it is kept by time, not by being seen")
+
+        let first = try #require(h.module.rows.first)
+        h.module.open(first)
+        #expect(h.outside.opened == [URL(string: "https://github.com/acme/widget/pull/1")!])
+        #expect(h.module.rows.map(\.isUnread) == [false, true])
+        #expect(PullRequestFiles.load(from: url, now: h.clock.now)?.unread == ["PR_2"], "written as it is read")
+
+        // Quit and opened again: the file brings back what is unread, and only that.
+        h.gh.list(authored: [PRJSON(number: 1, comments: [("c1", "sam", 5, false)])], merged: [(number: 2, at: "2026-03-01T09:30:00Z")])
+        h.module.stop()
+        await h.start()
+        await h.waitForSleep(3)
+        #expect(h.module.rows.map(\.id) == ["PR_1", "PR_2"])
+        #expect(h.module.rows.map(\.isUnread) == [false, true])
     }
 
-    /// A person's comment moves the row to Needs action as "New comment" until the page has been seen; a bot's only
-    /// marks it, and failed checks still outrank it.
+    /// A person's comment moves the row to Needs action as "New comment" until the page has been seen; a bot's does
+    /// not, and failed checks still outrank it.
     @Test func aCommentNeedsActionUntilSeen() async throws {
         let h = try Harness(seenDelay: .milliseconds(30)); defer { h.cleanUp() }
         h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2), PRJSON(number: 3)])
@@ -327,7 +347,7 @@ final class Harness {
         #expect(row("PR_1")?.headline == .newComment)
         #expect(row("PR_1")?.group == .needsAction)
         #expect(row("PR_2")?.headline == .waitingForReview, "a bot's comment moves nothing")
-        #expect(row("PR_2")?.isUnseen == true, "but marks the row")
+        #expect(row("PR_2")?.isUnread == false, "nor leaves it unread")
         #expect(row("PR_3")?.headline == .checksFailed)
 
         h.module.pageAppeared()
@@ -370,13 +390,14 @@ final class Harness {
         #expect(h.module.announcedID == "PR_1", "its mark is still the hero while the panel opens")
         h.module.pageDisappeared()
         try await Task.sleep(for: .milliseconds(120))
-        #expect(h.module.rows.first?.isUnseen == true)
+        #expect(h.module.rows.first?.headline == .newComment)
         #expect(h.module.liveActivity != nil)
 
-        // Looked at for longer, it is seen, and has no more to say beside the notch.
+        // Looked at for longer, it is seen, and has no more to say beside the notch; it stays unread until opened.
         h.module.pageAppeared()
         await waitUntil { h.module.liveActivity == nil }
-        #expect(h.module.rows.first?.isUnseen == false)
+        #expect(h.module.rows.first?.headline == .waitingForReview)
+        #expect(h.module.rows.first?.isUnread == true)
         #expect(h.module.liveActivity == nil)
     }
 
@@ -575,7 +596,7 @@ final class Harness {
         h.module.setShows(.toReview, true)
         await waitUntil { h.module.rows.contains { $0.id == "PR_7" } && h.sleeper.pending == 1 }
         #expect(h.module.liveActivity == nil)
-        #expect(!h.module.rows.contains { $0.isUnseen })
+        #expect(!h.module.rows.contains { $0.isUnread })
 
         // Both off: nothing is asked, and the page says how to choose.
         let calls = h.gh.calls.count
@@ -673,7 +694,7 @@ final class Harness {
         let activity = try #require(h.module.liveActivity)
         #expect(activity.leadingText == "While Niche was closed")
         #expect(activity.trailingText == "1 needs action, 1 merged")
-        #expect(Set(h.module.rows.filter(\.isUnseen).map(\.id)) == ["PR_1", "PR_4"])
+        #expect(Set(h.module.rows.filter(\.isUnread).map(\.id)) == ["PR_1", "PR_4"])
         #expect(h.module.sections.last?.group == .recentlyMerged)
 
         // Only the first answer recalls; the memory now says what was seen.

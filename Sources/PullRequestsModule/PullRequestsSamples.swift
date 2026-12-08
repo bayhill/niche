@@ -2,8 +2,8 @@ import Foundation
 
 /// Invented pull requests in every state for `sample()`: every name, number and address is made up.
 enum PullRequestsSamples {
-    /// A tracker that has seen two answers, the second after one was merged, and the rows marked as changed.
-    static func make(now: Date) -> (PullRequestTracker, Set<String>) {
+    /// A tracker that has seen two answers, the second after one was merged, and a few rows unread.
+    static func make(now: Date) -> PullRequestTracker {
         func pr(
             _ number: Int, _ repo: String, _ title: String, author: String = "you", minutesAgo: Double,
             checks: ChecksState = .passed, review: ReviewState = .none, isDraft: Bool = false, pending: Int = 0,
@@ -47,6 +47,7 @@ enum PullRequestsSamples {
             PullRequestSnapshot(viewer: "you", authored: PullRequestPage(authored), toReview: PullRequestPage(toReview)),
             left: [LeftPullRequest(id: merged.id, outcome: .merged(by: "alex"), mergedAt: now.addingTimeInterval(-10 * 60))]
         )
-        return (tracker, [failed.id, review.id, merged.id])
+        tracker.markUnread([failed.id, review.id, merged.id])
+        return tracker
     }
 }

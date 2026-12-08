@@ -69,7 +69,7 @@ public final class PullRequestsModule: NotchModule {
     }
 
     /// The page's groups, most urgent first (`PullRequestBoard.sections`).
-    public var sections: [PullRequestSection] { PullRequestBoard.sections(tracker, unseen: unseen, now: now()) }
+    public var sections: [PullRequestSection] { PullRequestBoard.sections(tracker, now: now()) }
 
     /// Every row, in the page's order.
     public var rows: [PullRequestRow] { sections.flatMap(\.rows) }
@@ -138,7 +138,6 @@ public final class PullRequestsModule: NotchModule {
     }
 
     private var tracker = PullRequestTracker()
-    private var unseen: Set<String> = []
     private var announcement: Announcement?
     private var settings: SettingsStore?
     private var context: ModuleContext?
@@ -273,15 +272,13 @@ public final class PullRequestsModule: NotchModule {
 
     /// Invented pull requests in every state, already showing. Runs no command.
     public static func sample() -> PullRequestsModule {
-        let (tracker, unseen) = PullRequestsSamples.make(now: Date())
-        let module = PullRequestsModule(
+        let tracker = PullRequestsSamples.make(now: Date())
+        return PullRequestsModule(
             fetcher: nil, now: { Date() }, sleep: nil, openURL: { _ in }, copy: { _ in }, isLowPower: { false },
             activeInterval: .seconds(60), idleInterval: .seconds(300), gapAfter: 600,
             wakeDelay: .seconds(5), seenDelay: .milliseconds(1500), newsDuration: .seconds(8), needsYouDuration: .seconds(30),
             fixture: tracker
         )
-        module.unseen = unseen
-        return module
     }
 
     // MARK: Lifecycle
@@ -335,7 +332,6 @@ public final class PullRequestsModule: NotchModule {
         }
         if !isFixture {
             tracker = PullRequestTracker()
-            unseen = []
             lastFetched = nil
             problem = nil
             failures = 0
@@ -345,7 +341,7 @@ public final class PullRequestsModule: NotchModule {
     // MARK: Being looked at
 
     /// The page or the widget came into view: the panel opened on it, or it was chosen. Nothing is announced while it
-    /// shows; a moment later its marks count as seen.
+    /// shows; a moment later its new comments count as seen. Its unread dots stay until each row is opened.
     ///
     /// With the last answer older than `PullRequestSchedule.freshOnOpen`, it runs the query, as the notifications feed
     /// never shows your own pull requests changing (`PullRequestSchedule.queriesOnOpen`). Nothing while backing off or waiting
@@ -389,10 +385,7 @@ public final class PullRequestsModule: NotchModule {
         seenTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
             guard !Task.isCancelled, let self, self.viewers > 0 else { return }
-            Motion.animate(Motion.quick) {
-                self.unseen = []
-                self.tracker.markCommentsRead()
-            }
+            Motion.animate(Motion.quick) { self.tracker.markCommentsRead() }
             // Seen on the page, it has no more to say beside the notch.
             self.announceTask?.cancel()
             self.announcement = nil
@@ -520,7 +513,6 @@ public final class PullRequestsModule: NotchModule {
         guard authored || toReview else {
             Motion.animate(Motion.morph) {
                 tracker = PullRequestTracker()
-                unseen = []
                 problem = nil
             }
             return
@@ -564,7 +556,6 @@ public final class PullRequestsModule: NotchModule {
         let gap = wokeSinceAnswer || lastFetched.map { at.timeIntervalSince($0) > gapAfter } ?? false
         if let viewer = tracker.viewer, viewer != snapshot.viewer {
             log?.notice("GitHub answered for another account; starting again silently")
-            unseen = []
         }
         let showing = isOnScreen
         var next = tracker
@@ -574,10 +565,8 @@ public final class PullRequestsModule: NotchModule {
             restoring = nil
         }
         next.dropMerged(before: at.addingTimeInterval(-PullRequestBoard.recentlyMergedWindow))
-        let ids = Set(next.lists.values.joined().map(\.id) + next.merged.map(\.id))
         Motion.animate(Motion.morph) {
             tracker = next
-            unseen = unseen.intersection(ids).union(events.map(\.pullRequest.id))
             problem = nil
         }
         failures = 0
@@ -630,12 +619,11 @@ public final class PullRequestsModule: NotchModule {
         }
         recalled = nil
         recallFailures = 0
-        remember(at: now())
         let recall = PullRequestRecall.changes(since: memory, now: tracker, left: left)
+        if !recall.isEmpty { Motion.animate(Motion.quick) { tracker.markUnread(recall.ids) } }
+        remember(at: now())
         guard !recall.isEmpty else { return }
         log?.info("while Niche was closed: \(recall.summary, privacy: .public)")
-        let ids = Set(tracker.lists.values.joined().map(\.id) + tracker.merged.map(\.id))
-        Motion.animate(Motion.quick) { unseen.formUnion(recall.ids.intersection(ids)) }
         if isOnScreen {
             scheduleSeen()
         } else {
@@ -693,10 +681,14 @@ public final class PullRequestsModule: NotchModule {
 
     // MARK: User actions
 
-    /// Opens a pull request in the browser.
+    /// Opens a pull request in the browser, and marks its row read: its dot goes, and the file says so, so it stays
+    /// gone after a relaunch.
     public func open(_ row: PullRequestRow) {
         guard let url = row.pullRequest.url else { return }
         openURL(url)
+        guard tracker.unread.contains(row.id) || tracker.unreadComments.contains(row.id) else { return }
+        Motion.animate(Motion.quick) { tracker.markRead(row.id) }
+        remember(at: now())
     }
 
     /// "Copy Link": the pull request's address.
