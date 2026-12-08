@@ -33,6 +33,9 @@ extension Tokens {
         static let badgeOverhang: CGFloat = 5
         /// The scale the "–" grows from as it arrives.
         static let badgeArrival: CGFloat = 0.5
+        /// How long after a box sets off for its cell its controls start to arrive, as Home turns into arranging: with
+        /// `Motion.lift` they are there as `Motion.morph` brings the box in (0.10 + 0.28 s, and 0.38 s).
+        static let controlsDelay = 0.10
         /// The resize grip (`ResizeGrip`): its hit area, how far outside the box's corner its arc runs, the arc's
         /// width, and how far it reaches along each straight edge.
         static let gripSize: CGFloat = 30
