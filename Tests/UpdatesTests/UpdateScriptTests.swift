@@ -184,6 +184,8 @@ struct UpdateScriptTests {
         #expect(try await setup.update() == .installed, "\(setup.logText)")
         #expect(setup.installedCommit == main)
         #expect(setup.installed("install") == "0", "it builds without installing, then installs itself")
+        #expect(setup.installedBuild?.branch == "main", "no branch is checked out in its copy, and the build is still told main")
+        #expect(try setup.updaterBranches.isEmpty)
         #expect(setup.installed("gitdir") == setup.git.cloneGitDir.path, "the build names the clone, not its own copy")
         #expect(setup.installed("signing") == "unset unset", "an ad-hoc copy asks for no identity")
         #expect(try setup.git.head(setup.git.clone) == old, "the clone's checkout is not pulled")
