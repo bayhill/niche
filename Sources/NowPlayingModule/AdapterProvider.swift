@@ -49,11 +49,11 @@ public struct AdapterLocations: Sendable, Equatable {
         return [watchdog.path, perl.path] + direct
     }
 
-    /// Changes whenever a different adapter build is bundled: size and modification date of the framework binary
-    /// and of the script.
+    /// Changes whenever a different adapter build is bundled: size and modification date of the framework binary,
+    /// the script and, when there is one, the watchdog, since it is part of how the stream runs.
     public var identity: String {
         let binary = framework.appending(path: "MediaRemoteAdapter").resolvingSymlinksInPath()
-        return [binary, script].map { url in
+        return ([binary, script] + [watchdog].compactMap { $0 }).map { url in
             let values = try? url.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             let size = values?.fileSize ?? -1
             let date = Int(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)

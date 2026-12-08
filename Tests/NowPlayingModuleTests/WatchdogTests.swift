@@ -18,6 +18,30 @@ import Testing
         #expect(guarded.streamArguments(["--micros"]) == [Self.watchdog.path, Self.perl.path, script.path, framework.path, "stream", "--micros"])
     }
 
+    /// The self-test result is cached per identity, so a changed watchdog has to count as a new adapter build.
+    @Test func identityChangesWithTheWatchdog() throws {
+        let dir = try Self.temporaryDirectory()
+        defer { try? FileManager.default.removeItem(at: dir) }
+        let framework = dir.appending(path: "MediaRemoteAdapter.framework", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: framework, withIntermediateDirectories: true)
+        let script = dir.appending(path: "mediaremote-adapter.pl"), watchdog = dir.appending(path: "adapter-watchdog.pl")
+        try Data("binary".utf8).write(to: framework.appending(path: "MediaRemoteAdapter"))
+        try Data("script".utf8).write(to: script)
+        try Data("watchdog".utf8).write(to: watchdog)
+        // Fresh URLs for each reading: a URL keeps the resource values it has read.
+        func identity(withWatchdog: Bool = true) -> String {
+            AdapterLocations(
+                script: URL(filePath: script.path), framework: URL(filePath: framework.path, directoryHint: .isDirectory),
+                watchdog: withWatchdog ? URL(filePath: watchdog.path) : nil
+            ).identity
+        }
+
+        let before = identity()
+        #expect(before != identity(withWatchdog: false))
+        try Data("a changed watchdog".utf8).write(to: watchdog)
+        #expect(identity() != before)
+    }
+
     /// The case from issue #18: Niche is killed (or crashes) and nothing tells the adapter. The watchdog must end it.
     @Test func childEndsWhenTheParentIsKilled() async throws {
         let dir = try Self.temporaryDirectory()
