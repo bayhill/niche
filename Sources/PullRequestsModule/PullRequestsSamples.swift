@@ -29,7 +29,7 @@ enum PullRequestsSamples {
             pr(479, "storefront", "Cache product images at the edge", minutesAgo: 30, review: .approved),
             pr(483, "storefront", "Show stock levels on the product page", minutesAgo: 45, review: .approved, blocked: true),
             pr(311, "mobile", "Add a dark theme to settings", minutesAgo: 140, review: .required, pending: 1),
-            pr(1292, "api", "Log slow queries", minutesAgo: 20, unreviewed: true),
+            pr(1292, "api", "Log slow queries", minutesAgo: 20, review: .required, unreviewed: true),
             pr(1288, "api", "Try a new search index", minutesAgo: 600, checks: .none, isDraft: true),
         ]
         let review = pr(1291, "api", "Retry failed webhooks with backoff", author: "sam", minutesAgo: 8)

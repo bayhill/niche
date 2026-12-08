@@ -77,12 +77,12 @@ import Testing
     /// From "No reviewer yet" to ready without an approval (a comment-only review, or a timeline grown past what is
     /// read) is no news: it was as ready before. An approval still speaks.
     @Test func leavingNoReviewerYetIsNotReadyNews() {
-        let unreviewed = yours(makePR(review: .none, unreviewed: true))
+        let unreviewed = yours(makePR(review: .required, unreviewed: true))
         #expect(kinds([unreviewed, yours(makePR(review: .none))]) == [])
         #expect(kinds([unreviewed, yours(makePR(review: .approved))]) == [.readyToMerge])
         // Asking for a review, or that request going, is your own doing: quiet.
-        #expect(kinds([unreviewed, yours(makePR(review: .none, pending: 1, unreviewed: true))]) == [])
-        #expect(kinds([yours(makePR(review: .none, pending: 1, unreviewed: true)), unreviewed]) == [])
+        #expect(kinds([unreviewed, yours(makePR(review: .required, pending: 1, unreviewed: true))]) == [])
+        #expect(kinds([yours(makePR(review: .required, pending: 1, unreviewed: true)), unreviewed]) == [])
     }
 
     /// GitHub works `mergeable` out lazily: "unknown" is never a change, either way.
@@ -113,8 +113,13 @@ import Testing
         _ = baseline.observe(snapshot(toReview: []), left: open)
         #expect(baseline.observe(snapshot(toReview: [theirs]), left: []).isEmpty)
 
-        // You reviewed it, it left, and you were asked again: new.
-        let reviewed = makePR(2, author: "sam", comments: [comment("r1", by: "you", minute: 5)])
+        // You only commented, it was missed for a round, and came back: a comment leaves the request standing.
+        let commented = makePR(2, author: "sam", comments: [comment("c1", by: "you", minute: 3)])
+        _ = baseline.observe(snapshot(toReview: []), left: open)
+        #expect(baseline.observe(snapshot(toReview: [commented]), left: []).isEmpty, "a comment is not a review")
+
+        // You reviewed it (a review that only commented is one), it left, and you were asked again: new.
+        let reviewed = makePR(2, author: "sam", comments: [comment("c1", by: "you", minute: 3), comment("r1", by: "you", minute: 5, review: true)])
         _ = baseline.observe(snapshot(toReview: []), left: open)
         #expect(baseline.observe(snapshot(toReview: [reviewed]), left: []).map(\.kind) == [.reviewRequested])
         // Missed again with nothing more from you: the same request.

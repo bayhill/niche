@@ -137,11 +137,13 @@ import Testing
     /// reviewed, never while a request is outstanding, and never when it cannot be told.
     @Test func noReviewerYetIsYoursToAskFor() {
         func headline(_ pr: PullRequest) -> Headline { PullRequestStatus.headline(pr, in: .authored) }
-        #expect(headline(makePR(review: .none, unreviewed: true)) == .noReviewer, "no branch rule: not ready to merge yet")
         #expect(headline(makePR(review: .required, unreviewed: true)) == .noReviewer, "required, and no one asked")
-        #expect(headline(makePR(checks: .running, review: .none, unreviewed: true)) == .noReviewer)
-        #expect(headline(makePR(checks: .failed, review: .none, unreviewed: true)) == .checksFailed)
-        #expect(headline(makePR(review: .none, mergeable: .conflicting, unreviewed: true)) == .conflicts)
+        #expect(headline(makePR(checks: .running, review: .required, unreviewed: true)) == .noReviewer)
+        #expect(headline(makePR(checks: .failed, review: .required, unreviewed: true)) == .checksFailed)
+        #expect(headline(makePR(review: .required, mergeable: .conflicting, unreviewed: true)) == .conflicts)
+        // Where the branch rules need no review, none was meant to be asked for: as before.
+        #expect(headline(makePR(review: .none, unreviewed: true)) == .readyToMerge, "no branch rule: no nagging")
+        #expect(headline(makePR(checks: .running, review: .none, unreviewed: true)) == .checksRunning)
         #expect(PullRequestStatus.headline(makePR(unreviewed: true), in: .authored, unreadComment: true) == .newComment)
         // A draft is not nagged: it reads as it did.
         #expect(headline(makePR(review: .none, isDraft: true, unreviewed: true)) == .draft)
@@ -166,7 +168,7 @@ import Testing
         #expect(label(makePR(review: .none, pending: 1)) == "Review requested")
         #expect(label(makePR(review: .required, pending: 2)) == "Review requested")
         #expect(label(makePR(review: .required)) == "Waiting for review", "required, none outstanding, not known to be unreviewed")
-        #expect(label(makePR(review: .none, unreviewed: true)) == "No reviewer yet")
+        #expect(label(makePR(review: .required, unreviewed: true)) == "No reviewer yet")
         #expect(label(makePR(checks: .running, pending: 1)) == "Checks running", "the headline outranks it")
         #expect(label(makePR(review: .reReviewRequested, pending: 1)) == "Waiting for re-review")
         #expect(label(makePR(review: .approved)) == "Ready to merge", "reviewed: the review's own state")
@@ -185,7 +187,7 @@ import Testing
         #expect(headline(makePR(review: .approved)) == .readyToMerge)
         // GitHub says BLOCKED for a review still needed too: that stays "Waiting for review".
         #expect(headline(makePR(review: .required, isBlocked: true)) == .waitingForReview)
-        #expect(headline(makePR(review: .none, isBlocked: true, unreviewed: true)) == .noReviewer)
+        #expect(headline(makePR(review: .required, isBlocked: true, unreviewed: true)) == .noReviewer)
         #expect(headline(makePR(checks: .running, review: .approved, isBlocked: true)) == .checksRunning)
         #expect(headline(makePR(review: .approved, isDraft: true, isBlocked: true)) == .draft)
         #expect(PullRequestStatus.group(.mergeBlocked, isDraft: false) == .waiting)

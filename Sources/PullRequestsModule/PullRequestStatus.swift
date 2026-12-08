@@ -229,7 +229,8 @@ public enum PullRequestStatus {
     /// Conflicts, then failed checks, outrank what reviewers said: a broken build needs work before anyone reviews
     /// it again. A comment from a person not yet seen comes next, as GitHub's Inbox puts it among what needs action,
     /// until the row has been seen. Changes pushed but not re-requested sit with changes requested, above running checks, as both ask
-    /// something of you; so does no reviewer yet (`PullRequest.isUnreviewed`, with no request outstanding), which
+    /// something of you; so does no reviewer yet (`PullRequest.isUnreviewed`, with no request outstanding, where the
+    /// branch rules need a review: elsewhere a review was never asked of you), which
     /// outranks ready to merge too, as asking for a review comes before merging; a draft is never nagged for one.
     /// Waiting for re-review is a wait on reviewers like any other, so it comes after running and cancelled checks,
     /// just before waiting for review. Ready to merge is said only when GitHub would merge it: one its
@@ -244,7 +245,7 @@ public enum PullRequestStatus {
         if unreadComment { return .newComment }
         if pr.review == .changesPushed { return .changesPushed }
         if pr.review == .changesRequested { return .changesRequested }
-        if !pr.isDraft, pr.isUnreviewed, pr.pendingReviewRequests == 0 { return .noReviewer }
+        if !pr.isDraft, pr.review == .required, pr.isUnreviewed, pr.pendingReviewRequests == 0 { return .noReviewer }
         if pr.checks == .running { return .checksRunning }
         if pr.checks == .cancelled { return .checksCancelled }
         if pr.review == .reReviewRequested { return .waitingForReReview }

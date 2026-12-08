@@ -47,12 +47,17 @@ public struct PullRequestComment: Sendable, Equatable {
     public var author: String
     /// Written by a GitHub App or another bot account (`author.__typename == "Bot"`).
     public var isBot: Bool
-    /// A review that approved or asked for changes. It shows as its review's state ("Approved", "Changes requested"),
-    /// never as "New comment"; a review that only commented is a comment.
+    /// A review that approved or asked for changes, or one since dismissed (only those can be). It shows as its
+    /// review's state ("Approved", "Changes requested"), never as "New comment"; a review that only commented is a
+    /// comment.
     public var isVerdict: Bool
+    /// A submitted review of any kind, commented-only included, as opposed to a plain comment. Only a review answers
+    /// a review request: a comment leaves it standing (`PullRequestTracker.isNewRequest`).
+    public var isReview: Bool
 
-    public init(id: String, at: Date, author: String, isBot: Bool = false, isVerdict: Bool = false) {
+    public init(id: String, at: Date, author: String, isBot: Bool = false, isVerdict: Bool = false, isReview: Bool? = nil) {
         self.id = id; self.at = at; self.author = author; self.isBot = isBot; self.isVerdict = isVerdict
+        self.isReview = isReview ?? isVerdict
     }
 }
 

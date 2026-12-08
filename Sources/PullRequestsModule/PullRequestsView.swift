@@ -143,7 +143,6 @@ struct PullRequestRowView: View {
             .contentShape(.rect)
         }
         .buttonStyle(RowButtonStyle())
-        .disabled(row.pullRequest.url == nil)
         .contextMenu {
             Button("Open") { module.open(row) }
             Button("Copy Link") { module.copyLink(row) }

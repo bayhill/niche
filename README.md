@@ -38,9 +38,11 @@ Glass.
   with GitHub or a read-only token you paste in Settings. They are grouped as
   GitHub's own Inbox groups them: Needs your review, Needs your teams' review, Needs action, Ready to merge, Waiting for
   review or checks and Your drafts, then Recently merged for yours merged in the last 24 hours; the Home widget leaves Recently merged to
-  the tab. A blue dot marks a row with something new on it (a comment, a review, new commits on one you review,
-  checks finishing, a request, a merge) until you open it. When one changes in a way that matters it says so beside
-  the notch, never with a banner or a sound. Off until turned on in Settings.
+  the tab. A blue dot marks a row with something new on it until you open it: a comment or review, checks passing or
+  failing, Ready to merge, a new review request, new commits on one you review, or one of yours merged by someone
+  else. One of yours closed by someone else leaves the list, so it has no row to mark: it is only said beside the
+  notch. When one changes in a way that matters it says so there, never with a banner or a sound. Off until turned
+  on in Settings.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
