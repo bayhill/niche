@@ -285,6 +285,26 @@ private final class Harness {
         #expect(h.module.liveActivity?.trailingText == "Failed")
     }
 
+    @Test func aRunHeldForApprovalShowsAnAmberExclamationMark() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        await h.start()
+        try h.add("widget")
+        h.gh.runs("acme/widget", branch: "main", [RunJSON(id: 6, status: "in_progress")])
+        await waitUntil { h.module.rows.first?.state == .running && h.sleeper.pending == 1 }
+        h.gh.runs("acme/widget", branch: "main", [RunJSON(id: 6, conclusion: "action_required")])
+        await h.nextRefresh()
+        #expect(h.module.liveActivity?.leading == .symbol("exclamationmark.circle.fill", tint: .warning))
+        #expect(h.module.liveActivity?.trailingText == "Needs approval")
+    }
+
+    /// Red is only for what broke: a run held for approval or waiting on a deployment stays amber.
+    @Test func whatWaitsStaysAmber() {
+        #expect(BuildRowView.tint(.needsApproval) == .warning)
+        #expect(BuildRowView.tint(.waiting) == .warning)
+        #expect(BuildRowView.tint(.failed) == .failed)
+        #expect(BuildsModule.finishedGlyph(.needsApproval).tint == .warning)
+    }
+
     @Test func runsAlreadyFinishedWhenFirstSeenAreNotAnnounced() async throws {
         let h = try Harness(); defer { h.cleanUp() }
         await h.start()
