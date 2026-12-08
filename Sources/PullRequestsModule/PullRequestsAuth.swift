@@ -58,12 +58,19 @@ public struct KeychainTokenStore: GitHubTokenStoring {
         public let status: OSStatus
     }
 
-    public init() {}
+    /// The Keychain service the items are kept under: `service`, or a throwaway one for the opt-in Keychain test.
+    let serviceName: String
 
+    public init() { serviceName = Self.service }
+
+    init(service: String) { serviceName = service }
+
+    // No `kSecAttrAccessible`: in the file-based login keychain, without `kSecUseDataProtectionKeychain`, it has no
+    // effect, and the data protection keychain needs an entitlement a local build does not have.
     private func query(_ kind: GitHubTokenKind) -> [String: Any] {
         [
             kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: Self.service,
+            kSecAttrService as String: serviceName,
             kSecAttrAccount as String: Self.account(kind),
         ]
     }
@@ -101,7 +108,6 @@ public struct KeychainTokenStore: GitHubTokenStoring {
         query.merge(changes) { _, new in new }
         query[kSecAttrLabel as String] = kind == .pasted
             ? "Niche: GitHub token for Pull requests" : "Niche: GitHub sign-in for Pull requests"
-        query[kSecAttrAccessible as String] = kSecAttrAccessibleWhenUnlocked
         let added = SecItemAdd(query as CFDictionary, nil)
         guard added == errSecSuccess else { throw Failure(status: added) }
     }
@@ -168,6 +174,9 @@ public enum PullRequestsAuth {
     /// Where Niche's access is revoked after Sign Out: GitHub → Settings → Applications → Authorized OAuth Apps.
     /// Sign Out cannot revoke the token itself, which would take the client secret the device flow does without.
     public static let applicationsURL = URL(string: "https://github.com/settings/applications")!
+
+    /// Where a pasted token is deleted on GitHub, which Remove Token cannot do.
+    public static let tokensURL = URL(string: "https://github.com/settings/personal-access-tokens")!
 
     /// Where a fine-grained token is made.
     public static let newTokenURL = URL(string: "https://github.com/settings/personal-access-tokens/new")!

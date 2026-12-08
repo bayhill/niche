@@ -185,9 +185,12 @@ What it reads:
   host other than github.com is added only after that host is confirmed in Settings.
 - **Pull requests** holds a token only without `gh`: the one Sign In with GitHub gets, or one you paste, each kept
   in the Keychain (service `dev.bayhill.niche.pull-requests`), sent only to api.github.com, and used only while `gh`
-  is not installed. Sign Out and Remove Token in its Settings delete them; GitHub still lists Niche among your
-  authorised apps after Sign Out until you revoke it under Settings → Applications → Authorized OAuth Apps, as Niche
-  has no client secret to do it with. GitHub asks Sign In with GitHub for read and write access to private
+  is not installed, and never sent on if GitHub redirects. Sign Out and Remove Token in its Settings remove them from
+  the Keychain, and so does turning Pull requests off. GitHub still honours them until you revoke them there (Niche
+  has no client secret to revoke a sign-in, and cannot delete a token), so Settings then says where, after a relaunch
+  too, until you hide it: the sign-in under Settings → Applications → Authorized OAuth Apps, a pasted token under
+  Settings → Personal access tokens. A pasted classic token, rather than a fine-grained read-only one, is pointed out
+  in Settings. GitHub asks Sign In with GitHub for read and write access to private
   repositories (`repo read:org`), as it has no read-only choice, but Niche only reads. An organisation that restricts
   OAuth apps hides its pull requests from Sign In with GitHub until an owner approves Niche; the page names it. To say what changed
   while Niche was closed, it keeps a small file, `~/Library/Application Support/Niche/PullRequests/memory.json`: for
@@ -196,8 +199,7 @@ What it reads:
   announced twice; which rows are unread, by id; and a hash of your login (SHA-256, unsalted: it tells one account
   from another, but anyone who guesses your login can check it). No titles, no descriptions. A file older than a week is deleted when read, one of another account
   is replaced by the first answer, and signing out or removing the token that was in use deletes it. Turning Pull
-  requests off deletes it too, so with `gh` it leaves nothing behind; a saved token stays in the Keychain until Sign
-  Out or Remove Token. A pull request's title shows beside the notch when it changes, unless Show titles beside the
+  requests off deletes it too, and removes both tokens, so it leaves nothing behind. A pull request's title shows beside the notch when it changes, unless Show titles beside the
   notch is turned off in its Settings.
 - **Dev servers** reads the list of listening processes with `lsof` and only stops a process when its Stop button is
   clicked twice.

@@ -27,6 +27,9 @@ public final class PullRequestsModule: NotchModule {
     public static let showBesideNotchKey = SettingsKey<Bool>("pullRequests.showBesideNotch", default: true)
     /// Name the pull request beside the notch. Off shows a glyph and a count, for people who share their screen:
     /// a private repository's title is as private as a Claude session's name.
+    /// The tokens Niche removed that GitHub may still honour, by `GitHubTokenKind`, so Settings keeps saying where to
+    /// revoke them, after a relaunch too, until signing in, saving a token, or Hide.
+    public static let revokeRemindersKey = SettingsKey<[String]>("pullRequests.revokeReminders", default: [])
     public static let showTitlesInNotchKey = SettingsKey<Bool>("pullRequests.showTitlesInNotch", default: true)
     static let activityID = "pullRequests.changed"
 
@@ -112,9 +115,12 @@ public final class PullRequestsModule: NotchModule {
     public private(set) var hasToken = false
     /// A token from "Sign In with GitHub" is saved.
     public private(set) var isSignedIn = false
+    /// The pasted token in use is a classic one (GitHub named its scopes), not the fine-grained, read-only kind
+    /// Settings asks for: Settings says so.
+    public private(set) var pastedTokenIsClassic = false
     /// Signed out since the last sign-in: Settings says where on GitHub to revoke Niche's access, which Sign Out
-    /// cannot do.
-    public private(set) var showsRevokeHint = false
+    /// cannot do (`revokeRemindersKey`).
+    public var showsRevokeHint: Bool { settings.map { Self.revokeReminders(in: $0).contains(.signedIn) } ?? false }
     /// Organisations whose pull requests the last answer left out because they restrict OAuth apps
     /// (`PullRequestSnapshot.restrictedOrganizations`).
     public private(set) var restrictedOrganizations: [String] = []
@@ -369,7 +375,8 @@ public final class PullRequestsModule: NotchModule {
     }
 
     /// Cancels the loop and the note beside the notch, and forgets every baseline: the next start is silent. Turned
-    /// off in Settings, rather than stopped as Niche quits, it also deletes the memory on disk.
+    /// off in Settings, rather than stopped as Niche quits, it also deletes the memory on disk and removes both tokens
+    /// from the Keychain, so off leaves nothing behind; Settings then says where to revoke them on GitHub.
     public func stop() {
         running = false
         generation += 1
@@ -395,8 +402,9 @@ public final class PullRequestsModule: NotchModule {
         rateLimit = nil
         nextAttempt = nil
         wokeSinceAnswer = false
-        if !isFixture, let settings, let memoryURL, !CoreSettings.isEnabled(id, in: settings) {
-            PullRequestFiles.remove(at: memoryURL)
+        if !isFixture, let settings, !CoreSettings.isEnabled(id, in: settings) {
+            if let memoryURL { PullRequestFiles.remove(at: memoryURL) }
+            removeTokens()
         }
         if !isFixture {
             tracker = PullRequestTracker()
@@ -642,6 +650,11 @@ public final class PullRequestsModule: NotchModule {
         failures = 0
         rateLimit = snapshot.rateLimit
         restrictedOrganizations = snapshot.restrictedOrganizations
+        if let scopes = snapshot.pastedTokenScopes {
+            let broad = !scopes.isEmpty
+            if broad != pastedTokenIsClassic { pastedTokenIsClassic = broad }
+            if broad { log?.notice("the pasted token is a classic one with scopes: \(scopes.joined(separator: " "), privacy: .public)") }
+        }
         wokeSinceAnswer = false
         lastFetched = at
         for event in events {
@@ -802,17 +815,26 @@ public final class PullRequestsModule: NotchModule {
         let saved = await Task.detached { (try? tokens.save(token, as: .pasted)) != nil }.value
         if !saved { log?.error("the Keychain did not keep the token") }
         hasToken = tokens.hasToken(.pasted)
+        if saved {
+            setRevokeReminder(.pasted, false)
+            pastedTokenIsClassic = false
+        }
         if saved, running { restartLoop() }
         return saved
     }
 
-    /// "Remove Token": deletes it from the Keychain, and the memory on disk when the token was the way in.
+    /// "Remove Token": removes it from the Keychain, and the memory on disk when the token was the way in. GitHub
+    /// keeps the token valid until it is deleted there, so Settings says where (`revokeRemindersKey`).
     public func removeToken() async {
         guard !isFixture, let tokens else { return }
         let wayIn = usesToken && !isSignedIn
         let removed = await Task.detached { (try? tokens.remove(.pasted)) != nil }.value
         if !removed { log?.error("the Keychain did not remove the token") }
         hasToken = tokens.hasToken(.pasted)
+        if removed {
+            setRevokeReminder(.pasted, true)
+            pastedTokenIsClassic = false
+        }
         if wayIn { forgetMemory() }
         if running { restartLoop() }
     }
@@ -824,7 +846,7 @@ public final class PullRequestsModule: NotchModule {
     public func startSignIn() {
         guard canSignIn, let transport, let tokens else { return }
         signInTask?.cancel()
-        showsRevokeHint = false
+        setRevokeReminder(.signedIn, false)
         let clientID = oauthClientID, sleep = self.sleep
         signIn = .asking
         signInTask = Task { [weak self] in
@@ -888,9 +910,44 @@ public final class PullRequestsModule: NotchModule {
         let removed = await Task.detached { (try? tokens.remove(.signedIn)) != nil }.value
         if !removed { log?.error("the Keychain did not remove the sign-in") }
         isSignedIn = tokens.hasToken(.signedIn)
-        showsRevokeHint = removed
+        if removed { setRevokeReminder(.signedIn, true) }
         if wayIn { forgetMemory() }
         if running { restartLoop() }
+    }
+
+    /// Removes both tokens from the Keychain, when the feature is turned off, and remembers which there were, for
+    /// Settings to say where to revoke them. On the main actor, unlike Sign Out: `stop` cannot wait, and removing asks
+    /// macOS nothing.
+    private func removeTokens() {
+        guard let tokens else { return }
+        for kind in GitHubTokenKind.allCases where tokens.hasToken(kind) {
+            if (try? tokens.remove(kind)) != nil {
+                setRevokeReminder(kind, true)
+            } else {
+                log?.error("the Keychain did not remove the \(kind.rawValue, privacy: .public) token")
+            }
+        }
+        hasToken = tokens.hasToken(.pasted)
+        isSignedIn = tokens.hasToken(.signedIn)
+        pastedTokenIsClassic = false
+    }
+
+    /// The tokens Settings reminds you to revoke on GitHub.
+    public static func revokeReminders(in settings: SettingsStore) -> Set<GitHubTokenKind> {
+        Set(settings.get(revokeRemindersKey).compactMap(GitHubTokenKind.init(rawValue:)))
+    }
+
+    /// "Hide" on the reminder: it is not said again.
+    public static func hideRevokeReminders(in settings: SettingsStore) {
+        settings.set(revokeRemindersKey, [])
+    }
+
+    private func setRevokeReminder(_ kind: GitHubTokenKind, _ on: Bool) {
+        guard let settings else { return }
+        var kinds = Self.revokeReminders(in: settings)
+        if on { kinds.insert(kind) } else { kinds.remove(kind) }
+        let names = kinds.map(\.rawValue).sorted()
+        if names != settings.get(Self.revokeRemindersKey) { settings.set(Self.revokeRemindersKey, names) }
     }
 
     /// Deletes the memory on disk, and what was read from it: the account it belongs to is no longer the one in use.
@@ -919,5 +976,10 @@ public final class PullRequestsModule: NotchModule {
     public func settingsView() -> AnyView? {
         guard settings != nil else { return nil }
         return AnyView(PullRequestsSettings(module: self))
+    }
+
+    public func settingsNotice(_ settings: SettingsStore) -> AnyView? {
+        guard !isFixture, !Self.revokeReminders(in: settings).isEmpty else { return nil }
+        return AnyView(PullRequestsRevokeNotice(settings: settings))
     }
 }

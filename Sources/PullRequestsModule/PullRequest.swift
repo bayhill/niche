@@ -163,6 +163,9 @@ public struct PullRequestSnapshot: Sendable, Equatable {
     /// Organisations GitHub left out because they restrict OAuth apps, by login, sorted; their pull requests are
     /// missing from the lists, not gone.
     public var restrictedOrganizations: [String]
+    /// Read with a pasted token: its OAuth scopes, empty for a fine-grained token (GitHub sends none for one). `nil`
+    /// with gh or the sign-in.
+    public var pastedTokenScopes: [String]?
 
     public init(
         viewer: String, authored: PullRequestPage?, toReview: PullRequestPage?, merged: [MergedPullRequest]? = nil,

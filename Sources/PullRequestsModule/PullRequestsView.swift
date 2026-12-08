@@ -216,6 +216,35 @@ struct PullRequestMark: View {
 }
 
 /// Settings pane: which lists, what is said beside the notch, the account, and a token for when gh is not installed.
+/// Above the Pull requests settings, whether the feature is on or off: the tokens Niche removed that GitHub still
+/// honours, and where to revoke them, as Niche cannot.
+struct PullRequestsRevokeNotice: View {
+    let settings: SettingsStore
+
+    var body: some View {
+        let kinds = PullRequestsModule.revokeReminders(in: settings)
+        GroupBox {
+            HStack(alignment: .top, spacing: 10) {
+                Image(systemName: "key.slash").foregroundStyle(.secondary).accessibilityHidden(true)
+                VStack(alignment: .leading, spacing: 6) {
+                    if kinds.contains(.signedIn) {
+                        Text("Niche removed its GitHub sign-in, but GitHub still lets it in until you revoke it under Settings → Applications → Authorized OAuth Apps.")
+                        Link("Open Authorized OAuth Apps", destination: PullRequestsAuth.applicationsURL)
+                    }
+                    if kinds.contains(.pasted) {
+                        Text("Niche removed its token, but the token still works until you delete it on GitHub.")
+                        Link("Open Tokens on GitHub", destination: PullRequestsAuth.tokensURL)
+                    }
+                }
+                .fixedSize(horizontal: false, vertical: true)
+                Spacer(minLength: 0)
+                Button("Hide") { PullRequestsModule.hideRevokeReminders(in: settings) }
+            }
+            .padding(4)
+        }
+    }
+}
+
 struct PullRequestsSettings: View {
     let module: PullRequestsModule
     /// The token as it is typed; never kept anywhere but the Keychain once saved.
@@ -272,6 +301,13 @@ struct PullRequestsSettings: View {
             Section {
                 if module.hasToken {
                     LabeledContent("Token", value: "Saved in the Keychain")
+                    if module.pastedTokenIsClassic {
+                        Label(
+                            "This is a classic token, which can reach every repository its scopes allow. A fine-grained token with read-only access to pull requests is safer.",
+                            systemImage: "exclamationmark.triangle"
+                        )
+                        .foregroundStyle(.secondary)
+                    }
                     Button("Remove Token") { Task { await module.removeToken() } }
                 } else {
                     SecureField("Token", text: $draft)
@@ -317,10 +353,6 @@ struct PullRequestsSettings: View {
             } else {
                 if case .failed(let failure) = module.signIn { Text(failure.message) }
                 Button("Sign In with GitHub") { module.startSignIn() }
-                if module.showsRevokeHint {
-                    Text("To revoke Niche's access, go to GitHub → Settings → Applications → Authorized OAuth Apps.")
-                    Link("Open GitHub Settings", destination: PullRequestsAuth.applicationsURL)
-                }
             }
         }
     }

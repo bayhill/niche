@@ -37,7 +37,7 @@ public enum PullRequestDecoder {
     private static func restrictedOrganizations(_ errors: [GraphQLError]) -> [String] {
         let names = errors.compactMap { error -> String? in
             guard error.type == nil || error.type == "FORBIDDEN", let message = error.message,
-                  let match = message.firstMatch(of: /the `([^`]+)` organization has enabled OAuth App access restrictions/)
+                  let match = message.firstMatch(of: /the `([A-Za-z0-9-]{1,39})` organization has enabled OAuth App access restrictions/)
             else { return nil }
             return String(match.1)
         }

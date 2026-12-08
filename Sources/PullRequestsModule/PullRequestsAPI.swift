@@ -8,9 +8,18 @@ public protocol HTTPTransport: Sendable {
 }
 
 /// The app's transport: an ephemeral session with no cache, so nothing GitHub answers (titles among it) is written to
-/// disk, and a `304` reaches the feed as a `304` rather than as a cached `200`.
+/// disk, and a `304` reaches the feed as a `304` rather than as a cached `200`. It never follows a redirect: neither
+/// endpoint should ever send one, and the `Authorization` header must not follow it elsewhere.
 public struct URLSessionTransport: HTTPTransport {
     private let session: URLSession
+
+    /// Answers every redirect with no request, so the redirect itself is the response (not 200: a failure).
+    final class RefusesRedirects: NSObject, URLSessionTaskDelegate, Sendable {
+        func urlSession(
+            _ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse,
+            newRequest request: URLRequest
+        ) async -> URLRequest? { nil }
+    }
 
     public init() {
         let configuration = URLSessionConfiguration.ephemeral
@@ -18,7 +27,7 @@ public struct URLSessionTransport: HTTPTransport {
         configuration.requestCachePolicy = .reloadIgnoringLocalCacheData
         configuration.httpCookieStorage = nil
         configuration.timeoutIntervalForRequest = 20
-        session = URLSession(configuration: configuration)
+        session = URLSession(configuration: configuration, delegate: RefusesRedirects(), delegateQueue: nil)
     }
 
     public func send(_ request: URLRequest) async throws -> (Data, HTTPURLResponse) {
@@ -37,14 +46,21 @@ struct GitHubAPIFetcher: PullRequestFetching {
     let token: String
     let transport: any HTTPTransport
     let logError: @Sendable (String) -> Void
+    /// The token was pasted, not from Sign In: its scopes are read (`PullRequestSnapshot.pastedTokenScopes`).
+    var isPasted = false
 
     func list(authored: Bool, toReview: Bool, mergedSince: Date) async -> Result<PullRequestSnapshot, FetchProblem> {
         let variables = PullRequestsCLI.listVariables(authored: authored, toReview: toReview, mergedSince: mergedSince)
         var values: [String: Any] = [:]
         for (name, value) in variables.strings { values[name] = value }
         for (name, value) in variables.booleans { values[name] = value }
-        return await graphQL(PullRequestsCLI.listQuery, variables: values).flatMap { json in
-            do throws(PullRequestDecoder.Failure) { return .success(try PullRequestDecoder.snapshot(json)) } catch {
+        var scopes: [String]?
+        return await graphQL(PullRequestsCLI.listQuery, variables: values) { scopes = $0 }.flatMap { json in
+            do throws(PullRequestDecoder.Failure) {
+                var snapshot = try PullRequestDecoder.snapshot(json)
+                if isPasted { snapshot.pastedTokenScopes = scopes ?? [] }
+                return .success(snapshot)
+            } catch {
                 return .failure(.unreadable)
             }
         }
@@ -84,7 +100,11 @@ struct GitHubAPIFetcher: PullRequestFetching {
         return request
     }
 
-    private func graphQL(_ query: String, variables: [String: Any]) async -> Result<Data, FetchProblem> {
+    /// - Parameter scopes: the token's OAuth scopes, from `X-OAuth-Scopes`, which GitHub sends for a classic token or
+    ///   an OAuth app's and not for a fine-grained one; called only when the header is there.
+    private func graphQL(
+        _ query: String, variables: [String: Any], scopes: (([String]) -> Void)? = nil
+    ) async -> Result<Data, FetchProblem> {
         var request = Self.request(Self.graphQLURL, token: token)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -98,6 +118,9 @@ struct GitHubAPIFetcher: PullRequestFetching {
             return .failure(.failed)
         }
         if response.statusCode == 401 { return .failure(.signedOut) }
+        if let header = response.value(forHTTPHeaderField: "X-OAuth-Scopes") {
+            scopes?(header.split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty })
+        }
         if let message = PullRequestDecoder.firstError(data) { logError(message) }
         guard response.statusCode == 200 else { return .failure(.failed) }
         return PullRequestsCLI.hasData(data) ? .success(data) : .failure(.unreadable)
@@ -117,8 +140,8 @@ struct PullRequestsSource: PullRequestFetching {
     let transport: any HTTPTransport
 
     private var api: GitHubAPIFetcher? {
-        let token = tokens.token(.signedIn) ?? tokens.token(.pasted)
-        return token.map { GitHubAPIFetcher(token: $0, transport: transport, logError: cli.logError) }
+        if let token = tokens.token(.signedIn) { return GitHubAPIFetcher(token: token, transport: transport, logError: cli.logError) }
+        return tokens.token(.pasted).map { GitHubAPIFetcher(token: $0, transport: transport, logError: cli.logError, isPasted: true) }
     }
 
     private var ghInstalled: Bool { GitHubCLI.locate(isExecutable: cli.isExecutable) != nil }
