@@ -131,6 +131,120 @@ import Testing
         #expect(state(lively, now: 10 + limit + 1) == .waitingOnBackground(BackgroundWork(agents: 1)), "the subagent's calls are signs of life")
     }
 
+    /// Stopping a background task fires no hook; the transcript's notice names the task, which then leaves the wait.
+    @Test func aStoppedTaskLeavesTheWait() {
+        func state(_ tasks: [BackgroundTask], stopped: Set<String>, then later: [HookEvent] = [], now: TimeInterval = 100) -> SessionState? {
+            var r = SessionReducer()
+            r.applyRegistry(RegistrySnapshot(records: [], available: false))
+            r.apply(prompt)
+            r.apply(event(.stop, at: 10, tasks: tasks))
+            #expect(r.waitingSessionIDs == ["s1"])
+            r.applyStoppedTasks(["s1": stopped, "unknown": ["b1"]])
+            later.forEach { r.apply($0) }
+            return r.sessions(now: at(now)).first?.state
+        }
+        #expect(state([Self.shell], stopped: ["b1"]) == .finished(at: at(10)), "nothing left: Done, from when the turn ended")
+        #expect(state([Self.shell], stopped: ["b1"], now: 10 + SessionReducer.Config().finishedDecay + 1) == .idle(since: at(10)),
+                "stopped long after the turn: no fresh Done")
+        #expect(state([Self.agent, Self.shell], stopped: ["b1"]) == .waitingOnBackground(BackgroundWork(agents: 1)))
+        #expect(state([Self.agent, Self.otherAgent], stopped: ["a1", "a2"]) == .finished(at: at(10)))
+        #expect(state([Self.shell], stopped: ["other"]) == .waitingOnBackground(BackgroundWork(builds: 1)), "not a task it waits on")
+        #expect(state([BackgroundTask(type: "shell", kind: "build")], stopped: ["b1"]) == .waitingOnBackground(BackgroundWork(builds: 1)),
+                "a task without an id cannot be matched")
+        // What is left is what later events go on from.
+        #expect(state([Self.agent, Self.shell], stopped: ["b1"], then: [event(.postToolUse(tool: "Grep"), at: 20, agent: "a1")])
+            == .waitingOnBackground(BackgroundWork(agents: 1)))
+        #expect(state([Self.shell], stopped: ["b1"], then: [event(.postToolUse(tool: "Grep"), at: 20, agent: "f1")]) == .working,
+                "the wait is over: as without one")
+        #expect(state([Self.shell], stopped: ["b1"], then: [event(.userPromptSubmit, at: 20)]) == .working)
+        // A background agent that was asking for permission when it was stopped is no longer asking.
+        #expect(state([Self.agent], stopped: [], then: [event(.permissionRequest(tool: "Bash"), at: 20, agent: "a1")])
+            == .needsPermission(detail: "Bash"))
+        var asking = SessionReducer()
+        asking.applyRegistry(RegistrySnapshot(records: [], available: false))
+        [prompt, event(.stop, at: 10, tasks: [Self.agent]), event(.permissionRequest(tool: "Bash"), at: 20, agent: "a1")].forEach { asking.apply($0) }
+        asking.applyStoppedTasks(["s1": ["a1"]])
+        #expect(asking.sessions(now: at(30)).first?.state == .finished(at: at(10)))
+        #expect(asking.waitingSessionIDs.isEmpty)
+
+        var notWaiting = SessionReducer()
+        notWaiting.applyRegistry(RegistrySnapshot(records: [], available: false))
+        notWaiting.apply(prompt)
+        notWaiting.applyStoppedTasks(["s1": ["b1"]])
+        #expect(notWaiting.sessions(now: at(5)).first?.state == .working && notWaiting.waitingSessionIDs.isEmpty)
+    }
+
+    @Test func aSubagentStopRefreshesWhatCanBeStopped() {
+        var r = SessionReducer()
+        r.applyRegistry(RegistrySnapshot(records: [], available: false))
+        [prompt, event(.stop, at: 10, tasks: [Self.agent, Self.shell]),
+         event(.subagentStop, at: 20, agent: "a1", tasks: [Self.agent, Self.shell])].forEach { r.apply($0) }
+        r.applyStoppedTasks(["s1": ["a1"]])
+        #expect(r.sessions(now: at(21)).first?.state == .waitingOnBackground(BackgroundWork(builds: 1)), "a1 had already left")
+        r.applyStoppedTasks(["s1": ["b1"]])
+        #expect(r.sessions(now: at(22)).first?.state == .finished(at: at(10)))
+    }
+
+    /// Claude Code keeps a session busy in its registry while a background agent runs, and the registry is the only
+    /// place that shows an agent the user stopped: busy during the wait, then idle with no wake-up.
+    @Test func theRegistryGoingIdleEndsAWaitOnAgentsItHeldBusy() {
+        let grace = SessionReducer.Config().stopGrace
+        func snapshot(_ status: String, at offset: TimeInterval) -> RegistrySnapshot {
+            RegistrySnapshot(records: [Fixture.record(status: status, at: offset)], available: true)
+        }
+        func reducer(_ tasks: [BackgroundTask]) -> SessionReducer {
+            var r = SessionReducer()
+            r.applyRegistry(snapshot("busy", at: 0), now: at(1))
+            r.apply(prompt)
+            r.apply(event(.stop, at: 10, tasks: tasks))
+            return r
+        }
+        var r = reducer([Self.agent, Self.otherAgent])
+        r.applyRegistry(snapshot("busy", at: 0), now: at(10 + grace))
+        #expect(r.sessions(now: at(15)).first?.state == .waitingOnBackground(BackgroundWork(agents: 2)), "busy: the agents run")
+        r.applyRegistry(snapshot("idle", at: 60), now: at(60.5))
+        #expect(r.sessions(now: at(60.5)).first?.state == .waitingOnBackground(BackgroundWork(agents: 2)), "idle only just now: a wake-up may follow")
+        r.applyRegistry(snapshot("idle", at: 60), now: at(60 + grace))
+        #expect(r.sessions(now: at(63)).first?.state == .finished(at: at(10)), "the turn ended at its Stop")
+        r.applyRegistry(snapshot("idle", at: 60), now: at(66))
+        #expect(r.sessions(now: at(66)).first?.state == .finished(at: at(10)) && r.waitingSessionIDs.isEmpty)
+        #expect(r.sessions(now: at(10 + SessionReducer.Config().finishedDecay + 1)).first?.state == .idle(since: at(10)))
+
+        var woke = reducer([Self.agent])
+        woke.applyRegistry(snapshot("busy", at: 0), now: at(20))
+        woke.applyRegistry(snapshot("idle", at: 60), now: at(60.5))
+        woke.applyRegistry(snapshot("busy", at: 61), now: at(63))
+        #expect(woke.sessions(now: at(63)).first?.state == .working, "it woke after all")
+
+        var mixed = reducer([Self.agent, Self.shell])
+        mixed.applyRegistry(snapshot("busy", at: 0), now: at(20))
+        mixed.applyRegistry(snapshot("idle", at: 60), now: at(70))
+        #expect(mixed.sessions(now: at(70)).first?.state == .waitingOnBackground(BackgroundWork(builds: 1)), "a shell does not hold it busy")
+
+        var ownCommand = reducer([Self.agent])
+        ownCommand.applyRegistry(snapshot("busy", at: 0), now: at(20))
+        ownCommand.applyRegistry(snapshot("shell", at: 60), now: at(70))
+        #expect(ownCommand.sessions(now: at(70)).first?.state == .waitingOnBackground(BackgroundWork(agents: 1)), "the user's own shell command")
+
+        // Never seen busy during the wait: its idle may date from the turn's end, with the agent still running.
+        var unproven = reducer([Self.agent])
+        unproven.applyRegistry(snapshot("idle", at: 11), now: at(12))
+        unproven.applyRegistry(snapshot("idle", at: 11), now: at(70))
+        #expect(unproven.sessions(now: at(70)).first?.state == .waitingOnBackground(BackgroundWork(agents: 1)))
+        var early = reducer([Self.agent])
+        early.applyRegistry(snapshot("busy", at: 0), now: at(10.5))
+        early.applyRegistry(snapshot("idle", at: 11), now: at(70))
+        #expect(early.sessions(now: at(70)).first?.state == .waitingOnBackground(BackgroundWork(agents: 1)), "busy only as the turn ended")
+
+        // A new wait has to be held busy anew.
+        var again = reducer([Self.agent])
+        again.applyRegistry(snapshot("busy", at: 0), now: at(20))
+        again.apply(event(.userPromptSubmit, at: 30))
+        again.apply(event(.stop, at: 40, tasks: [Self.otherAgent]))
+        again.applyRegistry(snapshot("idle", at: 41), now: at(50))
+        #expect(again.sessions(now: at(50)).first?.state == .waitingOnBackground(BackgroundWork(agents: 1)))
+    }
+
     @Test func waitingSortsWithWorkingAndAnnouncesNothing() {
         let now = at(1000)
         func s(_ id: String, _ state: SessionState, ago: TimeInterval) -> ClaudeSession {

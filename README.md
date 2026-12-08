@@ -145,9 +145,11 @@ What it reads:
 - **Clipboard** is off by default, skips anything marked concealed or transient and anything copied from a
   password manager, and is never written to disk.
 - **Claude Code sessions** reads the session files under `~/.claude/sessions` to list what is running, and the
-  automatic session title from each session's transcript under `~/.claude/projects` (only the title line; nothing
-  else in the transcript is kept). Claude is on by default; turn it off at the top of its page in Settings. At first
-  launch Niche also checks whether `~/.claude` exists, and nothing more, to decide whether Claude starts on Home.
+  automatic session title from each session's transcript under `~/.claude/projects`. While a session waits on
+  background work, the transcript is also read for the notice that a task was killed or stopped. Only the title
+  line and the stopped task's id are kept; nothing else in the transcript is. Claude is on by default; turn it off
+  at the top of its page in Settings. At first launch Niche also checks whether `~/.claude` exists, and nothing
+  more, to decide whether Claude starts on Home.
 - **Claude Code alerts** are off by default. Enabling them in Settings installs a small plugin through the `claude`
   CLI, which adds two entries to `~/.claude/settings.json`. The plugin passes a few short fields per event (never
   tool input or tool output, and of background work still running only each task's id, type, status and kind; a session title, which Claude Code may

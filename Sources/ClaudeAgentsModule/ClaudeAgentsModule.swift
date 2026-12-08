@@ -8,7 +8,8 @@ import SwiftUI
 ///
 /// Two sources, merged by session id (see `SessionReducer`): Claude Code's live registry in `~/.claude/sessions`
 /// (read-only, no setup) and, once the user enables alerts, hook events from the `niche-bridge` plugin that land
-/// in `<appSupport>/claude-events`.
+/// in `<appSupport>/claude-events`. Transcripts under `~/.claude/projects` give the automatic title, and say when
+/// background work a session waits on was stopped.
 @MainActor
 @Observable
 public final class ClaudeAgentsModule: NotchModule {
@@ -83,6 +84,7 @@ public final class ClaudeAgentsModule: NotchModule {
     @ObservationIgnored private var registryReader: RegistryReader?
     @ObservationIgnored private var spoolReader: SpoolReader?
     @ObservationIgnored private var titleReader: TranscriptTitleReader?
+    @ObservationIgnored private let taskReader = TranscriptTaskReader()
     @ObservationIgnored private var loop: Task<Void, Never>?
     @ObservationIgnored private var watchers: [URL: any DispatchSourceFileSystemObject] = [:]
     @ObservationIgnored private var refreshing = false
@@ -244,14 +246,18 @@ public final class ClaudeAgentsModule: NotchModule {
             refreshAgain = false
             let now = clock()
             let titleReader = self.titleReader
-            let (snapshot, events, titles) = await Task.detached {
+            let taskReader = self.taskReader
+            let waiting = reducer.waitingSessionIDs
+            let (snapshot, events, titles, stopped) = await Task.detached {
                 let snapshot = registryReader.read()
                 let titles = titleReader?.titles(for: snapshot.records.map { ($0.sessionID, $0.cwd ?? "") }, now: now) ?? [:]
-                return (snapshot, spoolReader.drain(now: now), titles)
+                let transcripts = waiting.compactMap { id in titleReader?.transcript(of: id).map { (id: id, url: $0) } }
+                return (snapshot, spoolReader.drain(now: now), titles, taskReader.stoppedTasks(in: transcripts))
             }.value
             reducer.applyRegistry(snapshot, now: now)
             reducer.applyAITitles(titles)
             for event in events { reducer.apply(event) }
+            reducer.applyStoppedTasks(stopped)
             reducer.prune(now: now)
             publish(now: clock())
         } while refreshAgain
