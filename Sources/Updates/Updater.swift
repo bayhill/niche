@@ -4,7 +4,8 @@ import NotchCore
 import Observation
 
 public enum UpdateSettings {
-    /// Ask the clone whether main has new pull requests when Niche opens and when the Mac wakes. Settings › General.
+    /// Ask the clone whether main has new pull requests when Niche opens, when the Mac wakes and once a day.
+    /// Settings › General.
     public static let check = SettingsKey("updates.check", default: true)
     /// The update nudges the user has answered, newest last; each is shown once.
     static let answered = SettingsKey<[String]>("updates.answered", default: [])
