@@ -4,7 +4,7 @@ import NotchCore
 import Observation
 
 public enum UpdateSettings {
-    /// Ask the clone every few hours whether main has new pull requests. Settings › General.
+    /// Ask the clone whether main has new pull requests when Niche opens and when the Mac wakes. Settings › General.
     public static let check = SettingsKey("updates.check", default: true)
     /// The update nudges the user has answered, newest last; each is shown once.
     static let answered = SettingsKey<[String]>("updates.answered", default: [])
@@ -15,7 +15,8 @@ public enum UpdateSettings {
 /// The one shared update state: the notch's nudge, the line under the version in Settings › General and the menu bar
 /// icon's "Update Niche…" all read it.
 ///
-/// It checks a short while after launch and then every few hours, while "Check for updates" is on. It never updates
+/// It checks a short while after launch and a short while after each wake from sleep, while "Check for updates" is
+/// on: the moments someone comes back to the Mac, so nothing polls in between. It never updates
 /// on its own: only `update()`, from an Update button, starts the updater.
 @MainActor
 @Observable
@@ -41,7 +42,7 @@ public final class Updater: NudgeSource {
     @ObservationIgnored private let launcher: (any UpdateLaunching)?
     @ObservationIgnored private let settings: SettingsStore
     @ObservationIgnored private let launchDelay: Duration
-    @ObservationIgnored private let interval: Duration
+    @ObservationIgnored private let wakes: @MainActor () -> AsyncStream<Void>
     @ObservationIgnored private let statusPoll: Duration
     @ObservationIgnored private let now: @MainActor () -> Date
     @ObservationIgnored private let openFile: @MainActor (URL) -> Void
@@ -52,12 +53,13 @@ public final class Updater: NudgeSource {
 
     public init(
         checker: any UpdateChecking, launcher: (any UpdateLaunching)?, settings: SettingsStore,
-        launchDelay: Duration = .seconds(20), interval: Duration = .seconds(4 * 60 * 60), statusPoll: Duration = .seconds(2),
+        launchDelay: Duration = .seconds(20), wakes: @escaping @MainActor () -> AsyncStream<Void> = Updater.systemWakes,
+        statusPoll: Duration = .seconds(2),
         now: @escaping @MainActor () -> Date = { Date() },
         openFile: @escaping @MainActor (URL) -> Void = { NSWorkspace.shared.open($0) }
     ) {
         self.checker = checker; self.launcher = launcher; self.settings = settings
-        self.launchDelay = launchDelay; self.interval = interval; self.statusPoll = statusPoll
+        self.launchDelay = launchDelay; self.wakes = wakes; self.statusPoll = statusPoll
         self.now = now; self.openFile = openFile
     }
 
@@ -97,18 +99,34 @@ public final class Updater: NudgeSource {
         watch?.cancel(); watch = nil
     }
 
-    /// Starts or stops the periodic check with "Check for updates", now and whenever it changes.
+    /// Each wake of the Mac from sleep, as the workspace announces it.
+    public static func systemWakes() -> AsyncStream<Void> {
+        AsyncStream { continuation in
+            let center = NSWorkspace.shared.notificationCenter
+            let token = ObserverToken(center.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: nil) { _ in
+                continuation.yield()
+            })
+            continuation.onTermination = { _ in center.removeObserver(token.value) }
+        }
+    }
+
+    /// Starts or stops checking with "Check for updates", now and whenever it changes.
     private func followSetting() {
         guard running else { return }
         let on = withObservationTracking { isOn } onChange: { [weak self] in
             Task { @MainActor in self?.followSetting() }
         }
         if on, loop == nil {
-            loop = Task { [weak self, launchDelay, interval] in
+            let wakes = wakes()
+            loop = Task { [weak self, launchDelay] in
                 try? await Task.sleep(for: launchDelay)
-                while !Task.isCancelled {
+                guard !Task.isCancelled else { return }
+                await self?.check()
+                for await _ in wakes {
+                    // The network takes a moment to come back after a wake.
+                    try? await Task.sleep(for: launchDelay)
+                    guard !Task.isCancelled else { return }
                     await self?.check()
-                    try? await Task.sleep(for: interval)
                 }
             }
         } else if !on {
@@ -228,4 +246,11 @@ public enum UpdateText {
         guard let first = merges.first?.title else { return "" }
         return merges.count == 1 ? first : "\(first), and \(merges.count - 1) more"
     }
+}
+
+/// A notification observer's token, held to remove it when the stream ends. Removing an observer is safe from any
+/// thread, which `NSObjectProtocol` cannot say.
+private final class ObserverToken: @unchecked Sendable {
+    let value: any NSObjectProtocol
+    init(_ value: any NSObjectProtocol) { self.value = value }
 }

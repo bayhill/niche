@@ -137,7 +137,7 @@ falls back to AppleScript for Spotify, it downloads the album artwork from the a
 without keeping a copy on disk); and when
 Builds is switched on, it runs the GitHub CLI (`gh run list`) for the repositories added in Settings; and while
 "Check for updates" is on (Settings › General, on by default), it asks the remote of the clone it was built from for
-`main` (`git ls-remote`) a little after launch and every four hours, and fetches `main` only when that has moved. An
+`main` (`git ls-remote`) a little after launch and after each wake from sleep, and fetches `main` only when that has moved. An
 Nothing is pulled or built until **Update** is clicked.
 
 What it reads:

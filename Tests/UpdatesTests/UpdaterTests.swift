@@ -45,11 +45,19 @@ struct UpdaterTests {
     let launcher = FakeLauncher()
     let opened = OpenedFiles()
 
+    let wake: AsyncStream<Void>.Continuation
+    let wakeStream: AsyncStream<Void>
+
+    init() {
+        (wakeStream, wake) = AsyncStream.makeStream(of: Void.self)
+    }
+
     func makeUpdater(launcher: FakeLauncher? = nil) -> Updater {
         let opened = self.opened
+        let wakeStream = self.wakeStream
         return Updater(
             checker: checker, launcher: launcher ?? self.launcher, settings: settings, launchDelay: .zero,
-            interval: .seconds(3600), statusPoll: .milliseconds(10), openFile: { url in opened.urls.append(url) }
+            wakes: { wakeStream }, statusPoll: .milliseconds(10), openFile: { url in opened.urls.append(url) }
         )
     }
 
@@ -141,6 +149,20 @@ struct UpdaterTests {
 
         settings.set(UpdateSettings.check, true)
         try await waitUntil { updater.notice != nil }
+        updater.stop()
+    }
+
+    @Test func checksOnLaunchAndAfterEachWakeAndNotInBetween() async throws {
+        let updater = makeUpdater()
+        updater.start()
+        try await waitUntil { checker.calls.withLock { $0 } == 1 }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(checker.calls.withLock { $0 } == 1, "nothing polls between launch and a wake")
+
+        wake.yield()
+        try await waitUntil { checker.calls.withLock { $0 } == 2 }
+        wake.yield()
+        try await waitUntil { checker.calls.withLock { $0 } == 3 }
         updater.stop()
     }
 

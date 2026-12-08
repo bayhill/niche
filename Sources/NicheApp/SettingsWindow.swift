@@ -150,7 +150,7 @@ private struct GeneralPane: View {
                 if model.updater != nil {
                     Toggle(isOn: model.settings.binding(UpdateSettings.check)) {
                         Text("Check for updates")
-                        Text("Every few hours, Niche asks your copy of the code whether main has new changes.")
+                        Text("When Niche opens and when your Mac wakes, Niche asks your copy of the code whether main has new changes.")
                     }
                 }
                 // Niche has no Dock icon, and its menu bar icon can be hidden or sit behind the notch, so Quit stays here.
