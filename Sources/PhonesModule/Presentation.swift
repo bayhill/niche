@@ -169,10 +169,7 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
-    /// After `live(_:)`, while the server it is live from builds a new app for it: the code is current, the native
-    /// app is coming.
-    static let waitingForBuild = " · waiting for build"
-    /// After `live(_:not:)`: the app left and came back on its own, so Fast Refresh may be gone.
+    /// After `live(_:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
@@ -572,19 +569,12 @@ struct PhonesReading {
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
             // Live from whichever server it is, said the same way: a phone has no server it ought to be on, and a
-            // build on its way from another server is that server's row's to say. Came back on its own: that it may
-            // need a restart, and Restart App stands out.
-            // A build for this phone from the very server it is live from: live, and the new app on its way.
-            let waiting = port != 0 && appSessions.contains { s in
-                s.allBuilds.contains { b in
-                    b.status == .running && !b.isLost && rules.phone(for: b, in: snapshot.phones)?.id == phone.id
-                        && (PhonesLogic.servingPort(for: s, servers: servers) ?? b.port) == port
-                }
-            }
+            // build on its way to it is its server's row's to say. Came back on its own: that it may need a restart,
+            // and Restart App stands out.
             return Card.Row(
                 id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
                 detail: PhonesCopy.live(code)
-                    + (waiting ? PhonesCopy.waitingForBuild : phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
+                    + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
                 help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
