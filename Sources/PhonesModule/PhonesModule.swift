@@ -302,14 +302,11 @@ public final class PhonesModule: NotchModule {
         )
     }
 
-    /// What the page shows now, on its own tab.
-    var page: PhonesPageModel { page(onHome: false) }
-
-    /// What the page shows now; in a Home box (`onHome`) without the lines for sessions with no server.
-    func page(onHome: Bool) -> PhonesPageModel {
+    /// What the page shows now, on its own tab or in a Home box: the same.
+    var page: PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones
+            windowNames: windowNames(), hidden: hiddenPhones
         )
     }
 

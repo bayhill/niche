@@ -258,7 +258,6 @@ enum PhonesCopy {
 
     /// "1:05".
     static func clock(_ seconds: TimeInterval) -> String { Format.playback(seconds: seconds) }
-    /// A build past the time builds like it take (never past a guess: the first build of its sort may just be slow).
 }
 
 /// One action a button on the card performs.
@@ -517,7 +516,8 @@ struct PhonesReading {
     }
 
     /// The server a phone's row is held against: where it was last put, by a Connect or by a build from a session,
-    /// whichever came later and still runs. Live anywhere else is the other branch; with neither, live is live.
+    /// whichever came later and still runs. It decides which Connect's outcome the row shows (connecting, failed, a
+    /// release copy); a phone live anywhere is shown live from there.
     func homePort(_ phone: Phone) -> Int? {
         var put = appSessions.flatMap { s in s.allBuilds.map { (s, $0) } }.compactMap { s, b -> (Date, Int)? in
             guard rules.phone(for: b, in: snapshot.phones)?.id == phone.id,
@@ -529,8 +529,8 @@ struct PhonesReading {
     }
 
     /// One phone's row: the project it runs live, an opening under way or failed, a release build, or nothing; and
-    /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach is its name alone,
-    /// under the page's Out of reach hint; one that has not allowed the Mac yet has no buttons.
+    /// the menu of the other projects it can run. One that has not allowed the Mac yet has no buttons. Only phones
+    /// the Mac can reach get a row: the card and the page leave the others out.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
         var row = stateRow(phone)
         row.deviceMenu = [PhonesCardModel.Button(title: PhonesCopy.hide, action: .hide(phoneID: phone.id))]
@@ -543,11 +543,6 @@ struct PhonesReading {
     /// `phoneRow(_:)` without its menu.
     private func stateRow(_ phone: Phone) -> PhonesCardModel.Row {
         typealias Card = PhonesCardModel
-        guard phone.link != .off else {
-            return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: "", buttons: []
-            )
-        }
         let via = PhonesCopy.link(phone.link)
         guard !phone.needsApproval else {
             return Card.Row(
@@ -560,6 +555,7 @@ struct PhonesReading {
         let others = servers.filter { $0.port != phone.livePort }
         let choices = others.map { Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
         switch state {
+        // Live where it was last put, or elsewhere: the same, "Live from" where it is.
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
@@ -716,8 +712,7 @@ struct PhonesPageModel: Sendable, Equatable {
         var title: String
         var detail: String
         var tone: PhonesCardModel.Tone
-        /// Running builds for it, each "iOS for Månss iPhone · Compiling · 0:19 of 1:40"; the first one's ring is
-        /// the row's mark.
+        /// Running builds for it, each "iOS for Månss iPhone · 0:19"; the first one's ring is the row's mark.
         var builds: [PhonesCardModel.BuildLine] = []
         /// What each of those builds is for, "Building for Månss iPhone".
         var building: [String] = []
@@ -751,11 +746,11 @@ struct PhonesPageModel: Sendable, Equatable {
     /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
     var isFirstRun: Bool
 
-    /// `onHome` for the page in a Home box. `hidden`: the ids of devices left out of the lists, the count and the empty state.
+    /// `hidden`: the ids of devices left out of the lists, the count and the empty state.
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        onHome: Bool = false, hidden: Set<String> = []
+        hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,

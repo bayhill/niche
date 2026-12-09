@@ -463,8 +463,7 @@ struct PhonesPage: View {
         // Ticks once a second, so a build's time and a start's wait run on between readings.
         TimelineView(.periodic(from: .now, by: 1)) { _ in
             PhonesPageContent(
-                // In a Home box (`size` set), without the sessions that have no server: only the tab offers to start one.
-                page: module.page(onHome: size != nil), perform: module.perform, emptyHeight: PhonesPageContent.emptyHeight(forPageHeight: height),
+                page: module.page, perform: module.perform, emptyHeight: PhonesPageContent.emptyHeight(forPageHeight: height),
                 scrolls: scrolls
             )
         }
@@ -821,19 +820,22 @@ private struct LiveMenu: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        let current = row.liveFrom ?? ""
+        // Each item by its place, never its name: two servers can share one ("main" in two worktrees). The current
+        // one is -1, so choosing it does nothing.
         Menu {
             Picker(row.menuHeader ?? "", selection: Binding(
-                get: { current },
-                set: { picked in row.choices.first { $0.title == picked }.map { perform($0.action) } }
+                get: { -1 },
+                set: { index in if row.choices.indices.contains(index) { perform(row.choices[index].action) } }
             )) {
-                Text(current).tag(current)
-                ForEach(row.choices) { choice in Text(choice.title).tag(choice.title) }
+                Text(row.liveFrom ?? "").tag(-1)
+                ForEach(Array(row.choices.enumerated()), id: \.offset) { index, choice in Text(choice.title).tag(index) }
             }
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: 4) {
-                Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                // Two lines, as the plain status line: "· may need a restart" wraps on a narrow card, not cut.
+                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
                 Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }

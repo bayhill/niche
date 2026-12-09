@@ -106,12 +106,12 @@ struct PhonesCardTests {
         #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
     }
 
-    /// A session with no server gets no line of its own, on Home or on the tab.
+    /// A session with no server gets no line of its own.
     @Test func aSessionWithNoServerShowsNoLine() {
         let unserved = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))
         let alone = Snapshot(sessions: [unserved], checkedAt: now)
         #expect(PhonesCardModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard).servers == nil)
-        let home = PhonesPageModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard, onHome: true)
+        let home = PhonesPageModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard)
         // Still not a first run: the servers column says there is none to run, as on the tab, not the guide.
         #expect(!home.isFirstRun && home.servers.isEmpty)
 
@@ -120,7 +120,7 @@ struct PhonesCardTests {
         let both = Snapshot(servers: [other], sessions: [unserved], checkedAt: now)
         let card = PhonesCardModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(card.servers?.text == "Ready to run: main" && card.servers?.button == nil)
-        let homePage = PhonesPageModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard, onHome: true)
+        let homePage = PhonesPageModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(homePage.servers.map(\.port) == [8081])
     }
 
@@ -176,7 +176,7 @@ struct PhonesCardTests {
                                                                        updatedAt: ms(now), build: running)], checkedAt: now),
             connects: [:], dismissed: [], now: now, rules: .standard
         )
-        #expect(page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
+        #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
     /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
