@@ -127,7 +127,11 @@ struct PhonesColumnContent: View {
                     .motionAppear(min(index, 6))
                 }
             }
-            if card.emptyTitle == nil || !rows.isEmpty { Spacer(minLength: 0) }
+            // A list that scrolls is the card's last child, so it runs to the card's bottom edge: a spacer after it
+            // would leave the card's gap under it, and the list would stop short.
+            if !PhonesCardLayout.scrolls(card, room: maxRows), card.emptyTitle == nil || !rows.isEmpty {
+                Spacer(minLength: 0)
+            }
         }
         .motion(Motion.morph, value: card)
     }
