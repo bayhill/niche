@@ -1,7 +1,7 @@
 import { atom, read, update } from 'claude-code'
 import type { ConfigRow, EngineInterface, Register } from 'claude-code'
 
-import type { Build, Connect, Device } from '../types'
+import type { Build, Connect, Device, Outcome } from '../types'
 
 // The build before an iOS and an Android build could run side by side: read once, then moved into `builds`.
 const build = atom({ plugin: 'build-watch', key: 'build' } as const, null)
@@ -60,7 +60,10 @@ const ASKED_START_MS = 60_000
 // healthy build can be quiet for minutes (the React Native CLI prints little while Xcode compiles), so it drops to
 // the idle pace, not off, and the rounds go fast again once it ends.
 const QUIET_BUILD_MS = 5 * 60_000
+// A first build's guess, before this folder has built that kind of build for that platform.
 const DEFAULT_ESTIMATE_MS = { iOS: 4 * 60_000, Android: 3 * 60_000 }
+// How many past build times an estimate is the median of.
+const HISTORY_LENGTH = 8
 const TAIL_BYTES = 256 * 1024
 const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform-tools/adb']
 
@@ -82,6 +85,82 @@ export function detectBuild(command: string): { platform: Build['platform']; tar
   return { platform: isIos ? 'iOS' : 'Android', target }
 }
 
+/**
+ * What sort of build a command runs, for its estimate: one that only builds (Gradle's assemble) or one that also
+ * installs and opens the app, each in debug or release. Builds of one sort take alike; of another, not.
+ */
+export function buildKind(command: string): string {
+  const assembleOnly = /gradlew\b[^|;&]*\bassemble\w*/.test(command) && !/\binstall\w*|react-native\s+run-|npm\s+run\s/.test(command)
+  const release = /--mode[=\s]+["']?release|--configuration[=\s]+["']?release|--variant[=\s]+["']?release|(assemble|install)Release/i.test(command)
+  return `${assembleOnly ? 'assemble' : 'run'}${release ? '-release' : ''}`
+}
+
+/** The main checkout a linked worktree's `.git` file ("gitdir: <main>/.git/worktrees/<name>") points into. */
+export function mainCheckout(gitFile: string, dir: string): string | null {
+  const line = gitFile.split('\n').find(l => l.startsWith('gitdir:'))
+  if (line === undefined) return null
+  let target = line.slice('gitdir:'.length).trim()
+  if (!target.startsWith('/')) target = `${dir}/${target}`
+  const at = target.indexOf('/.git/worktrees/')
+  if (at <= 0) return null
+  // "a/b/../c" as "a/c": one key per project however the file names it.
+  const parts: string[] = []
+  for (const part of target.slice(0, at).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.' && part !== '') parts.push(part)
+  }
+  return `/${parts.join('/')}`
+}
+
+/**
+ * The project a folder's builds count towards: the repository it is in, and for a worktree the repository it
+ * belongs to, so every worktree of a project learns from the others. The folder itself outside any repository.
+ */
+async function projectOf($: EngineInterface, folder: string): Promise<string> {
+  let dir = folder.replace(/\/+$/, '')
+  while (dir.length > 1) {
+    try {
+      const { kind } = await $.fs.stat(`${dir}/.git`)
+      if (kind === 'file') return mainCheckout(String(await $.fs.read(`${dir}/.git`)), dir) ?? dir
+      return dir
+    } catch {
+      dir = dir.slice(0, dir.lastIndexOf('/'))
+    }
+  }
+  return folder
+}
+
+/** The store key of a project's past build times, per platform and sort of build. */
+export function historyKey(folder: string, platform: Build['platform'], kind: string): string {
+  return `durations:${folder}:${platform}:${kind}`
+}
+
+/**
+ * How long a build will take: the median of this folder's past builds of the same sort, newest last. Without any,
+ * the last build of that platform anywhere, else a fixed guess; either is only a guess, and says so.
+ */
+export function estimateOf(
+  history: unknown,
+  lastAnywhere: unknown,
+  platform: Build['platform'],
+): { estimateMs: number; estimateIsGuess: boolean } {
+  const times = Array.isArray(history) ? history.filter((x): x is number => typeof x === 'number' && x > 0) : []
+  if (times.length > 0) {
+    const sorted = [...times].sort((a, b) => a - b)
+    const mid = Math.floor(sorted.length / 2)
+    const median = sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
+    return { estimateMs: Math.round(median), estimateIsGuess: false }
+  }
+  const estimateMs = typeof lastAnywhere === 'number' && lastAnywhere > 0 ? lastAnywhere : DEFAULT_ESTIMATE_MS[platform]
+  return { estimateMs, estimateIsGuess: true }
+}
+
+/** `history` with `took` added at the end, keeping the newest `HISTORY_LENGTH`. */
+export function withBuildTime(history: unknown, took: number): number[] {
+  const times = Array.isArray(history) ? history.filter((x): x is number => typeof x === 'number' && x > 0) : []
+  return [...times, took].slice(-HISTORY_LENGTH)
+}
+
 /** The app-server port a build command names with --port, if any. */
 export function buildPort(command: string): number | null {
   const m = /--port[=\s]+(\d+)/.exec(command) ?? /-PreactNativeDevServerPort=(\d+)/.exec(command)
@@ -101,6 +180,8 @@ const PHASES: Array<[RegExp, string]> = [
 const FAILURE =
   /\*\* BUILD FAILED \*\*|error Failed to (build|install|launch)|FAILURE: Build failed|BUILD FAILED in/
 
+const STOPPED_TEXT = 'The build was stopped before it finished.'
+
 export type Reading = {
   phase: string | null
   exitCode: number | null
@@ -116,6 +197,8 @@ export type Reading = {
   errorKind: string | null
   /** Android: installed, but the CLI could not open the app, so the plugin opens it. */
   needsOpening: boolean
+  /** Ended by a signal (Ctrl-C, a kill), not by an error of its own. */
+  wasStopped: boolean
 }
 
 export function readOutput(text: string): Reading {
@@ -143,6 +226,8 @@ export function readOutput(text: string): Reading {
   const needsOpening =
     /^Success\s*$/m.test(text) && /Error type 3|Activity class \{[^}]*\} does not exist/.test(text) && !/INSTALL_FAILED|BUILD FAILED/.test(text)
   const hasFailed = !needsOpening && (FAILURE.test(text) || (exitCode !== null && exitCode !== 0))
+  // 130, 137 and 143: interrupted, killed, terminated. A build that stopped on its own error says so first.
+  const wasStopped = hasFailed && exitCode !== null && [130, 137, 143].includes(exitCode) && !FAILURE.test(text)
   return {
     phase,
     exitCode,
@@ -150,9 +235,10 @@ export function readOutput(text: string): Reading {
     hasFailed,
     launched: launchedApp(text),
     launchedAndroid: launchedAndroidApp(text),
-    explained: hasFailed ? explainBuildError(text) : null,
-    errorKind: hasFailed ? buildErrorKind(text) : null,
+    explained: wasStopped ? STOPPED_TEXT : hasFailed ? explainBuildError(text) : null,
+    errorKind: wasStopped ? 'stopped' : hasFailed ? buildErrorKind(text) : null,
     needsOpening,
+    wasStopped,
   }
 }
 
@@ -1279,13 +1365,21 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
   if (b === null || b.status !== 'running') return
   const endedAt = await $.clock.now()
   const failed = reading.hasFailed
+  // What the person has now: an app file only, the app on the phone, or the app open on it.
+  const outcome: Outcome =
+    b.kind?.startsWith('assemble') === true
+      ? 'built'
+      : reading.launched !== null || reading.launchedAndroid !== null || reading.needsOpening
+        ? 'opened'
+        : 'installed'
   await setBuild($, platform, x =>
     x === null
       ? x
       : {
           ...x,
           status: failed ? ('failed' as const) : ('done' as const),
-          phase: failed ? 'Failed' : 'Installed',
+          phase: failed ? (reading.wasStopped ? 'Stopped' : 'Failed') : outcome === 'built' ? 'Built' : 'Installed',
+          outcome: failed ? null : outcome,
           now: endedAt,
           endedAt,
           error: failed ? reading.error : null,
@@ -1295,13 +1389,21 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
   )
   const took = clock(endedAt - b.startedAt)
   const where = b.target ? ` on ${b.target}` : ''
-  const text = failed
-    ? `${b.platform} build failed after ${took}. ${reading.explained ?? explainBuildError('')}`
-    : `${b.platform} build installed${where} in ${took}`
-  // A build picked up after a reload is timed from its start all the same.
-  if (!failed) await $.store.set(`last-${b.platform}`, endedAt - b.startedAt)
-  // The app the build launched is this folder's: Connect restarts that one.
+  const text = reading.wasStopped
+    ? `${b.platform} build stopped after ${took}.`
+    : failed
+      ? `${b.platform} build failed after ${took}. ${reading.explained ?? explainBuildError('')}`
+      : outcome === 'built'
+        ? `${b.platform} app built in ${took}`
+        : `${b.platform} build installed${where} in ${took}`
   const folder = appFolder?.cwd ?? (await $.session.cwd())
+  // A build picked up after a reload is timed from its start all the same. Only a whole build teaches its time.
+  if (!failed) {
+    await $.store.set(`last-${b.platform}`, endedAt - b.startedAt)
+    const key = historyKey(await projectOf($, folder), b.platform, b.kind ?? 'run')
+    await $.store.set(key, withBuildTime(await $.store.get(key), endedAt - b.startedAt))
+  }
+  // The app the build launched is this folder's: Connect restarts that one.
   if (!failed && reading.launched !== null) await $.store.set(`app:${folder}`, reading.launched)
   // An Android build's app, and the phone port it asks for its server on, for Connect.
   if (!failed && reading.launchedAndroid !== null) await $.store.set(`android-app:${folder}`, reading.launchedAndroid)
@@ -1442,11 +1544,13 @@ export function sessionFile(x: {
     startedAt: b.startedAt,
     endedAt: b.endedAt,
     estimateMs: b.estimateMs,
+    estimateIsGuess: b.estimateIsGuess ?? false,
     progress: null,
     error: b.error,
     errorKind: b.status === 'failed' ? (b.errorKind ?? 'unknown') : null,
     port: b.port ?? null,
     isLost: b.isLost ?? false,
+    outcome: b.status === 'done' ? (b.outcome ?? 'installed') : null,
   })
   return JSON.stringify({
     version: CONTRACT_VERSION,
@@ -1664,8 +1768,13 @@ export const register: Register = (on, options) => {
     const portOfBuild = buildPort(e.command)
 
     const startedAt = await $.clock.now()
-    const remembered = await $.store.get(`last-${found.platform}`)
-    const estimateMs = typeof remembered === 'number' ? remembered : DEFAULT_ESTIMATE_MS[found.platform]
+    const kind = buildKind(e.command)
+    const folder = appFolder?.cwd ?? (await $.session.cwd())
+    const { estimateMs, estimateIsGuess } = estimateOf(
+      await $.store.get(historyKey(await projectOf($, folder), found.platform, kind)),
+      await $.store.get(`last-${found.platform}`),
+      found.platform,
+    )
     stopWatching(found.platform)
     await setBuild($, found.platform, () => ({
       ...found,
@@ -1676,6 +1785,8 @@ export const register: Register = (on, options) => {
       now: startedAt,
       endedAt: null,
       estimateMs,
+      estimateIsGuess,
+      kind,
       error: null,
       explained: null,
       logPath: null,
@@ -1699,9 +1810,16 @@ export const register: Register = (on, options) => {
         await setBuild($, found.platform, () => null)
         return ran
       }
-      // It ran in the foreground and is over.
+      // It ran in the foreground and is over. Interrupted (Esc, a stop) is stopped, whatever it printed.
       const reading = readOutput(`${result?.stdout ?? ''}\n${result?.stderr ?? ''}`)
-      await finishBuild($, found.platform, { ...reading, hasFailed: reading.hasFailed || ran.isError === true })
+      const interrupted = (result as { interrupted?: boolean } | undefined)?.interrupted === true
+      await finishBuild(
+        $,
+        found.platform,
+        interrupted
+          ? { ...reading, hasFailed: true, wasStopped: true, errorKind: 'stopped', explained: STOPPED_TEXT }
+          : { ...reading, hasFailed: reading.hasFailed || ran.isError === true },
+      )
       return ran
     }
     // Where its output goes is kept with it, so a reload of the plugin can read on from there.
@@ -1924,6 +2042,7 @@ export const register: Register = (on, options) => {
       } else if (b.status === 'running') {
         const fraction = Math.min(0.95, elapsed / b.estimateMs)
         const isLong = elapsed > b.estimateMs
+        const isGuess = b.estimateIsGuess === true
         rows.push(
           row({
             key: 'build',
@@ -1931,11 +2050,28 @@ export const register: Register = (on, options) => {
             tone: 'claude',
             title: `Building for ${onto}`,
             status: b.phase,
-            note: isLong ? clock(elapsed) : `${clock(elapsed)} of about ${clock(b.estimateMs)}`,
+            // A guess is worded as one, and a build past it is not called slow: it may just be the first.
+            note: isLong
+              ? isGuess
+                ? clock(elapsed)
+                : `${clock(elapsed)} · taking longer than usual`
+              : `${clock(elapsed)} of ${isGuess ? 'about ' : ''}${clock(b.estimateMs)}`,
             // A build stopped without a last line would otherwise read as running for good.
             actions: isLong ? [dismiss] : undefined,
             why: cantReach ? `${b.target} isn't connected to the Mac, so the build can't reach it. Unlock it and join the Mac's Wi‑Fi.` : null,
             below: <Progress label={`Building for ${onto}`} value={fraction} valueText={`${Math.round(fraction * 100)}%`} color="claude" />,
+          }),
+        )
+      } else if (b.status === 'failed' && b.errorKind === 'stopped') {
+        // Stopped by the person (or a kill): nothing to fix, so no Ask Claude to fix it.
+        rows.push(
+          row({
+            key: 'build',
+            mark: '■',
+            tone: 'claude',
+            title: `${b.platform} build stopped`,
+            note: `after ${clock(elapsed)}`,
+            actions: [dismiss],
           }),
         )
       } else if (b.status === 'failed') {
@@ -1978,7 +2114,7 @@ export const register: Register = (on, options) => {
               key: 'build',
               mark: '✓',
               tone: 'success',
-              title: `Installed on ${onto}`,
+              title: b.outcome === 'built' ? `${b.platform} app built` : isLive ? `Live on ${onto}` : `Installed on ${onto}`,
               note: `in ${clock(elapsed)}`,
               actions: [dismiss],
               why:

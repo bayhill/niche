@@ -33,6 +33,23 @@ struct ContractTests {
         #expect(try BuildWatchJSON.decodeSession(BuildWatchJSON.encode(file)) == file)
     }
 
+    /// What a newer plugin adds: whether the estimate is a guess, a finished build's outcome, a stopped build. An
+    /// outcome this Niche does not know reads as installed; an older plugin's file, without them, as before.
+    @Test func estimateGuessOutcomeAndStopped() throws {
+        func build(_ fields: String) throws -> SessionFile.Build {
+            let json = #"{ "version": 1, "sessionId": "s", "cwd": "/tmp/x", "updatedAt": 1, "build": { "platform": "iOS", "status": "done", "startedAt": 1"#
+                + fields + " } }"
+            return try #require(try BuildWatchJSON.decodeSession(Data(json.utf8)).build)
+        }
+        let guessed = try build(#", "estimateIsGuess": true, "outcome": "opened""#)
+        #expect(guessed.estimateIsGuess && guessed.outcome == .opened)
+        #expect(try build(#", "outcome": "beamed""#).outcome == .installed)
+        let old = try build("")
+        #expect(!old.estimateIsGuess && old.outcome == nil)
+        let stopped = try BuildWatchJSON.decodeSession(Data(#"{ "version": 1, "sessionId": "s", "cwd": "/tmp/x", "updatedAt": 1, "build": { "platform": "iOS", "status": "failed", "startedAt": 1, "errorKind": "stopped" } }"#.utf8)).build
+        #expect(stopped?.isStopped == true)
+    }
+
     @Test func aMinimalSessionFile() throws {
         let json = #"{ "version": 1, "sessionId": "s", "cwd": "/tmp/x", "updatedAt": 1 }"#
         let file = try BuildWatchJSON.decodeSession(Data(json.utf8))

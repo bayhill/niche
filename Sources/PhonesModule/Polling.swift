@@ -114,6 +114,10 @@ extension PhonesModule {
         defer { isRefreshing = false }
         let tools = await resolvedTools()
         if learned == nil { learned = loadLearned() }
+        if !presenceLoaded {
+            presenceLoaded = true
+            presence = Presence.kept(loadPresence(), now: now())
+        }
         let at = now()
         let input = RoundInput(
             tools: tools, lastListeners: serverFacts.map(\.listener), folders: folders, memory: metroMemory, lastUSB: lastUSB,
@@ -261,12 +265,16 @@ extension PhonesModule {
         let presence = PhonesLogic.presence(
             input.presence, phones: phones, answered: answered,
             listeners: Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first }),
-            known: known, freshStarts: input.freshStarts, now: input.at
+            known: known, freshStarts: input.freshStarts, now: input.at,
+            branches: Dictionary(
+                listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
+            )
         )
         for index in phones.indices {
             var ports = rules.livePorts(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
+            ports = PhonesLogic.onlyTellable(ports, phone: phones[index], phones: phones, targetsByPort: targetsByPort, known: known)
             if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
                 ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
             }
@@ -275,6 +283,8 @@ extension PhonesModule {
             let seen = live.flatMap { presence[phones[index].id]?[$0] }
             phones[index].needsReload = seen?.needsReload ?? false
             phones[index].cameBack = seen?.cameBack ?? false
+            phones[index].loadedBranch = seen?.needsReload == true ? seen?.branch : nil
+            phones[index].liveSince = seen?.since
         }
 
         let servers = listeners.map { listener in
@@ -420,6 +430,25 @@ extension PhonesModule {
         return result.succeeded ? result.text : nil
     }
 
+    // MARK: Presence
+
+    func loadPresence() -> [String: [Int: Presence]] {
+        guard let data = try? Data(contentsOf: paths.presence),
+              let map = try? JSONDecoder().decode([String: [Int: Presence]].self, from: data) else { return [:] }
+        return map
+    }
+
+    func savePresence(changedMoreThanSightings: Bool) {
+        guard presenceLoaded, !isFixture else { return }
+        let at = now()
+        if !changedMoreThanSightings, let saved = presenceSavedAt, at.timeIntervalSince(saved) < 60 { return }
+        presenceSavedAt = at
+        guard let data = try? BuildWatchJSON.encode(presence) else { return }
+        do { try PrivateFiles.write(data, to: paths.presence) } catch {
+            log?.error("could not keep what was seen of the phones: \(error.localizedDescription, privacy: .public)")
+        }
+    }
+
     // MARK: Learned app ids
 
     func loadLearned() -> [String: [String]] {
@@ -455,6 +484,7 @@ extension PhonesModule {
             }
         }
         if sessions != snapshot.sessions {
+            if !isFixture, PhonesLogic.aBuildFinished(from: snapshot.sessions, to: sessions) { Haptics.success() }
             var next = snapshot
             next.sessions = sessions
             next.servers = servers(sessions: sessions)
@@ -534,30 +564,38 @@ extension PhonesModule {
         }
     }
 
-    /// The wing: assigned only when it changes. While two or more builds take turns, ticks on each turn.
+    /// The wing: assigned only when it changes. While it changes with time (a running build's clock, failed builds
+    /// taking turns), ticks each time it does.
     func updateActivity() {
         let at = now()
-        let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at)
+        let snapshot = snapshot, rules = rules
+        let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at) { session, build in
+            guard let phone = rules.buildTarget(build.platform, build.target, snapshot.phones),
+                  let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port,
+                  phone.isLive(on: port, since: build.startedDate) else { return nil }
+            return phone.name
+        }
         if activity != liveActivity { liveActivity = activity }
-        let turns = PhonesActivity.turns(sessions: snapshot.sessions, dismissed: dismissed, now: at)
-        if turns < 2 {
+        let wait = PhonesActivity.untilNextChange(sessions: snapshot.sessions, dismissed: dismissed, now: at)
+        if wait == nil {
             turnTask?.cancel(); turnTask = nil
         } else if turnTask == nil, !isFixture {
-            startTurns()
+            startTicking()
         }
     }
 
-    /// Wakes at each turn's start (`PhonesTurns`) and updates the wing, until fewer than two builds take turns.
-    /// Only one runs; nothing ticks with one build or none.
-    private func startTurns() {
-        let sleep = sleep, now = now
+    /// Wakes when the wing next changes (`PhonesActivity.untilNextChange`) and updates it, until nothing in it moves
+    /// with time. Only one runs. The session reads alone come every few seconds, so a build's clock skipped seconds.
+    private func startTicking() {
+        let sleep = sleep, now = now, sessions = snapshot.sessions, dismissed = dismissed
         turnTask = Task { [weak self] in
-            // A little past the boundary, so an early wake never lands on the turn before.
-            let wait = PhonesTurns.untilNext(after: now()) + 0.02
+            // A little past the boundary, so an early wake never lands on the second or turn before.
+            guard let next = PhonesActivity.untilNextChange(sessions: sessions, dismissed: dismissed, now: now()) else { return }
+            let wait = next + 0.02
             do { try await RealClock.sleep(.milliseconds(Int(wait * 1000)), using: sleep) } catch { return }
             guard let self, !Task.isCancelled else { return }
             self.turnTask = nil
-            self.updateActivity()  // Waits for the next turn while two or more still take turns.
+            self.updateActivity()  // Waits for the next change while the wing still moves with time.
         }
     }
 

@@ -39,6 +39,16 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// A hint, never shown as a state: its app left `livePort`'s list and came back without Niche restarting it, so
     /// Fast Refresh may be gone. Only makes Restart App stand out.
     public var cameBack: Bool
+    /// While `needsReload` holds: the branch the app loaded its code from, which may not be the server's now.
+    public var loadedBranch: String?
+    /// When the app arrived on `livePort` (its stay there began), where the readings saw it.
+    public var liveSince: Date?
+
+    /// Live on `port` with an app that arrived there at `date` or later: the app a build installed, not the copy
+    /// that was open before it. An arrival never seen does not count.
+    public func isLive(on port: Int, since date: Date) -> Bool {
+        livePort == port && !needsReload && (liveSince.map { $0 >= date } ?? false)
+    }
 
     public init(
         name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false,

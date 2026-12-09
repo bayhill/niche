@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildPort, detectBuild, explainBuildError, readOutput } from '../hooks/register'
+import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
 
 describe('detectBuild', () => {
   test('finds an iOS build and its device', async () => {
@@ -106,4 +106,44 @@ describe('a failed build, in plain words', () => {
       'AppDelegate.swift:12:3: error: cannot find x in scope\n** BUILD FAILED **\n'
     expect(explainBuildError(log)).toContain("native code doesn't compile")
   })
+})
+
+test('a build is an assemble-only or a run, in debug or release', () => {
+  expect(buildKind('npx react-native run-ios --device "Åsa’s iPhone"')).toBe('run')
+  expect(buildKind('cd android && ./gradlew assembleDebug')).toBe('assemble')
+  expect(buildKind('cd android && ./gradlew assembleRelease')).toBe('assemble-release')
+  expect(buildKind('cd android && ./gradlew installDebug')).toBe('run')
+  expect(buildKind('npx react-native run-ios --mode Release')).toBe('run-release')
+  expect(buildKind('npm run android:dev')).toBe('run')
+})
+
+test('an estimate is the median of past builds, else a guess that says so', () => {
+  expect(estimateOf([60_000, 300_000, 70_000], 999, 'iOS')).toEqual({ estimateMs: 70_000, estimateIsGuess: false })
+  expect(estimateOf([60_000, 80_000], 999, 'iOS')).toEqual({ estimateMs: 70_000, estimateIsGuess: false })
+  // No history in this folder: the last build anywhere, then the fixed guess; both are guesses.
+  expect(estimateOf(undefined, 90_000, 'iOS')).toEqual({ estimateMs: 90_000, estimateIsGuess: true })
+  expect(estimateOf(['x', -1], undefined, 'Android')).toEqual({ estimateMs: 180_000, estimateIsGuess: true })
+})
+
+test('the history keeps the newest eight build times', () => {
+  const nine = withBuildTime([1, 2, 3, 4, 5, 6, 7, 8], 9)
+  expect(nine).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
+  expect(withBuildTime(undefined, 5)).toEqual([5])
+  expect(historyKey('/w/app', 'iOS', 'run')).toBe('durations:/w/app:iOS:run')
+})
+
+test('a build ended by a signal was stopped, not failed by an error', () => {
+  const stopped = readOutput('info Building\n[exited with code 130]')
+  expect(stopped.hasFailed).toBe(true)
+  expect(stopped.wasStopped).toBe(true)
+  expect(stopped.errorKind).toBe('stopped')
+  const failed = readOutput('** BUILD FAILED **\n[exited with code 143]')
+  expect(failed.wasStopped).toBe(false)
+  expect(readOutput('error: x\n[exited with code 1]').wasStopped).toBe(false)
+})
+
+test("a worktree's builds count towards the project it belongs to", () => {
+  expect(mainCheckout('gitdir: /w/app/.git/worktrees/PH-1\n', '/w/app-worktrees/PH-1')).toBe('/w/app')
+  expect(mainCheckout('gitdir: ../app/.git/worktrees/wt', '/w/rel')).toBe('/w/app')
+  expect(mainCheckout('gitdir: /w/sub/.git/modules/x', '/w/sub/x')).toBeNull()
 })

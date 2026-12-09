@@ -272,4 +272,26 @@ final class FakeAccessibility: WindowAccessibility {
         #expect(!r.activator.activateHost(ofProcess: 12345, cwd: "/Users/dev/projects/app", extensionSession: nil))
         #expect(r.log.all.isEmpty)
     }
+
+    /// A linked worktree's `.git` file points into the main checkout's `.git/worktrees/`: that is the project it came
+    /// from, wherever the worktree lives. A repository's own folder, or none, is no worktree.
+    @Test func aWorktreeLeadsBackToItsProject() {
+        let main = "/Users/dev/Projects/app", tree = "/Users/dev/Projects/app-worktrees/PH-1-tablets"
+        let disk: [String: WindowTarget.GitEntry] = [
+            tree: .file("gitdir: \(main)/.git/worktrees/PH-1-tablets\n"), main: .folder,
+            "/Users/dev/rel/wt": .file("gitdir: ../app/.git/worktrees/wt"),
+        ]
+        let git: (String) -> WindowTarget.GitEntry = { disk[$0] ?? .none }
+        #expect(WindowTarget.mainCheckout(of: tree, git: git) == main)
+        #expect(WindowTarget.mainCheckout(of: tree + "/src/screens", git: git) == main, "from a folder inside it too")
+        #expect(WindowTarget.mainCheckout(of: main + "/src", git: git) == nil)
+        #expect(WindowTarget.mainCheckout(of: "/tmp/loose", git: git) == nil)
+        #expect(WindowTarget.mainCheckout(of: "/Users/dev/rel/wt", git: git) == "/Users/dev/rel/app")
+        // The editor window of the project then matches as it would for the project itself.
+        let lock = IDEWindowLock(port: 1234, pid: 7001, workspaceFolders: [main])
+        let found = WindowTarget.mainCheckout(of: tree, git: git).flatMap {
+            WindowTarget.editorFolder(cwd: $0, hostPID: 7001, locks: [lock], isListening: { _ in true })
+        }
+        #expect(found == main)
+    }
 }

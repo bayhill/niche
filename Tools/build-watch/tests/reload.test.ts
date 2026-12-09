@@ -163,3 +163,43 @@ test('a build gone quiet is read every five seconds, not every second, and still
   await clock.advance(1500)
   expect(builds().iOS?.status).toBe('done')
 })
+
+test("a finished build's time is the next one's estimate, in the same folder, and no longer a guess", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  const seen: Array<{ estimateMs: number; estimateIsGuess?: boolean }> = []
+  on('tool.call', async () => {
+    seen.push((state.get('builds') as Record<string, { estimateMs: number; estimateIsGuess?: boolean }>).iOS!)
+    await clock.advance(90_000)
+    return { result: { stdout: 'info Building\nsuccess Successfully built the app\n', stderr: '', interrupted: false } }
+  })
+  const build = { tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' } as const
+  await $.tool.call(build)
+  await $.tool.call(build)
+  expect(seen[0]).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
+  expect(seen[1]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: false })
+  expect((state.get('builds') as Record<string, { outcome?: string }>).iOS?.outcome).toBe('installed')
+  await clock.advance(0)
+})
+
+test('a build interrupted in the foreground is stopped, not failed', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', () => ({ result: { stdout: 'info Building\n', stderr: '', interrupted: true } }))
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios', description: 'Build' })
+  expect((state.get('builds') as Record<string, { status: string; errorKind?: string }>).iOS).toMatchObject({
+    status: 'failed',
+    errorKind: 'stopped',
+  })
+  await clock.advance(0)
+})

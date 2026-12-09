@@ -254,6 +254,9 @@ private struct BuildStatus: View {
         case .failed:
             Image(systemName: "exclamationmark.triangle.fill").font(NotchTextStyle.caption.font)
                 .foregroundStyle(TintRole.warning.color)
+        case .stopped:
+            Image(systemName: "stop.circle").font(NotchTextStyle.caption.font)
+                .foregroundStyle(TintRole.secondary.color)
         case .done:
             Image(systemName: "checkmark.circle.fill").font(NotchTextStyle.caption.font)
                 .foregroundStyle(TintRole.success.color)
