@@ -366,6 +366,8 @@ struct PhonesCardModel: Sendable, Equatable {
     }
 
     var build: BuildLine?
+    /// Every phone in reach, then a failed build's row: a card shows as many as its box holds, and lists the rest
+    /// under them, scrolling (`PhonesCardLayout`).
     var rows: [Row]
     /// Shown when no phone can be reached.
     var emptyTitle: String?
@@ -684,8 +686,7 @@ extension PhonesCardModel {
             buildRow = parts.row
         }
 
-        let phoneRoom = Self.maxRows - (buildRow == nil ? 0 : 1)
-        var rows = reachable.prefix(phoneRoom).map { reading.phoneRow($0) }
+        var rows = reachable.map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
         emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: visible, missing: snapshot.missingTools) : nil
