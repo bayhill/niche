@@ -235,7 +235,7 @@ private struct StackedPhoneRow: View {
                         }
                         if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
                     }
-                    .padding(.top, 2)
+                    .padding(.top, 6)
                 }
             }
             .padding(.leading, 14 + Tokens.Spacing.s)
@@ -280,7 +280,8 @@ private struct BuildStatus: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        HStack(spacing: markWidth == nil ? Tokens.Spacing.xs : Tokens.Spacing.s) {
+        // A little room after the ring, so the text does not sit on it.
+        HStack(spacing: markWidth == nil ? 6 : Tokens.Spacing.s) {
             glyph.frame(width: markWidth).notchHero(.phones, if: isHero)
             Text(line.text).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                 .contentTransition(.numericText())
