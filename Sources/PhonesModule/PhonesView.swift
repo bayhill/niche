@@ -650,7 +650,7 @@ private struct PagePhoneRow: View {
     var body: some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
             // A device: its picture, with its state as a dot on the corner. A build's warning row: the mark.
-            if let device = row.device {
+            if row.device != nil {
                 HStack(alignment: .center, spacing: Tokens.Spacing.s) {
                     DeviceMark(row: row, height: DeviceMark.pageHeight, width: DeviceMark.pageWidth)
                         .notchHero(.phones, if: isHero)
