@@ -56,15 +56,29 @@ struct PresenceTests {
         #expect(needsReload(p) == false && p["U1"]?[8081]?.branch == "login-colours")
     }
 
-    /// Reloaded by hand on the stale server: the app leaves its list and comes back on the same process. A locked
-    /// phone does the same, so stale gives way only to the hint.
-    @Test func backOnTheStaleProcessIsOnlyAHint() {
+    /// Back on the very process it was stale on: a reload by hand, or a phone locked a while, which look the same. It
+    /// stays stale until Niche or a build restarts the app.
+    @Test func backOnTheStaleProcessStaysStale() {
         var p = round([:], pid: 1, branch: "main", at: 0)
         p = round(p, pid: 2, branch: "main", at: 3)
         #expect(needsReload(p) == true)
         p = round(p, pid: 2, branch: "main", listed: false, at: 6)
         p = round(p, pid: 2, branch: "main", at: 9)
-        #expect(needsReload(p) == false && p["U1"]?[8081]?.cameBack == true)
+        #expect(needsReload(p) == true)
+    }
+
+    /// An install restarts the app between two readings, so it is never seen away: its stay still begins at the fresh
+    /// start, which is what "Live on <phone>" waits for.
+    @Test func aFreshStartBeginsAStayEvenUnseen() {
+        var p = round([:], pid: 1, at: 0)
+        p = round(p, pid: 1, at: 3)
+        #expect(p["U1"]?[8081]?.since == start)
+        let installed = start.addingTimeInterval(90)
+        p = round(p, pid: 1, at: 93, fresh: ["U1": installed])
+        #expect(p["U1"]?[8081]?.since == installed && p["U1"]?[8081]?.isAway == false)
+        // Once past the window, nothing moves it.
+        p = round(p, pid: 1, at: 93 + PhonesLogic.freshWindow + 10, fresh: ["U1": installed])
+        #expect(p["U1"]?[8081]?.since == installed)
     }
 
     /// Read back after a restart of Niche: what was last seen too long ago is forgotten, so it cannot call a phone
@@ -336,6 +350,31 @@ struct StaleModuleTests {
         #expect(rig.tools.lines("xcrun devicectl device process launch").count == 1)
         #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == false)
         #expect(rig.module.presence[udid]?[8081]?.needsReload == false)
+    }
+
+    /// End to end: the phone is live on the session's server, a build installs to it, and no reading ever sees the
+    /// app away. Its line still ends on "Live on", from the install on.
+    @Test func anInstallSeenByNoReadingStillEndsLive() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        await rig.module.refreshDevices()
+        #expect(phone(rig)?.livePort == 8081)
+        rig.clock.advance(60)
+        let started = rig.clock.now
+        func file(_ build: SessionFile.Build) -> SessionFile {
+            SessionFile(sessionID: "s1", cwd: "/w/a", branch: "main", isAppFolder: true, updatedAt: ms(rig.clock.now), build: build)
+        }
+        try rig.write(file(SessionFile.Build(platform: .iOS, target: "Åsa's iPhone", status: .running, startedAt: ms(started))))
+        await rig.module.readSessions()
+        rig.clock.advance(90)
+        try rig.write(file(SessionFile.Build(
+            platform: .iOS, target: "Åsa's iPhone", status: .done, startedAt: ms(started), endedAt: ms(rig.clock.now), outcome: .opened
+        )))
+        await rig.module.readSessions()
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(rig.module.card.build?.text.hasPrefix("Live on Åsa's iPhone") == true)
+        await rig.module.readSessions()
+        #expect(rig.module.liveActivity?.leadingText == "Live on Åsa's iPhone")
     }
 
     @Test func aRestartThatFailedLeavesThePhoneAsItWas() async throws {

@@ -104,19 +104,19 @@ extension PhonesLogic {
                     mine[port] = Presence(pid: pid, at: now, branch: branches[port])
                     continue
                 }
-                let isFresh = freshStarts[phone.id].map { now.timeIntervalSince($0) <= freshWindow } ?? false
+                let fresh = freshStarts[phone.id].flatMap { now.timeIntervalSince($0) <= freshWindow ? $0 : nil }
                 let isNewStay = seen.isAway || seen.pid != pid
-                if isFresh {
+                if let fresh {
                     seen.needsReload = false
                     seen.cameBack = false
+                    // The app was started anew (an install, Restart App), most often between two readings, so it is
+                    // never seen away: its stay begins no earlier than that start.
+                    seen.since = max(seen.since, fresh)
                 } else if seen.pid != pid, now.timeIntervalSince(seen.seen) <= reattachWindow {
                     seen.needsReload = true
-                } else if seen.isAway, seen.pid == pid, seen.needsReload {
-                    // Left and came back to the same process it was stale on: likely reloaded by hand, which brings
-                    // Fast Refresh back, but a phone locked a while does the same. No longer certain: only the hint.
-                    seen.needsReload = false
-                    seen.cameBack = true
                 } else if isNewStay {
+                    // Back on the very process it was stale on stays stale: a reload by hand looks the same as a phone
+                    // locked a while, and a warning no longer true is better than a missed one.
                     seen.cameBack = true
                 }
                 // While it runs stale code, the branch it loaded that code from stays; otherwise it follows the server
