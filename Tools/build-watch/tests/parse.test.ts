@@ -1,12 +1,13 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
+import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
+import type { Device } from '../types'
 
 describe('detectBuild', () => {
   test('finds an iOS build and its device', async () => {
     expect(
       detectBuild('npx react-native run-ios --scheme Notes --device "Work iPhone" --no-packager 2>&1 | tail -30'),
-    ).toEqual({ platform: 'iOS', target: 'Work iPhone' })
+    ).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
   })
   test('finds a Gradle build', async () => {
     expect(detectBuild('(cd android && ./gradlew :app:assembleDebug)')?.platform).toBe('Android')
@@ -22,7 +23,22 @@ describe('detectBuild', () => {
   })
   test('a real build after a heredoc is still found', async () => {
     const both = "cat > a.txt <<EOF\nhello\nEOF\nnpx react-native run-ios --device 'Test iPhone'"
-    expect(detectBuild(both)).toEqual({ platform: 'iOS', target: 'Test iPhone' })
+    expect(detectBuild(both)).toEqual({ platform: 'iOS', target: 'Test iPhone', onSimulator: false })
+  })
+  test('a Simulator or an emulator is named as such, never taken for a phone', async () => {
+    const sim = 'RCT_METRO_PORT=8085 npx react-native run-ios --udid C7B0E422-8CA6-487D-BDBE-8547AE06A4C3 --scheme NCSPlus --port 8085'
+    expect(detectBuild(sim)).toEqual({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true })
+    expect(detectBuild('npx react-native run-ios --simulator "iPhone 17"')).toEqual({ platform: 'iOS', target: 'iPhone 17', onSimulator: true })
+    expect(detectBuild('npx react-native run-android --device emulator-5590')?.onSimulator).toBe(true)
+    // A real iPhone's UDID, and a device by name or serial, are phones.
+    expect(detectBuild('npx react-native run-ios --udid 00008120-000C6C6A1162601E')).toEqual({ platform: 'iOS', target: '00008120-000C6C6A1162601E', onSimulator: false })
+    expect(detectBuild('npx react-native run-android --device R5GL33TMT2P')?.onSimulator).toBe(false)
+    expect(placeOf({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true })).toBe('the Simulator')
+    expect(placeOf({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })).toBe('Work iPhone')
+    // Not guessed as the only phone in reach.
+    const phone = { name: 'Test iPhone', udid: 'U1', kind: 'iPhone', link: 'cable' } as unknown as Device
+    expect(targetOf({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true }, [phone])).toBe(null)
+    expect(targetOf({ platform: 'iOS', target: '' }, [phone])).toBe(phone)
   })
 })
 

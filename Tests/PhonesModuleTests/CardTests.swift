@@ -156,6 +156,27 @@ struct PhonesCardTests {
         #expect(line(arrived: 600)?.hasPrefix("Installed on Test iPhone in 1:25") == true)
     }
 
+    /// A build to a Simulator is never put on a phone: not the only iPhone in reach, not one out of reach, and never
+    /// named by its UDID.
+    @Test func aSimulatorBuildIsNoPhones() {
+        let build = SessionFile.Build(platform: .iOS, target: "C7B0E422-8CA6-487D-BDBE-8547AE06A4C3", status: .done,
+                                      startedAt: ms(now) - 90_000, endedAt: ms(now) - 5_000, outcome: .opened, onSimulator: true)
+        let session = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "main", isAppFolder: true, updatedAt: ms(now), build: build)
+        let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+        let snapshot = Snapshot(phones: [phone], sessions: [session], checkedAt: now)
+        #expect(PhonesRules.standard.phone(for: build, in: [phone]) == nil)
+        let card = PhonesCardModel(snapshot: snapshot, connects: [:], dismissed: [], now: now, rules: .standard)
+        #expect(card.build?.text == "Installed in the Simulator in 1:25")
+        let running = SessionFile.Build(platform: .iOS, target: "C7B0E422-8CA6-487D-BDBE-8547AE06A4C3", status: .running,
+                                        startedAt: ms(now) - 20_000, onSimulator: true)
+        let page = PhonesPageModel(
+            snapshot: Snapshot(phones: [phone], sessions: [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "main", isAppFolder: true,
+                                                                       updatedAt: ms(now), build: running)], checkedAt: now),
+            connects: [:], dismissed: [], now: now, rules: .standard
+        )
+        #expect(page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
+    }
+
     /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
     @Test func aStaleRowLeadsWithTheRestart() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]

@@ -249,7 +249,7 @@ extension PhonesModule {
                 continue
             }
             let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port
-            guard let port, let phone = rules.buildTarget(build.platform, build.target, snapshot.phones), phone.link != .off,
+            guard let port, let phone = rules.phone(for: build, in: snapshot.phones), phone.link != .off,
                   !inFlight.contains(phone.id) else {
                 continue  // The phones or the server may not be read yet, or a Connect is running: the next round tries again.
             }

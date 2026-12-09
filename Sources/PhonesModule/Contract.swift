@@ -183,6 +183,9 @@ public struct SessionFile: Codable, Sendable, Equatable {
         public var platform: Platform
         /// The device the build names (`--device "…"`), a UDID, or empty.
         public var target: String?
+        /// The build named a Simulator or an Android emulator: not a phone, so never matched to one. Missing reads as
+        /// false.
+        public var onSimulator: Bool
         /// "Compiling", "Installing", "Opening the app" …
         public var phase: String?
         public var status: Status
@@ -208,17 +211,17 @@ public struct SessionFile: Codable, Sendable, Equatable {
             platform: Platform, target: String? = nil, phase: String? = nil, status: Status, startedAt: Double,
             endedAt: Double? = nil, estimateMs: Double? = nil, progress: Double? = nil, error: String? = nil,
             errorKind: BuildErrorKind? = nil, port: Int? = nil, isLost: Bool = false, estimateIsGuess: Bool = false,
-            outcome: Outcome? = nil
+            outcome: Outcome? = nil, onSimulator: Bool = false
         ) {
             self.platform = platform; self.target = target; self.phase = phase; self.status = status
             self.startedAt = startedAt; self.endedAt = endedAt; self.estimateMs = estimateMs; self.progress = progress
             self.error = error; self.errorKind = errorKind; self.port = port; self.isLost = isLost
-            self.estimateIsGuess = estimateIsGuess; self.outcome = outcome
+            self.estimateIsGuess = estimateIsGuess; self.outcome = outcome; self.onSimulator = onSimulator
         }
 
         enum CodingKeys: String, CodingKey {
             case platform, target, phase, status, startedAt, endedAt, estimateMs, estimateIsGuess, progress, error,
-                errorKind, port, isLost, outcome
+                errorKind, port, isLost, outcome, onSimulator
         }
 
         public init(from decoder: any Decoder) throws {
@@ -238,6 +241,7 @@ public struct SessionFile: Codable, Sendable, Equatable {
             isLost = try c.decodeIfPresent(Bool.self, forKey: .isLost) ?? false
             estimateIsGuess = try c.decodeIfPresent(Bool.self, forKey: .estimateIsGuess) ?? false
             outcome = try c.decodeIfPresent(Outcome.self, forKey: .outcome)
+            onSimulator = try c.decodeIfPresent(Bool.self, forKey: .onSimulator) ?? false
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -256,6 +260,7 @@ public struct SessionFile: Codable, Sendable, Equatable {
             try c.encode(isLost, forKey: .isLost)
             try c.encode(estimateIsGuess, forKey: .estimateIsGuess)
             try c.encode(outcome, forKey: .outcome)
+            try c.encode(onSimulator, forKey: .onSimulator)
         }
 
         public var startedDate: Date { Date(milliseconds: startedAt) }

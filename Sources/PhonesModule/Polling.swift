@@ -175,7 +175,7 @@ extension PhonesModule {
         var starts = restartedAt
         for session in snapshot.sessions where session.isAppFolder {
             for build in session.allBuilds where build.status == .done {
-                guard let ended = build.endedDate, let phone = rules.buildTarget(build.platform, build.target, snapshot.phones) else { continue }
+                guard let ended = build.endedDate, let phone = rules.phone(for: build, in: snapshot.phones) else { continue }
                 starts[phone.id] = max(starts[phone.id] ?? ended, ended)
             }
         }
@@ -559,7 +559,7 @@ extension PhonesModule {
         let at = now()
         let snapshot = snapshot, rules = rules
         let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at) { session, build in
-            guard let phone = rules.buildTarget(build.platform, build.target, snapshot.phones),
+            guard let phone = rules.phone(for: build, in: snapshot.phones),
                   let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port,
                   phone.isLive(on: port, since: build.startedDate) else { return nil }
             return phone.name

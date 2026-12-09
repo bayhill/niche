@@ -221,6 +221,11 @@ enum PhonesCopy {
         }
     }
 
+    /// Where a build to a Simulator (iOS) or an emulator (Android) went.
+    static func simulator(_ platform: SessionFile.Build.Platform) -> String {
+        platform == .iOS ? "the Simulator" : "the emulator"
+    }
+
     /// A build's target that the Mac cannot reach.
     static func cantReach(_ target: String) -> String {
         "\(target) can't be reached from the Mac. Unlock it and join the Mac's Wi‑Fi."
@@ -445,9 +450,10 @@ struct PhonesReading {
     func build(_ s: SessionFile, _ b: SessionFile.Build, rowID: String) -> (line: PhonesCardModel.BuildLine, row: PhonesCardModel.Row?) {
         typealias Card = PhonesCardModel
         let elapsed = (b.endedDate ?? now).timeIntervalSince(b.startedDate)
-        let target = rules.buildTarget(b.platform, b.target, snapshot.phones)
-        let named = (b.target?.isEmpty == false ? b.target : nil) ?? target?.name
-        let cantReach = (b.target?.isEmpty == false) && (target == nil || target?.link == .off)
+        let target = rules.phone(for: b, in: snapshot.phones)
+        // A Simulator or an emulator is named as such, never by its UDID, and is never out of reach.
+        let named = b.onSimulator ? PhonesCopy.simulator(b.platform) : (b.target?.isEmpty == false ? b.target : nil) ?? target?.name
+        let cantReach = !b.onSimulator && (b.target?.isEmpty == false) && (target == nil || target?.link == .off)
         switch b.status {
         case .running where b.isLost:
             return (Card.BuildLine(
@@ -501,7 +507,7 @@ struct PhonesReading {
             // and put on no phone.
             let text = b.outcome == .built ? "\(b.platform.label) app built in \(took)"
                 : isLiveNow ? "Live on \(named ?? b.platform.label) · built in \(took)"
-                : "Installed on \(named ?? b.platform.label) in \(took)"
+                : "Installed \(b.onSimulator ? "in" : "on") \(named ?? b.platform.label) in \(took)"
                     + (target == nil ? "" : settling ? " · waiting for the app" : " · not live yet")
             return (Card.BuildLine(sessionID: s.sessionID, platform: b.platform, state: .done, text: text, canDismiss: true), nil)
         }
@@ -511,7 +517,7 @@ struct PhonesReading {
     /// whichever came later and still runs. Live anywhere else is the other branch; with neither, live is live.
     func homePort(_ phone: Phone) -> Int? {
         var put = appSessions.flatMap { s in s.allBuilds.map { (s, $0) } }.compactMap { s, b -> (Date, Int)? in
-            guard rules.buildTarget(b.platform, b.target, snapshot.phones)?.id == phone.id,
+            guard rules.phone(for: b, in: snapshot.phones)?.id == phone.id,
                   let port = PhonesLogic.servingPort(for: s, servers: servers) ?? b.port else { return nil }
             return (b.startedDate, port)
         }
