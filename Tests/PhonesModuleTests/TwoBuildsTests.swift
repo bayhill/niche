@@ -441,3 +441,18 @@ struct TwoBuildsCardTests {
         #expect(!PhonesLogic.aBuildFinished(from: [], to: [session(builds: [done])]), "a build found finished is not felt")
     }
 }
+
+@Suite("A running build's line")
+struct BuildLineSplitTests {
+    @Test func theTimeIsKeptApartFromTheName() {
+        let line = PhonesCardModel.BuildLine(
+            sessionID: "s1", platform: .android, state: .running(progress: nil),
+            text: "Android for Pixel 8 Pro with a long name · 1:06", canDismiss: false, target: "Pixel 8 Pro with a long name",
+            elapsed: "1:06"
+        )
+        #expect(line.nameAndTime?.0 == "Android for Pixel 8 Pro with a long name" && line.nameAndTime?.1 == " · 1:06")
+        var done = line
+        done.elapsed = nil
+        #expect(done.nameAndTime == nil, "a finished build's line stays whole")
+    }
+}

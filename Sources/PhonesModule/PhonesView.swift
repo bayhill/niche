@@ -283,8 +283,17 @@ private struct BuildStatus: View {
         // A little room after the ring, so the text does not sit on it.
         HStack(spacing: markWidth == nil ? 6 : Tokens.Spacing.s) {
             glyph.frame(width: markWidth).notchHero(.phones, if: isHero)
-            Text(line.text).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                .contentTransition(.numericText())
+            // A running build's time is never cut: a long device name gives way to it.
+            if let (name, time) = line.nameAndTime {
+                HStack(spacing: 0) {
+                    Text(name).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                    Text(time).notchStyle(.caption).lineLimit(1).fixedSize().contentTransition(.numericText())
+                }
+                .accessibilityElement(children: .combine)
+            } else {
+                Text(line.text).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                    .contentTransition(.numericText())
+            }
             if line.canDismiss {
                 GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) {
                     perform(.dismissBuild(sessionID: line.sessionID, platform: line.platform))
@@ -771,6 +780,17 @@ private struct RunMenu: View {
             .help(row.menuHelp ?? "")
             .accessibilityHint(row.menuHelp ?? "")
         }
+    }
+}
+
+extension PhonesCardModel.BuildLine {
+    /// A running build's line cut in two before its time, "Android for Pixel 8" and " · 1:06", so the name, not the
+    /// time, is what a narrow line cuts short.
+    var nameAndTime: (String, String)? {
+        guard let elapsed else { return nil }
+        let time = " · \(elapsed)"
+        guard text.hasSuffix(time) else { return nil }
+        return (String(text.dropLast(time.count)), time)
     }
 }
 
