@@ -338,9 +338,10 @@ public final class Updater: NudgeSource {
         case .updating(let since):
             let message = "Niche reopens when the new copy is built."
             return Nudge(
-                id: "updates.updating.\(key)", module: source, symbol: "arrow.triangle.2.circlepath",
+                id: "updates.updating.\(key)", module: source, symbol: "arrow.trianglehead.2.clockwise",
                 title: "Updating Niche", message: message,
-                expiresAt: since.addingTimeInterval(updatingNudgeDuration), accessibilityLabel: "Updating Niche. \(message)"
+                expiresAt: since.addingTimeInterval(updatingNudgeDuration), accessibilityLabel: "Updating Niche. \(message)",
+                isWorking: true
             )
         case .failed:
             let message = "The log says what went wrong."

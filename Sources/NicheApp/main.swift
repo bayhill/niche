@@ -229,7 +229,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         updateItem?.isHidden = !(updater?.isOn ?? false)
-        updateItem?.title = updater?.canUpdate == true ? "Update Niche…" : "Check for Updates…"
+        let canUpdate = updater?.canUpdate == true
+        updateItem?.title = canUpdate ? "Update Niche…" : "Check for Updates…"
+        // Arrows going round to check, an arrow down into a circle when there is something to install.
+        updateItem?.image = NSImage(
+            systemSymbolName: canUpdate ? "arrow.down.circle" : "arrow.trianglehead.2.clockwise",
+            accessibilityDescription: nil
+        )
     }
 }
 

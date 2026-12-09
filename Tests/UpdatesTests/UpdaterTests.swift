@@ -93,6 +93,7 @@ struct UpdaterTests {
         #expect(nudge?.id == "updates.m2")
         #expect(nudge?.module == Updater.source)
         #expect(nudge?.title == "Niche has 2 updates")
+        #expect(nudge?.isWorking == false, "news of an update breathes, asking for attention")
         #expect(nudge?.message == "Title m2, and 1 more")
         #expect(nudge?.actionTitle == "Review…", "it opens Settings, and builds nothing")
 
@@ -148,6 +149,7 @@ struct UpdaterTests {
         #expect(updater.nudge?.id == "updates.updating.m1")
         #expect(updater.nudge?.actionTitle == nil)
         #expect(updater.nudge?.expiresAt != nil, "it does not hold the notch open for the whole build")
+        #expect(updater.nudge?.isWorking == true, "its arrows turn round while the update runs")
 
         try await waitUntil { launcher.launches.withLock { $0 } == 1 }
         launcher.current.withLock { $0 = .failed }
