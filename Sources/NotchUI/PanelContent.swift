@@ -203,7 +203,8 @@ enum BandLayout {
     }
 
     /// How many of `tabs` show on the leading side after Home, and whether the rest are in the "More" menu, which then
-    /// takes the last place.
+    /// takes the last place. Home and More always fit: every display's leading side holds Home and at least three tabs
+    /// (`elevenTabsFitTheBand`), so `(0, true)`, for a side with room for Home alone, is never drawn.
     static func leadingTabs(_ tabs: Int, leadingWidth: CGFloat) -> (shown: Int, more: Bool) {
         let room = max(0, capacity(leadingWidth) - 1)
         if tabs <= room { return (tabs, false) }

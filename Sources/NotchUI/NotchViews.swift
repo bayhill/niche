@@ -765,8 +765,10 @@ private struct PageContainer: View {
             guard !Task.isCancelled else { return }
             settledPage = model.page
         }
+        // The panel closing or opening settles the page it is on at once: closing, so the glyph flies back from a tab
+        // switched to a moment before; opening, so it flies in, even within a moment of closing on another page.
+        .onChange(of: model.state == .expanded) { settledPage = model.page }
     }
-
 
     /// To arranging and back (`showsEditor`). Each press is one movement on `Motion.morph`, the curve the panel makes
     /// and takes back the room around the grid with, so a quick second press turns everything back from wherever the
