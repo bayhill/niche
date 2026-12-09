@@ -368,7 +368,8 @@ struct TwoBuildsCardTests {
         let two = snapshot([session(builds: [running(.iOS, since: 84, estimate: 150), running(.android, since: 50, estimate: 100)])])
         let headers = [0.0, 3, 6].map { card(two, at: $0).build }
         #expect(headers.map { $0?.text } == [
-            "iOS · Compiling · 1:24 of 2:30", "Android · Compiling · 0:53 of 1:40", "iOS · Compiling · 1:30 of 2:30",
+            "iOS for Åsa's iPhone · Compiling · 1:24 of 2:30", "Android for Pixel 8 · Compiling · 0:53 of 1:40",
+            "iOS for Åsa's iPhone · Compiling · 1:30 of 2:30",
         ])
         #expect(headers.map { $0?.platform } == [.iOS, .android, .iOS])
         for offset in [0.0, 3, 6] {
@@ -392,25 +393,29 @@ struct TwoBuildsCardTests {
             let page = PhonesPageModel(
                 snapshot: two, connects: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
             )
-            #expect(page.builds.map(\.id) == ["s1/Android", "s1/iOS"])  // The latest first, as ever.
+            // Both in their server's row, the latest first, as ever; no line of their own.
+            #expect(page.builds.isEmpty)
+            #expect(page.servers.flatMap(\.builds).map(\.platform) == [.android, .iOS])
         }
     }
 
-    @Test func pastItsEstimateABuildSaysItIsTakingLonger() {
+    /// Past its estimate, the time beside the usual one, so the person can judge it; a spinner, not a ring that
+    /// looks almost done; and no ×, which would read as cancel.
+    @Test func pastItsEstimateABuildSaysItsUsualTime() {
         let late = snapshot([session(builds: [running(.iOS, since: 161, estimate: 150)])])
         let line = card(late, at: 0).build
-        #expect(line?.text == "iOS · Compiling · 2:41 · taking longer than usual")
-        #expect(line?.canDismiss == true)
+        #expect(line?.text == "iOS for Åsa's iPhone · Compiling · 2:41, usually 2:30")
+        #expect(line?.state == .running(progress: nil) && line?.canDismiss == false)
     }
 
     /// A first build's estimate is a guess, worded as one; past it, only the time: it may just be the first.
     @Test func aGuessedEstimateSaysSo() {
         var guess = running(.iOS, since: 84, estimate: 240)
         guess.estimateIsGuess = true
-        #expect(card(snapshot([session(builds: [guess])]), at: 0).build?.text == "iOS · Compiling · 1:24 of about 4:00")
+        #expect(card(snapshot([session(builds: [guess])]), at: 0).build?.text == "iOS for Åsa's iPhone · Compiling · 1:24 of about 4:00")
         var late = running(.iOS, since: 261, estimate: 240)
         late.estimateIsGuess = true
-        #expect(card(snapshot([session(builds: [late])]), at: 0).build?.text == "iOS · Compiling · 4:21")
+        #expect(card(snapshot([session(builds: [late])]), at: 0).build?.text == "iOS for Åsa's iPhone · Compiling · 4:21")
     }
 
     /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.

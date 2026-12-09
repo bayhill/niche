@@ -48,19 +48,21 @@ struct PhonesPageTests {
         #expect(page.connected.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B"])
         // A phone on none of three servers: one Show menu of all three, however many there are.
         #expect(page.connected[2].buttons.isEmpty && page.connected[2].choices.map(\.title) == ["develop", "HB-1204", "main"])
-        // Each session's build, the failed one first, with its reason and its buttons.
-        #expect(page.builds.map(\.id) == ["s2/Android", "s1/iOS"])
+        // A build that ended keeps its line, with its reason and its buttons; a running one shows once, in the row of
+        // the server it builds for.
+        #expect(page.builds.map(\.id) == ["s2/Android"])
         #expect(page.builds[0].line.state == .failed && page.builds[0].row?.detail == PhonesCopy.buildError(.phoneFull))
         #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to Fix It"])
         #expect(page.builds[0].row?.id == "build-s2-Android")
-        #expect(page.builds[1].line.text == "iOS · Compiling · 0:42 of 2:30")
-        // Each server under the name its phones' rows use, with what builds for it, who is live on it, its branch
-        // when that says more, its folder's app when no session names it, and its port.
+        // Each server under the name its phones' rows use, with what builds for it, who is live on it, its port, its
+        // branch when that says more, and its folder's app when no session names it.
         #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
         #expect(page.servers[0].detail == "Live on Pixel 8 · port 8081" && page.servers[0].tone == .live, "its build failed")
-        #expect(page.servers[1].detail == "Building iOS · Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082")
-        #expect(page.servers[1].tone == .working)
-        #expect(page.servers[2].detail == "On no phone yet · lighthouse · port 8085" && page.servers[2].tone == .off)
+        #expect(page.servers[1].detail == "Live on Åsa's iPhone · port 8082 · HB-1204-tidy-the-settings")
+        #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · Compiling · 0:42 of 2:30"])
+        #expect(page.servers[1].tone == .working && page.servers[1].builds.first?.canDismiss == false)
+        #expect(page.servers[0].builds.isEmpty && page.servers[2].builds.isEmpty)
+        #expect(page.servers[2].detail == "On no phone yet · port 8085 · lighthouse" && page.servers[2].tone == .off)
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
         #expect(page.phoneCount == "3 devices" && page.serverCount == "3 dev servers")
     }
@@ -137,9 +139,10 @@ struct PhonesPageTests {
             SessionFile(sessionID: id, cwd: cwd, branch: "develop", isAppFolder: true, updatedAt: ms(now), builds: builds)
         }
         let both = server([session("s1", "/w/a", [build(.android, .running), build(.iOS, .running)])])
-        #expect(both.detail.hasPrefix("Building iOS and Android · ") && both.tone == .working)
+        #expect(both.builds.map(\.platform) == [.android, .iOS] && both.tone == .working)
+        #expect(!both.detail.contains("Building"), "the builds have lines of their own in the row")
         let done = server([session("s1", "/w/a", [build(.iOS, .done)])])
-        #expect(!done.detail.contains("Building") && done.tone == .off)
+        #expect(done.builds.isEmpty && done.tone == .off)
         // Elsewhere, with its port named: for this server; with another port: not.
         #expect(server([session("s9", "/w/elsewhere", [build(.android, .running, port: 8081)])]).tone == .working)
         #expect(server([session("s9", "/w/elsewhere", [build(.android, .running, port: 8082)])]).tone == .off)

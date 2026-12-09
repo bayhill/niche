@@ -265,7 +265,6 @@ enum PhonesCopy {
     /// "1:05".
     static func clock(_ seconds: TimeInterval) -> String { Format.playback(seconds: seconds) }
     /// A build past the time builds like it take (never past a guess: the first build of its sort may just be slow).
-    static let longerThanUsual = "taking longer than usual"
 }
 
 /// One action a button on the card performs.
@@ -464,17 +463,22 @@ struct PhonesReading {
             ), nil)
         case .running:
             let estimate = (b.estimateMs ?? 0) / 1000
-            let progress = estimate > 0 ? min(0.95, elapsed / estimate) : nil
-            // Past the estimate, the time it has taken, and that it is slow when the estimate was no guess. A guess is
-            // worded as one.
+            let isOver = estimate > 0 && elapsed > estimate
+            // A ring only while the estimate holds: past it, or with none, a spinner, so a slow build never looks
+            // almost done.
+            let progress = estimate > 0 && !isOver ? min(0.95, elapsed / estimate) : nil
+            // Past the estimate, the time it has taken beside the usual one, so the person can judge it; a guess is
+            // worded as one, and past it says nothing more.
             let timing = estimate <= 0 ? PhonesCopy.clock(elapsed)
-                : elapsed > estimate
-                    ? b.estimateIsGuess ? PhonesCopy.clock(elapsed) : "\(PhonesCopy.clock(elapsed)) · \(PhonesCopy.longerThanUsual)"
+                : isOver
+                    ? b.estimateIsGuess ? PhonesCopy.clock(elapsed) : "\(PhonesCopy.clock(elapsed)), usually \(PhonesCopy.clock(estimate))"
                     : "\(PhonesCopy.clock(elapsed)) of \(b.estimateIsGuess ? "about " : "")\(PhonesCopy.clock(estimate))"
+            let place = named.map { " for \($0)" } ?? ""
             let phase = b.phase.map { " · \($0)" } ?? ""
+            // Never dismissed while it runs: an × there reads as cancel, which it is not.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
-                text: "\(b.platform.label)\(phase) · \(timing)", canDismiss: elapsed > estimate
+                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false
             )
             guard cantReach, let name = b.target else { return (line, nil) }
             return (line, Card.Row(
@@ -707,12 +711,16 @@ extension PhonesCardModel {
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
 /// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
-    /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
+    /// One dev server: the name its phones' rows call it by, who is live on it, its port and its branch, and the
+    /// builds running for it, which it shows in its own row rather than on a line of their own.
     struct Server: Sendable, Equatable, Identifiable {
         var port: Int
         var title: String
         var detail: String
         var tone: PhonesCardModel.Tone
+        /// Running builds for it, each "iOS for Månss iPhone · Compiling · 0:19 of 1:40"; the first one's ring is
+        /// the row's mark.
+        var builds: [PhonesCardModel.BuildLine] = []
         var id: Int { port }
     }
 
@@ -754,11 +762,17 @@ struct PhonesPageModel: Sendable, Equatable {
         // In the order the tools list them.
         let visible = snapshot.phones.filter { !hidden.contains($0.id) && $0.link != .off }
         connected = visible.map { reading.phoneRow($0) }
-        builds = reading.builds.map { pair in
+        // A running build shows once, in the row of the server it builds for. A build with no server, one that
+        // ended, one whose progress was lost or one with a warning to show keeps a line of its own.
+        let all = reading.builds.map { pair in
             let s = pair.session, b = pair.build
             let parts = reading.build(s, b, rowID: "build-\(s.sessionID)-\(b.platform.rawValue)")
-            return Build(line: parts.line, row: parts.row)
+            let port = PhonesLogic.servingPort(for: s, servers: reading.servers) ?? b.port
+            let inRow = b.status == .running && !b.isLost && parts.row == nil
+                && reading.servers.contains { $0.port == port }
+            return (build: Build(line: parts.line, row: parts.row), port: inRow ? port : nil)
         }
+        builds = all.filter { $0.port == nil }.map(\.build)
         servers = reading.servers.map { server in
             // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
             let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
@@ -768,13 +782,11 @@ struct PhonesPageModel: Sendable, Equatable {
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
             let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
-            // A build for it leads the line, with working's pulsing dot, until it ends.
-            let building = reading.building(on: server)
-            let buildText = building.isEmpty ? nil : PhonesCopy.building(building)
-            let detail = ([buildText, liveText, branch, project].compactMap(\.self) + ["port \(server.port)"])
-                .joined(separator: " · ")
-            let tone: PhonesCardModel.Tone = !building.isEmpty ? .working : live.isEmpty ? .off : .live
-            return Server(port: server.port, title: title, detail: detail, tone: tone)
+            // The port before the branch: a long branch is what the line's end cuts, never the port.
+            let detail = ([liveText, "port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
+            let mine = all.filter { $0.port == server.port }.map(\.build.line)
+            let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
+            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine)
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

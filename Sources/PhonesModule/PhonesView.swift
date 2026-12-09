@@ -304,6 +304,20 @@ private struct BuildStatus: View {
     }
 }
 
+/// A dev server's mark: the ring of the first build running for it (a spinner past its estimate or with none), else
+/// a dot for whether a phone is live on it.
+private struct ServerMark: View {
+    let server: PhonesPageModel.Server
+
+    var body: some View {
+        switch server.builds.first?.state {
+        case .running(let progress?)?: ProgressRing(progress: progress, size: 11, lineWidth: 2)
+        case .running(nil)?: SpinnerRing(size: 11)
+        default: StatusDot(server.tone.tint, pulsing: false)
+        }
+    }
+}
+
 /// One phone, or a failed build: a mark, two lines, the buttons at the end. A stacked row (a failed build) puts its
 /// detail under the title and the buttons, across the whole row, so the reason is not cut beside them.
 private struct PhoneRowView: View {
@@ -520,16 +534,21 @@ struct PhonesPageContent: View {
             .transition(.opacity)
         }
         ForEach(page.servers) { server in
-            HStack(spacing: Tokens.Spacing.s) {
-                StatusDot(server.tone.tint, pulsing: server.tone == .working).frame(width: 14)
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                ServerMark(server: server).frame(width: 14)
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
+                    // What builds for it, above where it stands: the build is what is happening.
+                    ForEach(server.builds, id: \.platform) { line in
+                        Text("Building \(line.text)").notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                            .contentTransition(.numericText())
+                    }
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
             }
-            .frame(height: 30)
+            .frame(minHeight: 30)
             .accessibilityElement(children: .contain)
         }
         // Nothing at all: centered, as the devices column's empty state. Under builds: one line.
