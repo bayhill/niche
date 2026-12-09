@@ -5,12 +5,38 @@ import Testing
 
 /// The rollup from GitHub's separate facts to one headline.
 @Suite struct StatusTests {
+    /// A reviewer who answered in a plain comment, not a review: GitHub keeps the request standing, so without this the
+    /// row says "Review requested" while the author has feedback to work on. A commit since puts it back to waiting.
+    @Test func feedbackInACommentIsFeedback() {
+        let asked = Date(timeIntervalSince1970: 1_000), wrote = Date(timeIntervalSince1970: 2_000)
+        let note = PullRequestComment(id: "c", at: wrote, author: "Reviewer")
+        func feedback(_ comments: [PullRequestComment], requested: [String] = ["reviewer"], committed: Date? = asked) -> Bool {
+            PullRequestStatus.feedbackInAComment(comments: comments, requested: requested, author: "me", headCommittedAt: committed)
+        }
+        #expect(feedback([note]))
+        #expect(!feedback([note], committed: Date(timeIntervalSince1970: 3_000)), "pushed since: waiting again")
+        #expect(feedback([note], committed: nil), "no commit time known: the comment counts")
+        #expect(!feedback([note], requested: []), "no longer asked: their review is not awaited")
+        #expect(!feedback([PullRequestComment(id: "r", at: wrote, author: "reviewer", isReview: true)]), "a review answers the request")
+        #expect(!feedback([PullRequestComment(id: "b", at: wrote, author: "reviewer", isBot: true)]))
+        #expect(!feedback([PullRequestComment(id: "m", at: wrote, author: "me")], requested: ["me"]))
+
+        var pr = makePR(pending: 1)
+        #expect(PullRequestStatus.label(PullRequestStatus.headline(pr, in: .authored), for: pr) == "Review requested")
+        pr.hasFeedbackInAComment = true
+        let headline = PullRequestStatus.headline(pr, in: .authored)
+        #expect(headline == .feedback && PullRequestStatus.label(headline, for: pr) == "Feedback")
+        #expect(PullRequestStatus.group(headline, isDraft: false) == .needsAction)
+        #expect(PullRequestStatus.headline(pr, in: .authored, unreadComment: true) == .newComment, "new first, until seen")
+    }
+
     /// Each headline has its own mark, from the headline alone, never from the checks.
     @Test func everyHeadlineHasItsMark() {
         let marks: [Headline: HeadlineMark] = [
             .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent),
             .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning),
             .changesPushed: HeadlineMark(.symbol("arrow.clockwise.circle"), .warning),
+            .feedback: HeadlineMark(.symbol("exclamationmark.bubble"), .warning),
             .noReviewer: HeadlineMark(.symbol("person.crop.circle.badge.plus"), .accent),
             .newComment: HeadlineMark(.symbol("text.bubble"), .warning),
             .checksFailed: HeadlineMark(.symbol("xmark.circle"), .failed),

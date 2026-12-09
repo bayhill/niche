@@ -74,6 +74,19 @@ import Testing
 
     /// As observed: the reviewer who asked for changes was asked again, so the row waits on them. Logins compare
     /// without case.
+    /// A reviewer still asked who wrote a plain comment since the last commit: "Feedback", not "Review requested".
+    @Test func aReviewInACommentIsReadAsFeedback() throws {
+        func headline(committed: String?) throws -> Headline {
+            var pr = PRJSON(number: 2518)
+            pr.requested = ["drgsh"]; pr.comments = [("C1", "drgsh", 45, false)]; pr.committed = committed
+            let read = try #require(try PullRequestDecoder.snapshot(Data(GraphQL.list(viewer: "you", authored: [pr], toReview: []).utf8)).authored?.pullRequests.first)
+            return PullRequestStatus.headline(read, in: .authored)
+        }
+        #expect(try headline(committed: "2026-03-01T09:30:00Z") == .feedback)
+        #expect(try headline(committed: "2026-03-01T10:27:00Z") == .waitingForReview, "a commit since: waiting again")
+        #expect(try headline(committed: nil) == .feedback)
+    }
+
     @Test func aReRequestedReviewerIsWaitedOn() throws {
         let pr = try #require(try PullRequestDecoder.snapshot(Data(Recorded.reRequested.utf8)).authored?.pullRequests.first)
         #expect(pr.review == .reReviewRequested)
