@@ -48,12 +48,15 @@ struct PhonesCardContent: View {
                 .notchHero(.phones, if: card.build == nil)
                 .transition(.opacity)
             }
-            ForEach(Array(card.rows.enumerated()), id: \.element.id) { index, row in
-                PhoneRowView(
-                    row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                    detailLines: HomeFit.large.phoneDetailLines(rows: card.rows.count), perform: perform
-                )
-                .motionAppear(index)
+            let rows = PhonesCardLayout.rows(card, room: PhonesCardModel.maxRows)
+            PhonesCardLayout.list(scrolls: PhonesCardLayout.scrolls(card, room: PhonesCardModel.maxRows)) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    PhoneRowView(
+                        row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
+                        detailLines: HomeFit.large.phoneDetailLines(rows: rows.count), perform: perform
+                    )
+                    .motionAppear(min(index, 6))
+                }
             }
             if card.emptyTitle == nil || !card.rows.isEmpty { Spacer(minLength: 0) }
             if let servers = card.servers {
@@ -81,14 +84,12 @@ struct PhonesColumnContent: View {
     var maxRows = 2
     let perform: (CardAction) -> Void
 
-    /// One stacked phone for each row of cells, at most the rows the card's model holds; more are on the tab.
+    /// One stacked phone for each row of cells, at most the rows the card's model holds; more scroll under them.
     static func maxRows(rows: Int) -> Int { min(max(rows, 2), PhonesCardModel.maxRows) }
 
-    /// The first rows, except that a failed build's row (with Ask Claude to Fix It) takes the last place.
+    /// What the column lists: every row, as `PhonesCardLayout.rows` orders them.
     static func rows(_ card: PhonesCardModel, maxRows: Int = 2) -> [PhonesCardModel.Row] {
-        let phones = card.rows.filter { !$0.isStacked }
-        guard let build = card.rows.first(where: \.isStacked) else { return Array(phones.prefix(maxRows)) }
-        return Array(phones.prefix(maxRows - 1)) + [build]
+        PhonesCardLayout.rows(card, room: maxRows)
     }
 
     var body: some View {
@@ -113,17 +114,55 @@ struct PhonesColumnContent: View {
                 .notchHero(.phones, if: card.build == nil)
                 .transition(.opacity)
             }
-            ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
-                StackedPhoneRow(
-                    row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                    detailLines: row.isStacked ? 2 : HomeFit.column.phoneDetailLines(rows: rows.count),
-                    keepsLines: rows.count == 1, perform: perform
-                )
-                .motionAppear(index)
+            PhonesCardLayout.list(scrolls: PhonesCardLayout.scrolls(card, room: maxRows)) {
+                ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
+                    StackedPhoneRow(
+                        row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
+                        detailLines: row.isStacked ? 2 : HomeFit.column.phoneDetailLines(rows: rows.count),
+                        keepsLines: rows.count == 1, perform: perform
+                    )
+                    .motionAppear(min(index, 6))
+                }
             }
             if card.emptyTitle == nil || !rows.isEmpty { Spacer(minLength: 0) }
         }
         .motion(Motion.morph, value: card)
+    }
+}
+
+/// How a card lists more phones than its box holds: all of them, scrolling, as the Claude and pull request cards do.
+enum PhonesCardLayout {
+    /// The rows in the order listed. While they fit, the phones, then a failed build's row (with Ask Claude to Fix
+    /// It) in the last place; once they scroll, that row first, so the list's end never hides it.
+    static func rows(_ card: PhonesCardModel, room: Int) -> [PhonesCardModel.Row] {
+        let phones = card.rows.filter { !$0.isStacked }, builds = card.rows.filter(\.isStacked)
+        return scrolls(card, room: room) ? builds + phones : phones + builds
+    }
+
+    /// More rows than the box has room for.
+    static func scrolls(_ card: PhonesCardModel, room: Int) -> Bool { card.rows.count > room }
+
+    /// The rows, in a list that scrolls to the card's edges when they do not fit, else as they are.
+    @MainActor
+    static func list<Rows: View>(scrolls: Bool, @ViewBuilder rows: () -> Rows) -> PhonesRowList<Rows> {
+        PhonesRowList(scrolls: scrolls, rows: rows())
+    }
+}
+
+struct PhonesRowList<Rows: View>: View {
+    let scrolls: Bool
+    let rows: Rows
+
+    var body: some View {
+        if scrolls {
+            ScrollView(.vertical, showsIndicators: false) {
+                VStack(alignment: .leading, spacing: Tokens.Spacing.xs) { rows }
+            }
+            .scrollEdgeEffectStyle(.soft, for: .vertical)
+            .scrollsToEdges()
+        } else {
+            rows
+        }
     }
 }
 

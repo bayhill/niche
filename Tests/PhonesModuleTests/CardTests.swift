@@ -61,15 +61,26 @@ struct PhonesCardTests {
         let (snapshot, connects) = failedState()
         let failed = PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard)
         #expect(PhonesColumnContent.rows(sample).map(\.title) == ["Test iPhone", "Pixel 8"])
-        #expect(PhonesColumnContent.rows(failed).map(\.id) == ["U1", "build"])
+        #expect(!PhonesCardLayout.scrolls(sample, room: 2))
+        // More than its two rows of cells hold: every one, scrolling, the failed build first so the end never hides it.
+        #expect(PhonesColumnContent.rows(failed).map(\.id) == ["build", "U1", "P1", "R5"])
+        #expect(PhonesCardLayout.scrolls(failed, room: 2))
     }
 
-    @Test func aFailedBuildTakesTheLastRow() throws {
+    /// While the rows fit, a failed build's row keeps the last place.
+    @Test func aFailedBuildIsLastWhileTheRowsFit() {
+        let (snapshot, connects) = failedState()
+        let failed = PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard)
+        #expect(PhonesCardLayout.rows(failed, room: 4).map(\.id) == ["U1", "P1", "R5", "build"])
+        #expect(!PhonesCardLayout.scrolls(failed, room: 4))
+    }
+
+    @Test func aFailedBuildFollowsEveryPhone() throws {
         let (snapshot, connects) = failedState()
         let card = PhonesCardModel(snapshot: snapshot, connects: connects, dismissed: [], now: now, rules: .standard)
         #expect(card.build?.state == .failed && card.build?.text == "iOS build failed after 2:11")
-        #expect(card.rows.count == PhonesCardModel.maxRows)
-        #expect(card.rows.map(\.id) == ["U1", "P1", "build"])
+        // Every phone in reach, then the build: the card lists what does not fit, scrolling.
+        #expect(card.rows.map(\.id) == ["U1", "P1", "R5", "build"])
         #expect(card.rows[1].buttons.map(\.title) == ["Try Again"])
         let build = try #require(card.rows.last)
         // The reason has a line of its own under the title and the buttons; the tool's own line is the help text.
