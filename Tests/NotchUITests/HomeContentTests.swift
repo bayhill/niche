@@ -329,20 +329,21 @@ struct HomeContentTests {
 
     // MARK: Band
 
-    @Test func tabsThatDoNotFitTheLeadingSideGoToTheTrailingSide() {
+    @Test func tabsThatDoNotFitTheLeadingSideGoInTheMoreMenu() {
         #expect(BandLayout.capacity(26) == 1)
         #expect(BandLayout.capacity(55) == 1 && BandLayout.capacity(56) == 2)
         #expect(BandLayout.capacity(0) == 0)
         let side: CGFloat = 233
         #expect(BandLayout.capacity(side) == 7)
-        #expect(BandLayout.leadingTabs(4, leadingWidth: side) == 4)
-        #expect(BandLayout.leadingTabs(6, leadingWidth: side) == 6)
-        #expect(BandLayout.leadingTabs(9, leadingWidth: side) == 6)
-        #expect(BandLayout.leadingTabs(3, leadingWidth: 10) == 0)
+        #expect(BandLayout.leadingTabs(4, leadingWidth: side) == (4, false))
+        #expect(BandLayout.leadingTabs(6, leadingWidth: side) == (6, false), "Home and six tabs fill it exactly")
+        #expect(BandLayout.leadingTabs(7, leadingWidth: side) == (5, true), "one more, and the last place is More")
+        #expect(BandLayout.leadingTabs(9, leadingWidth: side) == (5, true))
+        #expect(BandLayout.leadingTabs(3, leadingWidth: 10) == (0, true))
     }
 
     /// All eleven modules on, every one a tab: on each display, at the standard grid (the narrowest panel), the leading side
-    /// holds Home and what fits, and the trailing side the rest with Edit and Settings.
+    /// holds Home, what fits and More, and nothing goes across the notch.
     @Test func elevenTabsFitTheBand() {
         let air = ScreenMetrics(
             frame: CGRect(x: 0, y: 0, width: 1024, height: 665), visibleFrame: CGRect(x: 0, y: 0, width: 1024, height: 632),
@@ -353,9 +354,11 @@ struct HomeContentTests {
             let notch = layout.notchRect.size
             let body = NotchGeometry.bodyWidth(.expanded, notch: notch, hasActivity: true, grid: HomeGrid.standard, arranging: false)
             let side = (body - notch.width) / 2
-            let leading = BandLayout.leadingTabs(11, leadingWidth: side - PanelLayout.contentInsets.leading)
-            let trailing = 11 - leading
-            #expect(trailing + 2 <= BandLayout.capacity(side - PanelLayout.contentInsets.trailing), "\(metrics.frame.width): \(leading) + \(trailing)")
+            let width = side - PanelLayout.contentInsets.leading
+            let split = BandLayout.leadingTabs(11, leadingWidth: width)
+            let places = 1 + split.shown + (split.more ? 1 : 0)
+            #expect(places <= BandLayout.capacity(width), "\(metrics.frame.width): \(split)")
+            #expect(split.shown >= 3, "\(metrics.frame.width): a few tabs still show beside Home")
         }
     }
 

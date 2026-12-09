@@ -191,21 +191,23 @@ enum PanelContent {
     }
 }
 
-/// How the band's icons share its two sides: Home and the tabs on the leading side, as many as fit, and the rest on
-/// the trailing side before the panel's own buttons.
+/// How the band's icons share its two sides: Home and the tabs on the leading side, as many as fit, and the rest in a
+/// "More" menu at its end; the trailing side has only the panel's own buttons, so no tab is ever across the notch.
 enum BandLayout {
     static let iconSize: CGFloat = 26
     static let spacing = Tokens.Spacing.xs
-    /// Between the last tab and the panel's own buttons (Arrange and Settings).
-    static let groupGap = Tokens.Spacing.s
 
     /// How many icons fit in `width`.
     static func capacity(_ width: CGFloat) -> Int {
         max(0, Int(((width + spacing) / (iconSize + spacing)).rounded(.down)))
     }
 
-    /// How many of `tabs` go on the leading side (after Home); the rest go on the trailing side.
-    static func leadingTabs(_ tabs: Int, leadingWidth: CGFloat) -> Int {
-        min(tabs, max(0, capacity(leadingWidth) - 1))
+    /// How many of `tabs` show on the leading side after Home, and whether the rest are in the "More" menu, which then
+    /// takes the last place. Home and More always fit: every display's leading side holds Home and at least three tabs
+    /// (`elevenTabsFitTheBand`), so `(0, true)`, for a side with room for Home alone, is never drawn.
+    static func leadingTabs(_ tabs: Int, leadingWidth: CGFloat) -> (shown: Int, more: Bool) {
+        let room = max(0, capacity(leadingWidth) - 1)
+        if tabs <= room { return (tabs, false) }
+        return (max(0, room - 1), true)
     }
 }

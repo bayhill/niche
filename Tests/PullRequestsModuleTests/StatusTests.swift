@@ -172,6 +172,8 @@ import Testing
         #expect(label(makePR(checks: .running, pending: 1)) == "Checks running", "the headline outranks it")
         #expect(label(makePR(review: .reReviewRequested, pending: 1)) == "Waiting for re-review")
         #expect(label(makePR(review: .approved)) == "Ready to merge", "reviewed: the review's own state")
+        #expect(label(makePR(review: .none, unreviewed: true)) == "Ready to merge · Not reviewed", "no review needed, none given")
+        #expect(label(makePR(review: .none)) == "Ready to merge", "not known to be unreviewed")
         #expect(label(makePR(review: .changesRequested)) == "Changes requested")
         #expect(label(makePR(pending: 1), .toReview) == "Review requested", "To review is unchanged")
         #expect(label(makePR(review: .none, isDraft: true, unreviewed: true)) == "Draft")

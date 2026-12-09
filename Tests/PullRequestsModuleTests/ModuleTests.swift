@@ -678,6 +678,27 @@ final class Harness {
         #expect(h.outside.copied == ["https://github.com/acme/widget/pull/3"])
     }
 
+    /// "Mark as Read" takes the dot away without opening the pull request, and the file keeps it read.
+    @Test func markAsReadReadsARowWithoutOpeningIt() async throws {
+        let h = try Harness(); defer { h.cleanUp() }
+        let url = PullRequestFiles.storeURL(in: h.env.directories)
+        h.gh.list(authored: [PRJSON(number: 1), PRJSON(number: 2)])
+        await h.start()
+        await h.waitForSleep()
+        h.gh.list(authored: [
+            PRJSON(number: 1, comments: [("c1", "sam", 5, false)]), PRJSON(number: 2, comments: [("c2", "sam", 5, false)]),
+        ])
+        await h.nextRound()
+        #expect(h.module.rows.allSatisfy { $0.isUnread })
+
+        let first = try #require(h.module.rows.first { $0.id == "PR_1" })
+        h.module.markRead(first)
+        #expect(h.outside.opened.isEmpty, "nothing opens")
+        #expect(h.module.rows.first { $0.id == "PR_1" }?.isUnread == false)
+        #expect(h.module.rows.first { $0.id == "PR_2" }?.isUnread == true)
+        #expect(PullRequestFiles.load(from: url, now: h.clock.now)?.unread == ["PR_2"])
+    }
+
     /// A row with no address to open is still read by clicking it.
     @Test func aRowWithoutAnAddressIsReadByOpeningIt() async throws {
         let h = try Harness(); defer { h.cleanUp() }

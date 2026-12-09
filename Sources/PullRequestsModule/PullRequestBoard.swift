@@ -5,7 +5,7 @@ public struct PullRequestRow: Identifiable, Equatable, Sendable {
     public var pullRequest: PullRequest
     public var headline: Headline
     /// Something new on it since you last opened it from its row (`PullRequestTracker.unread`): a blue dot at the
-    /// start of the row.
+    /// end of the row.
     public var isUnread: Bool
 
     public var id: String { pullRequest.id }

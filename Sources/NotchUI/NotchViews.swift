@@ -465,16 +465,16 @@ private struct BandView: View {
     var body: some View {
         let side = max(0, (bodyWidth - notchWidth) / 2)
         let pages = PanelContent.pages(model.modules)
-        // The trailing side holds Settings and, on Home, Edit; the leading side Home and as many tabs as fit.
-        let leadingCount = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
-        let leading = Array(pages.prefix(leadingCount))
-        let trailing = Array(pages.dropFirst(leadingCount))
+        // The trailing side holds Settings and, on Home, Arrange; the leading side Home, as many tabs as fit and "More".
+        let split = BandLayout.leadingTabs(pages.count, leadingWidth: side - PanelLayout.contentInsets.leading)
+        let leading = Array(pages.prefix(split.shown))
+        let more = Array(pages.dropFirst(split.shown))
         if model.welcoming {
             welcoming(side: side)
         } else if model.editing {
             editing(leading: max(0, side + notchOffset), trailing: max(0, side - notchOffset))
         } else {
-            browsing(side: side, pages: pages, leading: leading, trailing: trailing)
+            browsing(side: side, pages: pages, leading: leading, more: more)
         }
     }
 
@@ -525,7 +525,7 @@ private struct BandView: View {
         }
     }
 
-    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], trailing: [PageEntry]) -> some View {
+    private func browsing(side: CGFloat, pages: [PageEntry], leading: [PageEntry], more: [PageEntry]) -> some View {
         HStack(spacing: 0) {
             HStack(spacing: BandLayout.spacing) {
                 BandButton(symbol: "house", label: "Home", selected: model.page == nil, selection: selection) {
@@ -533,6 +533,10 @@ private struct BandView: View {
                 }
                 .motionAppear(0)
                 tabs(leading, from: 1)
+                if !more.isEmpty {
+                    MoreTabsMenu(pages: more, model: model, selection: selection)
+                        .motionAppear(leading.count + 1)
+                }
                 Spacer(minLength: 0)
             }
             .padding(.leading, PanelLayout.contentInsets.leading)
@@ -542,9 +546,6 @@ private struct BandView: View {
 
             HStack(spacing: BandLayout.spacing) {
                 Spacer(minLength: 0)
-                tabs(trailing, from: leading.count + 1)
-                // The panel's own buttons stand apart from the tabs.
-                if !trailing.isEmpty { Color.clear.frame(width: BandLayout.groupGap) }
                 if model.page == nil {
                     BandButton(symbol: "rectangle.3.group", label: "Arrange Home", selected: false, selection: selection) {
                         model.onEditHome(true)
@@ -569,6 +570,39 @@ private struct BandView: View {
             .motionAppear(first + index)
         }
     }
+}
+
+/// The tabs that do not fit the band's leading side, in a native menu behind an ellipsis at its end. While one of them
+/// is the page on screen, the ellipsis is the selected tab, and the menu ticks which.
+private struct MoreTabsMenu: View {
+    let pages: [PageEntry]
+    let model: NotchViewModel
+    let selection: Namespace.ID
+
+    var body: some View {
+        let selected = pages.contains { $0.id == model.page }
+        GlassIconMenuButton("ellipsis", label: Self.title, kind: .plain, size: BandLayout.iconSize, tint: selected ? .primary : .secondary) {
+            ForEach(pages) { page in
+                Toggle(isOn: Binding(
+                    get: { model.page == page.id },
+                    set: { _ in AfterMenu.perform { model.onSelectPage(page.id) } }
+                )) {
+                    Label(page.title, systemImage: page.symbol)
+                }
+            }
+        }
+        .background {
+            if selected {
+                Circle().fill(Tokens.Colors.cardFill)
+                    .overlay { Circle().strokeBorder(Tokens.Colors.cardStroke, lineWidth: 1) }
+                    .matchedGeometryEffect(id: "band.selection", in: selection)
+            }
+        }
+        .help(Self.title)
+        .accessibilityAddTraits(selected ? .isSelected : [])
+    }
+
+    static let title = "More Tabs"
 }
 
 /// The band's "+" while arranging: a native menu of every feature not on Home, by its own symbol and name. A pick puts
@@ -664,6 +698,10 @@ private struct PageContainer: View {
     @State private var filled = true
     /// Counts the presses, so that a step waiting on an earlier one is dropped.
     @State private var run = 0
+    /// The page whose view has finished arriving: until then its heroes go by ids of their own (`notchHeroArriving`).
+    /// Only the glyph beside the notch flies into the panel; a box going to its tab shows no glyph flying between them.
+    @State private var settledPage: ModuleID?
+    @State private var settledOnce = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// The notch's namespace for heroes, left out of Home while it is being arranged.
     @Environment(\.notchNamespace) private var namespace
@@ -680,6 +718,7 @@ private struct PageContainer: View {
             } else if let module = PanelContent.pageModule(model.page, in: model.modules) {
                 module.panelView()
                     .environment(\.tabGrid, grid)
+                    .environment(\.notchHeroArriving, TabArrival.arriving(page: module.id, settled: settledPage, settledOnce: settledOnce))
                     .frame(width: page.width, height: page.height)
                     .motionAppear(1)
                     .id(module.id)
@@ -711,11 +750,26 @@ private struct PageContainer: View {
                     .allowsHitTesting(showsHome && !model.editing)
                     .accessibilityHidden(!showsHome)
                 }
+                // Each view by its own page, so the one leaving keeps its ids while the one coming in has others.
+                .environment(\.notchHeroArriving, TabArrival.arriving(page: nil, settled: settledPage, settledOnce: settledOnce))
                 .transition(.notchContent(reduceMotion: reduceMotion))
             }
         }
-        .onAppear { showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing }
+        .onAppear {
+            showsEditor = model.editing; showsHome = !model.editing; filled = !model.editing
+            settledPage = model.page; settledOnce = true
+        }
         .onChange(of: model.editing) { _, editing in arrange(editing) }
+        .task(id: model.page) {
+            // Settled once the tab's cross-fade is over; a later tab starts the wait again.
+            guard model.page != settledPage else { return }
+            try? await Task.sleep(for: .seconds(TabArrival.seconds))
+            guard !Task.isCancelled else { return }
+            settledPage = model.page
+        }
+        // The panel closing or opening settles the page it is on at once: closing, so the glyph flies back from a tab
+        // switched to a moment before; opening, so it flies in, even within a moment of closing on another page.
+        .onChange(of: model.state == .expanded) { settledPage = model.page }
     }
 
     /// To arranging and back (`showsEditor`). Each press is one movement on `Motion.morph`, the curve the panel makes
@@ -761,6 +815,20 @@ private struct PageContainer: View {
                 editorLeaving = false
             }
         }
+    }
+}
+
+/// When a view that came in with a tab has settled, for `PageContainer`.
+enum TabArrival {
+    /// How long a tab takes to come in, a little more than the panel's spring takes to come to rest.
+    static let seconds = 0.6
+
+    /// What the view showing `page` (`nil`: Home) names its heroes by while it is arriving, `nil` once it has settled
+    /// and for the view that was settled, as it leaves. A panel that opens on a page has it settled at once
+    /// (`settledOnce` false), so the glyph flies into it.
+    static func arriving(page: ModuleID?, settled: ModuleID?, settledOnce: Bool) -> String? {
+        guard settledOnce, page != settled else { return nil }
+        return page?.rawValue ?? "home"
     }
 }
 

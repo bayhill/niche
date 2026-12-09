@@ -55,11 +55,12 @@ struct PhonesPageTests {
         #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to Fix It"])
         #expect(page.builds[0].row?.id == "build-s2-Android")
         #expect(page.builds[1].line.text == "iOS · Compiling · 0:42 of 2:30")
-        // Each server under the name its phones' rows use, with who is live on it, its branch when that says more,
-        // its folder's app when no session names it, and its port.
+        // Each server under the name its phones' rows use, with what builds for it, who is live on it, its branch
+        // when that says more, its folder's app when no session names it, and its port.
         #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
-        #expect(page.servers[0].detail == "Live on Pixel 8 · port 8081")
-        #expect(page.servers[1].detail == "Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082" && page.servers[1].tone == .live)
+        #expect(page.servers[0].detail == "Live on Pixel 8 · port 8081" && page.servers[0].tone == .live, "its build failed")
+        #expect(page.servers[1].detail == "Building iOS · Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082")
+        #expect(page.servers[1].tone == .working)
         #expect(page.servers[2].detail == "On no phone yet · lighthouse · port 8085" && page.servers[2].tone == .off)
         // s3 has no server.
         #expect(page.noServer.map(\.text) == ["No dev server for HB-1210"])
@@ -143,6 +144,42 @@ struct PhonesPageTests {
             #expect(row.mark == .dot(.off, pulsing: false) && row.detail.isEmpty && row.help == nil && row.link == nil)
             #expect(row.buttons.isEmpty && row.choices.isEmpty && row.restart == nil)
         }
+    }
+
+    /// A server says what builds for it: a build in the session it serves, or, from a session no server serves, one
+    /// whose command named its port. Only while it runs.
+    @Test func aServerSaysWhatIsBuildingForIt() {
+        func build(_ platform: SessionFile.Build.Platform, _ status: SessionFile.Build.Status, port: Int? = nil) -> SessionFile.Build {
+            SessionFile.Build(platform: platform, status: status, startedAt: ms(now) - 30_000,
+                              endedAt: status == .running ? nil : ms(now) - 5_000, port: port)
+        }
+        func server(_ sessions: [SessionFile]) -> PhonesPageModel.Server {
+            let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop", ownerSessionID: "s1")]
+            return PhonesPageModel(snapshot: Snapshot(servers: servers, sessions: sessions, checkedAt: now), connects: [:],
+                                   asked: [:], dismissed: [], now: now, rules: .standard).servers[0]
+        }
+        func session(_ id: String, _ cwd: String, _ builds: [SessionFile.Build]) -> SessionFile {
+            SessionFile(sessionID: id, cwd: cwd, branch: "develop", isAppFolder: true, updatedAt: ms(now), builds: builds)
+        }
+        let both = server([session("s1", "/w/a", [build(.android, .running), build(.iOS, .running)])])
+        #expect(both.detail.hasPrefix("Building iOS and Android · ") && both.tone == .working)
+        let done = server([session("s1", "/w/a", [build(.iOS, .done)])])
+        #expect(!done.detail.contains("Building") && done.tone == .off)
+        // Elsewhere, with its port named: for this server; with another port: not.
+        #expect(server([session("s9", "/w/elsewhere", [build(.android, .running, port: 8081)])]).tone == .working)
+        #expect(server([session("s9", "/w/elsewhere", [build(.android, .running, port: 8082)])]).tone == .off)
+    }
+
+    @Test func aPhoneThatNeedsAReloadIsNotCountedLiveOnItsProjectsLine() {
+        let stale = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081, needsReload: true)
+        let live = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+        func server(_ phones: [Phone]) -> PhonesPageModel.Server {
+            let servers = [AppServer(port: 8081, pid: 1, folder: "/w/b", branch: "develop")]
+            return PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
+                                   asked: [:], dismissed: [], now: now, rules: .standard).servers[0]
+        }
+        #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
+        #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))
     }
 
     // MARK: Without the plugin

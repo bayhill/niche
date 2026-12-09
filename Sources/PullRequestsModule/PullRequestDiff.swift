@@ -100,7 +100,7 @@ public struct PullRequestTracker: Sendable, Equatable {
     /// shows as that.
     public private(set) var unreadComments: Set<String> = []
     /// The pull requests with something new on them (`PullRequestEvent.Kind.marksUnread`) since you last opened one
-    /// from its row (`markRead(_:)`): a blue dot at the start of the row. A first answer marks none; a relaunch takes
+    /// from its row (`markRead(_:)`): a blue dot at the end of the row. A first answer marks none; a relaunch takes
     /// them back from the memory (`restore(from:)`).
     public private(set) var unread: Set<String> = []
     /// Per pull request, the commit whose failed checks were already said or first seen failed.
