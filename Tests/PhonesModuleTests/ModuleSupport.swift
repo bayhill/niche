@@ -123,6 +123,9 @@ final class GatedRunner: CommandRunning {
         for continuation in waiting { continuation.resume() }
     }
 
+    /// Holds the commands again from now on, until the next `open()`.
+    func close() { gate.withLock { $0.isOpen = false } }
+
     func run(_ executable: URL, arguments: [String], environment: [String: String]?, timeout: Duration) async -> CommandResult {
         let line = ([executable.lastPathComponent] + arguments).joined(separator: " ")
         if line.hasPrefix(prefix) {

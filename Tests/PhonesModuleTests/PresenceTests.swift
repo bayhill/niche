@@ -161,7 +161,7 @@ struct PresenceTests {
 struct StaleModuleTests {
     /// One iPhone on the cable, listed by 8081; the connection table cannot be read, so the list decides. The server's
     /// folder holds harbour-app, which the phone has as harbourApp, so Restart App can launch it.
-    private func rig() throws -> Rig {
+    private func rig(runner: ((Tools) -> any CommandRunning)? = nil) throws -> Rig {
         let tools = Tools()
         tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
         tools.answer("xcrun devicectl device info apps", Fixtures.devicectlApps)
@@ -171,7 +171,7 @@ struct StaleModuleTests {
         tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
         return try Rig(
             tools: tools, metro: FakeMetro([8081: iPhoneLive]), processes: FakeProcesses(folders: [100: "/w/a", 200: "/w/a"]),
-            readProject: { _ in "harbour-app" }
+            runner: runner?(tools), readProject: { _ in "harbour-app" }
         )
     }
 
@@ -239,6 +239,34 @@ struct StaleModuleTests {
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         #expect(phone(rig)?.needsReload == false)
+    }
+
+    /// A Restart App that lands while a reading runs is newer than what that reading saw: the reading does not bring
+    /// the stale state back (`restartedAt` in `refreshDevices`).
+    @Test func aRestartTakenWhileAReadingRunsIsNotUndoneByIt() async throws {
+        var gate: GatedRunner?
+        let rig = try rig { tools in
+            let gated = GatedRunner(tools, holding: listenLsof)
+            gate = gated
+            return gated
+        }
+        defer { rig.cleanUp() }
+        let gated = try #require(gate)
+        // A first reading as usual, then the server restarts under the app.
+        gated.open()
+        await rig.module.refreshDevices()
+        await restartServer(rig)
+        #expect(phone(rig)?.needsReload == true)
+        gated.close()
+        rig.clock.advance(3)
+        let reading = Task { await rig.module.refreshDevices() }
+        await waitFor { gated.held > 0 }
+        await rig.module.connect(try #require(phone(rig)), to: 8081)
+        gated.open()
+        await reading.value
+        #expect(rig.tools.lines("xcrun devicectl device process launch").count == 1)
+        #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == false)
+        #expect(rig.module.presence[udid]?[8081]?.needsReload == false)
     }
 
     @Test func aRestartThatFailedLeavesThePhoneAsItWas() async throws {
