@@ -40,6 +40,18 @@ describe('detectBuild', () => {
     expect(targetOf({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true }, [phone])).toBe(null)
     expect(targetOf({ platform: 'iOS', target: '' }, [phone])).toBe(phone)
   })
+  test('a Simulator is known by its UDID under --device too, and an emulator under --deviceId', async () => {
+    expect(detectBuild('npx react-native run-ios --device C7B0E422-8CA6-487D-BDBE-8547AE06A4C3')?.onSimulator).toBe(true)
+    expect(detectBuild('npx react-native run-android --deviceId emulator-5554')).toEqual({ platform: 'Android', target: 'emulator-5554', onSimulator: true })
+    expect(detectBuild('npx react-native run-android --deviceId R5GL33TMT2P')).toEqual({ platform: 'Android', target: 'R5GL33TMT2P', onSimulator: false })
+  })
+  test('run-ios with no device builds for the Simulator; a bare --device is the phone plugged in', async () => {
+    expect(detectBuild('npx react-native run-ios --scheme Notes')).toEqual({ platform: 'iOS', target: '', onSimulator: true })
+    expect(detectBuild('npx react-native run-ios --device --mode Release')).toEqual({ platform: 'iOS', target: '', onSimulator: false })
+    expect(detectBuild('npx react-native run-ios --device')?.onSimulator).toBe(false)
+    // A script's own flags are not seen: it may name a phone, so it is not taken for the Simulator.
+    expect(detectBuild('npm run ios:dev')?.onSimulator).toBe(false)
+  })
 })
 
 describe('readOutput', () => {
