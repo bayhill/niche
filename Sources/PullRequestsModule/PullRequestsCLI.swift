@@ -60,7 +60,7 @@ enum PullRequestsCLI {
           reviewDecision mergeable mergeStateStatus
           reviewRequests(first: 10) { totalCount nodes { requestedReviewer { __typename ... on User { login } } } }
           latestOpinionatedReviews(first: 10) { nodes { state author { login } commit { oid } } }
-          commits(last: 1) { nodes { commit { statusCheckRollup { state contexts(first: 1) {
+          commits(last: 1) { nodes { commit { committedDate statusCheckRollup { state contexts(first: 1) {
             checkRunCountsByState { state count } statusContextCountsByState { state count }
           } } } } }
           timelineItems(last: 10, itemTypes: [ISSUE_COMMENT, PULL_REQUEST_REVIEW]) { filteredCount nodes {

@@ -95,19 +95,22 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     public var isUnreviewed: Bool
     /// The newest comments and reviews, oldest first.
     public var comments: [PullRequestComment]
+    /// Someone the review is still asked of answered in a plain comment, not a review, since the last commit
+    /// (`PullRequestStatus.feedbackInAComment`): GitHub keeps the request standing, but the author has work to do.
+    public var hasFeedbackInAComment: Bool
 
     public init(
         id: String, number: Int, title: String, url: URL? = nil, repository: String, author: String = "",
         isDraft: Bool = false, updatedAt: Date, headCommit: String = "", checks: ChecksState = .none,
         review: ReviewState = .none, mergeable: Mergeable = .mergeable, isBehind: Bool = false, isBlocked: Bool = false,
         pendingReviewRequests: Int = 0, isTeamReviewRequest: Bool = false, isUnreviewed: Bool = false,
-        comments: [PullRequestComment] = []
+        comments: [PullRequestComment] = [], hasFeedbackInAComment: Bool = false
     ) {
         self.id = id; self.number = number; self.title = title; self.url = url; self.repository = repository
         self.author = author; self.isDraft = isDraft; self.updatedAt = updatedAt; self.headCommit = headCommit
         self.checks = checks; self.review = review; self.mergeable = mergeable; self.isBehind = isBehind; self.isBlocked = isBlocked
         self.pendingReviewRequests = pendingReviewRequests; self.isTeamReviewRequest = isTeamReviewRequest
-        self.isUnreviewed = isUnreviewed; self.comments = comments
+        self.isUnreviewed = isUnreviewed; self.comments = comments; self.hasFeedbackInAComment = hasFeedbackInAComment
     }
 
     /// `owner/name #12`, the row's second line.

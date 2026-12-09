@@ -151,6 +151,8 @@ struct PRJSON {
     var author = "you"
     /// The host in its `url`: anything but github.com leaves the pull request without one to open.
     var host = "github.com"
+    /// The head commit's `committedDate`; `nil` leaves it out, as an answer from before it was asked.
+    var committed: String?
 
     var id: String { "PR_\(number)" }
 
@@ -182,7 +184,8 @@ struct PRJSON {
         "isDraft":\#(isDraft),"updatedAt":"\#(updated)","author":{"login":"\#(author)"},"repository":{"nameWithOwner":"acme/widget"},\#
         "headRefOid":"\#(head)","reviewDecision":\#(decision),"mergeable":"\#(mergeable)","mergeStateStatus":"\#(mergeState)",\#
         "reviewRequests":{"totalCount":\#(requested.count),"nodes":[\#(requests)]},"latestOpinionatedReviews":{"nodes":[\#(opinions)]},\#
-        "commits":{"nodes":[{"commit":{"statusCheckRollup":\#(rollupJSON)}}]},"timelineItems":\#(timeline)}
+        "commits":{"nodes":[{"commit":{\#(committed.map { #""committedDate":"\#($0)","# } ?? "")"statusCheckRollup":\#(rollupJSON)}}]},\#
+        "timelineItems":\#(timeline)}
         """#
     }
 }

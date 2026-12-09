@@ -1,9 +1,11 @@
+import Foundation
 import NotchCore
 
 /// The one thing a row says about a pull request: the first of these that applies, in this order.
 public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
     case merged
-    case conflicts, checksFailed, newComment, changesPushed, changesRequested, noReviewer, checksRunning, checksCancelled
+    case conflicts, checksFailed, newComment, changesPushed, changesRequested, feedback, noReviewer, checksRunning
+    case checksCancelled
     case reviewRequested, waitingForReReview, waitingForReview, mergeBlocked, behind, readyToMerge, draft, open
 
     public var label: String {
@@ -14,6 +16,7 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         case .newComment: "New comment"
         case .changesPushed: "Changes pushed · re-request review"
         case .changesRequested: "Changes requested"
+        case .feedback: "Feedback"
         case .noReviewer: "No reviewer yet"
         case .checksRunning: "Checks running"
         case .checksCancelled: "Checks cancelled"
@@ -36,6 +39,8 @@ public enum Headline: String, Sendable, Equatable, CaseIterable, Codable {
         switch self {
         case .reviewRequested: HeadlineMark(.symbol("eye.circle"), .accent)
         case .changesRequested: HeadlineMark(.symbol("exclamationmark.circle"), .warning)
+        // A reviewer answered in a comment rather than a review: amber, as changes asked for are.
+        case .feedback: HeadlineMark(.symbol("exclamationmark.bubble"), .warning)
         // Someone wrote to you: amber, as what else asks you to act on what a person said.
         case .newComment: HeadlineMark(.symbol("text.bubble"), .warning)
         // Changes asked for and made: what is left is to ask again.
@@ -245,6 +250,7 @@ public enum PullRequestStatus {
         if unreadComment { return .newComment }
         if pr.review == .changesPushed { return .changesPushed }
         if pr.review == .changesRequested { return .changesRequested }
+        if pr.hasFeedbackInAComment { return .feedback }
         if !pr.isDraft, pr.review == .required, pr.isUnreviewed, pr.pendingReviewRequests == 0 { return .noReviewer }
         if pr.checks == .running { return .checksRunning }
         if pr.checks == .cancelled { return .checksCancelled }
@@ -258,6 +264,20 @@ public enum PullRequestStatus {
             return .readyToMerge
         }
         return .open
+    }
+
+    /// A review answered in a plain comment: someone the review is still asked of (by name) wrote one since the head
+    /// commit was made. GitHub keeps such a request standing, as only a review answers it, so the row would say "Review
+    /// requested" while the author has feedback to work on. A commit after the comment puts it back to waiting, as the
+    /// request still stands. With the commit's time unknown, any such comment counts.
+    public static func feedbackInAComment(
+        comments: [PullRequestComment], requested: [String], author: String, headCommittedAt: Date?
+    ) -> Bool {
+        let asked = Set(requested.map { $0.lowercased() })
+        return comments.contains { c in
+            !c.isReview && !c.isBot && asked.contains(c.author.lowercased()) && c.author.lowercased() != author.lowercased()
+                && headCommittedAt.map { c.at > $0 } ?? true
+        }
     }
 
     /// The words under a row's title: the headline's, but "Review requested" for one of yours waiting on a request that
@@ -281,7 +301,8 @@ public enum PullRequestStatus {
         switch headline {
         case .merged: return .recentlyMerged
         case .reviewRequested: return isTeamReviewRequest ? .needsYourTeamsReview : .needsYourReview
-        case .conflicts, .checksFailed, .newComment, .changesPushed, .changesRequested, .noReviewer: return .needsAction
+        case .conflicts, .checksFailed, .newComment, .changesPushed, .changesRequested, .feedback, .noReviewer:
+            return .needsAction
         default: break
         }
         if isDraft { return .drafts }

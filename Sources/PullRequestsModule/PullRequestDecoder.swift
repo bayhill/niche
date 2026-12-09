@@ -107,7 +107,8 @@ public enum PullRequestDecoder {
 
     private static func pullRequest(_ node: Node, viewer: String) -> PullRequest? {
         guard let id = node.id, !id.isEmpty, let number = node.number else { return nil }
-        let rollup = node.commits?.nodes?.compactMap { $0 }.last?.commit?.statusCheckRollup
+        let head = node.commits?.nodes?.compactMap { $0 }.last?.commit
+        let rollup = head?.statusCheckRollup
         let checks = PullRequestStatus.checks(
             state: rollup?.state, checkRuns: rollup?.contexts?.checkRunCountsByState.map(counts),
             contexts: rollup?.contexts?.statusContextCountsByState.map(counts)
@@ -139,6 +140,9 @@ public enum PullRequestDecoder {
                 isReview: item.state != nil
             )
         }
+        let requestedUsers = (node.reviewRequests?.nodes ?? []).compactMap { request in
+            request?.requestedReviewer?.typeName == "User" ? request?.requestedReviewer?.login : nil
+        }
         return PullRequest(
             id: id, number: number, title: node.title ?? "", url: node.url.flatMap(webURL),
             repository: node.repository?.nameWithOwner ?? "", author: node.author?.login ?? "",
@@ -154,7 +158,11 @@ public enum PullRequestDecoder {
                 timeline: node.timelineItems?.nodes.map { items in items.compactMap { $0 }.map { ($0.state, $0.author?.login) } },
                 filteredCount: node.timelineItems?.filteredCount, author: node.author?.login ?? ""
             ),
-            comments: comments.sorted { $0.at < $1.at }
+            comments: comments.sorted { $0.at < $1.at },
+            hasFeedbackInAComment: PullRequestStatus.feedbackInAComment(
+                comments: comments, requested: requestedUsers, author: node.author?.login ?? "",
+                headCommittedAt: head?.committedDate.flatMap(GitHubDate.parse)
+            )
         )
     }
 
@@ -273,6 +281,7 @@ public enum PullRequestDecoder {
     }
 
     private struct Commit: Decodable {
+        var committedDate: String?
         var statusCheckRollup: Rollup?
     }
 
