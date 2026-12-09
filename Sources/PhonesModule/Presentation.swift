@@ -793,21 +793,17 @@ struct PhonesPageModel: Sendable, Equatable {
         servers = reading.servers.map { server in
             // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
             let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
-            // The same name its phones' rows use; the branch after it only when that says more.
+            // The same name its phones' rows use, and nothing of its branch beyond that.
             let title = reading.branch(of: server)
-            let branch = server.branch.flatMap { $0 == title ? nil : $0 }
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
             // Which phone is live on it is the phone's row's to say ("Live from …"); its dot alone says that one is.
-            // The port before the branch: a long branch is what the line's end cuts, never the port.
             let mine = all.filter { $0.port == server.port }.map(\.build.line)
             // A build says only whom it is for, and how long it has run beside the server's name: no phase, no
-            // estimate. The port before the branch: a long branch is what the line's end cuts, never the port.
-            // While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083", and the
-            // line under it keeps the rest.
+            // estimate. While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083".
             var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
             if !building.isEmpty { building[0] += ", port \(server.port)" }
-            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [branch, project].compactMap(\.self))
+            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [project].compactMap(\.self))
                 .joined(separator: " · ")
             let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
