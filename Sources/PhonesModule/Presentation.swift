@@ -238,7 +238,7 @@ enum PhonesCopy {
     /// A phone in reach whose app follows no project, with one to run beside it.
     static let notLive = "Not showing live changes"
     /// A phone in reach with no project to run.
-    static let nothingToRun = "No dev server running yet"
+    static let nothingToRun = "No live build"
     /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
     /// then the next action.
     static let noServerTitle = "No dev server running"
