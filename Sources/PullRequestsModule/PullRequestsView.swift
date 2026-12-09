@@ -144,6 +144,7 @@ struct PullRequestRowView: View {
         .contextMenu {
             Button("Open") { module.open(row) }
             Button("Copy Link") { module.copyLink(row) }
+            if row.isUnread { Button("Mark as Read") { module.markRead(row) } }
         }
         .help(row.pullRequest.reference)
         .accessibilityElement(children: .ignore)
