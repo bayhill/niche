@@ -43,7 +43,7 @@ struct PhonesCardTests {
     @Test func theSampleCard() {
         let module = PhonesModule.sample()
         let card = module.card
-        #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · Compiling · 0:4") == true)
+        #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
         // Live: the line names its project, a menu holds the other ones, no buttons. A build on its way to it is
         // its server's to say.

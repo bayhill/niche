@@ -62,7 +62,7 @@ struct PhonesPageTests {
         // While it builds, the port is on the build's line and the branch alone under it.
         #expect(page.servers[1].building == ["Building for Åsa's iPhone, port 8082"] && page.servers[1].elapsed == "0:42")
         #expect(page.servers[1].detail == "" && page.servers[0].elapsed == nil, "no branch beyond its name")
-        #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · Compiling · 0:42 of 2:30"])
+        #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · 0:42"])
         #expect(page.servers[1].tone == .working && page.servers[1].builds.first?.canDismiss == false)
         #expect(page.servers[0].builds.isEmpty && page.servers[2].builds.isEmpty)
         #expect(page.servers[2].detail == "port 8085 · lighthouse" && page.servers[2].tone == .off)

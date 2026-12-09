@@ -468,18 +468,13 @@ struct PhonesReading {
             // A ring only while the estimate holds: past it, or with none, a spinner, so a slow build never looks
             // almost done.
             let progress = estimate > 0 && !isOver ? min(0.95, elapsed / estimate) : nil
-            // Past the estimate, the time it has taken beside the usual one, so the person can judge it; a guess is
-            // worded as one, and past it says nothing more.
-            let timing = estimate <= 0 ? PhonesCopy.clock(elapsed)
-                : isOver
-                    ? b.estimateIsGuess ? PhonesCopy.clock(elapsed) : "\(PhonesCopy.clock(elapsed)), usually \(PhonesCopy.clock(estimate))"
-                    : "\(PhonesCopy.clock(elapsed)) of \(b.estimateIsGuess ? "about " : "")\(PhonesCopy.clock(estimate))"
             let place = named.map { " for \($0)" } ?? ""
-            let phase = b.phase.map { " · \($0)" } ?? ""
             // Never dismissed while it runs: an × there reads as cancel, which it is not.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
-                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false, target: named,
+                // Where it goes and how long it has run, "Android for Pixel 8 · 2:26": no phase, no estimate, which
+                // the ring alone shows.
+                text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))", canDismiss: false, target: named,
                 elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }
