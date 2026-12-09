@@ -303,10 +303,10 @@ struct PhonesCardModel: Sendable, Equatable {
         var state: State
         var text: String
         var canDismiss: Bool
-        /// A running build: the device it builds for ("Månss iPhone", "the Simulator"), and its time
-        /// ("0:19 of 1:40"), for a server's row, which says them apart from the phase.
+        /// A running build: the device it builds for ("Månss iPhone", "the Simulator"), and how long it has run
+        /// ("1:32"), for a server's row, which says them apart, with no phase and no estimate.
         var target: String? = nil
-        var timing: String? = nil
+        var elapsed: String? = nil
     }
 
     struct Row: Sendable, Equatable, Identifiable {
@@ -482,7 +482,8 @@ struct PhonesReading {
             // Never dismissed while it runs: an × there reads as cancel, which it is not.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
-                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false, target: named, timing: timing
+                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false, target: named,
+                elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }
             return (line, Card.Row(
@@ -733,8 +734,10 @@ struct PhonesPageModel: Sendable, Equatable {
         /// Running builds for it, each "iOS for Månss iPhone · Compiling · 0:19 of 1:40"; the first one's ring is
         /// the row's mark.
         var builds: [PhonesCardModel.BuildLine] = []
-        /// What each of those builds is for, "Building for Månss iPhone"; its time leads `detail`.
+        /// What each of those builds is for, "Building for Månss iPhone".
         var building: [String] = []
+        /// How long its first build has run, "1:32", at the end of its name's line.
+        var elapsed: String?
         var id: Int { port }
     }
 
@@ -798,12 +801,13 @@ struct PhonesPageModel: Sendable, Equatable {
             // Which phone is live on it is the phone's row's to say ("Live from …"); its dot alone says that one is.
             // The port before the branch: a long branch is what the line's end cuts, never the port.
             let mine = all.filter { $0.port == server.port }.map(\.build.line)
-            // A build says only whom it is for; its time leads the line under it, before the port.
+            // A build says only whom it is for, and how long it has run beside the server's name: no phase, no
+            // estimate. The port before the branch: a long branch is what the line's end cuts, never the port.
             let building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
-            let detail = (mine.compactMap(\.timing) + ["port \(server.port)", branch, project].compactMap(\.self))
-                .joined(separator: " · ")
+            let detail = (["port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
             let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
-            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building)
+            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
+                          elapsed: mine.first?.elapsed)
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

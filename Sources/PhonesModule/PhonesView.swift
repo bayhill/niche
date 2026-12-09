@@ -537,14 +537,20 @@ struct PhonesPageContent: View {
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
                 ServerMark(server: server).frame(width: 14)
                 VStack(alignment: .leading, spacing: 1) {
-                    Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
+                    HStack(spacing: Tokens.Spacing.xs) {
+                        Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
+                        Spacer(minLength: 0)
+                        // How long its build has run, at the line's end: the one thing looked at again and again.
+                        if let elapsed = server.elapsed {
+                            Text(elapsed).notchStyle(.caption).monospacedDigit().fixedSize()
+                                .contentTransition(.numericText())
+                        }
+                    }
                     // What builds for it, above where it stands: the build is what is happening.
                     ForEach(server.building, id: \.self) { line in
                         Text(line).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                     }
-                    // A build's time leads it, so a long branch at its end is what gets cut.
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                        .contentTransition(.numericText())
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
