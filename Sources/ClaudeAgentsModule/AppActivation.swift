@@ -83,13 +83,16 @@ public final class HostAppActivator: SessionActivating {
     let settle: Duration = .milliseconds(200)
     /// The raise and link of the latest click; a new click cancels it. Exposed for tests.
     private(set) var pending: Task<Void, Never>?
+    private let git: (String) -> WindowTarget.GitEntry
 
     public init(
         inspector: any ProcessInspecting = SystemProcessInspector(), locks: IDELockReader? = nil,
         system: (any HostWindowSystem)? = nil, accessibility: (any WindowAccessibility)? = nil,
         automation: (any TerminalAutomation)? = nil,
-        pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) }
+        pause: @escaping @Sendable (Duration) async -> Void = { try? await Task.sleep(for: $0) },
+        git: @escaping (String) -> WindowTarget.GitEntry = WindowTarget.gitEntry
     ) {
+        self.git = git
         self.inspector = inspector; self.locks = locks; self.system = system ?? LiveHostWindowSystem()
         self.accessibility = accessibility ?? LiveWindowAccessibility(); self.pause = pause
         self.automation = automation ?? LiveTerminalAutomation()
@@ -103,7 +106,12 @@ public final class HostAppActivator: SessionActivating {
         guard let host = ProcessAncestry.hostApp(of: pid, inspector: inspector, isApp: { system.isRegularApp($0) }) else { return false }
         var folder: String?
         if let locks, !cwd.isEmpty {
-            folder = WindowTarget.editorFolder(cwd: cwd, hostPID: host, locks: locks.read(), isListening: { system.isListening(port: $0) })
+            let open = locks.read()
+            func window(for path: String) -> String? {
+                WindowTarget.editorFolder(cwd: path, hostPID: host, locks: open, isListening: { system.isListening(port: $0) })
+            }
+            // A session that moved into a worktree of the project: the window of the project it belongs to.
+            folder = window(for: cwd) ?? WindowTarget.mainCheckout(of: cwd, git: git).flatMap(window(for:))
         }
         let link = extensionSession.flatMap { ExtensionLink.url(bundleID: system.bundleIdentifier(of: host), sessionID: $0) }
         if let folder, let app = system.bundleURL(of: host) {

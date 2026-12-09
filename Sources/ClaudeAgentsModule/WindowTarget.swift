@@ -60,6 +60,41 @@ public enum WindowTarget {
         return candidates.sorted { $0.folder.count > $1.folder.count }.first { isListening($0.port) }?.folder
     }
 
+    /// What a folder's `.git` is: nothing, a repository's own folder, or a linked worktree's file ("gitdir: …").
+    public enum GitEntry: Sendable, Equatable { case none, folder, file(String) }
+
+    /// The main checkout a linked worktree belongs to: its `.git` file points into `<main>/.git/worktrees/<name>`.
+    /// Walks up from `cwd` to the first folder with a `.git`; `nil` when that is a repository's own (no worktree), or
+    /// there is none. Lets a session that moved into a worktree find the editor window of the project it came from.
+    public static func mainCheckout(of cwd: String, git: (String) -> GitEntry) -> String? {
+        var dir = normalised(cwd)
+        while !dir.isEmpty, dir != "/" {
+            switch git(dir) {
+            case .folder: return nil
+            case .file(let text):
+                guard let line = text.split(separator: "\n").first(where: { $0.hasPrefix("gitdir:") }) else { return nil }
+                var target = line.dropFirst("gitdir:".count).trimmingCharacters(in: .whitespaces)
+                if !target.hasPrefix("/") { target = dir + "/" + target }
+                guard let marker = target.range(of: "/.git/worktrees/") else { return nil }
+                let main = normalised(String(target[..<marker.lowerBound]))
+                return main.isEmpty || main == dir ? nil : main
+            case .none:
+                dir = URL(filePath: dir).deletingLastPathComponent().path(percentEncoded: false)
+                dir = normalised(dir)
+            }
+        }
+        return nil
+    }
+
+    /// `GitEntry` as the disk has it.
+    public static func gitEntry(_ dir: String) -> GitEntry {
+        let path = dir + "/.git"
+        var isFolder: ObjCBool = false
+        guard FileManager.default.fileExists(atPath: path, isDirectory: &isFolder) else { return .none }
+        if isFolder.boolValue { return .folder }
+        return (try? String(contentsOfFile: path, encoding: .utf8)).map { .file($0) } ?? .none
+    }
+
     /// The index of the one window whose title names the folder as a whole segment ("file — folder — App"), or `nil`
     /// when none or several do. A prefix is not a match: "app" does not name "app-worktrees".
     public static func windowIndex(titles: [String?], folder: String) -> Int? {
