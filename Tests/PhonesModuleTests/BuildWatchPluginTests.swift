@@ -88,6 +88,9 @@ import Synchronization
         #expect(result.message.contains("from another folder (\(theirs))"))
         #expect(result.message.contains("claude plugin marketplace remove niche-build-watch"))
         #expect(rig.installer.status() == .notInstalled)
+        try rig.settings(enabled: false)
+        let off = await rig.installer.install()
+        #expect(!off.succeeded && off.message.contains("turned off"), "Niche's own folder, but turned off: said as such")
         try rig.settings()
         #expect(await rig.installer.install().succeeded, "from Niche's own folder: set up")
     }

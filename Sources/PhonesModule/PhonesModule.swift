@@ -234,13 +234,14 @@ public final class PhonesModule: NotchModule {
         if let installer = pluginInstaller {
             let settings = home.appending(path: ".claude/settings.json")
             let environment = appEnvironment, home = home
+            let read = { @Sendable () -> (HookInstallStatus, [String]) in
+                (installer.status(), BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: environment, home: home))
+            }
             await queuePluginWork { module in
-                let (status, oldWay, lines) = await Task.detached { () async -> (HookInstallStatus, [String], [String]) in
-                    let lines = await installer.prepare()
-                    let oldWay = BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: environment, home: home)
-                    return (installer.status(), oldWay, lines)
-                }.value
-                module.pluginStatus = status; module.pluginLoadedTheOldWay = oldWay
+                // Read first: the refresh can take minutes, and the page's notes go by what is set up meanwhile.
+                (module.pluginStatus, module.pluginLoadedTheOldWay) = await Task.detached { read() }.value
+                let lines = await Task.detached { await installer.prepare() }.value
+                (module.pluginStatus, module.pluginLoadedTheOldWay) = await Task.detached { read() }.value
                 for line in lines { context.log.notice("build-watch plugin: \(line, privacy: .public)") }
             }
         }

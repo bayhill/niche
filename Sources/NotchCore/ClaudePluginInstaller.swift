@@ -325,13 +325,8 @@ public struct ClaudePluginInstaller: HookInstalling {
             // "Already there" can mean a marketplace of the same name that Claude Code reads from another folder: the
             // user's own, never refreshed from the app, so not set up. Said, and left as it is.
             let settings = readSettings()
-            guard !spec.requiresOwnFolder || isInstalled(in: settings) else {
-                let elsewhere = marketplaceFolder(in: settings).map { " (\($0))" } ?? ""
-                return InstallResult(
-                    succeeded: false,
-                    message: "Claude Code already has a \(spec.marketplace) marketplace from another folder\(elsewhere), so Niche\u{2019}s copy was not set up. Remove that marketplace with \u{201C}claude plugin marketplace remove \(spec.marketplace)\u{201D} in Terminal, then try again.\(note)",
-                    log: log
-                )
+            if spec.requiresOwnFolder, !isInstalled(in: settings) {
+                return InstallResult(succeeded: false, message: "\(notSetUp(settings))\(note)", log: log)
             }
             return InstallResult(
                 succeeded: true,
@@ -489,9 +484,28 @@ public struct ClaudePluginInstaller: HookInstalling {
         guard isEnabled(in: settings) else { return false }
         guard spec.requiresOwnFolder else { return true }
         guard let path = marketplaceFolder(in: settings) else { return false }
+        return Self.sameFolder(path, paths.installedPlugin)
+    }
+
+    /// Why the plugin is not set up from `paths.installedPlugin` after both commands said it was there.
+    private func notSetUp(_ settings: [String: Any]?) -> String {
+        if settings == nil {
+            return "Claude Code\u{2019}s settings.json could not be read, so it is not clear the plugin was set up. Check the details below, then try again."
+        }
+        if let folder = marketplaceFolder(in: settings), !Self.sameFolder(folder, paths.installedPlugin) {
+            return "Claude Code already has a \(spec.marketplace) marketplace from another folder (\(folder)), so Niche\u{2019}s copy was not set up. Remove that marketplace with \u{201C}claude plugin marketplace remove \(spec.marketplace)\u{201D} in Terminal, then try again."
+        }
+        if !isEnabled(in: settings) {
+            return "The plugin is installed but turned off in Claude Code. Turn on \(spec.id) with \u{201C}claude plugin enable \(spec.id)\u{201D} in Terminal, or in Claude Code\u{2019}s /plugin menu."
+        }
+        return "Claude Code did not confirm the plugin was set up from Niche\u{2019}s copy. Check the details below, then try again."
+    }
+
+    /// Whether a folder named in settings.json (with `~` or not, through symlinks or not) is `url`.
+    static func sameFolder(_ named: String, _ url: URL) -> Bool {
         func canonical(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
-        let named = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
-        return canonical(named) == canonical(paths.installedPlugin)
+        let folder = URL(filePath: (named as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+        return canonical(folder) == canonical(url)
     }
 
     /// The folder the spec's marketplace is read from, as settings.json names it; `nil` when it is not a folder
