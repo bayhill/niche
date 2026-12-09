@@ -223,6 +223,7 @@ enum PhonesCopy {
         case .oldCopy: "An older copy of the app blocks the install. Delete it from the phone, then build again."
         case .signing: "Xcode couldn't sign the app for this phone: a setup problem, not the code."
         case .noDevice: "The Mac can't see the phone. Unlock it and keep it on the Mac's Wi‑Fi or cable."
+        case .stopped: "The build was stopped before it finished."
         case .unknown: "The build stopped with an error."
         }
     }
@@ -277,6 +278,8 @@ enum PhonesCopy {
 
     /// "1:05".
     static func clock(_ seconds: TimeInterval) -> String { Format.playback(seconds: seconds) }
+    /// A build past the time builds like it take (never past a guess: the first build of its sort may just be slow).
+    static let longerThanUsual = "taking longer than usual"
 }
 
 /// One action a button on the card performs.
@@ -314,7 +317,7 @@ struct PhonesCardModel: Sendable, Equatable {
 
     /// The build in the header: a ring while it runs, a mark when it ended.
     struct BuildLine: Sendable, Equatable {
-        enum State: Sendable, Equatable { case running(progress: Double?), failed, done }
+        enum State: Sendable, Equatable { case running(progress: Double?), failed, stopped, done }
         var sessionID: String
         var platform: SessionFile.Build.Platform
         var state: State
@@ -406,10 +409,12 @@ struct PhonesReading {
         servers = snapshot.servers.sorted { $0.port < $1.port }
         let shown = appSessions.flatMap { $0.shownBuilds(dismissed: dismissed) }.filter { pair in
             let b = pair.build
-            return b.status != .done || now.timeIntervalSince(b.endedDate ?? b.startedDate) <= PhonesTimers.doneRow
+            let isOver = b.status == .done || b.isStopped
+            return !isOver || now.timeIntervalSince(b.endedDate ?? b.startedDate) <= PhonesTimers.doneRow
         }
         func rank(_ b: SessionFile.Build) -> Int {
-            switch b.status { case .failed: 0; case .running: 1; case .done: 2 }
+            if b.isStopped { return 2 }
+            switch b.status { case .failed: return 0; case .running: return 1; case .done: return 2 }
         }
         builds = shown.sorted { a, b in
             rank(a.build) != rank(b.build) ? rank(a.build) < rank(b.build) : a.build.startedAt > b.build.startedAt
@@ -419,7 +424,7 @@ struct PhonesReading {
     /// The build the card's header shows: two or more failed take turns, else the one failed; with none failed,
     /// two or more running take turns; else the most pressing one. In step with the wing (`PhonesTurns`).
     var headline: SessionBuild? {
-        let failed = builds.filter { $0.build.status == .failed }
+        let failed = builds.filter { $0.build.status == .failed && !$0.build.isStopped }
         let running = builds.filter { $0.build.status == .running }
         if failed.count > 1 { return PhonesTurns.current(failed, now: now) }
         if failed.isEmpty, running.count > 1 { return PhonesTurns.current(running, now: now) }
@@ -475,9 +480,12 @@ struct PhonesReading {
         case .running:
             let estimate = (b.estimateMs ?? 0) / 1000
             let progress = estimate > 0 ? min(0.95, elapsed / estimate) : nil
-            // Past the estimate, only the time it has taken.
-            let timing = estimate <= 0 || elapsed > estimate ? PhonesCopy.clock(elapsed)
-                : "\(PhonesCopy.clock(elapsed)) of \(PhonesCopy.clock(estimate))"
+            // Past the estimate, the time it has taken, and that it is slow when the estimate was no guess. A guess is
+            // worded as one.
+            let timing = estimate <= 0 ? PhonesCopy.clock(elapsed)
+                : elapsed > estimate
+                    ? b.estimateIsGuess ? PhonesCopy.clock(elapsed) : "\(PhonesCopy.clock(elapsed)) · \(PhonesCopy.longerThanUsual)"
+                    : "\(PhonesCopy.clock(elapsed)) of \(b.estimateIsGuess ? "about " : "")\(PhonesCopy.clock(estimate))"
             let phase = b.phase.map { " · \($0)" } ?? ""
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
@@ -488,6 +496,11 @@ struct PhonesReading {
                 id: rowID, mark: .symbol("exclamationmark.triangle.fill", .problem), title: "Building for \(name)",
                 detail: PhonesCopy.cantReach(name), buttons: [], dismiss: nil
             ))
+        case .failed where b.isStopped:
+            return (Card.BuildLine(
+                sessionID: s.sessionID, platform: b.platform, state: .stopped,
+                text: "\(b.platform.label) build stopped after \(PhonesCopy.clock(elapsed))", canDismiss: true
+            ), nil)
         case .failed:
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .failed,
@@ -506,11 +519,14 @@ struct PhonesReading {
             let myPort = PhonesLogic.servingPort(for: s, servers: servers) ?? b.port
             let isLive = target?.livePort != nil && target?.livePort == myPort
             let settling = now.timeIntervalSince(b.endedDate ?? now) < PhonesTimers.reconnectGrace
-            let note = target == nil || isLive ? "" : settling ? " · waiting for the app" : " · not live yet"
-            return (Card.BuildLine(
-                sessionID: s.sessionID, platform: b.platform, state: .done,
-                text: "Installed on \(named ?? b.platform.label) in \(PhonesCopy.clock(elapsed))\(note)", canDismiss: true
-            ), nil)
+            let took = PhonesCopy.clock(elapsed)
+            // The end it came to: live on the phone, installed and waiting for the app or not live, or an app built
+            // and put on no phone.
+            let text = b.outcome == .built ? "\(b.platform.label) app built in \(took)"
+                : isLive ? "Live on \(named ?? b.platform.label) · built in \(took)"
+                : "Installed on \(named ?? b.platform.label) in \(took)"
+                    + (target == nil ? "" : settling ? " · waiting for the app" : " · not live yet")
+            return (Card.BuildLine(sessionID: s.sessionID, platform: b.platform, state: .done, text: text, canDismiss: true), nil)
         }
     }
 
@@ -806,6 +822,16 @@ struct PhonesPageModel: Sendable, Equatable {
 
 // MARK: - Beside the notch
 
+extension PhonesLogic {
+    /// A build that was running in `old` is done in `new`: the moment a finish is felt, once.
+    static func aBuildFinished(from old: [SessionFile], to new: [SessionFile]) -> Bool {
+        let running = Set(old.flatMap { s in s.allBuilds.filter { $0.status == .running }.map { "\(s.sessionID)/\($0.platform)/\($0.startedAt)" } })
+        return new.contains { s in
+            s.allBuilds.contains { $0.status == .done && running.contains("\(s.sessionID)/\($0.platform)/\($0.startedAt)") }
+        }
+    }
+}
+
 enum PhonesActivity {
     static let id = "phones.build"
 
@@ -813,7 +839,11 @@ enum PhonesActivity {
     /// for half a minute. Two or more failed (else two or more running) take turns every `PhonesTurns.length`, under
     /// the same `id` so the wing morphs from one to the next. Dismissed builds and sessions that are not app folders
     /// show nothing.
-    static func make(sessions: [SessionFile], dismissed: Set<String>, now: Date) -> LiveActivity? {
+    /// - Parameter liveOn: the phone a finished build is live on now, by name; `nil` while it is not (or not known).
+    static func make(
+        sessions: [SessionFile], dismissed: Set<String>, now: Date,
+        liveOn: (SessionFile, SessionFile.Build) -> String? = { _, _ in nil }
+    ) -> LiveActivity? {
         let builds = shown(sessions: sessions, dismissed: dismissed)
         let failed = failing(builds, now: now)
         if let current = PhonesTurns.current(failed, now: now)?.build {
@@ -844,15 +874,21 @@ enum PhonesActivity {
                 accessibilityLabel: "\(current.platform.label) build, \(Int((progress * 100).rounded())) percent"
             )
         }
-        let done = builds.map(\.build).filter { $0.status == .done }.compactMap { b in b.endedDate.map { (b, $0) } }
+        let done = builds.filter { $0.build.status == .done }.compactMap { pair in pair.build.endedDate.map { (pair, $0) } }
             .max { $0.1 < $1.1 }
-        if let (build, ended) = done, now.timeIntervalSince(ended) < PhonesTimers.doneActivity {
+        if let (pair, ended) = done, now.timeIntervalSince(ended) < PhonesTimers.doneActivity {
+            let build = pair.build
+            // Says where it ended: live on the phone, by its name; else installed (on its way, or not live); else
+            // built only. The words carry it; the platform's mark stays at the wing's edge.
+            let phone = build.outcome == .built ? nil : liveOn(pair.session, build)
+            let words = build.outcome == .built ? "Built" : phone.map { "Live on \($0)" } ?? "Installed"
             return LiveActivity(
                 id: id, module: .phones, priority: .passive,
                 leading: .symbol("checkmark.circle.fill", tint: .success),
                 trailing: build.platform.glyph(tint: .success),
+                leadingText: words,
                 expiresAt: ended.addingTimeInterval(PhonesTimers.doneActivity), updatedAt: ended,
-                accessibilityLabel: "\(build.platform.label) build installed"
+                accessibilityLabel: "\(build.platform.label) build: \(words)"
             )
         }
         return nil
@@ -889,7 +925,7 @@ enum PhonesActivity {
     /// Failed builds within their own ten minutes.
     private static func failing(_ builds: [SessionBuild], now: Date) -> [SessionBuild] {
         builds.filter { pair in
-            pair.build.status == .failed
+            pair.build.status == .failed && !pair.build.isStopped
                 && now.timeIntervalSince(pair.build.endedDate ?? pair.build.startedDate) < PhonesTimers.failedActivity
         }
     }

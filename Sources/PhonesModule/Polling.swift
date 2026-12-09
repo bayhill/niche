@@ -455,6 +455,7 @@ extension PhonesModule {
             }
         }
         if sessions != snapshot.sessions {
+            if !isFixture, PhonesLogic.aBuildFinished(from: snapshot.sessions, to: sessions) { Haptics.success() }
             var next = snapshot
             next.sessions = sessions
             next.servers = servers(sessions: sessions)
@@ -538,7 +539,13 @@ extension PhonesModule {
     /// taking turns), ticks each time it does.
     func updateActivity() {
         let at = now()
-        let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at)
+        let snapshot = snapshot, rules = rules
+        let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at) { session, build in
+            guard let phone = rules.buildTarget(build.platform, build.target, snapshot.phones),
+                  let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port,
+                  phone.livePort == port else { return nil }
+            return phone.name
+        }
         if activity != liveActivity { liveActivity = activity }
         let wait = PhonesActivity.untilNextChange(sessions: snapshot.sessions, dismissed: dismissed, now: at)
         if wait == nil {

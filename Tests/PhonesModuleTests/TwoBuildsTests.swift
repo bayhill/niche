@@ -396,10 +396,53 @@ struct TwoBuildsCardTests {
         }
     }
 
-    @Test func pastItsEstimateABuildShowsOnlyItsTime() {
+    @Test func pastItsEstimateABuildSaysItIsTakingLonger() {
         let late = snapshot([session(builds: [running(.iOS, since: 161, estimate: 150)])])
         let line = card(late, at: 0).build
-        #expect(line?.text == "iOS · Compiling · 2:41")
+        #expect(line?.text == "iOS · Compiling · 2:41 · taking longer than usual")
         #expect(line?.canDismiss == true)
+    }
+
+    /// A first build's estimate is a guess, worded as one; past it, only the time: it may just be the first.
+    @Test func aGuessedEstimateSaysSo() {
+        var guess = running(.iOS, since: 84, estimate: 240)
+        guess.estimateIsGuess = true
+        #expect(card(snapshot([session(builds: [guess])]), at: 0).build?.text == "iOS · Compiling · 1:24 of about 4:00")
+        var late = running(.iOS, since: 261, estimate: 240)
+        late.estimateIsGuess = true
+        #expect(card(snapshot([session(builds: [late])]), at: 0).build?.text == "iOS · Compiling · 4:21")
+    }
+
+    /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.
+    @Test func aStoppedBuildIsNotAFailure() {
+        var stopped = failed(.iOS, started: 60, ended: 5)
+        stopped.errorKind = .stopped
+        let shown = card(snapshot([session(builds: [stopped])]), at: 0)
+        #expect(shown.build?.text == "iOS build stopped after 0:55" && shown.build?.state == .stopped && shown.build?.canDismiss == true)
+        #expect(!shown.rows.contains { $0.dismiss == .dismissBuild(sessionID: "s1", platform: .iOS) })
+        #expect(PhonesActivity.make(sessions: [session(builds: [stopped])], dismissed: [], now: turnStart) == nil)
+    }
+
+    /// The wing says where a finished build ended: live on the phone, else installed, else built only.
+    @Test func theDoneWingSaysWhereTheBuildEnded() {
+        let done = SessionFile.Build(platform: .iOS, status: .done, startedAt: ms(turnStart) - 90_000, endedAt: ms(turnStart) - 1_000)
+        let file = session(builds: [done])
+        let live = PhonesActivity.make(sessions: [file], dismissed: [], now: turnStart) { _, _ in "Åsa's iPhone" }
+        #expect(live?.leadingText == "Live on Åsa's iPhone")
+        #expect(PhonesActivity.make(sessions: [file], dismissed: [], now: turnStart)?.leadingText == "Installed")
+        var built = done
+        built.outcome = .built
+        let app = PhonesActivity.make(sessions: [session(builds: [built])], dismissed: [], now: turnStart) { _, _ in "Åsa's iPhone" }
+        #expect(app?.leadingText == "Built")
+        #expect(card(snapshot([session(builds: [built])]), at: 0).build?.text == "iOS app built in 1:29")
+    }
+
+    @Test func aFinishIsFeltOnceAsItHappens() {
+        let run = running(.iOS, since: 30)
+        var done = run
+        done.status = .done; done.endedAt = ms(turnStart)
+        #expect(PhonesLogic.aBuildFinished(from: [session(builds: [run])], to: [session(builds: [done])]))
+        #expect(!PhonesLogic.aBuildFinished(from: [session(builds: [done])], to: [session(builds: [done])]))
+        #expect(!PhonesLogic.aBuildFinished(from: [], to: [session(builds: [done])]), "a build found finished is not felt")
     }
 }

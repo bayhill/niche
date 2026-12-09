@@ -169,6 +169,14 @@ public struct SessionFile: Codable, Sendable, Equatable {
     public struct Build: Codable, Sendable, Equatable {
         public enum Platform: String, Codable, Sendable { case iOS, android = "Android" }
         public enum Status: String, Codable, Sendable { case running, done, failed }
+        /// What a finished build left: an app file only, the app on the phone, or the app open on it. A value this
+        /// Niche does not know reads as `installed`.
+        public enum Outcome: String, Codable, Sendable {
+            case built, installed, opened
+            public init(from decoder: any Decoder) throws {
+                self = Outcome(rawValue: try decoder.singleValueContainer().decode(String.self)) ?? .installed
+            }
+        }
 
         public var platform: Platform
         /// The device the build names (`--device "…"`), a UDID, or empty.
@@ -180,6 +188,8 @@ public struct SessionFile: Codable, Sendable, Equatable {
         public var endedAt: Double?
         /// How long builds like this one have taken, in milliseconds.
         public var estimateMs: Double?
+        /// The estimate is a guess: the folder has not built this sort of build before. Missing reads as false.
+        public var estimateIsGuess: Bool
         /// 0...1, or `nil` when it cannot be told.
         public var progress: Double?
         /// The build's own error line, for whoever fixes it. Niche words the failure from `errorKind`.
@@ -189,19 +199,24 @@ public struct SessionFile: Codable, Sendable, Equatable {
         public var port: Int?
         /// A reload of the plugin lost the build's output: its progress cannot be read. Missing reads as false.
         public var isLost: Bool
+        /// A finished build's outcome; `nil` from a plugin that does not say, and for a build not done.
+        public var outcome: Outcome?
 
         public init(
             platform: Platform, target: String? = nil, phase: String? = nil, status: Status, startedAt: Double,
             endedAt: Double? = nil, estimateMs: Double? = nil, progress: Double? = nil, error: String? = nil,
-            errorKind: BuildErrorKind? = nil, port: Int? = nil, isLost: Bool = false
+            errorKind: BuildErrorKind? = nil, port: Int? = nil, isLost: Bool = false, estimateIsGuess: Bool = false,
+            outcome: Outcome? = nil
         ) {
             self.platform = platform; self.target = target; self.phase = phase; self.status = status
             self.startedAt = startedAt; self.endedAt = endedAt; self.estimateMs = estimateMs; self.progress = progress
             self.error = error; self.errorKind = errorKind; self.port = port; self.isLost = isLost
+            self.estimateIsGuess = estimateIsGuess; self.outcome = outcome
         }
 
         enum CodingKeys: String, CodingKey {
-            case platform, target, phase, status, startedAt, endedAt, estimateMs, progress, error, errorKind, port, isLost
+            case platform, target, phase, status, startedAt, endedAt, estimateMs, estimateIsGuess, progress, error,
+                errorKind, port, isLost, outcome
         }
 
         public init(from decoder: any Decoder) throws {
@@ -219,6 +234,8 @@ public struct SessionFile: Codable, Sendable, Equatable {
             // Only an app server's port: anything else is dropped, so it never reaches adb or a launch.
             port = PhonesLogic.serverPort(try c.decodeIfPresent(Int.self, forKey: .port))
             isLost = try c.decodeIfPresent(Bool.self, forKey: .isLost) ?? false
+            estimateIsGuess = try c.decodeIfPresent(Bool.self, forKey: .estimateIsGuess) ?? false
+            outcome = try c.decodeIfPresent(Outcome.self, forKey: .outcome)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -235,9 +252,13 @@ public struct SessionFile: Codable, Sendable, Equatable {
             try c.encode(errorKind, forKey: .errorKind)
             try c.encode(port, forKey: .port)
             try c.encode(isLost, forKey: .isLost)
+            try c.encode(estimateIsGuess, forKey: .estimateIsGuess)
+            try c.encode(outcome, forKey: .outcome)
         }
 
         public var startedDate: Date { Date(milliseconds: startedAt) }
+        /// Stopped by the person or a kill, not by an error: nothing to fix. The plugin sends it as a failed build.
+        public var isStopped: Bool { status == .failed && errorKind == .stopped }
         public var endedDate: Date? { endedAt.map(Date.init(milliseconds:)) }
     }
 
@@ -282,6 +303,8 @@ public enum BuildErrorKind: String, Codable, Sendable, CaseIterable {
     case oldCopy = "old-copy"
     case signing
     case noDevice = "no-device"
+    /// Ended by a signal (Ctrl-C, a kill): `Build.isStopped`.
+    case stopped
     case unknown
 
     public init(from decoder: any Decoder) throws {

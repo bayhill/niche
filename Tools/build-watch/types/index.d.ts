@@ -1,5 +1,8 @@
 export type BuildStatus = 'running' | 'done' | 'failed'
 
+/** What a finished build left: an app file only, the app on the phone, or the app open on it. */
+export type Outcome = 'built' | 'installed' | 'opened'
+
 export type Build = {
   platform: 'iOS' | 'Android'
   target: string
@@ -9,6 +12,12 @@ export type Build = {
   now: number
   endedAt: number | null
   estimateMs: number
+  /** The estimate is a guess: this folder has not built this sort of build before. Missing reads as false. */
+  estimateIsGuess?: boolean
+  /** The sort of build (`buildKind`), whose past times its estimate comes from. */
+  kind?: string
+  /** A finished build: what the person has now. */
+  outcome?: Outcome | null
   /** The build's own error line, for whoever fixes it. */
   error: string | null
   /** What went wrong and what to do, in plain words. */
