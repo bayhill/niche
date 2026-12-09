@@ -59,8 +59,9 @@ struct PhonesPageTests {
         #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
         #expect(page.servers[0].detail == "port 8081" && page.servers[0].tone == .live, "its build failed")
         // A build says only whom it is for, and how long it has run beside the name: no phase, no estimate.
-        #expect(page.servers[1].building == ["Building for Åsa's iPhone"] && page.servers[1].elapsed == "0:42")
-        #expect(page.servers[1].detail == "port 8082 · HB-1204-tidy-the-settings" && page.servers[0].elapsed == nil)
+        // While it builds, the port is on the build's line and the branch alone under it.
+        #expect(page.servers[1].building == ["Building for Åsa's iPhone, port 8082"] && page.servers[1].elapsed == "0:42")
+        #expect(page.servers[1].detail == "HB-1204-tidy-the-settings" && page.servers[0].elapsed == nil)
         #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · Compiling · 0:42 of 2:30"])
         #expect(page.servers[1].tone == .working && page.servers[1].builds.first?.canDismiss == false)
         #expect(page.servers[0].builds.isEmpty && page.servers[2].builds.isEmpty)

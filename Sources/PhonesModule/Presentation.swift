@@ -803,8 +803,12 @@ struct PhonesPageModel: Sendable, Equatable {
             let mine = all.filter { $0.port == server.port }.map(\.build.line)
             // A build says only whom it is for, and how long it has run beside the server's name: no phase, no
             // estimate. The port before the branch: a long branch is what the line's end cuts, never the port.
-            let building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
-            let detail = (["port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
+            // While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083", and the
+            // line under it keeps the rest.
+            var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
+            if !building.isEmpty { building[0] += ", port \(server.port)" }
+            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [branch, project].compactMap(\.self))
+                .joined(separator: " · ")
             let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
                           elapsed: mine.first?.elapsed)

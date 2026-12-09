@@ -550,7 +550,9 @@ struct PhonesPageContent: View {
                     ForEach(server.building, id: \.self) { line in
                         Text(line).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                     }
-                    Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                    if !server.detail.isEmpty {
+                        Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                    }
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
