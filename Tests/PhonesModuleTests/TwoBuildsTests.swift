@@ -174,24 +174,45 @@ struct TwoBuildsModuleTests {
         try Rig(tools: tools, clock: PhonesTestClock(turnStart), sleeps: sleeps)
     }
 
-    @Test func theWingTicksOnEachTurnOnlyWhileTwoRun() async throws {
+    @Test func theWingTicksEachSecondWhileABuildRuns() async throws {
         let sleeps = SleepLog()
         let rig = try rig(sleeps); defer { rig.cleanUp() }
-        try rig.write(session(builds: [running(.iOS, since: 84)], pid: 7367))
+        try rig.write(session(builds: [running(.iOS, since: 84.4)], pid: 7367))
+        await rig.module.readSessions()
         await rig.module.readSessions()
         #expect(rig.module.liveActivity?.trailing == .symbol("apple.logo", tint: .secondary) && rig.module.liveActivity?.trailingText == "1:24")
-        // One build: nothing ticks.
-        try await Task.sleep(for: .milliseconds(50))
-        #expect(rig.module.turnTask == nil && sleeps.durations.isEmpty)
+        // One tick, waiting for the clock's next second (0.6 s, and a little), however often the file is read.
+        await waitFor { !sleeps.durations.isEmpty }
+        #expect(rig.module.turnTask != nil && sleeps.durations.count == 1)
+        let first = try #require(sleeps.durations.first)
+        #expect(first > .seconds(0.59) && first <= .seconds(0.65))
+        rig.clock.advance(0.62)
+        rig.module.updateActivity()
+        #expect(rig.module.liveActivity?.trailingText == "1:25", "the next second, with no new reading")
 
+        // The build ends: the tick stops.
+        let done = SessionFile.Build(
+            platform: .iOS, status: .done, startedAt: ms(turnStart) - 84_400, endedAt: ms(rig.clock.now), port: 8082
+        )
+        try rig.write(session(builds: [done], at: rig.clock.now, pid: 7367))
+        await rig.module.readSessions()
+        #expect(rig.module.turnTask == nil)
+    }
+
+    @Test func aTurnIsNotLateForABuildsSecond() {
+        // The turn ends 0.2 s from now, before the iOS build's next second (0.5 s).
+        let now = turnStart.addingTimeInterval(2.8)
+        let ios = running(.iOS, since: 84.5, at: now), android = running(.android, since: 50, at: now)
+        let wait = PhonesActivity.untilNextChange(sessions: [session(builds: [ios, android], at: now)], dismissed: [], now: now)
+        #expect(abs((wait ?? 0) - 0.2) < 0.001)
+        let one = PhonesActivity.untilNextChange(sessions: [session(builds: [ios], at: now)], dismissed: [], now: now)
+        #expect(abs((one ?? 0) - 0.5) < 0.001, "one build: its own next second")
+    }
+
+    @Test func twoRunningBuildsTakeTurnsAsTheWingTicks() async throws {
+        let rig = try rig(SleepLog()); defer { rig.cleanUp() }
         try rig.write(session(builds: [running(.iOS, since: 84), running(.android, since: 50)], pid: 7367))
         await rig.module.readSessions()
-        await rig.module.readSessions()
-        await waitFor { !sleeps.durations.isEmpty }
-        // One tick, waiting for the next turn (3 s from a turn's start, and a little).
-        #expect(rig.module.turnTask != nil && sleeps.durations.count == 1)
-        let wait = try #require(sleeps.durations.first)
-        #expect(wait > .seconds(2.9) && wait <= .seconds(3.1))
         #expect(rig.module.liveActivity?.trailing == .symbol("apple.logo", tint: .secondary) && rig.module.liveActivity?.trailingText == "1:24")
 
         // The turns, as the tick reads them.
@@ -202,14 +223,9 @@ struct TwoBuildsModuleTests {
         rig.module.updateActivity()
         #expect(rig.module.liveActivity?.trailing == .symbol("apple.logo", tint: .secondary) && rig.module.liveActivity?.trailingText == "1:30")
         #expect(rig.module.liveActivity?.id == PhonesActivity.id)
-
-        // Back to one build: the tick stops.
-        try rig.write(session(builds: [running(.iOS, since: 90)], at: rig.clock.now, pid: 7367))
-        await rig.module.readSessions()
-        #expect(rig.module.turnTask == nil)
     }
 
-    @Test func theTickItselfMovesTheWingOnAndWaitsForTheNextTurn() async throws {
+    @Test func theTickItselfMovesTheWingOnAndWaitsForTheNextSecond() async throws {
         // The first wait returns at once with the clock moved on by it; the next one waits.
         let clock = PhonesTestClock(turnStart)
         let sleeps = SleepLog(wakes: 1, clock: clock)
@@ -217,11 +233,12 @@ struct TwoBuildsModuleTests {
         try rig.write(session(builds: [running(.iOS, since: 84), running(.android, since: 50)], pid: 7367))
         await rig.module.readSessions()
         await waitFor { sleeps.durations.count == 2 }
-        #expect(rig.module.liveActivity?.trailing == .image(AndroidRobot.image(tint: .secondary)) && rig.module.liveActivity?.trailingText == "0:53")
+        // A second on, still iOS's turn.
+        #expect(rig.module.liveActivity?.trailing == .symbol("apple.logo", tint: .secondary) && rig.module.liveActivity?.trailingText == "1:25")
         #expect(sleeps.durations.count == 2 && rig.module.turnTask != nil)
-        // The second wait runs to the turn after: 3 s less the 0.02 s the first ran past its boundary.
+        // The second wait runs to the second after: 1 s less the 0.02 s the first ran past its boundary.
         let next = try #require(sleeps.durations.last)
-        #expect(next > .seconds(2.9) && next <= .seconds(3))
+        #expect(next > .seconds(0.95) && next <= .seconds(1))
     }
 
     @Test func dismissingOneBuildKeepsTheOther() async throws {

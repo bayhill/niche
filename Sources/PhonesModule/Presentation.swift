@@ -893,8 +893,24 @@ enum PhonesActivity {
         return nil
     }
 
+    /// Seconds until the wing next changes by the clock alone: the next whole second of a running build's time,
+    /// else the next turn while two or more failed builds take turns. `nil` when nothing in it moves with time.
+    static func untilNextChange(sessions: [SessionFile], dismissed: Set<String>, now: Date) -> TimeInterval? {
+        let builds = shown(sessions: sessions, dismissed: dismissed)
+        let failed = failing(builds, now: now)
+        if failed.isEmpty {
+            let running = builds.filter { $0.build.status == .running }
+            guard let current = PhonesTurns.current(running, now: now)?.build else { return nil }
+            // A build's seconds count from its own start, a turn's from the clock's: with turns, whichever comes first.
+            let elapsed = max(0, now.timeIntervalSince(current.startedDate))
+            let second = 1 - elapsed.truncatingRemainder(dividingBy: 1)
+            return running.count > 1 ? min(second, PhonesTurns.untilNext(after: now)) : second
+        }
+        return failed.count > 1 ? PhonesTurns.untilNext(after: now) : nil
+    }
+
     /// How many builds take turns in the wing now: the failed ones still asking for attention, else the running
-    /// ones. The module ticks on each turn only while this is two or more.
+    /// ones.
     static func turns(sessions: [SessionFile], dismissed: Set<String>, now: Date) -> Int {
         let builds = shown(sessions: sessions, dismissed: dismissed)
         let failed = failing(builds, now: now)

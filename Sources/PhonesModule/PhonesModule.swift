@@ -88,7 +88,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var loopInterval: Duration?
     @ObservationIgnored var sessionTask: Task<Void, Never>?
     @ObservationIgnored var heartbeatTask: Task<Void, Never>?
-    /// Ticks the wing on each turn while two or more builds take turns (`updateActivity`); `nil` otherwise.
+    /// Ticks the wing while it changes with time (`updateActivity`): each second of a running build's clock, or each
+    /// turn of two or more failed builds; `nil` otherwise.
     @ObservationIgnored var turnTask: Task<Void, Never>?
     /// The Connects and reloads under way (`runAction(_:)`), cancelled by `stop()`.
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]

@@ -540,30 +540,32 @@ extension PhonesModule {
         }
     }
 
-    /// The wing: assigned only when it changes. While two or more builds take turns, ticks on each turn.
+    /// The wing: assigned only when it changes. While it changes with time (a running build's clock, failed builds
+    /// taking turns), ticks each time it does.
     func updateActivity() {
         let at = now()
         let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at)
         if activity != liveActivity { liveActivity = activity }
-        let turns = PhonesActivity.turns(sessions: snapshot.sessions, dismissed: dismissed, now: at)
-        if turns < 2 {
+        let wait = PhonesActivity.untilNextChange(sessions: snapshot.sessions, dismissed: dismissed, now: at)
+        if wait == nil {
             turnTask?.cancel(); turnTask = nil
         } else if turnTask == nil, !isFixture {
-            startTurns()
+            startTicking()
         }
     }
 
-    /// Wakes at each turn's start (`PhonesTurns`) and updates the wing, until fewer than two builds take turns.
-    /// Only one runs; nothing ticks with one build or none.
-    private func startTurns() {
-        let sleep = sleep, now = now
+    /// Wakes when the wing next changes (`PhonesActivity.untilNextChange`) and updates it, until nothing in it moves
+    /// with time. Only one runs. The session reads alone come every few seconds, so a build's clock skipped seconds.
+    private func startTicking() {
+        let sleep = sleep, now = now, sessions = snapshot.sessions, dismissed = dismissed
         turnTask = Task { [weak self] in
-            // A little past the boundary, so an early wake never lands on the turn before.
-            let wait = PhonesTurns.untilNext(after: now()) + 0.02
+            // A little past the boundary, so an early wake never lands on the second or turn before.
+            guard let next = PhonesActivity.untilNextChange(sessions: sessions, dismissed: dismissed, now: now()) else { return }
+            let wait = next + 0.02
             do { try await RealClock.sleep(.milliseconds(Int(wait * 1000)), using: sleep) } catch { return }
             guard let self, !Task.isCancelled else { return }
             self.turnTask = nil
-            self.updateActivity()  // Waits for the next turn while two or more still take turns.
+            self.updateActivity()  // Waits for the next change while the wing still moves with time.
         }
     }
 
