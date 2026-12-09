@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
+import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
 
 describe('detectBuild', () => {
   test('finds an iOS build and its device', async () => {
@@ -140,4 +140,10 @@ test('a build ended by a signal was stopped, not failed by an error', () => {
   const failed = readOutput('** BUILD FAILED **\n[exited with code 143]')
   expect(failed.wasStopped).toBe(false)
   expect(readOutput('error: x\n[exited with code 1]').wasStopped).toBe(false)
+})
+
+test("a worktree's builds count towards the project it belongs to", () => {
+  expect(mainCheckout('gitdir: /w/app/.git/worktrees/PH-1\n', '/w/app-worktrees/PH-1')).toBe('/w/app')
+  expect(mainCheckout('gitdir: ../app/.git/worktrees/wt', '/w/rel')).toBe('/w/app')
+  expect(mainCheckout('gitdir: /w/sub/.git/modules/x', '/w/sub/x')).toBeNull()
 })

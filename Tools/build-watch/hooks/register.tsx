@@ -95,7 +95,42 @@ export function buildKind(command: string): string {
   return `${assembleOnly ? 'assemble' : 'run'}${release ? '-release' : ''}`
 }
 
-/** The store key of a folder's past build times, per platform and sort of build. */
+/** The main checkout a linked worktree's `.git` file ("gitdir: <main>/.git/worktrees/<name>") points into. */
+export function mainCheckout(gitFile: string, dir: string): string | null {
+  const line = gitFile.split('\n').find(l => l.startsWith('gitdir:'))
+  if (line === undefined) return null
+  let target = line.slice('gitdir:'.length).trim()
+  if (!target.startsWith('/')) target = `${dir}/${target}`
+  const at = target.indexOf('/.git/worktrees/')
+  if (at <= 0) return null
+  // "a/b/../c" as "a/c": one key per project however the file names it.
+  const parts: string[] = []
+  for (const part of target.slice(0, at).split('/')) {
+    if (part === '..') parts.pop()
+    else if (part !== '.' && part !== '') parts.push(part)
+  }
+  return `/${parts.join('/')}`
+}
+
+/**
+ * The project a folder's builds count towards: the repository it is in, and for a worktree the repository it
+ * belongs to, so every worktree of a project learns from the others. The folder itself outside any repository.
+ */
+async function projectOf($: EngineInterface, folder: string): Promise<string> {
+  let dir = folder.replace(/\/+$/, '')
+  while (dir.length > 1) {
+    try {
+      const { kind } = await $.fs.stat(`${dir}/.git`)
+      if (kind === 'file') return mainCheckout(String(await $.fs.read(`${dir}/.git`)), dir) ?? dir
+      return dir
+    } catch {
+      dir = dir.slice(0, dir.lastIndexOf('/'))
+    }
+  }
+  return folder
+}
+
+/** The store key of a project's past build times, per platform and sort of build. */
 export function historyKey(folder: string, platform: Build['platform'], kind: string): string {
   return `durations:${folder}:${platform}:${kind}`
 }
@@ -1365,7 +1400,7 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
   // A build picked up after a reload is timed from its start all the same. Only a whole build teaches its time.
   if (!failed) {
     await $.store.set(`last-${b.platform}`, endedAt - b.startedAt)
-    const key = historyKey(folder, b.platform, b.kind ?? 'run')
+    const key = historyKey(await projectOf($, folder), b.platform, b.kind ?? 'run')
     await $.store.set(key, withBuildTime(await $.store.get(key), endedAt - b.startedAt))
   }
   // The app the build launched is this folder's: Connect restarts that one.
@@ -1736,7 +1771,7 @@ export const register: Register = (on, options) => {
     const kind = buildKind(e.command)
     const folder = appFolder?.cwd ?? (await $.session.cwd())
     const { estimateMs, estimateIsGuess } = estimateOf(
-      await $.store.get(historyKey(folder, found.platform, kind)),
+      await $.store.get(historyKey(await projectOf($, folder), found.platform, kind)),
       await $.store.get(`last-${found.platform}`),
       found.platform,
     )
@@ -2020,7 +2055,7 @@ export const register: Register = (on, options) => {
               ? isGuess
                 ? clock(elapsed)
                 : `${clock(elapsed)} · taking longer than usual`
-              : `${clock(elapsed)} of ${isGuess ? 'maybe' : 'about'} ${clock(b.estimateMs)}`,
+              : `${clock(elapsed)} of ${isGuess ? 'about ' : ''}${clock(b.estimateMs)}`,
             // A build stopped without a last line would otherwise read as running for good.
             actions: isLong ? [dismiss] : undefined,
             why: cantReach ? `${b.target} isn't connected to the Mac, so the build can't reach it. Unlock it and join the Mac's Wi‑Fi.` : null,
