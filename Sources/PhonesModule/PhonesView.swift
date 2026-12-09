@@ -197,7 +197,7 @@ struct PhonesStripContent: View {
 }
 
 /// One phone in a narrow column: the mark, its name, and Restart App (or dismiss) at the right; the state line under
-/// it; then the buttons and the menu of what it can run: Switch To, or Run while it runs nothing.
+/// it, which is the menu of its projects while it is live; then any buttons, and Run while it runs nothing.
 private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
@@ -219,16 +219,21 @@ private struct StackedPhoneRow: View {
                 }
             }
             Group {
-                Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: keepsLines)
-                if !row.buttons.isEmpty || !row.choices.isEmpty {
+                // Live with other projects to run: the state line is the menu of them, as on the page.
+                if row.hasLiveMenu {
+                    LiveMenu(row: row, perform: perform)
+                } else {
+                    Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
+                        .fixedSize(horizontal: false, vertical: keepsLines)
+                }
+                if !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
-                        RunMenu(row: row, perform: perform)
+                        if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
                     }
                     .padding(.top, 2)
                 }
@@ -350,8 +355,12 @@ private struct PhoneRowView: View {
                     mark.frame(width: 14).notchHero(.phones, if: isHero)
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                        Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
-                            .fixedSize(horizontal: false, vertical: detailLines > 1)
+                        if row.hasLiveMenu {
+                            LiveMenu(row: row, perform: perform)
+                        } else {
+                            Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: detailLines > 1)
+                        }
                     }
                     Spacer(minLength: Tokens.Spacing.xs)
                     buttons
@@ -373,7 +382,8 @@ private struct PhoneRowView: View {
                 .layoutPriority(1)
                 .help(button.help ?? "")
         }
-        RunMenu(row: row, perform: perform).layoutPriority(1)
+        // A live phone's projects are in its state line's menu; Run only while it runs nothing.
+        if row.liveFrom == nil { RunMenu(row: row, perform: perform).layoutPriority(1) }
         // At the end, after what switches the phone elsewhere.
         if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform).layoutPriority(1) }
         if let dismiss = row.dismiss {
@@ -616,7 +626,7 @@ private struct PagePhoneRow: View {
             }
             // Live with other projects to run: the status line is the menu of them, the one it is live from
             // chosen. Otherwise the line alone.
-            if row.liveFrom != nil, !row.choices.isEmpty {
+            if row.hasLiveMenu {
                 LiveMenu(row: row, perform: perform)
             } else if !row.detail.isEmpty {
                 Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
@@ -761,6 +771,11 @@ private struct RunMenu: View {
             .accessibilityHint(row.menuHelp ?? "")
         }
     }
+}
+
+extension PhonesCardModel.Row {
+    /// Live, with other projects to run: its status line is the menu of them.
+    var hasLiveMenu: Bool { liveFrom != nil && !choices.isEmpty }
 }
 
 /// A live phone's status line ("Live from develop ⌄"), as the menu of the projects it can run: the one it is live
