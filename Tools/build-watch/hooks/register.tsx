@@ -77,8 +77,25 @@ const BUILD_COMMAND =
 // A heredoc's body and a single-quoted string are text a command writes or searches for, never a command it runs.
 const QUOTED_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'/g
 
+// What ends a step: `&&`, `||`, `;`, a line, or a lone `&`, which sends the step off on its own. The `&` of a
+// redirect (`2>&1`, `&>`, `>&2`, `|&`) ends nothing.
+const STEP_END = /(&&|\|\||;|\n|(?<![>&|])&(?![&>]))/
+
+/**
+ * Whether every step that builds runs off on its own (`./gradlew assembleDebug > log &`, `nohup … &`): the command
+ * then ends in seconds while the build goes on, so its end says nothing of the build's. Such a build is not followed
+ * rather than shown as built when it has barely begun.
+ */
+export function buildsDetached(command: string): boolean {
+  const parts = command.replace(QUOTED_TEXT, "''").split(STEP_END)
+  // Steps at even places, what ended each at the odd place after it.
+  const builds = parts.flatMap((step, i) => (i % 2 === 0 && BUILD_COMMAND.test(step) ? [parts[i + 1]] : []))
+  return builds.length > 0 && builds.every(end => end === '&')
+}
+
 export function detectBuild(command: string): { platform: Build['platform']; target: string } | null {
   if (!BUILD_COMMAND.test(command.replace(QUOTED_TEXT, "''"))) return null
+  if (buildsDetached(command)) return null
   const isIos = /run-ios|run\s+ios:/.test(command)
   const device = /--device\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)
   const target = device ? (device[1] ?? device[2] ?? device[3] ?? '') : ''

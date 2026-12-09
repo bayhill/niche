@@ -26,6 +26,22 @@ describe('detectBuild', () => {
   })
 })
 
+test('a build sent off on its own is not followed: the command ends long before it does', () => {
+  const S = '/w/e2e'
+  // As an agent ran it: Gradle under nohup in the background, the command over five seconds later.
+  expect(
+    detectBuild(
+      `(cd android && nohup ./gradlew :app:assembleNcsPlusDebug -PreactNativeDevServerPort=8085 > ${S}/gradle.log 2>&1 &)\nnohup npx react-native start --port 8085 > ${S}/metro.log 2>&1 &\nsleep 5; echo started`,
+    ),
+  ).toBeNull()
+  expect(detectBuild('npx react-native run-android > /tmp/build.log 2>&1 &')).toBeNull()
+  // A redirect's & sends nothing off; a build in the foreground is followed even beside one sent off.
+  expect(detectBuild('cd android && ./gradlew assembleDebug 2>&1 | tail -5')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native run-android &> /tmp/build.log')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native start --port 8081 & npx react-native run-android')?.platform).toBe('Android')
+  expect(detectBuild("echo 'a & b' && npx react-native run-ios")?.platform).toBe('iOS')
+})
+
 describe('readOutput', () => {
   test('a finished iOS install', async () => {
     const r = readOutput(
