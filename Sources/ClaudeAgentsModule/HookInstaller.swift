@@ -512,20 +512,7 @@ public struct HookInstaller: HookInstalling {
         }
     }
 
-    static func sameContents(_ a: URL, _ b: URL) -> Bool {
-        func files(_ root: URL) -> [String: Data] {
-            var out: [String: Data] = [:]
-            let rootPath = root.resolvingSymlinksInPath().path
-            guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { return out }
-            for case let url as URL in e where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                let path = url.resolvingSymlinksInPath().path
-                out[String(path.dropFirst(rootPath.count))] = try? Data(contentsOf: url)
-            }
-            return out
-        }
-        let fa = files(a)
-        return !fa.isEmpty && fa == files(b)
-    }
+    static func sameContents(_ a: URL, _ b: URL) -> Bool { FolderContents.same(a, b) }
 
     static func render(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),

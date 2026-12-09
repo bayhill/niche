@@ -71,6 +71,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored let ownPID: Int32
     /// Fixture mode: sample data, no commands, no files.
     @ObservationIgnored let isFixture: Bool
+    /// The build-watch plugin the app ships, refreshed at start for whoever installed it; `nil` in fixture mode.
+    @ObservationIgnored let plugin: BuildWatchPlugin?
     @ObservationIgnored var log: Logger?
     /// Where `hiddenPhones` is kept; `nil` before `start` and in fixture mode.
     @ObservationIgnored var settings: SettingsStore?
@@ -163,6 +165,10 @@ public final class PhonesModule: NotchModule {
         self.appEnvironment = environment; self.ownPID = ownPID
         self.readProject = readProject
         self.isFixture = false
+        self.plugin = BuildWatchPlugin(
+            directories: directories,
+            bundled: Bundle.main.resourceURL?.appending(path: "BuildWatchPlugin", directoryHint: .isDirectory)
+        )
         self.snapshot = .empty(at: now())
     }
 
@@ -180,6 +186,7 @@ public final class PhonesModule: NotchModule {
         metro = NoMetro(); processes = NoProcesses(); self.rules = rules
         isExecutable = { _ in false }; readProject = { _ in nil }; appEnvironment = [:]; ownPID = 0
         isFixture = true
+        plugin = nil
         self.snapshot = snapshot
         self.connects = connects
         liveActivity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: [], now: now())
@@ -205,6 +212,9 @@ public final class PhonesModule: NotchModule {
             startDevicePolling()
             sessionTask = loop(every: .seconds(2)) { await $0.readSessions() }
             heartbeatTask = loop(every: .seconds(5)) { $0.writeHeartbeat() }
+        }
+        if let plugin, let line = await Task.detached(operation: { plugin.refresh() }).value {
+            context.log.notice("\(line, privacy: .public)")
         }
         context.log.notice("started")
     }

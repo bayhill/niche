@@ -12,7 +12,25 @@ servers. While Niche runs, it leaves all of that to the notch, and reads no phon
 
 ## Loading it
 
-It is a mod: `hooks/register.tsx`, run by Claude Code's plugin engine. Load it from this folder, for one session:
+It is a mod: `hooks/register.tsx`, run by Claude Code's plugin engine.
+
+**With Niche, kept up to date.** Niche.app carries the plugin that matches it, in a marketplace of its own
+(`Contents/Resources/BuildWatchPlugin`). Install it once from Niche's copy:
+
+    ditto ~/Applications/Niche.app/Contents/Resources/BuildWatchPlugin ~/Library/Application\ Support/Niche/build-watch-plugin
+    claude plugin marketplace add ~/Library/Application\ Support/Niche/build-watch-plugin --scope user
+    claude plugin install build-watch@niche-build-watch --scope user
+
+From then on, each time Niche starts with Test devices on (after an update too), it replaces that folder with the copy it carries, when
+they differ. Claude Code reads a folder marketplace in place, so every session started after that runs the new
+plugin; one already open keeps the old until it restarts. Niche does this only while the plugin is enabled in
+`~/.claude/settings.json` from that very folder: it never installs the plugin, nor touches the settings.
+
+Remove `CLAUDE_CODE_PLUGIN_DIRS` (below) if it names this plugin: a plugin loaded with `--plugin-dir` takes the place of
+the installed one, which would then never run. The plugin's learned build times and app ids likely start over once,
+as Claude Code appears to keep them per install.
+
+**From this folder, while working on it**, for one session:
 
     claude --plugin-dir /path/to/niche/Tools/build-watch
 
