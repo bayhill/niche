@@ -95,7 +95,7 @@ struct PhonesColumnContent: View {
     var body: some View {
         GlassCard {
             if let build = card.build {
-                BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
+                BuildStatus(line: build, isHero: true, markWidth: 14, perform: perform).transition(.opacity)
             } else {
                 SectionHeader(PhonesCopy.title, symbol: "iphone.gen3")
             }
@@ -178,7 +178,7 @@ struct PhonesStripContent: View {
         // Two phone rows fill the box only with nothing between them; a build's line over one phone keeps a gap.
         GlassCard(spacing: card.build == nil ? 0 : Tokens.Spacing.xs) {
             if let build = card.build {
-                BuildStatus(line: build, isHero: true, perform: perform).transition(.opacity)
+                BuildStatus(line: build, isHero: true, markWidth: 14, perform: perform).transition(.opacity)
             }
             if let empty = card.emptyTitle {
                 // One row of Home: the prompt draws its title alone, beside its button if it had one.
@@ -275,7 +275,8 @@ extension PhonesCardModel.Tone {
 private struct BuildStatus: View {
     let line: PhonesCardModel.BuildLine
     let isHero: Bool
-    /// The glyph's column, lined up with the rows' marks on the page; its own width in the card's header.
+    /// The glyph's column, lined up with the phones' dots under it (their 14 points), so the text starts where their
+    /// names do; its own width beside a card's title.
     var markWidth: CGFloat?
     let perform: (CardAction) -> Void
 
