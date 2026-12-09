@@ -69,6 +69,21 @@ struct PhonesPageTests {
         #expect(page.phoneCount == "4 devices" && page.serverCount == "3 dev servers")
     }
 
+    /// A live session whose plugin this Niche cannot read is not left out unexplained: older ones are to restart, newer
+    /// ones need Niche updated.
+    @Test func aSessionWithAnotherPluginVersionIsExplained() {
+        func note(_ versions: [Int]) -> String? {
+            PhonesPageModel(
+                snapshot: Snapshot(checkedAt: now, otherPluginVersions: versions), connects: [:], asked: [:], dismissed: [],
+                now: now, rules: .standard
+            ).pluginNote
+        }
+        #expect(note([0]) == "A Claude Code session runs an older build-watch plugin. Restart it to see its builds here.")
+        #expect(note([2, 2]) == "2 Claude Code sessions run a newer build-watch plugin than this Niche. Update Niche to see their builds here.")
+        #expect(note([0, 2])?.contains("Restart it") == true && note([0, 2])?.contains("Update Niche") == true)
+        #expect(note([]) == PhonesCopy.pluginNote, "none out of step: what the plugin would add, as before")
+    }
+
     @Test func withoutThePluginThePageSaysWhatItWouldAdd() {
         let phones = [
             Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .wifi, livePort: 8081),

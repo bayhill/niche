@@ -177,13 +177,16 @@ public struct Snapshot: Sendable, Equatable {
     /// The tools this Mac lacks, so the empty list can say what to install rather than only "plug in a phone".
     public var missingTools: Set<PhoneTool>
     public var checkedAt: Date
+    /// The contract version of each live session (fresh, process alive) whose file this Niche cannot read: its plugin
+    /// is older or newer than this Niche, so the page says what to do rather than leave the session out unexplained.
+    public var otherPluginVersions: [Int]
 
     public init(
         phones: [Phone] = [], servers: [AppServer] = [], sessions: [SessionFile] = [], macName: String? = nil,
-        missingTools: Set<PhoneTool> = [], checkedAt: Date
+        missingTools: Set<PhoneTool> = [], checkedAt: Date, otherPluginVersions: [Int] = []
     ) {
         self.phones = phones; self.servers = servers; self.sessions = sessions; self.macName = macName
-        self.missingTools = missingTools; self.checkedAt = checkedAt
+        self.missingTools = missingTools; self.checkedAt = checkedAt; self.otherPluginVersions = otherPluginVersions
     }
 
     public static func empty(at date: Date) -> Snapshot { Snapshot(checkedAt: date) }

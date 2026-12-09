@@ -267,6 +267,21 @@ enum PhonesCopy {
     /// The page's servers column with nothing in it: the next action.
     static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
+    /// Sessions whose plugin speaks another version of the contract: older ones restart, newer ones need Niche updated.
+    static func outOfStep(_ versions: [Int]) -> String? {
+        let older = versions.filter { $0 < SessionFile.currentVersion }.count
+        let newer = versions.filter { $0 > SessionFile.currentVersion }.count
+        let lines = [
+            older == 0 ? nil : older == 1
+                ? "A Claude Code session runs an older build-watch plugin. Restart it to see its builds here."
+                : "\(older) Claude Code sessions run an older build-watch plugin. Restart them to see their builds here.",
+            newer == 0 ? nil : newer == 1
+                ? "A Claude Code session runs a newer build-watch plugin than this Niche. Update Niche to see its builds here."
+                : "\(newer) Claude Code sessions run a newer build-watch plugin than this Niche. Update Niche to see their builds here.",
+        ].compactMap(\.self)
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
     static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here, and Claude can be asked to start a dev server from this page."
 
     /// A session's line while no dev server serves it.
@@ -828,7 +843,8 @@ struct PhonesPageModel: Sendable, Equatable {
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
         emptyMessage = empty?.message
-        pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
+        pluginNote = PhonesCopy.outOfStep(snapshot.otherPluginVersions)
+            ?? (snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil)
         let phones = visible.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
