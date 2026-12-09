@@ -280,12 +280,38 @@ public enum PullRequestStatus {
         }
     }
 
+    /// How many approved, of everyone whose review counts: each who approved or asked for changes, and each request
+    /// still outstanding (a team's counts as one). Someone who approved and is asked again counts as waiting, not
+    /// approved. The author's own reviews count for nothing.
+    /// - Parameters:
+    ///   - opinions: the latest approval or change request of each reviewer, by login.
+    ///   - requested: the logins of people asked by name; `requestCount` counts every request, teams included.
+    public static func approvals(
+        opinions: [(login: String, state: String)], requested: [String], requestCount: Int, author: String
+    ) -> (approved: Int, of: Int) {
+        let asked = Set(requested.map { $0.lowercased() })
+        var decided: [String: String] = [:]
+        for opinion in opinions where opinion.login.lowercased() != author.lowercased() {
+            let login = opinion.login.lowercased()
+            if !asked.contains(login), opinion.state == "APPROVED" || opinion.state == "CHANGES_REQUESTED" {
+                decided[login] = opinion.state
+            }
+        }
+        let approved = decided.values.filter { $0 == "APPROVED" }.count
+        return (approved, decided.count + max(requestCount, asked.count))
+    }
+
     /// The words under a row's title: the headline's, but "Review requested" for one of yours waiting on a request that
     /// is outstanding, as GitHub says it of a pull request, so the row tells whether you asked. Never who it was asked
     /// of: the notch shows while the screen is shared, and asking is all the row needs to say. The row and VoiceOver
     /// both read this. Ready to merge with no one's review, where the branch rules need none, says so: GitHub would
-    /// merge it, but a row that only said "Ready to merge" would read as reviewed.
+    /// merge it, but a row that only said "Ready to merge" would read as reviewed. Waiting on some reviewers after
+    /// others approved says how far it got ("1 of 2 approved"): a count, never names.
     public static func label(_ headline: Headline, for pullRequest: PullRequest) -> String {
+        if headline == .waitingForReview || headline == .waitingForReReview,
+           pullRequest.approvals > 0, pullRequest.approvals < pullRequest.reviewers {
+            return "\(pullRequest.approvals) of \(pullRequest.reviewers) approved"
+        }
         if headline == .waitingForReview && pullRequest.pendingReviewRequests > 0 { return "Review requested" }
         if headline == .readyToMerge && pullRequest.isUnreviewed { return "Ready to merge · Not reviewed" }
         return headline.label
