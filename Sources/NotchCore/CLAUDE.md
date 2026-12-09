@@ -1,0 +1,19 @@
+# NotchCore
+
+The contract every module implements and the design kit every view is built from. Every target depends on it, so a
+change here is a change to all of them: make it deliberately, in its own commit, and say why in the pull request.
+
+- `NotchModule.swift`, `LiveActivity.swift`, `Drop.swift`, `Services.swift`: what a module is and how it reaches the
+  rest of the app. Modules never import each other. When two need to talk, add a service protocol to `Services.swift`
+  and let `Sources/NicheApp` connect them.
+- `ModuleID.swift`: one `static let` per module. The raw value is also the settings namespace and log category, so it
+  never changes once shipped. `CoreSettings.optInModules` in `Settings.swift` lists the modules that start turned off.
+- `Settings.swift`, `HomeGrid.swift`: `SettingsStore`, `SettingsKey`, and how Home is laid out.
+- `Design/`: `Tokens`, `Motion`, `PanelLayout`, `HomeFit` and the components rule 2 of `CONTRIBUTING.md` lists. When a
+  module needs a look the kit does not have, add it here, built on Apple's own control where one fits, and use it from
+  the module. A module never styles a control itself.
+- `DebugOptions.swift`: the launch flags (`--fixtures`, `--force-state`, `--page`, …) that `scripts/run.sh` and
+  `NotchPlayground` pass through.
+
+Everything here is used by tests through `Sources/NotchCoreTesting` (`TestEnvironment`, `FakeModule`, `ViewSnapshot`).
+When a protocol changes, update its fake there too.

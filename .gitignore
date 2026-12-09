@@ -9,7 +9,9 @@ DerivedData/
 *.p12
 *.pem
 .worktrees/
-.claude/
+.claude/settings.local.json
+.claude/worktrees/
+CLAUDE.local.md
 brag-output*/
 .vscode/
 .idea/
