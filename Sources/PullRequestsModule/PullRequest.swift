@@ -98,19 +98,25 @@ public struct PullRequest: Sendable, Equatable, Identifiable {
     /// Someone the review is still asked of answered in a plain comment, not a review, since the last commit
     /// (`PullRequestStatus.feedbackInAComment`): GitHub keeps the request standing, but the author has work to do.
     public var hasFeedbackInAComment: Bool
+    /// Of `reviewers`, how many approved and are not asked again (`PullRequestStatus.approvals`).
+    public var approvals: Int
+    /// Everyone whose review counts: who approved, who asked for changes, and each request still outstanding.
+    public var reviewers: Int
 
     public init(
         id: String, number: Int, title: String, url: URL? = nil, repository: String, author: String = "",
         isDraft: Bool = false, updatedAt: Date, headCommit: String = "", checks: ChecksState = .none,
         review: ReviewState = .none, mergeable: Mergeable = .mergeable, isBehind: Bool = false, isBlocked: Bool = false,
         pendingReviewRequests: Int = 0, isTeamReviewRequest: Bool = false, isUnreviewed: Bool = false,
-        comments: [PullRequestComment] = [], hasFeedbackInAComment: Bool = false
+        comments: [PullRequestComment] = [], hasFeedbackInAComment: Bool = false,
+        approvals: Int = 0, reviewers: Int = 0
     ) {
         self.id = id; self.number = number; self.title = title; self.url = url; self.repository = repository
         self.author = author; self.isDraft = isDraft; self.updatedAt = updatedAt; self.headCommit = headCommit
         self.checks = checks; self.review = review; self.mergeable = mergeable; self.isBehind = isBehind; self.isBlocked = isBlocked
         self.pendingReviewRequests = pendingReviewRequests; self.isTeamReviewRequest = isTeamReviewRequest
         self.isUnreviewed = isUnreviewed; self.comments = comments; self.hasFeedbackInAComment = hasFeedbackInAComment
+        self.approvals = approvals; self.reviewers = reviewers
     }
 
     /// `owner/name #12`, the row's second line.

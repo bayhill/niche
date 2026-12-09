@@ -143,6 +143,13 @@ public enum PullRequestDecoder {
         let requestedUsers = (node.reviewRequests?.nodes ?? []).compactMap { request in
             request?.requestedReviewer?.typeName == "User" ? request?.requestedReviewer?.login : nil
         }
+        let approvals = PullRequestStatus.approvals(
+            opinions: opinionNodes.compactMap { opinion in
+                guard let login = opinion.author?.login, !login.isEmpty, let state = opinion.state else { return nil }
+                return (login, state)
+            },
+            requested: requestedUsers, requestCount: node.reviewRequests?.totalCount ?? 0, author: node.author?.login ?? ""
+        )
         return PullRequest(
             id: id, number: number, title: node.title ?? "", url: node.url.flatMap(webURL),
             repository: node.repository?.nameWithOwner ?? "", author: node.author?.login ?? "",
@@ -162,7 +169,8 @@ public enum PullRequestDecoder {
             hasFeedbackInAComment: PullRequestStatus.feedbackInAComment(
                 comments: comments, requested: requestedUsers, author: node.author?.login ?? "",
                 headCommittedAt: head?.committedDate.flatMap(GitHubDate.parse)
-            )
+            ),
+            approvals: approvals.approved, reviewers: approvals.of
         )
     }
 

@@ -130,6 +130,27 @@ import Testing
         #expect(try review(PRJSON(number: 1, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "COMMENTED", "old")], requested: ["sam"])) == .required)
     }
 
+    /// One reviewer approved while another is still asked: "1 of 2 approved", in place of "Review requested". A team's
+    /// request counts as one; an approver asked again counts as waiting; once all approved, it is ready to merge.
+    @Test func readsHowManyApproved() throws {
+        func read(_ pr: PRJSON) throws -> PullRequest {
+            let answer = GraphQL.list(viewer: "you", authored: [pr], toReview: nil)
+            return try #require(try PullRequestDecoder.snapshot(Data(answer.utf8)).authored?.pullRequests.first)
+        }
+        func label(_ pr: PullRequest) -> String { PullRequestStatus.label(PullRequestStatus.headline(pr, in: .authored), for: pr) }
+
+        let half = try read(PRJSON(number: 1, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "APPROVED", "c0ffee")], requested: ["kim"]))
+        #expect(label(half) == "1 of 2 approved")
+        let team = try read(PRJSON(number: 2, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "APPROVED", "c0ffee"), ("lee", "APPROVED", "c0ffee")], requested: [nil]))
+        #expect(label(team) == "2 of 3 approved", "a team's request counts as one")
+        let again = try read(PRJSON(number: 3, reviewDecision: "REVIEW_REQUIRED", reviews: [("sam", "APPROVED", "old"), ("lee", "APPROVED", "c0ffee")], requested: ["sam", "kim"]))
+        #expect(label(again) == "1 of 3 approved", "sam, asked again, is waited on")
+        let none = try read(PRJSON(number: 4, reviewDecision: "REVIEW_REQUIRED", requested: ["kim", "sam"]))
+        #expect(label(none) == "Review requested", "no approval yet: nothing to count")
+        let all = try read(PRJSON(number: 5, reviewDecision: "APPROVED", reviews: [("sam", "APPROVED", "c0ffee"), ("kim", "APPROVED", "c0ffee")]))
+        #expect(label(all) == "Ready to merge")
+    }
+
     /// That a review was asked for, never of whom by name; and whether anyone but you reviewed, known only from a
     /// timeline read whole.
     @Test func readsThatAReviewIsAskedAndWhetherAnyoneReviewed() throws {
