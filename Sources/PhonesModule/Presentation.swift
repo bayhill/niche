@@ -338,6 +338,11 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
+        /// A device's row: what it is, for its picture on the page; its model code when an Apple device.
+        var device: PhoneKind?
+        var modelCode: String?
+        /// An iPad, or an Android device that says it is a tablet: drawn as one, with a tablet's wallpaper.
+        var isTablet = false
         /// The device's right-click menu on the page, and the same as VoiceOver actions: Hide, and Disconnect for an
         /// Android device on adb over Wi‑Fi. None on a build's row.
         var deviceMenu: [Button] = []
@@ -533,6 +538,9 @@ struct PhonesReading {
     /// the Mac can reach get a row: the card and the page leave the others out.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
         var row = stateRow(phone)
+        row.device = phone.kind
+        row.modelCode = phone.modelCode
+        row.isTablet = phone.kind == .iPad || phone.isAndroidTablet
         row.deviceMenu = [PhonesCardModel.Button(title: PhonesCopy.hide, action: .hide(phoneID: phone.id))]
         if phone.kind == .android, phone.link == .wifi {
             row.deviceMenu.append(PhonesCardModel.Button(title: PhonesCopy.disconnect, action: .disconnect(phoneID: phone.id)))

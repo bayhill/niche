@@ -1,5 +1,9 @@
 import Foundation
 import NotchCore
+import os
+
+/// Which Android devices are tablets, by serial, once asked.
+private let androidTablets = OSAllocatedUnfairLock<[String: Bool]>(initialState: [:])
 
 /// A server's folder and that folder's branch, read once per server process (the branch again every slow round).
 struct FolderFacts: Sendable, Equatable {
@@ -248,6 +252,12 @@ extension PhonesModule {
         }
 
         var phones = rules.phones(apple, adbText.map { rules.androidDevices($0) } ?? [], usb)
+        // Whether each Android device is a tablet, asked once: it never changes.
+        if let adb = input.tools.adb {
+            for index in phones.indices where phones[index].kind == .android {
+                phones[index].isAndroidTablet = await isAndroidTablet(phones[index], adb: adb, runner: runner)
+            }
+        }
         // Whether a connection is still alive matters only with a phone to match and a server to match it on.
         var links = LinkFacts(usb: usb)
         if phones.contains(where: { $0.link != .off }), !targetsByPort.isEmpty {
@@ -299,6 +309,20 @@ extension PhonesModule {
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
             presence: presence, phones: phones
         )
+    }
+
+    /// Whether an Android device is a tablet, by its `ro.build.characteristics`, asked once per device and kept:
+    /// only a device adb can talk to answers, so one awaiting approval or offline is asked again next round.
+    nonisolated static func isAndroidTablet(_ phone: Phone, adb: URL, runner: any CommandRunning) async -> Bool {
+        if let known = androidTablets.withLock({ $0[phone.id] }) { return known }
+        guard phone.link != .off, !phone.needsApproval else { return false }
+        let answer = await runner.run(
+            adb, arguments: ["-s", phone.id, "shell", "getprop", "ro.build.characteristics"], timeout: commandTimeout
+        )
+        guard answer.succeeded else { return false }
+        let isTablet = PhonesLogic.isTablet(characteristics: answer.text)
+        androidTablets.withLock { $0[phone.id] = isTablet }
+        return isTablet
     }
 
     /// An Android phone's listed ports, less those adb contradicts: the app known not to run (`pidof`, when its
