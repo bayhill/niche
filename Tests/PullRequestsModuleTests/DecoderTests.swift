@@ -72,8 +72,6 @@ import Testing
         #expect(pr.comments == [PullRequestComment(id: "IC_kwAAAA04", at: Date(timeIntervalSince1970: 1_772_351_940), author: "deploy-preview", isBot: true)])
     }
 
-    /// As observed: the reviewer who asked for changes was asked again, so the row waits on them. Logins compare
-    /// without case.
     /// A reviewer still asked who wrote a plain comment since the last commit: "Feedback", not "Review requested".
     @Test func aReviewInACommentIsReadAsFeedback() throws {
         func headline(committed: String?) throws -> Headline {
@@ -87,6 +85,8 @@ import Testing
         #expect(try headline(committed: nil) == .feedback)
     }
 
+    /// As observed: the reviewer who asked for changes was asked again, so the row waits on them. Logins compare
+    /// without case.
     @Test func aReRequestedReviewerIsWaitedOn() throws {
         let pr = try #require(try PullRequestDecoder.snapshot(Data(Recorded.reRequested.utf8)).authored?.pullRequests.first)
         #expect(pr.review == .reReviewRequested)
