@@ -525,13 +525,13 @@ struct PhonesReading {
             ))
         case .done:
             let myPort = PhonesLogic.servingPort(for: s, servers: servers) ?? b.port
-            let isLive = target?.livePort != nil && target?.livePort == myPort
+            let isLiveNow = myPort.map { target?.isLive(on: $0, since: b.startedDate) ?? false } ?? false
             let settling = now.timeIntervalSince(b.endedDate ?? now) < PhonesTimers.reconnectGrace
             let took = PhonesCopy.clock(elapsed)
             // The end it came to: live on the phone, installed and waiting for the app or not live, or an app built
             // and put on no phone.
             let text = b.outcome == .built ? "\(b.platform.label) app built in \(took)"
-                : isLive ? "Live on \(named ?? b.platform.label) · built in \(took)"
+                : isLiveNow ? "Live on \(named ?? b.platform.label) · built in \(took)"
                 : "Installed on \(named ?? b.platform.label) in \(took)"
                     + (target == nil ? "" : settling ? " · waiting for the app" : " · not live yet")
             return (Card.BuildLine(sessionID: s.sessionID, platform: b.platform, state: .done, text: text, canDismiss: true), nil)
@@ -587,7 +587,7 @@ struct PhonesReading {
             let code = branch(port: port)
             // Live elsewhere than expected says where it is not, in words as well as by the dot. Came back on its
             // own: that it may need a restart, and Restart App stands out.
-            let home = state == .other ? homePort(phone).map(branch(port:)) : nil
+            let home = state == .other ? homePort(phone).map(branch(port:)).flatMap { $0 == code ? nil : $0 } : nil
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
                 detail: PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],

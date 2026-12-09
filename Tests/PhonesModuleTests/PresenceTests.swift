@@ -56,14 +56,23 @@ struct PresenceTests {
         #expect(needsReload(p) == false && p["U1"]?[8081]?.branch == "login-colours")
     }
 
-    /// Reloaded by hand on the stale server: the app leaves its list and comes back on the same process, live again.
-    @Test func aReloadByHandClearsStale() {
+    /// Reloaded by hand on the stale server: the app leaves its list and comes back on the same process. A locked
+    /// phone does the same, so stale gives way only to the hint.
+    @Test func backOnTheStaleProcessIsOnlyAHint() {
         var p = round([:], pid: 1, branch: "main", at: 0)
         p = round(p, pid: 2, branch: "main", at: 3)
         #expect(needsReload(p) == true)
         p = round(p, pid: 2, branch: "main", listed: false, at: 6)
         p = round(p, pid: 2, branch: "main", at: 9)
-        #expect(needsReload(p) == false && p["U1"]?[8081]?.cameBack == false)
+        #expect(needsReload(p) == false && p["U1"]?[8081]?.cameBack == true)
+    }
+
+    /// Read back after a restart of Niche: what was last seen too long ago is forgotten, so it cannot call a phone
+    /// back after a long gap.
+    @Test func oldPresenceIsNotReadBack() {
+        let p = round([:], pid: 1, branch: "main", at: 0)
+        #expect(Presence.kept(p, now: start.addingTimeInterval(60)) == p)
+        #expect(Presence.kept(p, now: start.addingTimeInterval(PhonesLogic.presenceKeep + 1)).isEmpty)
     }
 
     /// Kept on disk: what a restart of Niche reads back is what it wrote; only sightings moving on is no change.

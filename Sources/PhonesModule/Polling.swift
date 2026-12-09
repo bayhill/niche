@@ -116,7 +116,7 @@ extension PhonesModule {
         if learned == nil { learned = loadLearned() }
         if !presenceLoaded {
             presenceLoaded = true
-            presence = loadPresence()
+            presence = Presence.kept(loadPresence(), now: now())
         }
         let at = now()
         let input = RoundInput(
@@ -284,6 +284,7 @@ extension PhonesModule {
             phones[index].needsReload = seen?.needsReload ?? false
             phones[index].cameBack = seen?.cameBack ?? false
             phones[index].loadedBranch = seen?.needsReload == true ? seen?.branch : nil
+            phones[index].liveSince = seen?.since
         }
 
         let servers = listeners.map { listener in
@@ -571,7 +572,7 @@ extension PhonesModule {
         let activity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: dismissed, now: at) { session, build in
             guard let phone = rules.buildTarget(build.platform, build.target, snapshot.phones),
                   let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port,
-                  phone.livePort == port else { return nil }
+                  phone.isLive(on: port, since: build.startedDate) else { return nil }
             return phone.name
         }
         if activity != liveActivity { liveActivity = activity }

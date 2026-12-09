@@ -31,6 +31,14 @@ struct Presence: Sendable, Equatable, Codable {
 
     init(pid: Int32, at date: Date, branch: String? = nil) { self.pid = pid; since = date; seen = date; self.branch = branch }
 
+    /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`.
+    static func kept(_ map: [String: [Int: Presence]], now: Date) -> [String: [Int: Presence]] {
+        map.compactMapValues { ports in
+            let kept = ports.filter { now.timeIntervalSince($0.value.seen) <= PhonesLogic.presenceKeep }
+            return kept.isEmpty ? nil : kept
+        }
+    }
+
     /// Alike but for when each was last seen: a round that changed nothing else.
     static func sameButSightings(_ a: [String: [Int: Presence]], _ b: [String: [Int: Presence]]) -> Bool {
         func unseen(_ map: [String: [Int: Presence]]) -> [String: [Int: Presence]] {
@@ -104,10 +112,10 @@ extension PhonesLogic {
                 } else if seen.pid != pid, now.timeIntervalSince(seen.seen) <= reattachWindow {
                     seen.needsReload = true
                 } else if seen.isAway, seen.pid == pid, seen.needsReload {
-                    // Left and came back to the same process it was stale on: the app was reloaded by hand, which
-                    // brings Fast Refresh back.
+                    // Left and came back to the same process it was stale on: likely reloaded by hand, which brings
+                    // Fast Refresh back, but a phone locked a while does the same. No longer certain: only the hint.
                     seen.needsReload = false
-                    seen.cameBack = false
+                    seen.cameBack = true
                 } else if isNewStay {
                     seen.cameBack = true
                 }

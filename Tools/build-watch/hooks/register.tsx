@@ -1775,9 +1775,16 @@ export const register: Register = (on, options) => {
         await setBuild($, found.platform, () => null)
         return ran
       }
-      // It ran in the foreground and is over.
+      // It ran in the foreground and is over. Interrupted (Esc, a stop) is stopped, whatever it printed.
       const reading = readOutput(`${result?.stdout ?? ''}\n${result?.stderr ?? ''}`)
-      await finishBuild($, found.platform, { ...reading, hasFailed: reading.hasFailed || ran.isError === true })
+      const interrupted = (result as { interrupted?: boolean } | undefined)?.interrupted === true
+      await finishBuild(
+        $,
+        found.platform,
+        interrupted
+          ? { ...reading, hasFailed: true, wasStopped: true, errorKind: 'stopped', explained: STOPPED_TEXT }
+          : { ...reading, hasFailed: reading.hasFailed || ran.isError === true },
+      )
       return ran
     }
     // Where its output goes is kept with it, so a reload of the plugin can read on from there.
