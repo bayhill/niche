@@ -184,7 +184,7 @@ public struct ClaudePluginInstaller: HookInstalling {
         /// Where the bridge drops events: `<appSupport>/claude-events`.
         /// Where a plugin drops events for Niche, removed on uninstall; `nil` for one that has none.
         public var spool: URL?
-        /// Timestamped copies of settings.json taken before every change: `<appSupport>/claude-settings-backups`.
+        /// Timestamped copies of settings.json taken before every change: `<appSupport>/<backupsName>`.
         public var backups: URL
         /// `~/.claude/settings.json`. Read here, written only by the `claude` CLI.
         public var claudeSettings: URL
@@ -202,7 +202,8 @@ public struct ClaudePluginInstaller: HookInstalling {
         }
 
         public static func standard(
-            directories: AppDirectories, bundledPlugin: URL?, folderName: String, spoolName: String? = nil, searchPath: String? = nil
+            directories: AppDirectories, bundledPlugin: URL?, folderName: String, spoolName: String? = nil,
+            backupsName: String = "claude-settings-backups", searchPath: String? = nil
         ) -> Paths {
             let home = directories.home
             var candidates = [
@@ -219,7 +220,7 @@ public struct ClaudePluginInstaller: HookInstalling {
                 bundledPlugin: bundledPlugin,
                 installedPlugin: directories.appSupport.appending(path: folderName, directoryHint: .isDirectory),
                 spool: spoolName.map { directories.appSupport.appending(path: $0, directoryHint: .isDirectory) },
-                backups: directories.appSupport.appending(path: "claude-settings-backups", directoryHint: .isDirectory),
+                backups: directories.appSupport.appending(path: backupsName, directoryHint: .isDirectory),
                 claudeSettings: home.appending(path: ".claude/settings.json"),
                 cliCandidates: candidates
             )

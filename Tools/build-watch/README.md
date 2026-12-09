@@ -15,20 +15,20 @@ servers. While Niche runs, it leaves all of that to the notch, and reads no phon
 It is a mod: `hooks/register.tsx`, run by Claude Code's plugin engine.
 
 **With Niche, kept up to date.** Niche.app carries the plugin that matches it, in a marketplace of its own
-(`Contents/Resources/BuildWatchPlugin`). Install it once from Niche's copy:
+(`Contents/Resources/BuildWatchPlugin`). Set it up from Test devices' settings: Set Up Build Tracking copies it to
+`~/Library/Application Support/Niche/build-watch-plugin`, backs up `~/.claude/settings.json`, and runs
+`claude plugin marketplace add` and `claude plugin install build-watch@niche-build-watch` (What this changes shows the
+exact commands and settings first).
 
-    ditto ~/Applications/Niche.app/Contents/Resources/BuildWatchPlugin ~/Library/Application\ Support/Niche/build-watch-plugin
-    claude plugin marketplace add ~/Library/Application\ Support/Niche/build-watch-plugin --scope user
-    claude plugin install build-watch@niche-build-watch --scope user
+From then on, each time Niche starts with Test devices on (after an update too), it replaces that folder with the copy
+it carries, when they differ. Claude Code reads a folder marketplace in place, so every session started after that
+runs the new plugin; one already open keeps the old until it restarts. Each build of Niche gives its plugin a version
+of its own, and should Claude Code still run an older one, Niche asks it to update too. A copy installed from any other
+folder is left alone.
 
-From then on, each time Niche starts with Test devices on (after an update too), it replaces that folder with the copy it carries, when
-they differ. Claude Code reads a folder marketplace in place, so every session started after that runs the new
-plugin; one already open keeps the old until it restarts. Niche does this only while the plugin is enabled in
-`~/.claude/settings.json` from that very folder: it never installs the plugin, nor touches the settings.
-
-Remove `CLAUDE_CODE_PLUGIN_DIRS` (below) if it names this plugin: a plugin loaded with `--plugin-dir` takes the place of
-the installed one, which would then never run. The plugin's learned build times and app ids likely start over once,
-as Claude Code appears to keep them per install.
+A folder named in `CLAUDE_CODE_PLUGIN_DIRS` (below) takes the place of the installed plugin, which would then never
+run: Test devices' settings say so, and the entry is yours to remove. The plugin's learned build times and app ids start
+over once on the switch, as Claude Code keeps them per install; later updates keep them.
 
 **From this folder, while working on it**, for one session:
 

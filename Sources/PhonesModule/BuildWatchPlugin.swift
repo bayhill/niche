@@ -1,78 +1,59 @@
 import Foundation
 import NotchCore
 
-/// The build-watch plugin Niche ships (`Niche.app/Contents/Resources/BuildWatchPlugin`, a marketplace of one), kept up
-/// to date for whoever installed it. Claude Code reads a plugin from a folder marketplace in place (seen in 2.1.339: a
-/// broken file in the folder fails the next session's load, whatever its cached copy holds), so replacing that folder
-/// is the whole update: each session started after it runs the new plugin, one already open keeps the old.
-///
-/// Nothing is installed here. The copy is refreshed only when Claude Code's settings say the user accepted it: the
-/// plugin enabled, from this marketplace, read from `installed`. Anything else (never installed, turned off, or
-/// installed from another folder) is left as it is.
-struct BuildWatchPlugin: Sendable {
+/// The build-watch plugin Niche ships (`Niche.app/Contents/Resources/BuildWatchPlugin`, a marketplace of one): set up
+/// from Test devices' settings through `ClaudePluginInstaller`, and from then on refreshed from the app at each start,
+/// so the plugin never falls behind the app it talks to.
+enum BuildWatchPlugin {
     static let marketplace = "niche-build-watch"
-    static let id = "build-watch@\(marketplace)"
+    static let plugin = "build-watch"
+    static let folderName = "build-watch-plugin"
 
-    /// The app's copy; `nil` outside the app bundle.
-    let bundled: URL?
-    /// The copy Claude Code reads: `<appSupport>/build-watch-plugin`.
-    let installed: URL
-    /// `~/.claude/settings.json`. Read only.
-    let claudeSettings: URL
+    static let spec = ClaudePluginSpec(
+        marketplace: marketplace, plugin: plugin, folderName: folderName, requiresOwnFolder: true,
+        installedMessage: "Build tracking is set up. New Claude Code sessions report their builds to Niche; restart sessions that are already open.",
+        removedMessage: "Build tracking is removed from Claude Code.",
+        notRemovedLead: "Niche no longer keeps the plugin up to date, but",
+        retryHint: "Use Remove Build Tracking to retry, or run the commands under \u{201C}What this changes\u{201D} in Terminal."
+    )
 
-    init(bundled: URL?, installed: URL, claudeSettings: URL) {
-        self.bundled = bundled; self.installed = installed; self.claudeSettings = claudeSettings
-    }
-
-    init(directories: AppDirectories, bundled: URL?) {
-        self.init(
-            bundled: bundled,
-            installed: directories.appSupport.appending(path: "build-watch-plugin", directoryHint: .isDirectory),
-            claudeSettings: directories.home.appending(path: ".claude/settings.json")
+    /// The installer the app uses: the app's copy, and `<appSupport>/build-watch-plugin`.
+    static func installer(directories: AppDirectories, bundled: URL?) -> ClaudePluginInstaller {
+        ClaudePluginInstaller(
+            spec: spec,
+            paths: .standard(
+                directories: directories, bundledPlugin: bundled, folderName: folderName,
+                // Its own: removing build tracking keeps only its newest backup, and must not prune the bridge's.
+                backupsName: "build-watch-settings-backups", searchPath: ProcessInfo.processInfo.environment["PATH"]
+            ),
+            runner: SystemPluginCommandRunner()
         )
     }
 
-    /// The plugin is enabled in Claude Code, from this marketplace, and that marketplace is the `installed` folder.
-    func isAccepted() -> Bool {
-        guard let data = try? Data(contentsOf: claudeSettings),
-              let settings = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
-              (settings["enabledPlugins"] as? [String: Any])?[Self.id] as? Bool == true,
-              let market = (settings["extraKnownMarketplaces"] as? [String: Any])?[Self.marketplace] as? [String: Any],
-              let source = market["source"] as? [String: Any], source["source"] as? String == "directory",
-              let path = source["path"] as? String
-        else { return false }
-        let expanded = (path as NSString).expandingTildeInPath
-        return URL(filePath: expanded, directoryHint: .isDirectory).standardizedFileURL.resolvingSymlinksInPath().path
-            == installed.standardizedFileURL.resolvingSymlinksInPath().path
-    }
-
-    /// Replaces the installed copy with the app's when the user accepted it and the two differ. Returns what it did,
-    /// for the log; `nil` when nothing needed doing.
-    func refresh() -> String? {
-        guard isAccepted(), let bundled, FileManager.default.fileExists(atPath: bundled.path),
-              !FolderContents.same(bundled, installed)
-        else { return nil }
-        do {
-            try replace(with: bundled)
-            return "refreshed the build-watch plugin from the app"
-        } catch {
-            return "could not refresh the build-watch plugin: \(error.localizedDescription)"
+    /// The folders Claude Code loads build-watch from by `CLAUDE_CODE_PLUGIN_DIRS`, the way it was set up before Niche
+    /// shipped it: in `env` of `~/.claude/settings.json`, or in Niche's own environment. Such a copy takes the place of
+    /// the one Niche keeps up to date, so it is named to the user, never changed. A folder counts when its
+    /// `.claude-plugin/plugin.json` names the plugin.
+    static func loadedTheOldWay(settings: URL, environment: [String: String], home: URL) -> [String] {
+        var lists: [String] = []
+        if let data = try? Data(contentsOf: settings),
+           let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+           let value = (json["env"] as? [String: Any])?["CLAUDE_CODE_PLUGIN_DIRS"] as? String {
+            lists.append(value)
         }
-    }
-
-    /// Via a staging folder beside it, so a session starting meanwhile never reads a half-copied plugin.
-    private func replace(with source: URL) throws {
-        let fm = FileManager.default
-        let parent = installed.deletingLastPathComponent()
-        try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        let staging = parent.appending(path: ".build-watch-plugin-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
-        // Gone once swapped in; after a failed copy or swap, not left for the next start to add another beside.
-        defer { try? fm.removeItem(at: staging) }
-        try fm.copyItem(at: source, to: staging)
-        if fm.fileExists(atPath: installed.path) {
-            _ = try fm.replaceItemAt(installed, withItemAt: staging)
-        } else {
-            try fm.moveItem(at: staging, to: installed)
+        if let value = environment["CLAUDE_CODE_PLUGIN_DIRS"] { lists.append(value) }
+        var found: [String] = []
+        for folder in lists.flatMap({ $0.split(whereSeparator: { $0 == ":" || $0 == "," }) }) {
+            let named = folder.trimmingCharacters(in: .whitespaces)
+            guard !named.isEmpty, !found.contains(named) else { continue }
+            let path = named == "~" ? home.path : named.hasPrefix("~/") ? home.path + named.dropFirst() : named
+            let manifest = URL(filePath: path, directoryHint: .isDirectory).appending(path: ".claude-plugin/plugin.json")
+            guard let data = try? Data(contentsOf: manifest),
+                  let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+                  json["name"] as? String == plugin
+            else { continue }
+            found.append(named)
         }
+        return found
     }
 }

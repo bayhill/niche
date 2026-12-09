@@ -107,12 +107,16 @@ if [ -n "$(ls -A Support/ClaudePlugin 2>/dev/null)" ]; then
 fi
 
 # The build-watch plugin (Tools/build-watch, its tests left out), in a marketplace of its own. Installed into Claude
-# Code only by the user; once installed, Niche refreshes that copy from this one at launch (BuildWatchPlugin.swift).
+# Code only when the user sets it up in Test devices; from then on Niche refreshes that copy from this one at start
+# (BuildWatchPlugin.swift).
 BW="$APP/Contents/Resources/BuildWatchPlugin"
 cp -R Support/BuildWatchPlugin "$BW"
 mkdir -p "$BW/plugins"
 cp -R Tools/build-watch "$BW/plugins/build-watch"
 rm -rf "$BW/plugins/build-watch/tests" "$BW/plugins/build-watch/.gitignore" "$BW/plugins/build-watch/.claude-plugin/types"
+# Each build's plugin is a version of its own ("0.1.0-build.812"), so Claude Code can tell it from the last should it
+# run a cached copy rather than the folder (ClaudePluginInstaller.prepare).
+sed -i '' -E "s/(\"version\": *\"[^\"+-]+)[^\"]*\"/\1-build.$BUILD_NUMBER\"/" "$BW/plugins/build-watch/.claude-plugin/plugin.json"
 
 # Now Playing adapter: build.sh <outdir> must produce MediaRemoteAdapter.framework and mediaremote-adapter.pl.
 if [ -x Vendor/MediaRemoteAdapter/build.sh ]; then

@@ -71,8 +71,18 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored let ownPID: Int32
     /// Fixture mode: sample data, no commands, no files.
     @ObservationIgnored let isFixture: Bool
-    /// The build-watch plugin the app ships, refreshed at start for whoever installed it; `nil` in fixture mode.
-    @ObservationIgnored let plugin: BuildWatchPlugin?
+    /// Sets up the build-watch plugin the app ships, and refreshes it at start for whoever did; `nil` in fixture mode.
+    @ObservationIgnored let pluginInstaller: (any HookInstalling)?
+    /// Whether build tracking is set up in Claude Code, from the app's copy (`BuildWatchPlugin`).
+    public private(set) var pluginStatus: HookInstallStatus = .notInstalled
+    /// What setting it up does, for "What this changes"; read when the settings show.
+    public private(set) var pluginPlan: InstallPlan?
+    /// The last setup or removal, said under the button.
+    public private(set) var pluginResult: InstallResult?
+    public private(set) var isChangingPlugin = false
+    /// Folders Claude Code loads build-watch from by `CLAUDE_CODE_PLUGIN_DIRS`, which take the place of the copy Niche
+    /// keeps up to date (`BuildWatchPlugin.loadedTheOldWay`).
+    public private(set) var pluginLoadedTheOldWay: [String] = []
     @ObservationIgnored var log: Logger?
     /// Where `hiddenPhones` is kept; `nil` before `start` and in fixture mode.
     @ObservationIgnored var settings: SettingsStore?
@@ -156,7 +166,8 @@ public final class PhonesModule: NotchModule {
         runner: any CommandRunning, now: @escaping @Sendable () -> Date, sleep: (@Sendable (Duration) async throws -> Void)?,
         directories: AppDirectories, metro: any MetroReading, processes: any ProcessTableReading, rules: PhonesRules,
         isExecutable: @escaping @Sendable (String) -> Bool, environment: [String: String], ownPID: Int32,
-        readProject: @escaping @Sendable (String) -> String? = { _ in nil }
+        readProject: @escaping @Sendable (String) -> String? = { _ in nil },
+        pluginInstaller: (any HookInstalling)? = nil
     ) {
         self.runner = runner; self.now = now; self.sleep = sleep
         self.paths = BuildWatchPaths(directories: directories)
@@ -165,7 +176,7 @@ public final class PhonesModule: NotchModule {
         self.appEnvironment = environment; self.ownPID = ownPID
         self.readProject = readProject
         self.isFixture = false
-        self.plugin = BuildWatchPlugin(
+        self.pluginInstaller = pluginInstaller ?? BuildWatchPlugin.installer(
             directories: directories,
             bundled: Bundle.main.resourceURL?.appending(path: "BuildWatchPlugin", directoryHint: .isDirectory)
         )
@@ -186,7 +197,7 @@ public final class PhonesModule: NotchModule {
         metro = NoMetro(); processes = NoProcesses(); self.rules = rules
         isExecutable = { _ in false }; readProject = { _ in nil }; appEnvironment = [:]; ownPID = 0
         isFixture = true
-        plugin = nil
+        pluginInstaller = nil
         self.snapshot = snapshot
         self.connects = connects
         liveActivity = PhonesActivity.make(sessions: snapshot.sessions, dismissed: [], now: now())
@@ -213,8 +224,13 @@ public final class PhonesModule: NotchModule {
             sessionTask = loop(every: .seconds(2)) { await $0.readSessions() }
             heartbeatTask = loop(every: .seconds(5)) { $0.writeHeartbeat() }
         }
-        if let plugin, let line = await Task.detached(operation: { plugin.refresh() }).value {
-            context.log.notice("\(line, privacy: .public)")
+        if let installer = pluginInstaller {
+            let (status, lines) = await Task.detached { () async -> (HookInstallStatus, [String]) in
+                let lines = await installer.prepare()
+                return (installer.status(), lines)
+            }.value
+            pluginStatus = status
+            for line in lines { context.log.notice("build-watch plugin: \(line, privacy: .public)") }
         }
         context.log.notice("started")
     }
@@ -330,6 +346,46 @@ public final class PhonesModule: NotchModule {
 
     /// Show Hidden Devices, while any device is hidden.
     public func settingsView() -> AnyView? { AnyView(PhonesSettings(module: self)) }
+
+    // MARK: Build tracking
+
+    /// Reads again whether build tracking is set up, what setting it up does, and whether the plugin is also loaded
+    /// the old way; when the settings show.
+    public func reloadBuildTracking() {
+        guard let installer = pluginInstaller else { return }
+        let settings = home.appending(path: ".claude/settings.json")
+        let environment = appEnvironment, home = home
+        Task {
+            let (status, plan, oldWay) = await Task.detached {
+                (installer.status(), installer.plan(),
+                 BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: environment, home: home))
+            }.value
+            pluginStatus = status; pluginPlan = plan; pluginLoadedTheOldWay = oldWay
+        }
+    }
+
+    /// Installs the build-watch plugin into Claude Code from the app's copy, after a backup of its settings.
+    public func setUpBuildTracking() async {
+        guard let installer = pluginInstaller, !isChangingPlugin else { return }
+        isChangingPlugin = true
+        pluginResult = await Task.detached { await installer.install() }.value
+        await settle(installer)
+    }
+
+    /// Removes the plugin from Claude Code, and Niche's copy with it.
+    public func removeBuildTracking() async {
+        guard let installer = pluginInstaller, !isChangingPlugin else { return }
+        isChangingPlugin = true
+        pluginResult = await Task.detached { await installer.uninstall() }.value
+        await settle(installer)
+    }
+
+    private func settle(_ installer: any HookInstalling) async {
+        let (status, plan) = await Task.detached { (installer.status(), installer.plan()) }.value
+        pluginStatus = status; pluginPlan = plan
+        isChangingPlugin = false
+        reloadBuildTracking()
+    }
 
     // MARK: Hidden devices
 
