@@ -148,10 +148,6 @@ enum PhonesCopy {
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
         }
-        /// Live, but not from the project it was last built from or sent to: the orange dot.
-        static func liveElsewhere(_ code: String, phone: String, via: String) -> String {
-            "The app on \(phone) shows changes from \(code), not from the project it was last built from or sent to. Connected by \(via)."
-        }
         static func notLive(phone: String, via: String) -> String {
             "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
         }
@@ -171,12 +167,11 @@ enum PhonesCopy {
     static func stale(_ code: String) -> String { "Restart to see changes from \(code)" }
     /// The same, when the server came back on another branch than the one the app loaded its code from.
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
-    /// Live, on another server than the one the phone was last built for or sent to (`homePort`).
-    static func live(_ code: String, not home: String?) -> String {
-        home.map { "Live from \(code), not \($0)" } ?? "Live from \(code)"
-    }
-    /// Live, while the server it is live from builds a new app for it: the code is current, the native app is coming.
-    static let liveWaiting = "Live · waiting for build"
+    /// Live, from whichever server it is: a phone has no server it ought to be on.
+    static func live(_ code: String) -> String { "Live from \(code)" }
+    /// After `live(_:)`, while the server it is live from builds a new app for it: the code is current, the native
+    /// app is coming.
+    static let waitingForBuild = " · waiting for build"
     /// After `live(_:not:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
@@ -308,6 +303,10 @@ struct PhonesCardModel: Sendable, Equatable {
         var state: State
         var text: String
         var canDismiss: Bool
+        /// A running build: the device it builds for ("Månss iPhone", "the Simulator"), and its time
+        /// ("0:19 of 1:40"), for a server's row, which says them apart from the phase.
+        var target: String? = nil
+        var timing: String? = nil
     }
 
     struct Row: Sendable, Equatable, Identifiable {
@@ -340,6 +339,9 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
+        /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
+        /// its menu, beside `choices`.
+        var liveFrom: String?
         /// The device's right-click menu on the page, and the same as VoiceOver actions: Hide, and Disconnect for an
         /// Android device on adb over Wi‑Fi. None on a build's row.
         var deviceMenu: [Button] = []
@@ -480,7 +482,7 @@ struct PhonesReading {
             // Never dismissed while it runs: an × there reads as cancel, which it is not.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
-                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false
+                text: "\(b.platform.label)\(place)\(phase) · \(timing)", canDismiss: false, target: named, timing: timing
             )
             guard cantReach, let name = b.target else { return (line, nil) }
             return (line, Card.Row(
@@ -568,26 +570,25 @@ struct PhonesReading {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
-            // Live elsewhere than expected says where it is not, in words as well as by the dot. Came back on its
-            // own: that it may need a restart, and Restart App stands out.
-            let home = state == .other ? homePort(phone).map(branch(port:)).flatMap { $0 == code ? nil : $0 } : nil
-            // A build for this phone from the very server it is live from: live, and the new app on its way. A build
-            // from another server keeps "Live from …, not …", which already names both.
-            let waiting = state == .live && port != 0 && appSessions.contains { s in
+            // Live from whichever server it is, said the same way: a phone has no server it ought to be on, and a
+            // build on its way from another server is that server's row's to say. Came back on its own: that it may
+            // need a restart, and Restart App stands out.
+            // A build for this phone from the very server it is live from: live, and the new app on its way.
+            let waiting = port != 0 && appSessions.contains { s in
                 s.allBuilds.contains { b in
                     b.status == .running && !b.isLost && rules.phone(for: b, in: snapshot.phones)?.id == phone.id
                         && (PhonesLogic.servingPort(for: s, servers: servers) ?? b.port) == port
                 }
             }
             return Card.Row(
-                id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: waiting ? PhonesCopy.liveWaiting
-                    : PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
-                help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
-                    : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
+                id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
+                detail: PhonesCopy.live(code)
+                    + (waiting ? PhonesCopy.waitingForBuild : phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
+                help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
+                liveFrom: port == 0 ? nil : code
             )
         case .stale:
             // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
@@ -732,6 +733,8 @@ struct PhonesPageModel: Sendable, Equatable {
         /// Running builds for it, each "iOS for Månss iPhone · Compiling · 0:19 of 1:40"; the first one's ring is
         /// the row's mark.
         var builds: [PhonesCardModel.BuildLine] = []
+        /// What each of those builds is for, "Building for Månss iPhone"; its time leads `detail`.
+        var building: [String] = []
         var id: Int { port }
     }
 
@@ -794,10 +797,13 @@ struct PhonesPageModel: Sendable, Equatable {
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
             // Which phone is live on it is the phone's row's to say ("Live from …"); its dot alone says that one is.
             // The port before the branch: a long branch is what the line's end cuts, never the port.
-            let detail = (["port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
             let mine = all.filter { $0.port == server.port }.map(\.build.line)
+            // A build says only whom it is for; its time leads the line under it, before the port.
+            let building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
+            let detail = (mine.compactMap(\.timing) + ["port \(server.port)", branch, project].compactMap(\.self))
+                .joined(separator: " · ")
             let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
-            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine)
+            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building)
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

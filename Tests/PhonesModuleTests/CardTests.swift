@@ -46,7 +46,8 @@ struct PhonesCardTests {
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · Compiling · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
         // Live, while its own server builds for it: waiting for that build. A menu holds the other projects, no buttons.
-        #expect(card.rows[0].detail == "Live · waiting for build" && card.rows[0].buttons.isEmpty)
+        #expect(card.rows[0].detail == "Live from HB-1204 · waiting for build" && card.rows[0].buttons.isEmpty)
+        #expect(card.rows[0].liveFrom == "HB-1204")
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
@@ -208,12 +209,12 @@ struct PhonesCardTests {
                                    connects: [:], dismissed: [], now: now, rules: .standard).rows.first?.detail
         }
         // Live from s1's server while s1 builds for it: its code is current, the new app on its way.
-        #expect(detail(livePort: 8082) == "Live · waiting for build")
-        // Live from s2's server while s1 builds for it: where it is live, and the one it is not.
-        #expect(detail(livePort: 8081) == "Live from develop, not HB-1")
+        #expect(detail(livePort: 8082) == "Live from HB-1 · waiting for build")
+        // Live from s2's server while s1 builds for it: where it is live, nothing more. s1's row says it builds.
+        #expect(detail(livePort: 8081) == "Live from develop")
     }
 
-    @Test func aPhoneLiveOnAnotherBranchThanItsLastBuildsIsMarkedSo() {
+    @Test func aPhoneIsLiveFromWhicheverServerItIsOn() {
         let build = SessionFile.Build(platform: .iOS, target: "Test iPhone", status: .done, startedAt: ms(now) - 900_000,
                                       endedAt: ms(now) - 800_000)
         let sessions = [
@@ -229,9 +230,10 @@ struct PhonesCardTests {
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
                                    connects: [:], dismissed: [], now: now, rules: .standard, sentTo: sentTo).rows.first
         }
-        // Built from s1, live on s2's server: the other branch.
-        #expect(row(livePort: 8081)?.mark == .dot(.other, pulsing: false))
-        #expect(row(livePort: 8081)?.detail == "Live from develop, not HB-1", "said in words, not by the dot alone")
+        // Built from s1, live on s2's server: live from develop, as any live phone. A phone has no server it ought
+        // to be on.
+        #expect(row(livePort: 8081)?.mark == .dot(.live, pulsing: false))
+        #expect(row(livePort: 8081)?.detail == "Live from develop" && row(livePort: 8081)?.liveFrom == "develop")
         #expect(row(livePort: 8081)?.choices.map(\.title) == ["HB-1"])
         // On none: a Run menu for the two servers, and no button.
         #expect(row(livePort: nil)?.menuTitle == "Run" && row(livePort: nil)?.buttons.isEmpty == true)
@@ -250,13 +252,7 @@ struct PhonesCardTests {
         // Shown on develop with the card's own button since: live there is live.
         let shown = ["U1": SentRecord(port: 8081, at: now.addingTimeInterval(-60))]
         #expect(row(livePort: 8081, sentTo: shown)?.mark == .dot(.live, pulsing: false))
-        #expect(row(livePort: 8082, sentTo: shown)?.mark == .dot(.other, pulsing: false))
-        // A Show before the build: the build is the later word.
-        let before = ["U1": SentRecord(port: 8081, at: now.addingTimeInterval(-3_600))]
-        #expect(row(livePort: 8081, sentTo: before)?.mark == .dot(.other, pulsing: false))
-        // Sent to a server that has since stopped: the build's server stands.
-        let stopped = ["U1": SentRecord(port: 8085, at: now)]
-        #expect(row(livePort: 8081, sentTo: stopped)?.mark == .dot(.other, pulsing: false))
+        #expect(row(livePort: 8082, sentTo: shown)?.mark == .dot(.live, pulsing: false))
     }
 
     @Test func theCardsWordsKeepToTheCopyRules() {
@@ -272,7 +268,7 @@ struct PhonesCardTests {
         texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
-                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
                   PhonesCopy.Help.ready(["develop on 8081"]),
                   PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,

@@ -58,7 +58,9 @@ struct PhonesPageTests {
         // says more, and its folder's app when no session names it. Who is live on it is the phone's row's to say.
         #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
         #expect(page.servers[0].detail == "port 8081" && page.servers[0].tone == .live, "its build failed")
-        #expect(page.servers[1].detail == "port 8082 · HB-1204-tidy-the-settings")
+        // A build says only whom it is for; its time leads the line under it.
+        #expect(page.servers[1].building == ["Building for Åsa's iPhone"])
+        #expect(page.servers[1].detail == "0:42 of 2:30 · port 8082 · HB-1204-tidy-the-settings")
         #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · Compiling · 0:42 of 2:30"])
         #expect(page.servers[1].tone == .working && page.servers[1].builds.first?.canDismiss == false)
         #expect(page.servers[0].builds.isEmpty && page.servers[2].builds.isEmpty)

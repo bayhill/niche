@@ -539,11 +539,12 @@ struct PhonesPageContent: View {
                 VStack(alignment: .leading, spacing: 1) {
                     Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
                     // What builds for it, above where it stands: the build is what is happening.
-                    ForEach(server.builds, id: \.platform) { line in
-                        Text("Building \(line.text)").notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                            .contentTransition(.numericText())
+                    ForEach(server.building, id: \.self) { line in
+                        Text(line).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                     }
+                    // A build's time leads it, so a long branch at its end is what gets cut.
                     Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                        .contentTransition(.numericText())
                 }
                 .accessibilityElement(children: .combine)
                 Spacer(minLength: 0)
@@ -590,8 +591,11 @@ private struct PagePhoneRow: View {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
                 }
-                // An out-of-reach device has none: its group's heading says where it stands.
-                if !row.detail.isEmpty {
+                // Live with other projects to run: the status line is the menu of them, the one it is live from
+                // chosen. Otherwise the line alone.
+                if row.liveFrom != nil, !row.choices.isEmpty {
+                    LiveMenu(row: row, perform: perform)
+                } else if !row.detail.isEmpty {
                     Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -616,7 +620,8 @@ private struct PagePhoneRow: View {
         .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
 
-    private var hasButtonLine: Bool { !row.buttons.isEmpty || !row.choices.isEmpty }
+    /// A live phone's projects are in its status line's menu, not on a line of buttons.
+    private var hasButtonLine: Bool { !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) }
 
     /// The buttons, then the menu of what the phone can run. Restart App is on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
     private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
@@ -737,6 +742,39 @@ private struct RunMenu: View {
             .help(row.menuHelp ?? "")
             .accessibilityHint(row.menuHelp ?? "")
         }
+    }
+}
+
+/// A live phone's status line ("Live from develop ⌄"), as the menu of the projects it can run: the one it is live
+/// from chosen, the others to restart the app with. The whole line opens it.
+private struct LiveMenu: View {
+    let row: PhonesCardModel.Row
+    let perform: (CardAction) -> Void
+
+    var body: some View {
+        let current = row.liveFrom ?? ""
+        Menu {
+            Picker(row.menuHeader ?? "", selection: Binding(
+                get: { current },
+                set: { picked in row.choices.first { $0.title == picked }.map { perform($0.action) } }
+            )) {
+                Text(current).tag(current)
+                ForEach(row.choices) { choice in Text(choice.title).tag(choice.title) }
+            }
+            .pickerStyle(.inline)
+        } label: {
+            HStack(spacing: 4) {
+                Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .help(row.menuHelp ?? "")
+        .accessibilityHint(row.menuHelp ?? "")
     }
 }
 
