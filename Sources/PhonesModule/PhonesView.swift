@@ -495,7 +495,7 @@ struct PhonesPageContent: View {
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
-    /// The devices the Mac reaches now, under their heading. With none, the empty state takes the whole column.
+    /// The devices the Mac reaches now; all of them are, so no heading. With none, the empty state takes the whole column.
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
             StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
@@ -503,12 +503,9 @@ struct PhonesPageContent: View {
                 .notchHero(.phones, if: !heroIsBuild)
                 .transition(.opacity)
         }
-        if !page.connected.isEmpty {
-            SectionHeader(PhonesCopy.connected)
-            ForEach(Array(page.connected.enumerated()), id: \.element.id) { index, row in
-                PagePhoneRow(row: row, isHero: !heroIsBuild && index == 0, perform: perform)
-                    .motionAppear(min(index, 6))
-            }
+        ForEach(Array(page.connected.enumerated()), id: \.element.id) { index, row in
+            PagePhoneRow(row: row, isHero: !heroIsBuild && index == 0, perform: perform)
+                .motionAppear(min(index, 6))
         }
     }
 

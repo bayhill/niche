@@ -239,8 +239,6 @@ enum PhonesCopy {
     /// A Connect whose dev server stopped before the app opened on it.
     static let serverStopped = "The dev server stopped before the app could open."
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
-    /// The page's group of devices the Mac reaches now.
-    static let connected = "Connected"
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
