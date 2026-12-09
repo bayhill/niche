@@ -9,25 +9,8 @@ struct SentRecord: Sendable, Equatable {
     var at: Date
 }
 
-/// A Reload on All Devices sent to one app server, and how it went.
-struct ReloadRecord: Sendable, Equatable {
-    enum Outcome: Sendable, Equatable {
-        case sending
-        /// The server answered: it has told its apps to reload (whether each did cannot be told).
-        case sent
-        /// The server did not answer.
-        case failed
-    }
-
-    /// When it was pressed; once answered, when the answer came.
-    var at: Date
-    var outcome: Outcome
-}
-
 /// The module's timers, in seconds.
 enum PhonesTimers {
-    /// How long a sent reload says so on its button, or a reload not taken says so on its line.
-    static let reloadNote: TimeInterval = 4
     /// A Connect that has not reached its server by then has failed (`PhonesLogic.state` keeps the same wait).
     static let connect: TimeInterval = 30
     /// A failed Connect says so this long, then the row goes back to where the phone stands.
@@ -112,6 +95,11 @@ extension SessionFile.Build.Platform {
 
 /// The card's words for what went wrong, in Niche's voice.
 enum PhonesCopy {
+    /// A server's line while something builds for it: "Building iOS", "Building iOS and Android".
+    static func building(_ platforms: [SessionFile.Build.Platform]) -> String {
+        "Building " + platforms.map(\.label).joined(separator: " and ")
+    }
+
     /// The module's name: its tab, its Settings pane and its cards' header.
     static let title = "Test devices"
 
@@ -192,7 +180,6 @@ enum PhonesCopy {
         static func stale(_ code: String, phone: String, via: String) -> String {
             "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Restart the app to see them again. Connected by \(via)."
         }
-        static func reloadAll(_ code: String) -> String { "Reloads the app on every device running \(code)." }
     }
 
     /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
@@ -209,12 +196,6 @@ enum PhonesCopy {
         static let footer = "A hidden device is listed again on its own once it comes back into reach."
     }
 
-    /// The project's button that reloads every device on its dev server.
-    static let reloadAll = "Reload on All Devices"
-    /// The same button for a moment after the dev server took it.
-    static let reloadSent = "Reload Sent"
-    /// A project's line for a moment after its dev server did not answer a reload.
-    static let reloadNotSent = "The reload didn't reach the dev server"
     /// A phone row's one button: quits and relaunches the app on that phone, on the project it is on.
     static let restart = "Restart App"
     /// The menu of the other projects a live phone can restart with.
@@ -312,8 +293,6 @@ enum CardAction: Sendable, Equatable, Hashable {
     case dismissBuild(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Ask the session's Claude to start a dev server for its folder.
     case askStart(sessionID: String)
-    /// Reload every app on the server on `port` (`POST /reload`).
-    case reload(port: Int)
     /// Stop listing the device until it next comes into reach (`PhonesModule.hiddenPhones`).
     case hide(phoneID: String)
     /// End adb's Wi‑Fi connection to an Android device (`adb disconnect`).
@@ -330,8 +309,6 @@ struct PhonesCardModel: Sendable, Equatable {
         var prominent = false
         /// What the pointer says over it: what pressing it does, in a sentence.
         var help: String?
-        /// An SF Symbol before the title, for a confirmation.
-        var symbol: String?
         var id: CardAction { action }
     }
 
@@ -411,8 +388,6 @@ struct PhonesReading {
     let sentTo: [String: SentRecord]
     /// Each Claude Code window's name by session id, as the Claude sessions card shows it.
     let windowNames: [String: String]
-    /// The last Reload on All Devices per port.
-    let reloads: [Int: ReloadRecord]
     /// The sessions shown: app folders only.
     let appSessions: [SessionFile]
     /// By port.
@@ -423,11 +398,10 @@ struct PhonesReading {
 
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
-        now: Date, rules: PhonesRules, sentTo: [String: SentRecord], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:]
+        now: Date, rules: PhonesRules, sentTo: [String: SentRecord], windowNames: [String: String] = [:]
     ) {
         self.snapshot = snapshot; self.connects = connects; self.asked = asked; self.now = now; self.rules = rules
-        self.sentTo = sentTo; self.windowNames = windowNames; self.reloads = reloads
+        self.sentTo = sentTo; self.windowNames = windowNames
         appSessions = snapshot.sessions.filter(\.isAppFolder)
         servers = snapshot.servers.sorted { $0.port < $1.port }
         let shown = appSessions.flatMap { $0.shownBuilds(dismissed: dismissed) }.filter { pair in
@@ -464,26 +438,19 @@ struct PhonesReading {
         return rules.shortBranch(server.branch ?? session(server.ownerSessionID)?.branch)
     }
 
+    /// What is building for `server` now: the platforms of the running builds whose session it serves, or, for a
+    /// session no server serves, whose command named its port. As an iOS install connects its phone (`Actions`).
+    func building(on server: AppServer) -> [SessionFile.Build.Platform] {
+        let platforms = appSessions.flatMap { s in
+            s.allBuilds.filter { b in
+                b.status == .running && (PhonesLogic.servingPort(for: s, servers: servers) ?? b.port) == server.port
+            }.map(\.platform)
+        }
+        return [.iOS, .android].filter(platforms.contains)
+    }
+
     func branch(port: Int) -> String {
         servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
-    }
-
-    /// The project's Reload on All Devices, on the tab, while any app is on its server; "Reload Sent" for a moment once
-    /// the server took it. Never prominent: a flagged phone's own Restart App is.
-    func reloadButton(for server: AppServer) -> PhonesCardModel.Button? {
-        let onIt = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port }
-        guard server.apps > 0 || !onIt.isEmpty else { return nil }
-        let action = CardAction.reload(port: server.port)
-        if let record = reloads[server.port], record.outcome == .sent, now.timeIntervalSince(record.at) < PhonesTimers.reloadNote {
-            return PhonesCardModel.Button(title: PhonesCopy.reloadSent, action: action, symbol: "checkmark")
-        }
-        return PhonesCardModel.Button(title: PhonesCopy.reloadAll, action: action, help: PhonesCopy.Help.reloadAll(branch(of: server)))
-    }
-
-    /// Whether the server on `port` just did not answer a reload.
-    func reloadFailed(port: Int) -> Bool {
-        guard let record = reloads[port], record.outcome == .failed else { return false }
-        return now.timeIntervalSince(record.at) < PhonesTimers.reloadNote
     }
 
     /// A session file speaks for the server on `port`: only then can a request (the debug build back) reach a session.
@@ -698,11 +665,11 @@ extension PhonesCardModel {
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:], hidden: Set<String> = []
+        hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, asked: [:], dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
-            windowNames: windowNames, reloads: reloads
+            windowNames: windowNames
         )
         // A hidden device is left out of the rows and the empty state; builds and servers still find it.
         let visible = snapshot.phones.filter { !hidden.contains($0.id) }
@@ -728,14 +695,14 @@ extension PhonesCardModel {
         // none is the page's to show.
         let roomForServers = rows.count + (reachable.isEmpty ? 1 : 0) < Self.maxRows
         if roomForServers, !reading.servers.isEmpty {
-            // By name alone: a port says nothing on a card, and the pointer gives it.
-            let list = reading.servers.map(reading.branch(of:)).joined(separator: " · ")
-            // Reload on All Devices is the tab's: on a card each phone has its own Restart App. A reload sent from the
-            // tab that did not reach the one project's server says so here too.
-            let lone = reading.servers.count == 1 ? reading.servers.first : nil
-            let failed = lone.map { reading.reloadFailed(port: $0.port) } ?? false
+            // By name alone: a port says nothing on a card, and the pointer gives it. A server something is building
+            // for leads, saying so, with working's pulsing dot.
+            let building = reading.servers.filter { !reading.building(on: $0).isEmpty }
+            let ready = reading.servers.filter { reading.building(on: $0).isEmpty }
+            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
+                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
             self.servers = ServerLine(
-                text: failed ? PhonesCopy.reloadNotSent : "Ready to run: \(list)", tone: failed ? .problem : .live,
+                text: parts.joined(separator: " · "), tone: building.isEmpty ? .live : .working,
                 help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
             )
         } else {
@@ -754,8 +721,6 @@ struct PhonesPageModel: Sendable, Equatable {
         var title: String
         var detail: String
         var tone: PhonesCardModel.Tone
-        /// Reload on All Devices, while any app is on it.
-        var reload: PhonesCardModel.Button?
         var id: Int { port }
     }
 
@@ -794,11 +759,11 @@ struct PhonesPageModel: Sendable, Equatable {
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        reloads: [Int: ReloadRecord] = [:], onHome: Bool = false, hidden: Set<String> = []
+        onHome: Bool = false, hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
-            windowNames: windowNames, reloads: reloads
+            windowNames: windowNames
         )
         // Two groups, each in the order the tools list them.
         let visible = snapshot.phones.filter { !hidden.contains($0.id) }
@@ -810,7 +775,7 @@ struct PhonesPageModel: Sendable, Equatable {
             return Build(line: parts.line, row: parts.row)
         }
         servers = reading.servers.map { server in
-            // A phone the server restarted under is on it, but not live: its row asks for a reload.
+            // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
             let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
             // The same name its phones' rows use; the branch after it only when that says more.
             let title = reading.branch(of: server)
@@ -818,13 +783,13 @@ struct PhonesPageModel: Sendable, Equatable {
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
             let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
-            let failed = reading.reloadFailed(port: server.port)
-            return Server(
-                port: server.port, title: title,
-                detail: failed ? PhonesCopy.reloadNotSent
-                    : ([liveText, branch, project].compactMap(\.self) + ["port \(server.port)"]).joined(separator: " · "),
-                tone: failed ? .problem : live.isEmpty ? .off : .live, reload: reading.reloadButton(for: server)
-            )
+            // A build for it leads the line, with working's pulsing dot, until it ends.
+            let building = reading.building(on: server)
+            let buildText = building.isEmpty ? nil : PhonesCopy.building(building)
+            let detail = ([buildText, liveText, branch, project].compactMap(\.self) + ["port \(server.port)"])
+                .joined(separator: " · ")
+            let tone: PhonesCardModel.Tone = !building.isEmpty ? .working : live.isEmpty ? .off : .live
+            return Server(port: server.port, title: title, detail: detail, tone: tone)
         }
         let unserved = reading.unserved
         noServer = onHome ? [] : unserved.map(reading.noServerLine)

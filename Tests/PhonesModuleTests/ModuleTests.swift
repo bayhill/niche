@@ -78,8 +78,7 @@ struct PhonesModuleTests {
         #expect(snapshot.macName == "danas-macbook-air.local")
         #expect(snapshot.sessions.map(\.sessionID) == ["s1", "s2"])
         #expect(snapshot.servers == [
-            // Two apps on 8081 (a simulator and the iPhone), none on 8082.
-            AppServer(port: 8081, pid: 9465, folder: folderA, branch: "HB-1205-tidy-the-settings", ownerSessionID: "s1", apps: 2),
+            AppServer(port: 8081, pid: 9465, folder: folderA, branch: "HB-1205-tidy-the-settings", ownerSessionID: "s1"),
             AppServer(port: 8082, pid: 40618, folder: folderB, branch: "develop", ownerSessionID: "s2"),
         ])
         let iPhone = try #require(snapshot.phones.first { $0.id == udid })

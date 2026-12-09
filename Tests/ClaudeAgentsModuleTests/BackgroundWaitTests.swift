@@ -276,8 +276,7 @@ import Testing
         #expect(line(BackgroundWork(tests: 1, ci: 1)) == "Waiting on tests and CI")
         #expect(line(BackgroundWork(agents: 1, builds: 2, tests: 1, ci: 1)) == "Waiting on an agent, 2 builds and more")
         let state = SessionState.waitingOnBackground(BackgroundWork(agents: 1))
-        #expect(SessionPresentation.symbol(for: state) == "hourglass.circle.fill")
-        #expect(NSImage(systemSymbolName: SessionPresentation.symbol(for: state), accessibilityDescription: nil) != nil)
+        #expect(SessionPresentation.symbol(for: state) == SessionPresentation.symbol(for: .working), "working's mark")
         #expect(SessionPresentation.tint(for: state) == SessionPresentation.tint(for: .working))
         #expect(SessionPresentation.detailLine(for: state) == "Waiting on an agent")
     }

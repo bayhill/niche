@@ -5,7 +5,7 @@ import Foundation
 // and lists there, but its Fast Refresh socket never reconnects, so saved changes stop reaching it.
 //
 // A phone that left a server's list and came back without Niche restarting it may have lost Fast Refresh the same
-// way, or may not: that is only a hint, which makes Reload stand out and changes nothing the row says.
+// way, or may not: that is only a hint, which makes Restart App stand out and changes nothing the row says.
 //
 // Only a server's fresh answer says whether a phone is on it: a server that missed this round's answer (bundling,
 // say) says nothing, and its remembered list is not a sighting.
@@ -41,8 +41,8 @@ extension PhonesLogic {
     /// An app back on a restarted server within this long of its last sighting stayed open through the restart. After
     /// longer it may have been opened anew, which nothing here can tell, so the restart is not held against it.
     static let reattachWindow: TimeInterval = 300
-    /// For this long after Niche restarts the app on a phone, reloads its server, or a build installs to it, the app
-    /// arriving anywhere is a fresh start: the launch, and the wait for the app, both fit in it.
+    /// For this long after Niche restarts the app on a phone, or a build installs to it, the app arriving anywhere is
+    /// a fresh start: the launch, and the wait for the app, both fit in it.
     static let freshWindow: TimeInterval = 120
     /// A phone on a server unseen this long is forgotten there.
     static let presenceKeep: TimeInterval = 6 * 3600
@@ -56,10 +56,9 @@ extension PhonesLogic {
     ///   - listeners: who listens on each port this round (the last good reading when lsof failed).
     ///   - known: learned app id → phone id, as `isLive` takes it.
     ///   - freshStarts: phone id → when Niche last restarted its app or a build last installed to it.
-    ///   - reloads: port → when Niche's last reload of that server was taken.
     nonisolated static func presence(
         _ previous: [String: [Int: Presence]], phones: [Phone], answered: [Int: [MetroTarget]], listeners: [Int: Int32],
-        known: [String: String], freshStarts: [String: Date], reloads: [Int: Date], now: Date
+        known: [String: String], freshStarts: [String: Date], now: Date
     ) -> [String: [Int: Presence]] {
         var next = previous
         for phone in phones where phone.link == .off {
@@ -85,8 +84,7 @@ extension PhonesLogic {
                     mine[port] = Presence(pid: pid, at: now)
                     continue
                 }
-                let fresh = [freshStarts[phone.id], reloads[port]].compactMap(\.self).max()
-                let isFresh = fresh.map { now.timeIntervalSince($0) <= freshWindow } ?? false
+                let isFresh = freshStarts[phone.id].map { now.timeIntervalSince($0) <= freshWindow } ?? false
                 let isNewStay = seen.isAway || seen.pid != pid
                 if isFresh {
                     seen.needsReload = false
@@ -121,15 +119,15 @@ extension PhonesLogic {
         }
     }
 
-    /// Clears what Niche itself has just put right: every phone on `port` after its server took a reload, or every
-    /// server of `phoneID` after Niche restarted the app on it.
-    nonisolated static func settled(_ presence: [String: [Int: Presence]], port: Int? = nil, phoneID: String? = nil) -> [String: [Int: Presence]] {
+    /// Clears what Niche itself has just put right: every server of `phoneID` after Niche restarted the app on it.
+    nonisolated static func settled(
+        _ presence: [String: [Int: Presence]], phoneID: String
+    ) -> [String: [Int: Presence]] {
+        guard let ports = presence[phoneID] else { return presence }
         var next = presence
-        for (id, ports) in presence where phoneID == nil || id == phoneID {
-            for key in ports.keys where port == nil || key == port {
-                next[id]?[key]?.needsReload = false
-                next[id]?[key]?.cameBack = false
-            }
+        for key in ports.keys {
+            next[phoneID]?[key]?.needsReload = false
+            next[phoneID]?[key]?.cameBack = false
         }
         return next
     }

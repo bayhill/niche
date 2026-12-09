@@ -51,8 +51,6 @@ public final class PhonesModule: NotchModule {
     var sentTo: [String: SentRecord] = [:]
     /// When Ask Claude to Start It was sent, per session id, until a server serves the session.
     var askedToStart: [String: Date] = [:]
-    /// The last Reload on All Devices per port, for its brief confirmation.
-    var reloads: [Int: ReloadRecord] = [:]
     /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
     /// and the wing.
     var dismissed: Set<String> = []
@@ -91,7 +89,7 @@ public final class PhonesModule: NotchModule {
     /// Ticks the wing while it changes with time (`updateActivity`): each second of a running build's clock, or each
     /// turn of two or more failed builds; `nil` otherwise.
     @ObservationIgnored var turnTask: Task<Void, Never>?
-    /// The Connects and reloads under way (`runAction(_:)`), cancelled by `stop()`.
+    /// The Connects and Disconnects under way (`runAction(_:)`), cancelled by `stop()`.
     @ObservationIgnored var actionTasks: [UUID: Task<Void, Never>] = [:]
 
     // What one round keeps for the next.
@@ -123,8 +121,6 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var presence: [String: [Int: Presence]] = [:]
     /// Phone id → when Niche last restarted its app (a Connect or Restart App, pressed or sent).
     @ObservationIgnored var restartedAt: [String: Date] = [:]
-    /// Port → when its server last took a reload from Niche.
-    @ObservationIgnored var reloadedAt: [Int: Date] = [:]
     /// Contract versions of session files already logged as skipped: each is said once per launch.
     @ObservationIgnored var loggedVersions: Set<Int> = []
 
@@ -207,8 +203,8 @@ public final class PhonesModule: NotchModule {
         context.log.notice("started")
     }
 
-    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once. A Connect or reload
-    /// under way is cancelled: it starts no further command and changes nothing it shows. A command already
+    /// Stops every reading and removes the heartbeat, so the plugin shows its band again at once. A Connect or
+    /// Disconnect under way is cancelled: it starts no further command and changes nothing it shows. A command already
     /// running (a launch on a phone) is left to finish or time out.
     public func stop() {
         turnTask?.cancel(); turnTask = nil
@@ -298,7 +294,7 @@ public final class PhonesModule: NotchModule {
     var card: PhonesCardModel {
         PhonesCardModel(
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), reloads: reloads, hidden: hiddenPhones
+            windowNames: windowNames(), hidden: hiddenPhones
         )
     }
 
@@ -309,7 +305,7 @@ public final class PhonesModule: NotchModule {
     func page(onHome: Bool) -> PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), reloads: reloads, onHome: onHome, hidden: hiddenPhones
+            windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones
         )
     }
 
@@ -373,7 +369,6 @@ private struct NoCommands: CommandRunning {
 
 private struct NoMetro: MetroReading {
     func list(port: Int) async -> Data? { nil }
-    func reload(port: Int) async -> Bool { false }
 }
 
 private struct NoProcesses: ProcessTableReading {

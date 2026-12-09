@@ -772,6 +772,11 @@ public final class PullRequestsModule: NotchModule {
     /// gone after a relaunch. A row with no address to open (`PullRequest.url`) is still read by clicking it.
     public func open(_ row: PullRequestRow) {
         if let url = row.pullRequest.url { openURL(url) }
+        markRead(row)
+    }
+
+    /// "Mark as Read": the row's dot goes without opening it, and stays gone after a relaunch, as `open(_:)` does.
+    public func markRead(_ row: PullRequestRow) {
         guard tracker.unread.contains(row.id) || tracker.unreadComments.contains(row.id) else { return }
         Motion.animate(Motion.quick) { tracker.markRead(row.id) }
         remember(at: now())

@@ -263,9 +263,12 @@ public enum PullRequestStatus {
     /// The words under a row's title: the headline's, but "Review requested" for one of yours waiting on a request that
     /// is outstanding, as GitHub says it of a pull request, so the row tells whether you asked. Never who it was asked
     /// of: the notch shows while the screen is shared, and asking is all the row needs to say. The row and VoiceOver
-    /// both read this.
+    /// both read this. Ready to merge with no one's review, where the branch rules need none, says so: GitHub would
+    /// merge it, but a row that only said "Ready to merge" would read as reviewed.
     public static func label(_ headline: Headline, for pullRequest: PullRequest) -> String {
-        headline == .waitingForReview && pullRequest.pendingReviewRequests > 0 ? "Review requested" : headline.label
+        if headline == .waitingForReview && pullRequest.pendingReviewRequests > 0 { return "Review requested" }
+        if headline == .readyToMerge && pullRequest.isUnreviewed { return "Ready to merge · Not reviewed" }
+        return headline.label
     }
 
     /// The row's group, from its headline: the headline already ranks what a pull request needs, so the group follows
