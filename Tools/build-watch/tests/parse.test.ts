@@ -126,6 +126,7 @@ test('a build is an assemble-only or a run, in debug or release', () => {
   expect(buildKind('npm run android:x -- --binary-path app.apk 2>&1 | tee /tmp/gradlew.log; adb reverse --list')).toBe('install')
   expect(buildKind("git commit -m 'skip --binary-path' && npx react-native run-android")).toBe('run')
   expect(buildKind('git commit -m "Install with --binary-path" && npx react-native run-android')).toBe('run')
+  expect(buildKind(`echo "it's" && npx react-native run-ios --binary-path build/App.app && echo 'ok'`)).toBe('install')
   // The install is the step that runs the app with --binary-path; a step that only mentions it installs nothing.
   expect(
     buildKind('grep -r -- --binary-path node_modules/@react-native-community/cli-platform-android && ./gradlew assembleDebug && npx react-native run-android --binary-path app.apk'),

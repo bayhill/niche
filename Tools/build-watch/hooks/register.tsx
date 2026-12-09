@@ -107,8 +107,9 @@ const NATIVE_BUILD_STEP = new RegExp(
   'i',
 )
 
-// A double-quoted string, for `installsOnly`: as much a commit message as a single-quoted one.
-const DOUBLE_QUOTED = /"(?:[^"\\]|\\.)*"/g
+// For `installsOnly`: `QUOTED_TEXT`, and double-quoted strings too, as much a commit message as single-quoted ones.
+// One pass, left to right, so a quote inside the other kind ("it's") is text, not the start of a string.
+const ANY_QUOTED_TEXT = new RegExp(`${QUOTED_TEXT.source}|"(?:[^"\\\\]|\\\\.)*"`, 'g')
 
 /**
  * Whether a command only puts an app already built on a phone: the install is a step that runs the app
@@ -117,7 +118,7 @@ const DOUBLE_QUOTED = /"(?:[^"\\]|\\.)*"/g
  * no step; what comes after the install (a pipe to `tail`, an `adb` check) does not build what was installed.
  */
 function installsOnly(command: string): boolean {
-  const steps = command.replace(QUOTED_TEXT, "''").replace(DOUBLE_QUOTED, '""').split(/&&|\|\||;|\n/)
+  const steps = command.replace(ANY_QUOTED_TEXT, "''").split(/&&|\|\||;|\n/)
   const at = steps.findIndex(step => BUILD_COMMAND.test(step) && /--binary-path\b/.test(step))
   return (
     at >= 0 &&
