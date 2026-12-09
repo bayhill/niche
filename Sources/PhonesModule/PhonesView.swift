@@ -572,7 +572,17 @@ struct PhonesPageContent: View {
                     }
                     // What builds for it, above where it stands: the build is what is happening.
                     ForEach(server.building, id: \.self) { line in
-                        Text(line).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                        // The port is never cut: a long device name gives way to it.
+                        let port = ", port \(server.port)"
+                        if line.hasSuffix(port) {
+                            HStack(spacing: 0) {
+                                Text(line.dropLast(port.count)).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                                Text(port).notchStyle(.caption).lineLimit(1).fixedSize()
+                            }
+                            .accessibilityElement(children: .combine)
+                        } else {
+                            Text(line).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
+                        }
                     }
                     if !server.detail.isEmpty {
                         Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
