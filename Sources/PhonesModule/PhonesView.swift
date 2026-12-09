@@ -121,6 +121,9 @@ struct PhonesColumnContent: View {
                         detailLines: row.isStacked ? 2 : HomeFit.column.phoneDetailLines(rows: rows.count),
                         keepsLines: rows.count == 1, perform: perform
                     )
+                    // A narrow column's phones a little further apart than the card's lines: each is two lines and
+                    // its buttons, and they ran together.
+                    .padding(.top, index == 0 ? 0 : Tokens.Spacing.xs)
                     .motionAppear(min(index, 6))
                 }
             }
