@@ -354,7 +354,7 @@ extension PhonesModule {
         }
         let next = Snapshot(
             phones: phones, servers: servers(sessions: snapshot.sessions), sessions: snapshot.sessions,
-            macName: macName, missingTools: missingTools, checkedAt: at
+            macName: macName, missingTools: missingTools, checkedAt: at, otherPluginVersions: snapshot.otherPluginVersions
         )
         connects = PhonesLogic.settledConnects(connects, servedPorts: Set(next.servers.map(\.port)), at: at)
         settleAsked(servers: next.servers, sessions: next.sessions)

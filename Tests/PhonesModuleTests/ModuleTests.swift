@@ -191,6 +191,8 @@ struct PhonesModuleTests {
         #expect(rig.module.snapshot.sessions.map(\.sessionID) == ["one"])
         #expect(rig.module.loggedVersions == [0, 2, 3])
         #expect(rig.module.snapshot.otherPluginVersions == [2])
+        rig.module.apply(phones: [], macName: nil)
+        #expect(rig.module.snapshot.otherPluginVersions == [2], "a device reading keeps what the session reading found")
         #expect(FileManager.default.fileExists(atPath: rig.paths.session("two").path))
     }
 

@@ -72,12 +72,15 @@ struct PhonesPageTests {
     /// A live session whose plugin this Niche cannot read is not left out unexplained: older ones are to restart, newer
     /// ones need Niche updated.
     @Test func aSessionWithAnotherPluginVersionIsExplained() {
-        func note(_ versions: [Int]) -> String? {
+        func page(_ versions: [Int]) -> PhonesPageModel {
             PhonesPageModel(
                 snapshot: Snapshot(checkedAt: now, otherPluginVersions: versions), connects: [:], asked: [:], dismissed: [],
                 now: now, rules: .standard
-            ).pluginNote
+            )
         }
+        func note(_ versions: [Int]) -> String? { page(versions).pluginNote }
+        #expect(!page([0]).isFirstRun, "the column shows the note, not the guide in its place")
+        #expect(page([]).isFirstRun)
         #expect(note([0]) == "A Claude Code session runs an older build-watch plugin. Restart it to see its builds here.")
         #expect(note([2, 2]) == "2 Claude Code sessions run a newer build-watch plugin than this Niche. Update Niche to see their builds here.")
         #expect(note([0, 2])?.contains("Restart it") == true && note([0, 2])?.contains("Update Niche") == true)

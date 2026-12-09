@@ -661,7 +661,7 @@ struct PhonesSettings: View {
     var body: some View {
         let hidden = module.hiddenPhones.count
         Form {
-            BuildTrackingSection(module: module)
+            if module.offersBuildTracking { BuildTrackingSection(module: module) }
             if hidden > 0 {
                 Section {
                     LabeledContent(PhonesCopy.Hidden.count(hidden)) {

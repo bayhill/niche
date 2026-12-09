@@ -848,7 +848,9 @@ struct PhonesPageModel: Sendable, Equatable {
         let phones = visible.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
+        // A session out of step with Niche is something to act on, so the column says so rather than explain the module.
         isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
+            && snapshot.otherPluginVersions.isEmpty
     }
 }
 

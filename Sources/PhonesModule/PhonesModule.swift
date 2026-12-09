@@ -83,6 +83,8 @@ public final class PhonesModule: NotchModule {
     /// Folders Claude Code loads build-watch from by `CLAUDE_CODE_PLUGIN_DIRS`, which take the place of the copy Niche
     /// keeps up to date (`BuildWatchPlugin.loadedTheOldWay`).
     public private(set) var pluginLoadedTheOldWay: [String] = []
+    /// Whether build tracking can be set up here: not in the sample module, which installs nothing.
+    public var offersBuildTracking: Bool { pluginInstaller != nil }
     @ObservationIgnored var log: Logger?
     /// Where `hiddenPhones` is kept; `nil` before `start` and in fixture mode.
     @ObservationIgnored var settings: SettingsStore?

@@ -13,7 +13,7 @@ enum BuildWatchPlugin {
         marketplace: marketplace, plugin: plugin, folderName: folderName, requiresOwnFolder: true,
         installedMessage: "Build tracking is set up. New Claude Code sessions report their builds to Niche; restart sessions that are already open.",
         removedMessage: "Build tracking is removed from Claude Code.",
-        notRemovedLead: "Niche no longer keeps the plugin up to date, but",
+        notRemovedLead: "Removing build tracking did not finish:",
         retryHint: "Use Remove Build Tracking to retry, or run the commands under \u{201C}What this changes\u{201D} in Terminal."
     )
 
