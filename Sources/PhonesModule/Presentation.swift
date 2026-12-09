@@ -711,8 +711,8 @@ extension PhonesCardModel {
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
 /// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
-    /// One dev server: the name its phones' rows call it by, who is live on it, its port and its branch, and the
-    /// builds running for it, which it shows in its own row rather than on a line of their own.
+    /// One dev server: the name its phones' rows call it by, its port and its branch, whether a phone is live on it
+    /// (its tone; which one is the phone's row's to say), and the builds running for it, which it shows in its own row rather than on a line of their own.
     struct Server: Sendable, Equatable, Identifiable {
         var port: Int
         var title: String
@@ -781,9 +781,9 @@ struct PhonesPageModel: Sendable, Equatable {
             let branch = server.branch.flatMap { $0 == title ? nil : $0 }
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
-            let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
+            // Which phone is live on it is the phone's row's to say ("Live from …"); its dot alone says that one is.
             // The port before the branch: a long branch is what the line's end cuts, never the port.
-            let detail = ([liveText, "port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
+            let detail = (["port \(server.port)", branch, project].compactMap(\.self)).joined(separator: " · ")
             let mine = all.filter { $0.port == server.port }.map(\.build.line)
             let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine)

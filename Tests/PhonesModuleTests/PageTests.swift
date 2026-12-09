@@ -54,15 +54,15 @@ struct PhonesPageTests {
         #expect(page.builds[0].line.state == .failed && page.builds[0].row?.detail == PhonesCopy.buildError(.phoneFull))
         #expect(page.builds[0].row?.buttons.map(\.title) == ["Ask Claude to Fix It"])
         #expect(page.builds[0].row?.id == "build-s2-Android")
-        // Each server under the name its phones' rows use, with what builds for it, who is live on it, its port, its
-        // branch when that says more, and its folder's app when no session names it.
+        // Each server under the name its phones' rows use, with what builds for it, its port, its branch when that
+        // says more, and its folder's app when no session names it. Who is live on it is the phone's row's to say.
         #expect(page.servers.map(\.title) == ["develop", "HB-1204", "main"])
-        #expect(page.servers[0].detail == "Live on Pixel 8 · port 8081" && page.servers[0].tone == .live, "its build failed")
-        #expect(page.servers[1].detail == "Live on Åsa's iPhone · port 8082 · HB-1204-tidy-the-settings")
+        #expect(page.servers[0].detail == "port 8081" && page.servers[0].tone == .live, "its build failed")
+        #expect(page.servers[1].detail == "port 8082 · HB-1204-tidy-the-settings")
         #expect(page.servers[1].builds.map(\.text) == ["iOS for Åsa's iPhone · Compiling · 0:42 of 2:30"])
         #expect(page.servers[1].tone == .working && page.servers[1].builds.first?.canDismiss == false)
         #expect(page.servers[0].builds.isEmpty && page.servers[2].builds.isEmpty)
-        #expect(page.servers[2].detail == "On no phone yet · port 8085 · lighthouse" && page.servers[2].tone == .off)
+        #expect(page.servers[2].detail == "port 8085 · lighthouse" && page.servers[2].tone == .off)
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
         #expect(page.phoneCount == "3 devices" && page.serverCount == "3 dev servers")
     }
@@ -157,7 +157,7 @@ struct PhonesPageTests {
                                    dismissed: [], now: now, rules: .standard).servers[0]
         }
         #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
-        #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))
+        #expect(server([stale, live]).tone == .live, "the dot says a phone is live; which one, its own row says")
     }
 
     // MARK: Without the plugin
