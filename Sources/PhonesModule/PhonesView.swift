@@ -565,6 +565,8 @@ private struct PagePhoneRow: View {
                         Text(link).notchStyle(.caption).lineLimit(1).fixedSize().accessibilityLabel("Connected by \(link)")
                     }
                     Spacer(minLength: 0)
+                    // At the end of the name's line, where the eye ends: it acts on the device, not on a project.
+                    if let restart = row.restart { RestartIcon(restart: restart, size: 16, perform: perform) }
                     if let dismiss = row.dismiss {
                         GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
                     }
@@ -575,7 +577,7 @@ private struct PagePhoneRow: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 if hasButtonLine {
-                    // As many buttons as fit beside the menu and Restart App, and last the first one alone, its title
+                    // As many buttons as fit beside the menu, and last the first one alone, its title
                     // cut short ("Run" and a long branch), so the line never runs past the column's edge.
                     ViewThatFits(in: .horizontal) {
                         if !row.buttons.isEmpty {
@@ -595,10 +597,9 @@ private struct PagePhoneRow: View {
         .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
 
-    private var hasButtonLine: Bool { !row.buttons.isEmpty || !row.choices.isEmpty || row.restart != nil }
+    private var hasButtonLine: Bool { !row.buttons.isEmpty || !row.choices.isEmpty }
 
-    /// The buttons, the menu of what the phone can run, and Restart App at the end, after what switches the phone
-    /// elsewhere. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
+    /// The buttons, then the menu of what the phone can run. Restart App is on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
     private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
@@ -608,7 +609,6 @@ private struct PagePhoneRow: View {
                     .help(button.help ?? "")
             }
             RunMenu(row: row, perform: perform).layoutPriority(1)
-            if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform).layoutPriority(1) }
         }
     }
 
