@@ -279,7 +279,7 @@ struct TwoBuildsModuleTests {
             sessions: [session(builds: [failed(.iOS, started: 200, ended: 100), failed(.android, started: 90, ended: 5)])],
             checkedAt: turnStart
         )
-        let page = PhonesPageModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: turnStart, rules: .standard)
+        let page = PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: turnStart, rules: .standard)
         #expect(page.builds.compactMap { $0.row?.dismiss } == [
             .dismissBuild(sessionID: "s1", platform: .android), .dismissBuild(sessionID: "s1", platform: .iOS),
         ])
@@ -390,7 +390,7 @@ struct TwoBuildsCardTests {
         let two = snapshot([session(builds: [running(.iOS, since: 84, estimate: 150), running(.android, since: 50, estimate: 100)])])
         for offset in [0.0, 3] {
             let page = PhonesPageModel(
-                snapshot: two, connects: [:], asked: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
+                snapshot: two, connects: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
             )
             #expect(page.builds.map(\.id) == ["s1/Android", "s1/iOS"])  // The latest first, as ever.
         }

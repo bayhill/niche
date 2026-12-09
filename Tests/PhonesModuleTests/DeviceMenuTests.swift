@@ -27,7 +27,7 @@ struct PhonesDeviceMenuTests {
 
     @Test func everyDeviceCanBeHiddenAndOnlyAndroidOverWiFiDisconnected() {
         let snapshot = Snapshot(phones: [iPad, pixel, tablet, iPhone], checkedAt: Date())
-        let page = PhonesPageModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: Date(), rules: .standard)
+        let page = PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: Date(), rules: .standard)
         let menus = Dictionary(uniqueKeysWithValues: (page.connected + page.outOfReach).map { ($0.title, $0.deviceMenu.map(\.title)) })
         #expect(menus == [
             "Spare iPad": [PhonesCopy.hide], "Pixel 8": [PhonesCopy.hide, PhonesCopy.disconnect],
@@ -125,7 +125,7 @@ struct PhonesDeviceMenuTests {
         await rig.module.refreshDevices()
         let phone = try #require(rig.module.snapshot.phones.first { $0.id == serial })
         #expect(phone.link == .wifi)
-        let page = PhonesPageModel(snapshot: rig.module.snapshot, connects: [:], asked: [:], dismissed: [], now: Date(), rules: .standard)
+        let page = PhonesPageModel(snapshot: rig.module.snapshot, connects: [:], dismissed: [], now: Date(), rules: .standard)
         #expect(page.connected.first { $0.title == "Pixel 8" }?.deviceMenu.map(\.action)
             == [.hide(phoneID: serial), .disconnect(phoneID: serial)])
 

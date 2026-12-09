@@ -456,35 +456,6 @@ struct PhonesModuleTests {
         #expect(rig.module.send(.askFix, to: "../x", serial: nil, port: nil) == nil)
     }
 
-    /// Ask Claude to Start It leaves an ask-start request for the session, carrying no text, at most once a minute,
-    /// and only while no server serves it. Niche starts nothing itself.
-    @Test func askClaudeToStartItLeavesARequestForTheSession() async throws {
-        let rig = try Rig(); defer { rig.cleanUp() }
-        let now = rig.clock.now
-        rig.module.snapshot = Snapshot(sessions: sessions(at: now), checkedAt: now)
-        rig.module.perform(.askStart(sessionID: "s1"))
-        let folder = rig.paths.requests(for: "s1")
-        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-        #expect(names.count == 1)
-        let request = try BuildWatchJSON.decodeRequest(Data(contentsOf: folder.appending(path: try #require(names.first))))
-        #expect(request == BuildWatchRequest(kind: .askStart, at: now.milliseconds))
-        #expect(rig.module.askedToStart["s1"] == now)
-        #expect(rig.module.page.noServer.first?.text.hasPrefix("Asked Claude to start a dev server") == true)
-
-        // Pressed again within the minute: nothing more is sent.
-        rig.module.perform(.askStart(sessionID: "s1"))
-        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path).count == 1)
-        #expect(rig.tools.lines.isEmpty)
-
-        // Unserved, it stays asked; once a server serves the session, or the session has gone, it is forgotten.
-        rig.module.settleAsked(servers: [], sessions: rig.module.snapshot.sessions)
-        #expect(rig.module.askedToStart["s1"] == now)
-        rig.module.askedToStart["gone"] = now
-        let served = AppServer(port: 8082, pid: 40618, folder: folderA, branch: "HB-1205-tidy-the-settings", ownerSessionID: "s1")
-        rig.module.settleAsked(servers: [served], sessions: rig.module.snapshot.sessions)
-        #expect(rig.module.askedToStart.isEmpty)
-    }
-
     @Test func dismissingAFailedBuildClearsTheWingAndTellsTheSession() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let now = rig.clock.now

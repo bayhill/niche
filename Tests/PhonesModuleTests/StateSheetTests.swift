@@ -28,7 +28,7 @@ struct PhonesStateSheetTests {
         // Two out of reach: neither is named, and the title is not the one for no device.
         #expect(two.emptyTitle != nil && two.emptyTitle != none.emptyTitle && two.emptyTitle?.contains("Test iPhone") == false)
         #expect(card([Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi)]).emptyTitle == nil)
-        let page = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+        let page = PhonesPageModel(snapshot: .empty(at: now), connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(page.emptyMessage == PhonesCopy.empty(missing: []).message)
         for text in [none.emptyTitle, none.emptyMessage, locked.emptyTitle, two.emptyTitle].compactMap(\.self) {
             #expect(!text.lowercased().contains("you") && !text.contains("!"))
@@ -37,7 +37,7 @@ struct PhonesStateSheetTests {
 
     @Test func theEmptyListFollowsTheToolsTheMacLacks() {
         func page(_ missing: Set<PhoneTool>, phones: [Phone] = []) -> PhonesPageModel {
-            PhonesPageModel(snapshot: Snapshot(phones: phones, missingTools: missing, checkedAt: now), connects: [:], asked: [:],
+            PhonesPageModel(snapshot: Snapshot(phones: phones, missingTools: missing, checkedAt: now), connects: [:], 
                             dismissed: [], now: now, rules: .standard)
         }
         // With neither tool nothing can be plugged in yet: installing one is the next action. With one, plugging in is.
@@ -55,12 +55,12 @@ struct PhonesStateSheetTests {
 
     @Test func howItWorksOpensUnaskedOnlyWhileNothingIsListed() {
         func page(_ snapshot: Snapshot) -> PhonesPageModel {
-            PhonesPageModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+            PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: now, rules: .standard)
         }
         #expect(page(.empty(at: now)).isFirstRun)
         #expect(!page(Snapshot(phones: [Phone(name: "Pixel 8", kind: .android, id: "P1", link: .off)], checkedAt: now)).isFirstRun)
         #expect(!page(Snapshot(servers: [AppServer(port: 8081, pid: 1)], checkedAt: now)).isFirstRun)
-        // A session with no server has Ask Claude to Start It to show.
+        // A Claude Code session in an app folder: the columns say no dev server runs, rather than the guide.
         #expect(!page(Snapshot(sessions: [session("s1", branch: "develop")], checkedAt: now)).isFirstRun)
     }
 

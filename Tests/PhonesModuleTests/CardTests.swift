@@ -104,29 +104,12 @@ struct PhonesCardTests {
         #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
     }
 
-    @Test func onItsTabASessionWithNoServerOffersToAskClaudeToStartOne() throws {
-        let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
-        let snapshot = Snapshot(sessions: sessions, checkedAt: now)
-        func page(asked: [String: Date]) -> PhonesPageModel {
-            PhonesPageModel(snapshot: snapshot, connects: [:], asked: asked, dismissed: [], now: now, rules: .standard)
-        }
-        let line = try #require(page(asked: [:]).noServer.first)
-        #expect(line.text == "No dev server for HB-1205" && line.button?.title == "Ask Claude to Start It")
-        #expect(line.button?.action == .askStart(sessionID: "s1"))
-
-        // For a minute after it was asked, the line says so, with no button to ask again.
-        let asked = try #require(page(asked: ["s1": now.addingTimeInterval(-12)]).noServer.first)
-        #expect(asked.text == "Asked Claude to start a dev server for HB-1205" && asked.button == nil)
-        #expect(page(asked: ["s1": now.addingTimeInterval(-61)]).noServer.first?.button?.title == "Ask Claude to Start It")
-    }
-
-    /// Home leaves the line out at every size: the card has no line for it, and the page in a big box lists none.
-    @Test func onHomeASessionWithNoServerShowsNoLine() {
+    /// A session with no server gets no line of its own, on Home or on the tab.
+    @Test func aSessionWithNoServerShowsNoLine() {
         let unserved = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))
         let alone = Snapshot(sessions: [unserved], checkedAt: now)
         #expect(PhonesCardModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard).servers == nil)
-        let home = PhonesPageModel(snapshot: alone, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
-        #expect(home.noServer.isEmpty)
+        let home = PhonesPageModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard, onHome: true)
         // Still not a first run: the servers column says there is none to run, as on the tab, not the guide.
         #expect(!home.isFirstRun && home.servers.isEmpty)
 
@@ -135,8 +118,8 @@ struct PhonesCardTests {
         let both = Snapshot(servers: [other], sessions: [unserved], checkedAt: now)
         let card = PhonesCardModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(card.servers?.text == "Ready to run: main" && card.servers?.button == nil)
-        let homePage = PhonesPageModel(snapshot: both, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
-        #expect(homePage.noServer.isEmpty && homePage.servers.map(\.port) == [8081])
+        let homePage = PhonesPageModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard, onHome: true)
+        #expect(homePage.servers.map(\.port) == [8081])
     }
 
     @Test func aSessionInTheFolderOfAServerIsServedByIt() {
@@ -152,9 +135,6 @@ struct PhonesCardTests {
         #expect(card.servers?.button == nil && card.servers?.text == "Ready to run: HB-1")
         // A session beside it, not under it, is not.
         let beside = SessionFile(sessionID: "s4", cwd: "/w/ab", branch: "HB-4-x", isAppFolder: true, updatedAt: ms(now))
-        let other = PhonesPageModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
-                                    connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        #expect(other.noServer.map(\.text) == ["No dev server for HB-4"])
         #expect(PhonesLogic.servingPort(for: sessions[2], servers: [server]) == 8081)
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }
@@ -252,11 +232,10 @@ struct PhonesCardTests {
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"),
+                  PhonesCopy.Help.ready(["develop on 8081"]),
                   PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
                   PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
-        texts += [PhonesCopy.noServer(for: "develop"), PhonesCopy.askedStart(for: "develop"), PhonesCopy.askStart]
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]
         for line in ["locked", "not found", "not installed", "timed out", "something else", Fixtures.launchErrorOther] {

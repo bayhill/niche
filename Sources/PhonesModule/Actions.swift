@@ -28,13 +28,6 @@ extension PhonesModule {
         case .dismissBuild(let sessionID, let platform):
             dismissBuild(of: sessionID, platform: platform)
             send(.dismissBuild, to: sessionID, serial: nil, port: nil, platform: platform)
-        case .askStart(let sessionID):
-            // Only for a session no server serves, and once a minute at most: the line says it was asked meanwhile.
-            guard let session = snapshot.sessions.first(where: { $0.sessionID == sessionID }),
-                  !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }),
-                  askedToStart[sessionID].map({ now().timeIntervalSince($0) >= PhonesTimers.askedStart }) ?? true,
-                  send(.askStart, to: sessionID, serial: nil, port: nil) != nil else { return }
-            askedToStart[sessionID] = now()
         case .hide(let phoneID):
             hide(phoneID)
         case .disconnect(let phoneID):

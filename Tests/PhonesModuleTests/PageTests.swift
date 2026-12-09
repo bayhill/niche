@@ -43,7 +43,7 @@ struct PhonesPageTests {
     }
 
     @Test func thePageListsEveryPhoneBuildAndServer() {
-        let page = PhonesPageModel(snapshot: busy(), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+        let page = PhonesPageModel(snapshot: busy(), connects: [:], dismissed: [], now: now, rules: .standard)
         // Every phone: those in reach in one group, the one out of reach in another, with no buttons.
         #expect(page.connected.map(\.title) == ["Åsa's iPhone", "Pixel 8", "SM S911B"])
         #expect(page.outOfReach.map(\.title) == ["iPad"] && page.outOfReach[0].buttons.isEmpty)
@@ -62,9 +62,6 @@ struct PhonesPageTests {
         #expect(page.servers[1].detail == "Building iOS · Live on Åsa's iPhone · HB-1204-tidy-the-settings · port 8082")
         #expect(page.servers[1].tone == .working)
         #expect(page.servers[2].detail == "On no phone yet · lighthouse · port 8085" && page.servers[2].tone == .off)
-        // s3 has no server.
-        #expect(page.noServer.map(\.text) == ["No dev server for HB-1210"])
-        #expect(page.noServer.first?.button?.title == "Ask Claude to Start It")
         #expect(page.pluginNote == nil && page.emptyTitle == nil)
         #expect(page.phoneCount == "4 devices" && page.serverCount == "3 dev servers")
     }
@@ -77,11 +74,11 @@ struct PhonesPageTests {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/harbour-app", branch: "main", projectName: "harbour-app")]
         let release = ["R1": ConnectRecord(phoneID: "R1", status: .failed, port: 8081, at: now, error: PhonesCopy.releaseCopy, isRelease: true)]
         let page = PhonesPageModel(
-            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, asked: [:], dismissed: [],
+            snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, dismissed: [],
             now: now, rules: .standard
         )
         #expect(page.pluginNote == PhonesCopy.pluginNote)
-        #expect(page.builds.isEmpty && page.noServer.isEmpty)
+        #expect(page.builds.isEmpty)
         // A release copy: only a session's plugin can put the debug build back, so no button offers it.
         #expect(page.connected[1].detail == PhonesCopy.releaseCopy && page.connected[1].buttons.isEmpty)
         let card = PhonesCardModel(
@@ -90,7 +87,7 @@ struct PhonesPageTests {
         )
         #expect(card.rows[1].buttons.isEmpty)
 
-        let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+        let empty = PhonesPageModel(snapshot: .empty(at: now), connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(empty.emptyTitle == PhonesCopy.empty(missing: []).title && empty.connected.isEmpty && empty.outOfReach.isEmpty)
         #expect(empty.servers.isEmpty)
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
@@ -99,7 +96,7 @@ struct PhonesPageTests {
     // MARK: Connected and Out of reach
 
     private func page(_ phones: [Phone]) -> PhonesPageModel {
-        PhonesPageModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
+        PhonesPageModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard)
     }
 
     private let inReach = [
@@ -156,7 +153,7 @@ struct PhonesPageTests {
         func server(_ sessions: [SessionFile]) -> PhonesPageModel.Server {
             let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop", ownerSessionID: "s1")]
             return PhonesPageModel(snapshot: Snapshot(servers: servers, sessions: sessions, checkedAt: now), connects: [:],
-                                   asked: [:], dismissed: [], now: now, rules: .standard).servers[0]
+                                   dismissed: [], now: now, rules: .standard).servers[0]
         }
         func session(_ id: String, _ cwd: String, _ builds: [SessionFile.Build]) -> SessionFile {
             SessionFile(sessionID: id, cwd: cwd, branch: "develop", isAppFolder: true, updatedAt: ms(now), builds: builds)
@@ -176,7 +173,7 @@ struct PhonesPageTests {
         func server(_ phones: [Phone]) -> PhonesPageModel.Server {
             let servers = [AppServer(port: 8081, pid: 1, folder: "/w/b", branch: "develop")]
             return PhonesPageModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
-                                   asked: [:], dismissed: [], now: now, rules: .standard).servers[0]
+                                   dismissed: [], now: now, rules: .standard).servers[0]
         }
         #expect(server([stale]).tone == .off && !server([stale]).detail.contains("Pixel 8"))
         #expect(server([stale, live]).tone == .live && server([stale, live]).detail.contains("Åsa's iPhone"))

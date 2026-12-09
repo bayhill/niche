@@ -357,18 +357,8 @@ extension PhonesModule {
             macName: macName, missingTools: missingTools, checkedAt: at
         )
         connects = PhonesLogic.settledConnects(connects, servedPorts: Set(next.servers.map(\.port)), at: at)
-        settleAsked(servers: next.servers, sessions: next.sessions)
         unhideReturning(phones)
         publish(next)
-    }
-
-    /// Ask Claude to Start It is answered once the session is served: its line goes, and a later stop offers it again.
-    func settleAsked(servers: [AppServer], sessions: [SessionFile]) {
-        // Forgotten once a server serves the session, or once the session itself has gone.
-        for sessionID in askedToStart.keys {
-            let session = sessions.first { $0.sessionID == sessionID }
-            if session.map({ s in servers.contains { PhonesLogic.serves($0, s) } }) ?? true { askedToStart[sessionID] = nil }
-        }
     }
 
     /// The app servers, each with its owner among the app-folder `sessions`.
@@ -489,7 +479,6 @@ extension PhonesModule {
             next.sessions = sessions
             next.servers = servers(sessions: sessions)
             Motion.animate(Motion.morph) { snapshot = next }
-            settleAsked(servers: next.servers, sessions: sessions)
             readSoonerIfDue()
         }
         updateActivity()

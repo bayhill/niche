@@ -49,8 +49,6 @@ public final class PhonesModule: NotchModule {
     var connects: [String: ConnectRecord] = [:]
     /// The last server each phone was sent to, kept after its Connect settles: the row is held against it.
     var sentTo: [String: SentRecord] = [:]
-    /// When Ask Claude to Start It was sent, per session id, until a server serves the session.
-    var askedToStart: [String: Date] = [:]
     /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
     /// and the wing.
     var dismissed: Set<String> = []
@@ -310,7 +308,7 @@ public final class PhonesModule: NotchModule {
     /// What the page shows now; in a Home box (`onHome`) without the lines for sessions with no server.
     func page(onHome: Bool) -> PhonesPageModel {
         PhonesPageModel(
-            snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
             windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones
         )
     }

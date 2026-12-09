@@ -171,7 +171,7 @@ extension PhonesLogic {
     }
 
     /// Whether `server` already serves `session`: it is the session's, or it runs in the session's folder or a folder
-    /// above it (two windows in one folder share one server). Such a session is never offered Ask Claude to Start It.
+    /// above it (two windows in one folder share one server).
     public nonisolated static func serves(_ server: AppServer, _ session: SessionFile) -> Bool {
         if server.ownerSessionID == session.sessionID { return true }
         guard let folder = server.folder else { return false }

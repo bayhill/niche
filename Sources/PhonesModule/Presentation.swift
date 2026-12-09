@@ -17,8 +17,6 @@ enum PhonesTimers {
     static let failedConnect: TimeInterval = 120
     /// A Connect whose server stopped says so this long: there is nothing to try again.
     static let serverStopped: TimeInterval = 10
-    /// After Ask Claude to Start It, the line says so this long, and the button stays away.
-    static let askedStart: TimeInterval = 60
     /// After an install the app restarts and reconnects: no "not live" note until then.
     static let reconnectGrace: TimeInterval = 15
     /// A finished build stays on the card this long.
@@ -173,9 +171,6 @@ enum PhonesCopy {
         static func ready(_ servers: [String]) -> String {
             "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
         }
-        static func askStart(_ code: String) -> String {
-            "Asks Claude, in the \(code) window, to start Metro, React Native's dev server, for its project, so a phone can run its code."
-        }
         /// Stale: the server restarted under the app.
         static func stale(_ code: String, phone: String, via: String) -> String {
             "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Restart the app to see them again. Connected by \(via)."
@@ -267,14 +262,7 @@ enum PhonesCopy {
     /// The page's servers column with nothing in it: the next action.
     static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
-    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here, and Claude can be asked to start a dev server from this page."
-
-    /// A session's line while no dev server serves it.
-    static func noServer(for name: String) -> String { "No dev server for \(name)" }
-    /// The same line for a minute after Ask Claude to Start It.
-    static func askedStart(for name: String) -> String { "Asked Claude to start a dev server for \(name)" }
-    /// The button on that line.
-    static let askStart = "Ask Claude to Start It"
+    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here."
 
     static func link(_ link: PhoneLink) -> String {
         switch link {
@@ -302,8 +290,6 @@ enum CardAction: Sendable, Equatable, Hashable {
     case askFix(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Dismiss the session's build on `platform` (`nil`: its most recent one).
     case dismissBuild(sessionID: String, platform: SessionFile.Build.Platform?)
-    /// Ask the session's Claude to start a dev server for its folder.
-    case askStart(sessionID: String)
     /// Stop listing the device until it next comes into reach (`PhonesModule.hiddenPhones`).
     case hide(phoneID: String)
     /// End adb's Wi‑Fi connection to an Android device (`adb disconnect`).
@@ -394,8 +380,6 @@ struct PhonesCardModel: Sendable, Equatable {
 struct PhonesReading {
     let snapshot: Snapshot
     let connects: [String: ConnectRecord]
-    /// When Ask Claude to Start It was sent, per session id.
-    let asked: [String: Date]
     let now: Date
     let rules: PhonesRules
     let sentTo: [String: SentRecord]
@@ -410,10 +394,10 @@ struct PhonesReading {
     let builds: [SessionBuild]
 
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord], windowNames: [String: String] = [:]
     ) {
-        self.snapshot = snapshot; self.connects = connects; self.asked = asked; self.now = now; self.rules = rules
+        self.snapshot = snapshot; self.connects = connects; self.now = now; self.rules = rules
         self.sentTo = sentTo; self.windowNames = windowNames
         appSessions = snapshot.sessions.filter(\.isAppFolder)
         servers = snapshot.servers.sorted { $0.port < $1.port }
@@ -668,23 +652,6 @@ struct PhonesReading {
             help: PhonesCopy.Help.restart(on: phone.name, code: code)
         )
     }
-
-    /// The app-folder sessions that no server serves: a folder a server already runs in, or one under it, shares
-    /// that server.
-    var unserved: [SessionFile] { appSessions.filter { s in !servers.contains { PhonesLogic.serves($0, s) } } }
-
-    /// The line for a session with no server: Ask Claude to Start It, or, for a minute after, that it was asked.
-    func noServerLine(_ s: SessionFile) -> PhonesCardModel.ServerLine {
-        typealias Card = PhonesCardModel
-        let name = windowNames[s.sessionID].flatMap { $0.isEmpty ? nil : $0 } ?? rules.shortBranch(s.branch)
-        if let at = asked[s.sessionID], now.timeIntervalSince(at) < PhonesTimers.askedStart {
-            return Card.ServerLine(text: PhonesCopy.askedStart(for: name), tone: .working)
-        }
-        return Card.ServerLine(
-            text: PhonesCopy.noServer(for: name), tone: .other,
-            button: Card.Button(title: PhonesCopy.askStart, action: .askStart(sessionID: s.sessionID), help: PhonesCopy.Help.askStart(name))
-        )
-    }
 }
 
 extension PhonesCardModel {
@@ -701,7 +668,7 @@ extension PhonesCardModel {
         hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, asked: [:], dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames
         )
         // A hidden device is left out of the rows and the empty state; builds and servers still find it.
@@ -744,8 +711,7 @@ extension PhonesCardModel {
 }
 
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
-/// with its branch and its session, and on its own tab Ask Claude to Start It for each session without one. The columns
-/// scroll; nothing is cut for room.
+/// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
     /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
     struct Server: Sendable, Equatable, Identifiable {
@@ -770,9 +736,6 @@ struct PhonesPageModel: Sendable, Equatable {
     var outOfReach: [PhonesCardModel.Row]
     var builds: [Build]
     var servers: [Server]
-    /// Sessions with no app server: Ask Claude to Start It, or that it was asked. A line per app-folder session no server
-    /// serves, on the page's own tab only: Home leaves them out.
-    var noServer: [PhonesCardModel.ServerLine]
     /// Shown while no device is connected: with none known at all, the next action and what a device needs to be
     /// listed; with some out of reach, only that none is connected, the group's hint saying the rest.
     var emptyTitle: String?
@@ -786,15 +749,14 @@ struct PhonesPageModel: Sendable, Equatable {
     /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
     var isFirstRun: Bool
 
-    /// `onHome` for the page in a Home box, which leaves out `noServer`; whether it is a first run does not change.
-    /// `hidden`: the ids of devices left out of the lists, the count and the empty state.
+    /// `onHome` for the page in a Home box. `hidden`: the ids of devices left out of the lists, the count and the empty state.
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
         onHome: Bool = false, hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames
         )
         // Two groups, each in the order the tools list them.
@@ -823,8 +785,6 @@ struct PhonesPageModel: Sendable, Equatable {
             let tone: PhonesCardModel.Tone = !building.isEmpty ? .working : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone)
         }
-        let unserved = reading.unserved
-        noServer = onHome ? [] : unserved.map(reading.noServerLine)
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
         emptyMessage = empty?.message
@@ -832,7 +792,7 @@ struct PhonesPageModel: Sendable, Equatable {
         let phones = visible.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
-        isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
+        isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && reading.appSessions.isEmpty
     }
 }
 
