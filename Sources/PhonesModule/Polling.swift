@@ -114,6 +114,10 @@ extension PhonesModule {
         defer { isRefreshing = false }
         let tools = await resolvedTools()
         if learned == nil { learned = loadLearned() }
+        if !presenceLoaded {
+            presenceLoaded = true
+            presence = loadPresence()
+        }
         let at = now()
         let input = RoundInput(
             tools: tools, lastListeners: serverFacts.map(\.listener), folders: folders, memory: metroMemory, lastUSB: lastUSB,
@@ -261,12 +265,16 @@ extension PhonesModule {
         let presence = PhonesLogic.presence(
             input.presence, phones: phones, answered: answered,
             listeners: Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first }),
-            known: known, freshStarts: input.freshStarts, now: input.at
+            known: known, freshStarts: input.freshStarts, now: input.at,
+            branches: Dictionary(
+                listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
+            )
         )
         for index in phones.indices {
             var ports = rules.livePorts(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
+            ports = PhonesLogic.onlyTellable(ports, phone: phones[index], phones: phones, targetsByPort: targetsByPort, known: known)
             if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
                 ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
             }
@@ -275,6 +283,7 @@ extension PhonesModule {
             let seen = live.flatMap { presence[phones[index].id]?[$0] }
             phones[index].needsReload = seen?.needsReload ?? false
             phones[index].cameBack = seen?.cameBack ?? false
+            phones[index].loadedBranch = seen?.needsReload == true ? seen?.branch : nil
         }
 
         let servers = listeners.map { listener in
@@ -418,6 +427,25 @@ extension PhonesModule {
         guard let adb else { return nil }
         let result = await runner.run(adb, arguments: ["devices", "-l"], timeout: commandTimeout)
         return result.succeeded ? result.text : nil
+    }
+
+    // MARK: Presence
+
+    func loadPresence() -> [String: [Int: Presence]] {
+        guard let data = try? Data(contentsOf: paths.presence),
+              let map = try? JSONDecoder().decode([String: [Int: Presence]].self, from: data) else { return [:] }
+        return map
+    }
+
+    func savePresence(changedMoreThanSightings: Bool) {
+        guard presenceLoaded, !isFixture else { return }
+        let at = now()
+        if !changedMoreThanSightings, let saved = presenceSavedAt, at.timeIntervalSince(saved) < 60 { return }
+        presenceSavedAt = at
+        guard let data = try? BuildWatchJSON.encode(presence) else { return }
+        do { try PrivateFiles.write(data, to: paths.presence) } catch {
+            log?.error("could not keep what was seen of the phones: \(error.localizedDescription, privacy: .public)")
+        }
     }
 
     // MARK: Learned app ids

@@ -148,6 +148,20 @@ struct PhonesCardTests {
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }
 
+    /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
+    @Test func aStaleRowLeadsWithTheRestart() {
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
+        func detail(loaded: String?) -> String? {
+            var phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081, needsReload: true)
+            phone.loadedBranch = loaded
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first?.detail
+        }
+        #expect(detail(loaded: "login-colours") == "Restart to see changes from login-colours")
+        #expect(detail(loaded: nil) == "Restart to see changes from login-colours")
+        #expect(detail(loaded: "main") == "Restart to run login-colours · still on main")
+    }
+
     @Test func aPhoneLiveOnAnotherBranchThanItsLastBuildsIsMarkedSo() {
         let build = SessionFile.Build(platform: .iOS, target: "Test iPhone", status: .done, startedAt: ms(now) - 900_000,
                                       endedAt: ms(now) - 800_000)
@@ -166,7 +180,7 @@ struct PhonesCardTests {
         }
         // Built from s1, live on s2's server: the other branch.
         #expect(row(livePort: 8081)?.mark == .dot(.other, pulsing: false))
-        #expect(row(livePort: 8081)?.detail == "Live from develop")
+        #expect(row(livePort: 8081)?.detail == "Live from develop, not HB-1", "said in words, not by the dot alone")
         #expect(row(livePort: 8081)?.choices.map(\.title) == ["HB-1"])
         // On none: a Run menu for the two servers, and no button.
         #expect(row(livePort: nil)?.menuTitle == "Run" && row(livePort: nil)?.buttons.isEmpty == true)

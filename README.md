@@ -272,7 +272,8 @@ What it changes on the Mac:
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
   build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
-  over there once a day old, and keeps the app ids it has learned per phone under `phones/`. Nothing is installed on
+  over there once a day old, and keeps under `phones/` the app ids it has learned per phone and which dev server
+  process and branch each phone's app last loaded from, so a restart of Niche still tells a stale app. Nothing is installed on
   a phone, and an app server is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.

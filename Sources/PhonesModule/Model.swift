@@ -39,6 +39,8 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// A hint, never shown as a state: its app left `livePort`'s list and came back without Niche restarting it, so
     /// Fast Refresh may be gone. Only makes Restart App stand out.
     public var cameBack: Bool
+    /// While `needsReload` holds: the branch the app loaded its code from, which may not be the server's now.
+    public var loadedBranch: String?
 
     public init(
         name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false,

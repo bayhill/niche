@@ -70,6 +70,8 @@ public struct BuildWatchPaths: Sendable, Equatable {
 
     /// The app ids learned for each phone (`[udid or serial: [id]]`), kept between launches.
     public var learnedDeviceIDs: URL { moduleData.appending(path: "device-ids.json", directoryHint: .notDirectory) }
+    /// What the readings remember of each phone on each server (`Presence`), so a restart of Niche keeps it.
+    public var presence: URL { moduleData.appending(path: "presence.json", directoryHint: .notDirectory) }
 
 }
 

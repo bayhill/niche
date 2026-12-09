@@ -30,6 +30,66 @@ struct PresenceTests {
 
     private func needsReload(_ p: [String: [Int: Presence]]) -> Bool? { p["U1"]?[8081]?.needsReload }
 
+    /// A round on a server whose branch is `branch`.
+    private func round(_ previous: [String: [Int: Presence]], pid: Int32, branch: String, listed: Bool = true, at seconds: TimeInterval)
+        -> [String: [Int: Presence]] {
+        PhonesLogic.presence(
+            previous, phones: [iPhone], answered: [8081: listed ? onIt : []], listeners: [8081: pid], known: [:],
+            freshStarts: [:], now: start.addingTimeInterval(seconds), branches: [8081: branch]
+        )
+    }
+
+    /// Back from another branch: the app still runs the code of the branch it loaded, and that is kept until it reloads.
+    @Test func aServerBackOnAnotherBranchKeepsTheBranchTheAppRuns() {
+        var p = round([:], pid: 1, branch: "main", at: 0)
+        p = round(p, pid: 1, branch: "main", at: 3)
+        p = round(p, pid: 2, branch: "login-colours", at: 6)
+        #expect(needsReload(p) == true && p["U1"]?[8081]?.branch == "main")
+        p = round(p, pid: 2, branch: "login-colours", at: 9)
+        #expect(p["U1"]?[8081]?.branch == "main", "still stale, still the old code")
+    }
+
+    /// A branch switched under a running server reaches the app by Fast Refresh: the branch follows.
+    @Test func aBranchSwitchedUnderARunningServerFollows() {
+        var p = round([:], pid: 1, branch: "main", at: 0)
+        p = round(p, pid: 1, branch: "login-colours", at: 3)
+        #expect(needsReload(p) == false && p["U1"]?[8081]?.branch == "login-colours")
+    }
+
+    /// Reloaded by hand on the stale server: the app leaves its list and comes back on the same process, live again.
+    @Test func aReloadByHandClearsStale() {
+        var p = round([:], pid: 1, branch: "main", at: 0)
+        p = round(p, pid: 2, branch: "main", at: 3)
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 2, branch: "main", listed: false, at: 6)
+        p = round(p, pid: 2, branch: "main", at: 9)
+        #expect(needsReload(p) == false && p["U1"]?[8081]?.cameBack == false)
+    }
+
+    /// Kept on disk: what a restart of Niche reads back is what it wrote; only sightings moving on is no change.
+    @Test func presenceIsKeptAsWritten() throws {
+        let p = round(round([:], pid: 1, branch: "main", at: 0), pid: 2, branch: "dev", at: 3)
+        let back = try JSONDecoder().decode([String: [Int: Presence]].self, from: BuildWatchJSON.encode(p))
+        #expect(back == p)
+        var later = p
+        later["U1"]?[8081]?.seen = start.addingTimeInterval(60)
+        #expect(Presence.sameButSightings(p, later))
+        later["U1"]?[8081]?.needsReload = false
+        #expect(!Presence.sameButSightings(p, later))
+    }
+
+    /// Two iPhones in reach both name themselves "iPhone": only an app id learned for one says it is that one.
+    @Test func twoIPhonesAreLiveOnlyWhereTheirIDsAreKnown() {
+        let other = Phone(name: "Bo's iPhone", kind: .iPhone, id: "U2", link: .wifi)
+        let targets = [8081: [MetroTarget(name: "iPhone", id: "abc")]]
+        #expect(PhonesLogic.onlyTellable([8081], phone: iPhone, phones: [iPhone], targetsByPort: targets, known: [:]) == [8081])
+        #expect(PhonesLogic.onlyTellable([8081], phone: iPhone, phones: [iPhone, other], targetsByPort: targets, known: [:]).isEmpty)
+        #expect(PhonesLogic.onlyTellable([8081], phone: iPhone, phones: [iPhone, other], targetsByPort: targets, known: ["abc": "U1"]) == [8081])
+        var away = other
+        away.link = .off
+        #expect(PhonesLogic.onlyTellable([8081], phone: iPhone, phones: [iPhone, away], targetsByPort: targets, known: [:]) == [8081])
+    }
+
     @Test func aServerThatRestartsUnderAnOpenAppNeedsAReload() {
         var p = round([:], pid: 100, at: 0)
         p = round(p, pid: 100, at: 3)
@@ -220,7 +280,7 @@ struct StaleModuleTests {
         await rig.module.refreshDevices()
         #expect(phone(rig)?.cameBack == true && phone(rig)?.needsReload == false)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.mark == before.mark && row.detail == before.detail && row.buttons.isEmpty)
+        #expect(row.mark == before.mark && row.detail == before.detail + " · may need a restart" && row.buttons.isEmpty)
         #expect(row.restart?.action == before.restart?.action && row.restart?.prominent == true && before.restart?.prominent == false)
         // Restarting the app puts it right.
         await rig.module.connect(try #require(phone(rig)), to: 8081)

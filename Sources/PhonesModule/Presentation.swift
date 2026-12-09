@@ -182,8 +182,16 @@ enum PhonesCopy {
         }
     }
 
-    /// A phone whose server restarted under its app: what it runs, and the way back to live changes.
-    static func stale(_ code: String) -> String { "Running \(code) · restart to see changes" }
+    /// A phone whose server restarted under its app: the way back to live changes first, so a cut line keeps it.
+    static func stale(_ code: String) -> String { "Restart to see changes from \(code)" }
+    /// The same, when the server came back on another branch than the one the app loaded its code from.
+    static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
+    /// Live, on another server than the one the phone was last built for or sent to (`homePort`).
+    static func live(_ code: String, not home: String?) -> String {
+        home.map { "Live from \(code), not \($0)" } ?? "Live from \(code)"
+    }
+    /// After `live(_:not:)`: the app left and came back on its own, so Fast Refresh may be gone.
+    static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
     /// An Android device's menu, on adb over Wi‑Fi: end that connection.
@@ -577,10 +585,12 @@ struct PhonesReading {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
-            // Came back on its own: the row stays as it is, and only Restart App stands out.
+            // Live elsewhere than expected says where it is not, in words as well as by the dot. Came back on its
+            // own: that it may need a restart, and Restart App stands out.
+            let home = state == .other ? homePort(phone).map(branch(port:)) : nil
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: "Live from \(code)", buttons: [],
+                detail: PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
@@ -591,8 +601,13 @@ struct PhonesReading {
             // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
             let port = phone.livePort ?? 0
             let code = branch(port: port)
+            // Back from another branch than the app's code: both, by branch, as the branch is the news.
+            let now = servers.first { $0.port == port }.flatMap { rules.shortBranch($0.branch) }
+            let then = phone.loadedBranch.map(rules.shortBranch)
+            let detail = if let now, let then, now != then { PhonesCopy.stale(running: now, still: then) }
+                else { PhonesCopy.stale(code) }
             return Card.Row(
-                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale(code),
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: detail,
                 buttons: [],
                 help: PhonesCopy.Help.stale(code, phone: phone.name, via: via),
                 restart: restartButton(phone, port: port, code: code, flagged: true),
