@@ -28,9 +28,9 @@ struct PhonesDeviceMenuTests {
     @Test func everyDeviceCanBeHiddenAndOnlyAndroidOverWiFiDisconnected() {
         let snapshot = Snapshot(phones: [iPad, pixel, tablet, iPhone], checkedAt: Date())
         let page = PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: Date(), rules: .standard)
-        let menus = Dictionary(uniqueKeysWithValues: (page.connected + page.outOfReach).map { ($0.title, $0.deviceMenu.map(\.title)) })
+        let menus = Dictionary(uniqueKeysWithValues: page.connected.map { ($0.title, $0.deviceMenu.map(\.title)) })
         #expect(menus == [
-            "Spare iPad": [PhonesCopy.hide], "Pixel 8": [PhonesCopy.hide, PhonesCopy.disconnect],
+            "Pixel 8": [PhonesCopy.hide, PhonesCopy.disconnect],
             "Galaxy Tab": [PhonesCopy.hide], "Test iPhone": [PhonesCopy.hide],
         ])
         #expect(page.connected.first { $0.title == "Pixel 8" }?.deviceMenu.map(\.action)
@@ -43,7 +43,6 @@ struct PhonesDeviceMenuTests {
         module.apply(phones: [iPad, pixel], macName: nil)
         module.perform(.hide(phoneID: iPad.id))
         // Off the tab, its count and Settings' list; the rest stays.
-        #expect(module.page.outOfReach.isEmpty)
         #expect(module.page.connected.map(\.title) == ["Pixel 8"] && module.page.phoneCount == "1 device")
         #expect(rig.env.settings.get(PhonesModule.hiddenKey) == [iPad.id])
         // Still out of reach: still hidden.
@@ -97,7 +96,7 @@ struct PhonesDeviceMenuTests {
         next.module.showHiddenPhones()
         #expect(next.module.hiddenPhones.isEmpty && rig.env.settings.get(PhonesModule.hiddenKey).isEmpty)
         #expect(rig.env.settings.get(PhonesModule.hiddenUntilGoneKey).isEmpty)
-        #expect(next.module.page.connected.count == 1 && next.module.page.outOfReach.count == 1)
+        #expect(next.module.page.connected.count == 1, "the iPad is out of reach: not listed")
     }
 
     @Test func disconnectEndsAdbsWiFiConnectionThenReadsAgain() async throws {

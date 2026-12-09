@@ -16,17 +16,17 @@ struct PhonesStateSheetTests {
                     updatedAt: ms(now), build: build)
     }
 
-    @Test func theEmptyCardSaysWhatToDoOrWhichPhoneIsOutOfReach() {
+    @Test func theEmptyCardSaysWhatToDoAndNamesNoPhoneOutOfReach() {
         func card(_ phones: [Phone]) -> PhonesCardModel {
             PhonesCardModel(snapshot: Snapshot(phones: phones, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard)
         }
         let none = card([])
         #expect(none.emptyTitle != nil && none.emptyMessage != nil)
+        // Out of reach: asleep nearby and in another building look the same, so none is named.
         let locked = card([Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)])
-        #expect(locked.emptyTitle == "Unlock or plug in Test iPhone" && locked.emptyMessage == nil)
+        #expect(locked.emptyTitle == none.emptyTitle && locked.emptyMessage == none.emptyMessage)
         let two = card([Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off), Phone(name: "iPad", kind: .iPad, id: "U2", link: .off)])
-        // Two out of reach: neither is named, and the title is not the one for no device.
-        #expect(two.emptyTitle != nil && two.emptyTitle != none.emptyTitle && two.emptyTitle?.contains("Test iPhone") == false)
+        #expect(two.emptyTitle == none.emptyTitle)
         #expect(card([Phone(name: "Pixel 8", kind: .android, id: "P1", link: .wifi)]).emptyTitle == nil)
         let page = PhonesPageModel(snapshot: .empty(at: now), connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(page.emptyMessage == PhonesCopy.empty(missing: []).message)
@@ -46,9 +46,9 @@ struct PhonesStateSheetTests {
         #expect(page([.xcode]).emptyTitle == plugIn && page([.adb]).emptyTitle == plugIn)
         // Each case says something of its own under the title.
         #expect(Set([page([]), page([.xcode]), page([.adb]), page([.xcode, .adb])].map(\.emptyMessage)).count == 4)
-        // A phone listed: not the empty list's state, whatever is missing.
-        let listed = page([.adb], phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)])
-        #expect(listed.emptyTitle == PhonesCopy.noneConnected && listed.emptyMessage == nil)
+        // A phone out of reach: the same state as none, whatever is missing.
+        let away = page([.adb], phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .off)])
+        #expect(away.emptyTitle == page([.adb]).emptyTitle && away.emptyMessage == page([.adb]).emptyMessage)
         let connected = page([.adb], phones: [Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable)])
         #expect(connected.emptyTitle == nil && connected.emptyMessage == nil)
     }
@@ -58,7 +58,8 @@ struct PhonesStateSheetTests {
             PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: now, rules: .standard)
         }
         #expect(page(.empty(at: now)).isFirstRun)
-        #expect(!page(Snapshot(phones: [Phone(name: "Pixel 8", kind: .android, id: "P1", link: .off)], checkedAt: now)).isFirstRun)
+        // A device out of reach is not listed: nothing is, so the guide shows.
+        #expect(page(Snapshot(phones: [Phone(name: "Pixel 8", kind: .android, id: "P1", link: .off)], checkedAt: now)).isFirstRun)
         #expect(!page(Snapshot(servers: [AppServer(port: 8081, pid: 1)], checkedAt: now)).isFirstRun)
         // A Claude Code session in an app folder: the columns say no dev server runs, rather than the guide.
         #expect(!page(Snapshot(sessions: [session("s1", branch: "develop")], checkedAt: now)).isFirstRun)

@@ -495,13 +495,11 @@ struct PhonesPageContent: View {
     /// The glyph flies into the first build when there is one, else into the first phone.
     private var heroIsBuild: Bool { !page.builds.isEmpty }
 
-    /// Connected, then Out of reach, each under its heading and left out while empty. With nothing connected, the
-    /// empty state stands in for the first group: the whole column with nothing else listed, else only its own height,
-    /// so the Out of reach group shows under it.
+    /// The devices the Mac reaches now, under their heading. With none, the empty state takes the whole column.
     @ViewBuilder private var phones: some View {
         if let empty = page.emptyTitle {
             StatePrompt(symbol: "iphone.gen3", title: empty, message: page.emptyMessage)
-                .frame(maxWidth: .infinity, minHeight: page.outOfReach.isEmpty ? emptyHeight : nil)
+                .frame(maxWidth: .infinity, minHeight: emptyHeight)
                 .notchHero(.phones, if: !heroIsBuild)
                 .transition(.opacity)
         }
@@ -510,14 +508,6 @@ struct PhonesPageContent: View {
             ForEach(Array(page.connected.enumerated()), id: \.element.id) { index, row in
                 PagePhoneRow(row: row, isHero: !heroIsBuild && index == 0, perform: perform)
                     .motionAppear(min(index, 6))
-            }
-        }
-        if !page.outOfReach.isEmpty {
-            SectionHeader(PhonesCopy.OutOfReach.title)
-                .padding(.top, page.connected.isEmpty ? 0 : Tokens.Spacing.s)
-            ForEach(Array(page.outOfReach.enumerated()), id: \.element.id) { index, row in
-                PagePhoneRow(row: row, isHero: false, perform: perform)
-                    .motionAppear(min(page.connected.count + index, 6))
             }
         }
     }

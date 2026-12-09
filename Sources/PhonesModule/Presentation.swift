@@ -118,16 +118,6 @@ enum PhonesCopy {
         return (plugIn, "iPhone and iPad: pair it in Xcode. Android: turn on USB debugging.")
     }
 
-    /// The card's line while it can reach no phone: the next action, or, when the Mac knows phones it can't reach
-    /// now (which the card leaves out), that they are there. The action first, so a long name is what gets cut.
-    static func noneReachable(known phones: [Phone], missing: Set<PhoneTool> = []) -> String {
-        switch phones.count {
-        case 0: empty(missing: missing).title
-        case 1: "Unlock or plug in \(phones[0].name)"
-        default: "No device in reach · unlock one, or plug it in"
-        }
-    }
-
     /// "How it works", on the tab: what the module is for, then where each of its three parts comes from.
     enum Guide {
         static let title = "How it works"
@@ -246,13 +236,6 @@ enum PhonesCopy {
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
     /// The page's group of devices the Mac reaches now.
     static let connected = "Connected"
-    /// The page's group of devices the Mac knows but can't reach now (the card leaves them out). The heading says it
-    /// all: how to bring a device back is well known, and a line saying so under it was clutter.
-    enum OutOfReach {
-        static let title = "Out of reach"
-    }
-    /// The page's empty state while every device it knows is out of reach: a fact, with the Out of reach group below.
-    static let noneConnected = "No device connected"
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
@@ -687,8 +670,11 @@ extension PhonesCardModel {
         var rows = reachable.map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
-        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: visible, missing: snapshot.missingTools) : nil
-        emptyMessage = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
+        // A device the Mac knows but can't reach is left out, and never named: asleep on the desk and in another
+        // building look the same, so the next action is the general one.
+        let empty = reachable.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
+        emptyTitle = empty?.title
+        emptyMessage = empty?.message
 
         // The servers line, only when there is room under the rows, and only for servers there are: a session with
         // none is the page's to show.
@@ -730,14 +716,12 @@ struct PhonesPageModel: Sendable, Equatable {
         var id: String { "\(line.sessionID)/\(line.platform.rawValue)" }
     }
 
-    /// The devices the Mac reaches now, each with where it stands and what it can run.
+    /// The devices the Mac reaches now, each with where it stands and what it can run. One the Mac knows but can't
+    /// reach is left out: asleep on the desk and in another building look the same, and neither can be acted on.
     var connected: [PhonesCardModel.Row]
-    /// The devices the Mac knows but can't reach: their names alone, under the Out of reach heading.
-    var outOfReach: [PhonesCardModel.Row]
     var builds: [Build]
     var servers: [Server]
-    /// Shown while no device is connected: with none known at all, the next action and what a device needs to be
-    /// listed; with some out of reach, only that none is connected, the group's hint saying the rest.
+    /// Shown while no device is connected: the next action, and what a device needs to be listed.
     var emptyTitle: String?
     var emptyMessage: String?
     /// What the Claude Code plugin would add, shown while no session file is there.
@@ -759,10 +743,9 @@ struct PhonesPageModel: Sendable, Equatable {
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames
         )
-        // Two groups, each in the order the tools list them.
-        let visible = snapshot.phones.filter { !hidden.contains($0.id) }
-        connected = visible.filter { $0.link != .off }.map { reading.phoneRow($0) }
-        outOfReach = visible.filter { $0.link == .off }.map { reading.phoneRow($0) }
+        // In the order the tools list them.
+        let visible = snapshot.phones.filter { !hidden.contains($0.id) && $0.link != .off }
+        connected = visible.map { reading.phoneRow($0) }
         builds = reading.builds.map { pair in
             let s = pair.session, b = pair.build
             let parts = reading.build(s, b, rowID: "build-\(s.sessionID)-\(b.platform.rawValue)")
@@ -786,7 +769,7 @@ struct PhonesPageModel: Sendable, Equatable {
             return Server(port: server.port, title: title, detail: detail, tone: tone)
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
-        emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
+        emptyTitle = empty?.title
         emptyMessage = empty?.message
         pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
         let phones = visible.count, servers = reading.servers.count
