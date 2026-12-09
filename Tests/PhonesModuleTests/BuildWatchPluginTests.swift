@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Synchronization
 @testable import NotchCore
 @testable import PhonesModule
 
@@ -11,15 +12,26 @@ import Testing
         let root: URL
         let installer: ClaudePluginInstaller
 
-        init(version: String = "new") throws {
+        /// `runner`: with one, a `claude` it runs is found; without, none is, and running any command is a mistake.
+        init(version: String = "new", runner: (any PluginCommandRunning)? = nil) throws {
             root = FileManager.default.temporaryDirectory.appending(path: "bw-\(UUID().uuidString)", directoryHint: .isDirectory)
             let bundled = root.appending(path: "Niche.app/Contents/Resources/BuildWatchPlugin", directoryHint: .isDirectory)
             try Self.write(version, to: bundled.appending(path: "plugins/build-watch/hooks/register.tsx"))
             try Self.write("{}", to: bundled.appending(path: ".claude-plugin/marketplace.json"))
+            var searchPath = ""
+            if runner != nil {
+                let bin = root.appending(path: "bin", directoryHint: .isDirectory)
+                try Self.write("", to: bin.appending(path: "claude"))
+                try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: bin.appending(path: "claude").path)
+                searchPath = bin.path
+            }
             installer = ClaudePluginInstaller(
                 spec: BuildWatchPlugin.spec,
-                paths: .standard(directories: .rooted(at: root), bundledPlugin: bundled, folderName: BuildWatchPlugin.folderName, searchPath: ""),
-                runner: NoCLI()
+                paths: .standard(
+                    directories: .rooted(at: root), bundledPlugin: bundled, folderName: BuildWatchPlugin.folderName,
+                    searchPath: searchPath
+                ),
+                runner: runner ?? NoCLI()
             )
         }
 
@@ -55,6 +67,29 @@ import Testing
             Issue.record("ran \(arguments)")
             return PluginCommandResult(status: 1)
         }
+    }
+
+    /// `claude plugin` saying everything is already there, as it does for a marketplace of the same name.
+    struct AlreadyThere: PluginCommandRunning {
+        func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> PluginCommandResult {
+            PluginCommandResult(status: 0, stdout: "already exists")
+        }
+    }
+
+    /// A marketplace of the same name read from another folder makes both commands say "already there", but Niche's
+    /// copy is not what Claude Code loads: Set Up says so rather than that it is set up, and changes nothing of theirs.
+    @Test func setUpOverAMarketplaceFromAnotherFolderIsNotASuccess() async throws {
+        let rig = try Rig(runner: AlreadyThere())
+        defer { try? FileManager.default.removeItem(at: rig.root) }
+        let theirs = rig.root.appending(path: "theirs").path
+        try rig.settings(path: theirs)
+        let result = await rig.installer.install()
+        #expect(!result.succeeded)
+        #expect(result.message.contains("from another folder (\(theirs))"))
+        #expect(result.message.contains("claude plugin marketplace remove niche-build-watch"))
+        #expect(rig.installer.status() == .notInstalled)
+        try rig.settings()
+        #expect(await rig.installer.install().succeeded, "from Niche's own folder: set up")
     }
 
     @Test func anInstalledCopyIsRefreshedFromTheApp() async throws {
@@ -112,5 +147,48 @@ import Testing
         #expect(BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: [:], home: home).isEmpty)
         let folder = home.appending(path: ".claude/mods/build-watch").path
         #expect(BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: ["CLAUDE_CODE_PLUGIN_DIRS": folder], home: home) == [folder])
+    }
+}
+
+/// The refresh at start, Set Up and Remove all edit Claude Code's settings: each waits for the one before.
+@MainActor
+@Suite struct PluginWorkTests {
+    /// An installer whose `prepare` holds until released, noting what ran in order.
+    final class HeldInstaller: HookInstalling {
+        let ran = Mutex<[String]>([])
+        let held = Mutex<CheckedContinuation<Void, Never>?>(nil)
+
+        func status() -> HookInstallStatus { .installed }
+        func plan() -> InstallPlan {
+            InstallPlan(cli: nil, installCommands: [], uninstallCommands: [], installSteps: [], uninstallSteps: [],
+                        settingsFile: URL(filePath: "/nonexistent"), settingsBefore: "", settingsAfter: "")
+        }
+        func install() async -> InstallResult { ran.withLock { $0.append("install") }; return InstallResult(succeeded: true, message: "") }
+        func uninstall() async -> InstallResult { ran.withLock { $0.append("uninstall") }; return InstallResult(succeeded: true, message: "") }
+        func prepare() async -> [String] {
+            ran.withLock { $0.append("prepare") }
+            await withCheckedContinuation { c in held.withLock { $0 = c } }
+            ran.withLock { $0.append("prepared") }
+            return []
+        }
+        var isHolding: Bool { held.withLock { $0 != nil } }
+        func release() { held.withLock { $0?.resume(); $0 = nil } }
+    }
+
+    @Test func removeWaitsForTheRefreshAtStart() async throws {
+        let installer = HeldInstaller()
+        let rig = try Rig(pluginInstaller: installer)
+        defer { rig.cleanUp() }
+        let start = Task { await rig.module.start(rig.env.context(for: .phones)) }
+        await waitFor { installer.isHolding }
+        #expect(rig.module.isChangingPlugin, "the buttons are off while the refresh runs")
+        let remove = Task { await rig.module.removeBuildTracking() }
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(installer.ran.withLock { $0 } == ["prepare"], "Remove has not started")
+        installer.release()
+        await start.value
+        await remove.value
+        #expect(installer.ran.withLock { $0 } == ["prepare", "prepared", "uninstall"])
+        #expect(!rig.module.isChangingPlugin)
     }
 }

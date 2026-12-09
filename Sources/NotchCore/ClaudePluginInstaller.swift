@@ -322,6 +322,17 @@ public struct ClaudePluginInstaller: HookInstalling {
             return InstallResult(succeeded: false, message: "Claude Code could not add the plugin's marketplace, so nothing was changed. Check the details below.\(note)", log: log)
         }
         if let install = await run(commands[1], log: &log), install.status == 0 || Self.alreadyPresent(install) {
+            // "Already there" can mean a marketplace of the same name that Claude Code reads from another folder: the
+            // user's own, never refreshed from the app, so not set up. Said, and left as it is.
+            let settings = readSettings()
+            guard !spec.requiresOwnFolder || isInstalled(in: settings) else {
+                let elsewhere = marketplaceFolder(in: settings).map { " (\($0))" } ?? ""
+                return InstallResult(
+                    succeeded: false,
+                    message: "Claude Code already has a \(spec.marketplace) marketplace from another folder\(elsewhere), so Niche\u{2019}s copy was not set up. Remove that marketplace with \u{201C}claude plugin marketplace remove \(spec.marketplace)\u{201D} in Terminal, then try again.\(note)",
+                    log: log
+                )
+            }
             return InstallResult(
                 succeeded: true,
                 message: "\(spec.installedMessage)\(note)",
@@ -337,7 +348,7 @@ public struct ClaudePluginInstaller: HookInstalling {
             succeeded: false,
             message: rolledBack
                 ? "Claude Code could not install the plugin, so its marketplace entry was removed again. Check the details below.\(note)"
-                : "Claude Code could not install the plugin, and removing its marketplace entry also failed. Use Remove from Claude Code to retry.\(note)",
+                : "Claude Code could not install the plugin, and removing its marketplace entry also failed. \(spec.retryHint)\(note)",
             log: log
         )
     }
@@ -477,13 +488,19 @@ public struct ClaudePluginInstaller: HookInstalling {
     func isInstalled(in settings: [String: Any]?) -> Bool {
         guard isEnabled(in: settings) else { return false }
         guard spec.requiresOwnFolder else { return true }
-        guard let market = (settings?["extraKnownMarketplaces"] as? [String: Any])?[spec.marketplace] as? [String: Any],
-              let source = market["source"] as? [String: Any], source["source"] as? String == "directory",
-              let path = source["path"] as? String
-        else { return false }
+        guard let path = marketplaceFolder(in: settings) else { return false }
         func canonical(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
         let named = URL(filePath: (path as NSString).expandingTildeInPath, directoryHint: .isDirectory)
         return canonical(named) == canonical(paths.installedPlugin)
+    }
+
+    /// The folder the spec's marketplace is read from, as settings.json names it; `nil` when it is not a folder
+    /// marketplace or not there.
+    func marketplaceFolder(in settings: [String: Any]?) -> String? {
+        guard let market = (settings?["extraKnownMarketplaces"] as? [String: Any])?[spec.marketplace] as? [String: Any],
+              let source = market["source"] as? [String: Any], source["source"] as? String == "directory"
+        else { return nil }
+        return source["path"] as? String
     }
 
     /// `claude plugin` reports an existing marketplace or install as already there (exit 0 in recent versions; older

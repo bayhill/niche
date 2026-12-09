@@ -87,6 +87,20 @@ struct PhonesPageTests {
         #expect(note([]) == PhonesCopy.pluginNote, "none out of step: what the plugin would add, as before")
     }
 
+    /// A restart updates an older plugin only when Niche keeps the copy Claude Code loads; otherwise the note says
+    /// what to do first.
+    @Test func anOlderPluginThatARestartWontUpdateSaysWhatWill() {
+        func note(_ versions: [Int], _ fix: PhonesCopy.OlderPluginFix) -> String? {
+            PhonesPageModel(
+                snapshot: Snapshot(checkedAt: now, otherPluginVersions: versions), connects: [:], asked: [:], dismissed: [],
+                now: now, rules: .standard, olderPluginFix: fix
+            ).pluginNote
+        }
+        #expect(note([0], .setUp) == "A Claude Code session runs an older build-watch plugin. Set up build tracking in Niche\u{2019}s Test devices settings, then restart it to see its builds here.")
+        #expect(note([0, 0], .removeOldFolder) == "2 Claude Code sessions run an older build-watch plugin. It comes from a folder named in CLAUDE_CODE_PLUGIN_DIRS: remove that from ~/.claude/settings.json, then restart them to see their builds here.")
+        #expect(note([2], .setUp)?.contains("Update Niche") == true, "a newer plugin still needs Niche updated")
+    }
+
     @Test func withoutThePluginThePageSaysWhatItWouldAdd() {
         let phones = [
             Phone(name: "Åsa's iPhone", kind: .iPhone, id: "U1", link: .wifi, livePort: 8081),

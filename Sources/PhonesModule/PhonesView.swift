@@ -654,12 +654,21 @@ private struct DeviceMenu: ViewModifier {
     }
 }
 
-/// Settings › Test devices: Show Hidden Devices while any device is hidden, else nothing below the switch.
+/// Settings › Test devices: build tracking, and Show Hidden Devices while any device is hidden. In the sample module,
+/// which offers no build tracking, nothing below the switch until a device is hidden.
 struct PhonesSettings: View {
     let module: PhonesModule
 
     var body: some View {
         let hidden = module.hiddenPhones.count
+        if !module.offersBuildTracking && hidden == 0 {
+            Color.clear
+        } else {
+            form(hidden: hidden)
+        }
+    }
+
+    private func form(hidden: Int) -> some View {
         Form {
             if module.offersBuildTracking { BuildTrackingSection(module: module) }
             if hidden > 0 {

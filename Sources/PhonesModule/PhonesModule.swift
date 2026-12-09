@@ -79,7 +79,12 @@ public final class PhonesModule: NotchModule {
     public private(set) var pluginPlan: InstallPlan?
     /// The last setup or removal, said under the button.
     public private(set) var pluginResult: InstallResult?
+    /// True while plugin work runs or waits: the refresh at start, Set Up or Remove.
     public private(set) var isChangingPlugin = false
+    /// The last plugin work queued. Each waits for the one before, as all of them edit Claude Code's settings.json
+    /// and `installed_plugins.json`.
+    @ObservationIgnored private var pluginWork: Task<Void, Never>?
+    @ObservationIgnored private var pluginJobs = 0
     /// Folders Claude Code loads build-watch from by `CLAUDE_CODE_PLUGIN_DIRS`, which take the place of the copy Niche
     /// keeps up to date (`BuildWatchPlugin.loadedTheOldWay`).
     public private(set) var pluginLoadedTheOldWay: [String] = []
@@ -227,12 +232,17 @@ public final class PhonesModule: NotchModule {
             heartbeatTask = loop(every: .seconds(5)) { $0.writeHeartbeat() }
         }
         if let installer = pluginInstaller {
-            let (status, lines) = await Task.detached { () async -> (HookInstallStatus, [String]) in
-                let lines = await installer.prepare()
-                return (installer.status(), lines)
-            }.value
-            pluginStatus = status
-            for line in lines { context.log.notice("build-watch plugin: \(line, privacy: .public)") }
+            let settings = home.appending(path: ".claude/settings.json")
+            let environment = appEnvironment, home = home
+            await queuePluginWork { module in
+                let (status, oldWay, lines) = await Task.detached { () async -> (HookInstallStatus, [String], [String]) in
+                    let lines = await installer.prepare()
+                    let oldWay = BuildWatchPlugin.loadedTheOldWay(settings: settings, environment: environment, home: home)
+                    return (installer.status(), oldWay, lines)
+                }.value
+                module.pluginStatus = status; module.pluginLoadedTheOldWay = oldWay
+                for line in lines { context.log.notice("build-watch plugin: \(line, privacy: .public)") }
+            }
         }
         context.log.notice("started")
     }
@@ -332,6 +342,13 @@ public final class PhonesModule: NotchModule {
         )
     }
 
+    /// What brings a session's older plugin up to date: a restart only once Niche keeps the copy Claude Code loads.
+    var olderPluginFix: PhonesCopy.OlderPluginFix {
+        guard pluginInstaller != nil else { return .restart }
+        if !pluginLoadedTheOldWay.isEmpty { return .removeOldFolder }
+        return pluginStatus == .installed ? .restart : .setUp
+    }
+
     /// What the page shows now, on its own tab.
     var page: PhonesPageModel { page(onHome: false) }
 
@@ -339,7 +356,7 @@ public final class PhonesModule: NotchModule {
     func page(onHome: Bool) -> PhonesPageModel {
         PhonesPageModel(
             snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones
+            windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones, olderPluginFix: olderPluginFix
         )
     }
 
@@ -367,26 +384,44 @@ public final class PhonesModule: NotchModule {
     }
 
     /// Installs the build-watch plugin into Claude Code from the app's copy, after a backup of its settings.
+    /// Waits for the refresh at start, if it still runs.
     public func setUpBuildTracking() async {
-        guard let installer = pluginInstaller, !isChangingPlugin else { return }
-        isChangingPlugin = true
-        pluginResult = await Task.detached { await installer.install() }.value
-        await settle(installer)
+        guard let installer = pluginInstaller else { return }
+        await queuePluginWork { module in
+            module.pluginResult = await Task.detached { await installer.install() }.value
+            await module.settle(installer)
+        }
     }
 
-    /// Removes the plugin from Claude Code, and Niche's copy with it.
+    /// Removes the plugin from Claude Code, and Niche's copy with it. Waits for the refresh at start, if it still runs.
     public func removeBuildTracking() async {
-        guard let installer = pluginInstaller, !isChangingPlugin else { return }
-        isChangingPlugin = true
-        pluginResult = await Task.detached { await installer.uninstall() }.value
-        await settle(installer)
+        guard let installer = pluginInstaller else { return }
+        await queuePluginWork { module in
+            module.pluginResult = await Task.detached { await installer.uninstall() }.value
+            await module.settle(installer)
+        }
     }
 
     private func settle(_ installer: any HookInstalling) async {
         let (status, plan) = await Task.detached { (installer.status(), installer.plan()) }.value
         pluginStatus = status; pluginPlan = plan
-        isChangingPlugin = false
         reloadBuildTracking()
+    }
+
+    /// Runs `work` once the plugin work queued before it is done, with `isChangingPlugin` set until nothing is left.
+    func queuePluginWork(_ work: @escaping @MainActor (PhonesModule) async -> Void) async {
+        let previous = pluginWork
+        pluginJobs += 1
+        isChangingPlugin = true
+        let task = Task { [weak self] in
+            await previous?.value
+            guard let self else { return }
+            await work(self)
+            self.pluginJobs -= 1
+            if self.pluginJobs == 0 { self.isChangingPlugin = false }
+        }
+        pluginWork = task
+        await task.value
     }
 
     // MARK: Hidden devices
