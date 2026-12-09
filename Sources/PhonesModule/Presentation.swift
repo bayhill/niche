@@ -175,6 +175,8 @@ enum PhonesCopy {
     static func live(_ code: String, not home: String?) -> String {
         home.map { "Live from \(code), not \($0)" } ?? "Live from \(code)"
     }
+    /// Live, while the server it is live from builds a new app for it: the code is current, the native app is coming.
+    static let liveWaiting = "Live · waiting for build"
     /// After `live(_:not:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
@@ -569,9 +571,18 @@ struct PhonesReading {
             // Live elsewhere than expected says where it is not, in words as well as by the dot. Came back on its
             // own: that it may need a restart, and Restart App stands out.
             let home = state == .other ? homePort(phone).map(branch(port:)).flatMap { $0 == code ? nil : $0 } : nil
+            // A build for this phone from the very server it is live from: live, and the new app on its way. A build
+            // from another server keeps "Live from …, not …", which already names both.
+            let waiting = state == .live && port != 0 && appSessions.contains { s in
+                s.allBuilds.contains { b in
+                    b.status == .running && !b.isLost && rules.phone(for: b, in: snapshot.phones)?.id == phone.id
+                        && (PhonesLogic.servingPort(for: s, servers: servers) ?? b.port) == port
+                }
+            }
             return Card.Row(
                 id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
+                detail: waiting ? PhonesCopy.liveWaiting
+                    : PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
                 help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),

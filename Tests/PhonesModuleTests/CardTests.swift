@@ -45,8 +45,8 @@ struct PhonesCardTests {
         let card = module.card
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · Compiling · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
-        // Live: the line names its project, a menu holds the other ones, no buttons.
-        #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
+        // Live, while its own server builds for it: waiting for that build. A menu holds the other projects, no buttons.
+        #expect(card.rows[0].detail == "Live · waiting for build" && card.rows[0].buttons.isEmpty)
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
@@ -189,6 +189,28 @@ struct PhonesCardTests {
         #expect(detail(loaded: "login-colours") == "Restart to see changes from login-colours")
         #expect(detail(loaded: nil) == "Restart to see changes from login-colours")
         #expect(detail(loaded: "main") == "Restart to run login-colours · still on main")
+    }
+
+    @Test func aPhoneWaitsForABuildFromTheServerItIsLiveFrom() {
+        let building = SessionFile.Build(platform: .iOS, target: "Test iPhone", phase: "Compiling", status: .running,
+                                         startedAt: ms(now) - 60_000)
+        let sessions = [
+            SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1-x", isAppFolder: true, updatedAt: ms(now), build: building),
+            SessionFile(sessionID: "s2", cwd: "/w/b", branch: "develop", isAppFolder: true, updatedAt: ms(now)),
+        ]
+        let servers = [
+            AppServer(port: 8081, pid: 1, folder: "/w/b", branch: "develop", ownerSessionID: "s2"),
+            AppServer(port: 8082, pid: 2, folder: "/w/a", branch: "HB-1-x", ownerSessionID: "s1"),
+        ]
+        func detail(livePort: Int) -> String? {
+            let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: livePort)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first?.detail
+        }
+        // Live from s1's server while s1 builds for it: its code is current, the new app on its way.
+        #expect(detail(livePort: 8082) == "Live · waiting for build")
+        // Live from s2's server while s1 builds for it: where it is live, and the one it is not.
+        #expect(detail(livePort: 8081) == "Live from develop, not HB-1")
     }
 
     @Test func aPhoneLiveOnAnotherBranchThanItsLastBuildsIsMarkedSo() {
