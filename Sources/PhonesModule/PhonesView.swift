@@ -582,56 +582,61 @@ private struct PagePhoneRow: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-            mark.frame(width: 14).notchHero(.phones, if: isHero)
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: Tokens.Spacing.xs) {
-                    Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                    // How the Mac reaches it, apart from whether its app is live: "cable" beside "not live" is no
-                    // contradiction here.
-                    if let link = row.link {
-                        Text(link).notchStyle(.caption).lineLimit(1).fixedSize().accessibilityLabel("Connected by \(link)")
-                    }
-                    Spacer(minLength: 0)
-                    // Not live: the menu of projects to run, at the end of the name's line, so the row stays two lines.
-                    if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
-                    // At the end of the name's line, where the eye ends: it acts on the device, not on a project.
-                    if let restart = row.restart { RestartIcon(restart: restart, size: 16, perform: perform) }
-                    if let dismiss = row.dismiss {
-                        GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
-                    }
-                }
-                // Live with other projects to run: the status line is the menu of them, the one it is live from
-                // chosen. Otherwise the line alone.
-                if row.liveFrom != nil, !row.choices.isEmpty {
-                    LiveMenu(row: row, perform: perform)
-                } else if !row.detail.isEmpty {
-                    Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                if hasButtonLine {
-                    // As many buttons as fit beside the menu, and last the first one alone, its title
-                    // cut short ("Run" and a long branch), so the line never runs past the column's edge.
-                    ViewThatFits(in: .horizontal) {
-                        if !row.buttons.isEmpty {
-                            ForEach((1...row.buttons.count).reversed(), id: \.self) { count in
-                                buttonLine(Array(row.buttons.prefix(count)), fixed: true)
-                            }
-                        }
-                        buttonLine(Array(row.buttons.prefix(1)), fixed: false)
-                    }
-                    .padding(.top, Tokens.Spacing.xs)
-                }
+        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                mark.frame(width: 14).notchHero(.phones, if: isHero)
+                lines
             }
-            Spacer(minLength: 0)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // At the row's end, centred on it: Run for a phone not live, then Restart, which acts on the device.
+            if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
+            if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform) }
+            if let dismiss = row.dismiss {
+                GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
+            }
         }
         .help(row.help ?? "")
         .accessibilityElement(children: .contain)
         .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
 
+    /// The name and how the Mac reaches it, the status line, and a line of buttons when there are any.
+    private var lines: some View {
+        VStack(alignment: .leading, spacing: 1) {
+            HStack(spacing: Tokens.Spacing.xs) {
+                Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                // How the Mac reaches it, apart from whether its app is live: "cable" beside "not live" is no
+                // contradiction here.
+                if let link = row.link {
+                    Text(link).notchStyle(.caption).lineLimit(1).fixedSize().accessibilityLabel("Connected by \(link)")
+                }
+            }
+            // Live with other projects to run: the status line is the menu of them, the one it is live from
+            // chosen. Otherwise the line alone.
+            if row.liveFrom != nil, !row.choices.isEmpty {
+                LiveMenu(row: row, perform: perform)
+            } else if !row.detail.isEmpty {
+                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            if hasButtonLine {
+                // As many buttons as fit, and last the first one alone, its title
+                // cut short ("Run" and a long branch), so the line never runs past the column's edge.
+                ViewThatFits(in: .horizontal) {
+                    if !row.buttons.isEmpty {
+                        ForEach((1...row.buttons.count).reversed(), id: \.self) { count in
+                            buttonLine(Array(row.buttons.prefix(count)), fixed: true)
+                        }
+                    }
+                    buttonLine(Array(row.buttons.prefix(1)), fixed: false)
+                }
+                .padding(.top, Tokens.Spacing.xs)
+            }
+        }
+    }
+
     /// Only buttons get a line of their own: a live phone's projects are in its status line's menu, and a phone
-    /// not live has Run on its name's line.
+    /// not live has Run at the row's end.
     private var hasButtonLine: Bool { !row.buttons.isEmpty }
 
     /// The buttons. The menu of what the phone can run and Restart App are on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
