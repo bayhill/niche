@@ -41,15 +41,19 @@ public struct LiveActivity: Identifiable, Equatable, Sendable {
     /// Tie-breaker between equal priorities: most recently updated wins.
     public var updatedAt: Date
     public var accessibilityLabel: String
+    /// Shown over a fullscreen app too, though not `.attention`: a short-lived moment the person waits for (a build
+    /// ending), which should reach them wherever they are. Keep it to activities with an `expiresAt`.
+    public var showsOverFullscreen: Bool
 
     public init(
         id: String, module: ModuleID, priority: Priority, leading: ActivityGlyph, trailing: ActivityGlyph? = nil,
         leadingText: String? = nil, trailingText: String? = nil, files: [URL] = [],
-        expiresAt: Date? = nil, updatedAt: Date = .now, accessibilityLabel: String
+        expiresAt: Date? = nil, updatedAt: Date = .now, accessibilityLabel: String, showsOverFullscreen: Bool = false
     ) {
         self.id = id; self.module = module; self.priority = priority; self.leading = leading; self.trailing = trailing
         self.leadingText = leadingText; self.trailingText = trailingText; self.files = files
         self.expiresAt = expiresAt; self.updatedAt = updatedAt; self.accessibilityLabel = accessibilityLabel
+        self.showsOverFullscreen = showsOverFullscreen
     }
 }
 
@@ -84,12 +88,12 @@ public struct SendableImage: Equatable, @unchecked Sendable {
 
 public enum ActivityArbiter {
     /// The one activity to show: unexpired, highest priority, then most recently updated, then smallest id.
-    /// Over a fullscreen app only `.attention` is eligible.
+    /// Over a fullscreen app only `.attention` is eligible, and an activity that `showsOverFullscreen`.
     public static func select(_ activities: [LiveActivity], now: Date = .now, fullscreen: Bool = false) -> LiveActivity? {
         activities
             .filter { a in
                 if let end = a.expiresAt, end <= now { return false }
-                return !fullscreen || a.priority == .attention
+                return !fullscreen || a.priority == .attention || a.showsOverFullscreen
             }
             .max { a, b in
                 if a.priority != b.priority { return a.priority < b.priority }

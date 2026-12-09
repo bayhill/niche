@@ -903,7 +903,9 @@ enum PhonesActivity {
                 trailing: build.platform.glyph(tint: .success),
                 leadingText: words,
                 expiresAt: ended.addingTimeInterval(PhonesTimers.doneActivity), updatedAt: ended,
-                accessibilityLabel: "\(build.platform.label) build: \(words)"
+                accessibilityLabel: "\(build.platform.label) build: \(words)",
+                // The end of a build is waited for: it reaches the person over a fullscreen app too, for its half minute.
+                showsOverFullscreen: true
             )
         }
         return nil

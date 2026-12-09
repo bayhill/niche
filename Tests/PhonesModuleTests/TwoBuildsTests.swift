@@ -428,7 +428,7 @@ struct TwoBuildsCardTests {
         let done = SessionFile.Build(platform: .iOS, status: .done, startedAt: ms(turnStart) - 90_000, endedAt: ms(turnStart) - 1_000)
         let file = session(builds: [done])
         let live = PhonesActivity.make(sessions: [file], dismissed: [], now: turnStart) { _, _ in "Åsa's iPhone" }
-        #expect(live?.leadingText == "Live on Åsa's iPhone")
+        #expect(live?.leadingText == "Live on Åsa's iPhone" && live?.showsOverFullscreen == true)
         #expect(PhonesActivity.make(sessions: [file], dismissed: [], now: turnStart)?.leadingText == "Installed")
         var built = done
         built.outcome = .built

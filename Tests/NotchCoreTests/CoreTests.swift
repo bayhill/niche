@@ -38,6 +38,10 @@ private func activity(_ id: String, _ p: LiveActivity.Priority, updated: TimeInt
     @Test func fullscreenShowsOnlyAttention() {
         #expect(ActivityArbiter.select([activity("a", .progress)], now: now, fullscreen: true) == nil)
         #expect(ActivityArbiter.select([activity("a", .progress), activity("b", .attention)], now: now, fullscreen: true)?.id == "b")
+        var ending = activity("c", .passive)
+        ending.showsOverFullscreen = true
+        #expect(ActivityArbiter.select([activity("a", .progress), ending], now: now, fullscreen: true)?.id == "c")
+        #expect(ActivityArbiter.select([ending, activity("b", .attention)], now: now, fullscreen: true)?.id == "b")
     }
 }
 
