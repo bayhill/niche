@@ -593,6 +593,8 @@ private struct PagePhoneRow: View {
                         Text(link).notchStyle(.caption).lineLimit(1).fixedSize().accessibilityLabel("Connected by \(link)")
                     }
                     Spacer(minLength: 0)
+                    // Not live: the menu of projects to run, at the end of the name's line, so the row stays two lines.
+                    if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
                     // At the end of the name's line, where the eye ends: it acts on the device, not on a project.
                     if let restart = row.restart { RestartIcon(restart: restart, size: 16, perform: perform) }
                     if let dismiss = row.dismiss {
@@ -628,10 +630,11 @@ private struct PagePhoneRow: View {
         .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
 
-    /// A live phone's projects are in its status line's menu, not on a line of buttons.
-    private var hasButtonLine: Bool { !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) }
+    /// Only buttons get a line of their own: a live phone's projects are in its status line's menu, and a phone
+    /// not live has Run on its name's line.
+    private var hasButtonLine: Bool { !row.buttons.isEmpty }
 
-    /// The buttons, then the menu of what the phone can run. Restart App is on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
+    /// The buttons. The menu of what the phone can run and Restart App are on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
     private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
         HStack(spacing: Tokens.Spacing.xs) {
             ForEach(list) { button in
@@ -640,7 +643,6 @@ private struct PagePhoneRow: View {
                     .fixedSize(horizontal: fixed, vertical: fixed)
                     .help(button.help ?? "")
             }
-            RunMenu(row: row, perform: perform).layoutPriority(1)
         }
     }
 
