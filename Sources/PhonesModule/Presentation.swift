@@ -245,8 +245,12 @@ enum PhonesCopy {
     static let notLive = "Not showing live changes"
     /// A phone in reach with no project to run.
     static let nothingToRun = "No dev server running yet"
-    /// The page's servers column with nothing in it: the next action.
-    static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
+    /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
+    /// then the next action.
+    static let noServerTitle = "No dev server running"
+    static let noServerMessage = "Start Metro in a React Native project, or ask Claude Code to run the app."
+    /// The same as one line, under builds that have no server yet.
+    static let noServer = "\(noServerTitle). \(noServerMessage)"
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
     static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here."
 

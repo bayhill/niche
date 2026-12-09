@@ -532,7 +532,12 @@ struct PhonesPageContent: View {
             .frame(height: 30)
             .accessibilityElement(children: .contain)
         }
-        if page.servers.isEmpty {
+        // Nothing at all: centered, as the devices column's empty state. Under builds: one line.
+        if page.builds.isEmpty, page.servers.isEmpty {
+            StatePrompt(symbol: "server.rack", title: PhonesCopy.noServerTitle, message: PhonesCopy.noServerMessage)
+                .frame(maxWidth: .infinity, minHeight: page.pluginNote == nil ? emptyHeight : nil)
+                .transition(.opacity)
+        } else if page.servers.isEmpty {
             Text(PhonesCopy.noServer).notchStyle(.caption).fixedSize(horizontal: false, vertical: true)
         }
         if let note = page.pluginNote {
