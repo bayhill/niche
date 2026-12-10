@@ -219,10 +219,6 @@ private struct StackedPhoneRow: View {
                         }
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
-                        if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
-                        if let dismiss = row.dismiss {
-                            GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
-                        }
                     }
                     // Live with other projects to run: the state line is the menu of them, as on the page.
                     Group {
@@ -235,8 +231,12 @@ private struct StackedPhoneRow: View {
                     }
                     .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
-                // At the row's end, centred on it, as on the page: Run for a phone not live.
+                // At the row's end, centred on it, as on the page: Run for a phone not live, and Restart.
                 if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
+                if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
+                if let dismiss = row.dismiss {
+                    GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
+                }
             }
             Group {
                 if !row.buttons.isEmpty {
