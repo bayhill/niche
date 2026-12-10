@@ -410,6 +410,15 @@ public enum BuildWatchJSON {
         return (try? JSONDecoder().decode(Peek.self, from: data)).map { $0.version ?? 1 }
     }
 
+    /// When a session file of any version says it was last written (`updatedAt`, ms) and by which process (`pid`), read
+    /// without its shape, so a session whose plugin this Niche cannot read can still be told live or not.
+    public nonisolated static func liveness(of data: Data) -> (updatedAt: Date, pid: Int32?)? {
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              let updated = json["updatedAt"] as? Double
+        else { return nil }
+        return (Date(milliseconds: updated), (json["pid"] as? NSNumber).map { $0.int32Value })
+    }
+
     public nonisolated static func decodeSession(_ data: Data) throws -> SessionFile {
         try JSONDecoder().decode(SessionFile.self, from: data)
     }

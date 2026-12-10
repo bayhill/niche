@@ -253,6 +253,38 @@ enum PhonesCopy {
     static let noServerMessage = "Start Metro in a React Native project, or ask Claude Code to run the app."
     /// The same as one line, under builds that have no server yet.
     static let noServer = "\(noServerTitle). \(noServerMessage)"
+    /// What brings an older session's plugin up to date. A restart does only when Niche keeps the plugin Claude Code
+    /// loads: not when build tracking is not set up from Niche, nor while a folder in `CLAUDE_CODE_PLUGIN_DIRS` takes
+    /// its place, where a restart loads the same old copy.
+    enum OlderPluginFix: Equatable {
+        case restart
+        case setUp
+        case removeOldFolder
+    }
+
+    /// Sessions whose plugin speaks another version of the contract: older ones restart, or first need build tracking
+    /// set up or the old folder removed (`fix`); newer ones need Niche updated.
+    static func outOfStep(_ versions: [Int], fix: OlderPluginFix = .restart) -> String? {
+        let older = versions.filter { $0 < SessionFile.currentVersion }.count
+        let newer = versions.filter { $0 > SessionFile.currentVersion }.count
+        let lead = older == 1
+            ? "A Claude Code session runs an older build-watch plugin."
+            : "\(older) Claude Code sessions run an older build-watch plugin."
+        let it = older == 1 ? "it" : "them", its = older == 1 ? "its" : "their"
+        let olderLine: String = switch fix {
+        case .restart: "\(lead) Restart \(it) to see \(its) builds here."
+        case .setUp: "\(lead) Set up build tracking in Niche\u{2019}s Test devices settings, then restart \(it) to see \(its) builds here."
+        case .removeOldFolder: "\(lead) It comes from a folder named in CLAUDE_CODE_PLUGIN_DIRS: remove that from ~/.claude/settings.json, then restart \(it) to see \(its) builds here."
+        }
+        let lines = [
+            older == 0 ? nil : olderLine,
+            newer == 0 ? nil : newer == 1
+                ? "A Claude Code session runs a newer build-watch plugin than this Niche. Update Niche to see its builds here."
+                : "\(newer) Claude Code sessions run a newer build-watch plugin than this Niche. Update Niche to see their builds here.",
+        ].compactMap(\.self)
+        return lines.isEmpty ? nil : lines.joined(separator: " ")
+    }
+
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
     static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here."
 
@@ -756,11 +788,12 @@ struct PhonesPageModel: Sendable, Equatable {
     /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
     var isFirstRun: Bool
 
-    /// `hidden`: the ids of devices left out of the lists, the count and the empty state.
+    /// `hidden`: the ids of devices left out of the lists, the count and the empty state. `olderPluginFix`: what the
+    /// note for a session with an older plugin asks for.
     init(
         snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        hidden: Set<String> = []
+        hidden: Set<String> = [], olderPluginFix: PhonesCopy.OlderPluginFix = .restart
     ) {
         let reading = PhonesReading(
             snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
@@ -806,11 +839,14 @@ struct PhonesPageModel: Sendable, Equatable {
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title
         emptyMessage = empty?.message
-        pluginNote = snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil
+        pluginNote = PhonesCopy.outOfStep(snapshot.otherPluginVersions, fix: olderPluginFix)
+            ?? (snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil)
         let phones = visible.count, servers = reading.servers.count
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
+        // A session out of step with Niche is something to act on, so the column says so rather than explain the module.
         isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && reading.appSessions.isEmpty
+            && snapshot.otherPluginVersions.isEmpty
     }
 }
 

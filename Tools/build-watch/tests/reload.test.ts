@@ -187,6 +187,31 @@ test("a finished build's time is the next one's estimate, in the same folder, an
   await clock.advance(0)
 })
 
+test("an install of an app already built is no guess for the next whole build", async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  on('fs.exists', () => ({ value: false }))
+  on('fs.stat', () => { throw new Error('not found') })
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  let cwd = '/one'
+  on('session.cwd', () => ({ value: cwd }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  const seen: Array<{ estimateMs: number; estimateIsGuess?: boolean }> = []
+  on('tool.call', async () => {
+    seen.push((state.get('builds') as Record<string, { estimateMs: number; estimateIsGuess?: boolean }>).iOS!)
+    await clock.advance(3_000)
+    return { result: { stdout: 'info Installing\nsuccess Successfully launched the app\n', stderr: '', interrupted: false } }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --binary-path build/App.app', description: 'Install' })
+  // Another folder, with no history of its own: its whole build is still guessed in minutes, not the install's 3 s.
+  cwd = '/two'
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' })
+  expect(seen[0]).toMatchObject({ estimateMs: 30_000, estimateIsGuess: true })
+  expect(seen[1]).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
+  await clock.advance(0)
+})
+
 test('a build interrupted in the foreground is stopped, not failed', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)

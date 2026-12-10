@@ -49,9 +49,10 @@ Glass.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
-  build-watch plugin for Claude Code (in `Tools/build-watch`, loaded separately), also each session's build
-  progress and which dev server it builds for, and Ask Claude to fix it. Only the devices the Mac can reach now are
-  listed. Niche never starts a dev server itself. A tab of its own, or a widget on Home. Off until turned on in Settings.
+  build-watch plugin for Claude Code (in `Tools/build-watch`, shipped inside Niche.app and set up from Test devices'
+  settings), also each session's build progress and which dev server it builds for, and Ask Claude to fix it. Only
+  the devices the Mac can reach now are listed. Niche never starts a dev server itself. A tab of its own, or a widget
+  on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -271,7 +272,10 @@ What it changes on the Mac:
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Put the debug build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
   over there once a day old, and keeps under `phones/` the app ids it has learned per phone and which dev server
-  process and branch each phone's app last loaded from, so a restart of Niche still tells a stale app. Nothing is installed on
+  process and branch each phone's app last loaded from, so a restart of Niche still tells a stale app. Set Up Build Tracking
+  in its settings installs the build-watch plugin into Claude Code from Niche's copy, after a backup of
+  `~/.claude/settings.json`; from then on Niche replaces `build-watch-plugin/` there with the copy it carries at start,
+  when the two differ. Nothing is installed on
   a phone, and an app server is never stopped.
 - Converted images, next to the originals. A file dragged from an app that only promises it (Mail, Photos, a
   browser) is saved to `~/Downloads` first and converted there.

@@ -1,0 +1,12 @@
+{
+  "name": "niche-build-watch",
+  "description": "Local marketplace shipped inside Niche.app. Holds the build-watch plugin, which tells Niche about app builds and test phones.",
+  "owner": { "name": "Niche" },
+  "plugins": [
+    {
+      "name": "build-watch",
+      "source": "./plugins/build-watch",
+      "description": "Shows an app build's progress above the prompt, says loudly when it fails, and tells Niche's Test devices about it."
+    }
+  ]
+}

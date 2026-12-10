@@ -1,9 +1,8 @@
 import Foundation
-import NotchCore
 
 // MARK: - Running processes
 
-public struct ProcessResult: Sendable, Equatable {
+public struct PluginCommandResult: Sendable, Equatable {
     public var status: Int32
     public var stdout: String
     public var stderr: String
@@ -12,12 +11,12 @@ public struct ProcessResult: Sendable, Equatable {
     }
 }
 
-public protocol ProcessRunning: Sendable {
-    func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult
+public protocol PluginCommandRunning: Sendable {
+    func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> PluginCommandResult
 }
 
 /// Runs a command with stdin closed and its output captured, killing it after `timeout`.
-public struct SystemProcessRunner: ProcessRunning {
+public struct SystemPluginCommandRunner: PluginCommandRunning {
     public var timeout: TimeInterval
     public init(timeout: TimeInterval = 120) { self.timeout = timeout }
 
@@ -27,7 +26,7 @@ public struct SystemProcessRunner: ProcessRunning {
         init(_ process: Process) { self.process = process }
     }
 
-    public func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> ProcessResult {
+    public func run(_ executable: URL, arguments: [String], environment: [String: String]) async throws -> PluginCommandResult {
         let fm = FileManager.default
         let outURL = fm.temporaryDirectory.appending(path: "niche-run-\(UUID().uuidString).out")
         let errURL = fm.temporaryDirectory.appending(path: "niche-run-\(UUID().uuidString).err")
@@ -59,7 +58,7 @@ public struct SystemProcessRunner: ProcessRunning {
         try? out.close(); try? err.close()
         let stdout = (try? String(contentsOf: outURL, encoding: .utf8)) ?? ""
         let stderr = (try? String(contentsOf: errURL, encoding: .utf8)) ?? ""
-        return ProcessResult(status: status, stdout: stdout, stderr: stderr)
+        return PluginCommandResult(status: status, stdout: stdout, stderr: stderr)
     }
 }
 
@@ -134,21 +133,58 @@ public protocol HookInstalling: Sendable {
 
 // MARK: - Installer
 
-/// Installs the `niche-bridge` plugin into the user's Claude Code configuration via the `claude` CLI, only when
-/// asked. Paths and the process runner are injected; nothing here runs on its own.
-public struct HookInstaller: HookInstalling {
-    public static let marketplace = "niche-local"
-    public static let plugin = "niche-bridge"
-    public static var pluginID: String { "\(plugin)@\(marketplace)" }
+/// One plugin Niche ships inside the app, in a folder marketplace of its own, and what installing it says and does
+/// besides the shared steps.
+public struct ClaudePluginSpec: Sendable, Equatable {
+    /// The marketplace's name, as in its `marketplace.json`.
+    public var marketplace: String
+    /// The plugin's name, as in its `plugin.json`.
+    public var plugin: String
+    public var id: String { "\(plugin)@\(marketplace)" }
+    /// The folder under Application Support that Claude Code reads the marketplace from.
+    public var folderName: String
+    /// Files to make executable after a copy, relative to the plugin's own folder.
+    public var executables: [String]
+    /// Installed only when Claude Code reads it from `folderName`: a plugin of the same id from a marketplace of the
+    /// user's own elsewhere is theirs, and never refreshed from the app.
+    public var requiresOwnFolder: Bool
+    /// What install and uninstall do besides the shared steps, in plain words, last.
+    public var extraInstallSteps: [String]
+    public var extraUninstallSteps: [String]
+    /// What the user reads once it is installed, once it is removed, and before "Claude Code still lists the plugin"
+    /// when removing it failed; then how to retry.
+    public var installedMessage: String
+    public var removedMessage: String
+    public var notRemovedLead: String
+    public var retryHint: String
+
+    public init(
+        marketplace: String, plugin: String, folderName: String, executables: [String] = [], requiresOwnFolder: Bool = false,
+        extraInstallSteps: [String] = [], extraUninstallSteps: [String] = [], installedMessage: String,
+        removedMessage: String, notRemovedLead: String, retryHint: String
+    ) {
+        self.marketplace = marketplace; self.plugin = plugin; self.folderName = folderName; self.executables = executables
+        self.requiresOwnFolder = requiresOwnFolder; self.extraInstallSteps = extraInstallSteps
+        self.extraUninstallSteps = extraUninstallSteps; self.installedMessage = installedMessage
+        self.removedMessage = removedMessage; self.notRemovedLead = notRemovedLead; self.retryHint = retryHint
+    }
+}
+
+/// Installs a plugin Niche ships (`spec`) into the user's Claude Code configuration via the `claude` CLI, only when
+/// asked, and keeps the copy Claude Code reads up to date with the app's. Paths and the process runner are injected;
+/// nothing here runs on its own.
+public struct ClaudePluginInstaller: HookInstalling {
+    public let spec: ClaudePluginSpec
 
     public struct Paths: Sendable, Equatable {
         /// `Niche.app/Contents/Resources/ClaudePlugin` (the marketplace root). `nil` outside the app bundle.
         public var bundledPlugin: URL?
-        /// Stable copy that Claude Code loads in place: `<appSupport>/claude-plugin`.
+        /// Stable copy that Claude Code loads in place: `<appSupport>/<spec.folderName>`.
         public var installedPlugin: URL
         /// Where the bridge drops events: `<appSupport>/claude-events`.
-        public var spool: URL
-        /// Timestamped copies of settings.json taken before every change: `<appSupport>/claude-settings-backups`.
+        /// Where a plugin drops events for Niche, removed on uninstall; `nil` for one that has none.
+        public var spool: URL?
+        /// Timestamped copies of settings.json taken before every change: `<appSupport>/<backupsName>`.
         public var backups: URL
         /// `~/.claude/settings.json`. Read here, written only by the `claude` CLI.
         public var claudeSettings: URL
@@ -160,12 +196,15 @@ public struct HookInstaller: HookInstalling {
             claudeSettings.deletingLastPathComponent().appending(path: "plugins/installed_plugins.json")
         }
 
-        public init(bundledPlugin: URL?, installedPlugin: URL, spool: URL, backups: URL, claudeSettings: URL, cliCandidates: [URL]) {
+        public init(bundledPlugin: URL?, installedPlugin: URL, spool: URL?, backups: URL, claudeSettings: URL, cliCandidates: [URL]) {
             self.bundledPlugin = bundledPlugin; self.installedPlugin = installedPlugin; self.spool = spool
             self.backups = backups; self.claudeSettings = claudeSettings; self.cliCandidates = cliCandidates
         }
 
-        public static func standard(directories: AppDirectories, bundledPlugin: URL?, searchPath: String? = nil) -> Paths {
+        public static func standard(
+            directories: AppDirectories, bundledPlugin: URL?, folderName: String, spoolName: String? = nil,
+            backupsName: String = "claude-settings-backups", searchPath: String? = nil
+        ) -> Paths {
             let home = directories.home
             var candidates = [
                 home.appending(path: ".local/bin/claude"), home.appending(path: ".claude/local/claude"),
@@ -179,9 +218,9 @@ public struct HookInstaller: HookInstalling {
             }
             return Paths(
                 bundledPlugin: bundledPlugin,
-                installedPlugin: directories.appSupport.appending(path: "claude-plugin", directoryHint: .isDirectory),
-                spool: directories.appSupport.appending(path: "claude-events", directoryHint: .isDirectory),
-                backups: directories.appSupport.appending(path: "claude-settings-backups", directoryHint: .isDirectory),
+                installedPlugin: directories.appSupport.appending(path: folderName, directoryHint: .isDirectory),
+                spool: spoolName.map { directories.appSupport.appending(path: $0, directoryHint: .isDirectory) },
+                backups: directories.appSupport.appending(path: backupsName, directoryHint: .isDirectory),
                 claudeSettings: home.appending(path: ".claude/settings.json"),
                 cliCandidates: candidates
             )
@@ -189,15 +228,15 @@ public struct HookInstaller: HookInstalling {
     }
 
     public let paths: Paths
-    public let runner: any ProcessRunning
+    public let runner: any PluginCommandRunning
     public let now: @Sendable () -> Date
     public let baseEnvironment: [String: String]
 
     public init(
-        paths: Paths, runner: any ProcessRunning, now: @escaping @Sendable () -> Date = { Date() },
+        spec: ClaudePluginSpec, paths: Paths, runner: any PluginCommandRunning, now: @escaping @Sendable () -> Date = { Date() },
         baseEnvironment: [String: String] = ProcessInfo.processInfo.environment
     ) {
-        self.paths = paths; self.runner = runner; self.now = now; self.baseEnvironment = baseEnvironment
+        self.spec = spec; self.paths = paths; self.runner = runner; self.now = now; self.baseEnvironment = baseEnvironment
     }
 
     // MARK: Status and plan
@@ -207,7 +246,7 @@ public struct HookInstaller: HookInstalling {
     }
 
     public func status() -> HookInstallStatus {
-        if Self.isEnabled(in: readSettings()) { return .installed }
+        if isInstalled(in: readSettings()) { return .installed }
         return locateCLI() == nil ? .cliNotFound : .notInstalled
     }
 
@@ -218,10 +257,10 @@ public struct HookInstaller: HookInstalling {
         for key in ["enabledPlugins", "extraKnownMarketplaces"] { if let v = settings?[key] { before[key] = v } }
         var after = before
         var enabled = after["enabledPlugins"] as? [String: Any] ?? [:]
-        enabled[Self.pluginID] = true
+        enabled[spec.id] = true
         after["enabledPlugins"] = enabled
         var markets = after["extraKnownMarketplaces"] as? [String: Any] ?? [:]
-        markets[Self.marketplace] = ["source": ["source": "directory", "path": paths.installedPlugin.path]]
+        markets[spec.marketplace] = ["source": ["source": "directory", "path": paths.installedPlugin.path]]
         after["extraKnownMarketplaces"] = markets
 
         let stamp = "<timestamp>"
@@ -230,20 +269,18 @@ public struct HookInstaller: HookInstalling {
             cli: locateCLI(),
             installCommands: [
                 PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "add", paths.installedPlugin.path, "--scope", "user"]),
-                PlannedCommand(executable: cli, arguments: ["plugin", "install", Self.pluginID, "--scope", "user"]),
+                PlannedCommand(executable: cli, arguments: ["plugin", "install", spec.id, "--scope", "user"]),
             ],
             uninstallCommands: [
-                PlannedCommand(executable: cli, arguments: ["plugin", "uninstall", Self.pluginID, "--scope", "user"]),
-                PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "remove", Self.marketplace, "--scope", "user"]),
+                PlannedCommand(executable: cli, arguments: ["plugin", "uninstall", spec.id, "--scope", "user"]),
+                PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "remove", spec.marketplace, "--scope", "user"]),
             ],
             installSteps: [
                 "Copy the plugin from the app to \(paths.installedPlugin.path)",
                 "Back up \(paths.claudeSettings.path) to \(paths.backups.appending(path: fileName).path)",
                 "Run the two commands below (if the second fails, the first is undone)",
-                "While Niche runs with alerts on, keep \(paths.spool.path) for the plugin to drop events in",
-            ],
-            uninstallSteps: [
-                "Turn alerts off and remove \(paths.spool.path) (nothing more is collected)",
+            ] + spec.extraInstallSteps,
+            uninstallSteps: spec.extraUninstallSteps + [
                 "Back up \(paths.claudeSettings.path) to \(paths.backups.path)",
                 "Run the two uninstall commands",
                 "Remove \(paths.installedPlugin.path), and all but the newest settings backup",
@@ -285,9 +322,15 @@ public struct HookInstaller: HookInstalling {
             return InstallResult(succeeded: false, message: "Claude Code could not add the plugin's marketplace, so nothing was changed. Check the details below.\(note)", log: log)
         }
         if let install = await run(commands[1], log: &log), install.status == 0 || Self.alreadyPresent(install) {
+            // "Already there" can mean a marketplace of the same name that Claude Code reads from another folder: the
+            // user's own, never refreshed from the app, so not set up. Said, and left as it is.
+            let settings = readSettings()
+            if spec.requiresOwnFolder, !isInstalled(in: settings) {
+                return InstallResult(succeeded: false, message: "\(notSetUp(settings))\(note)", log: log)
+            }
             return InstallResult(
                 succeeded: true,
-                message: "Alerts are on. New sessions report to Niche; run /reload-plugins in sessions that are already open.\(note)",
+                message: "\(spec.installedMessage)\(note)",
                 log: log
             )
         }
@@ -295,12 +338,12 @@ public struct HookInstaller: HookInstalling {
         for command in plan().uninstallCommands {
             _ = await run(PlannedCommand(executable: cli, arguments: command.arguments), log: &log)
         }
-        let rolledBack = !Self.declaresMarketplace(in: readSettings()) && !Self.isEnabled(in: readSettings())
+        let rolledBack = !declaresMarketplace(in: readSettings()) && !isEnabled(in: readSettings())
         return InstallResult(
             succeeded: false,
             message: rolledBack
                 ? "Claude Code could not install the plugin, so its marketplace entry was removed again. Check the details below.\(note)"
-                : "Claude Code could not install the plugin, and removing its marketplace entry also failed. Use Remove from Claude Code to retry.\(note)",
+                : "Claude Code could not install the plugin, and removing its marketplace entry also failed. \(spec.retryHint)\(note)",
             log: log
         )
     }
@@ -308,9 +351,9 @@ public struct HookInstaller: HookInstalling {
     public func uninstall() async -> InstallResult {
         var log: [String] = []
         let fm = FileManager.default
-        if fm.fileExists(atPath: paths.spool.path) {
-            try? fm.removeItem(at: paths.spool)
-            log.append("Removed \(paths.spool.path)")
+        if let spool = paths.spool, fm.fileExists(atPath: spool.path) {
+            try? fm.removeItem(at: spool)
+            log.append("Removed \(spool.path)")
         }
         let backup = try? backupSettings()
         if let backup { log.append("Backed up settings.json to \(backup.path)") }
@@ -322,11 +365,11 @@ public struct HookInstaller: HookInstalling {
             }
         }
         let settings = readSettings()
-        if Self.isEnabled(in: settings) || Self.declaresMarketplace(in: settings) {
+        if isEnabled(in: settings) || declaresMarketplace(in: settings) {
             let why = cli == nil ? "Claude Code's command-line tool was not found, so" : "Claude Code did not confirm the removal, so"
             return InstallResult(
                 succeeded: false,
-                message: "Alerts are off and nothing is collected, but \(why) Claude Code still lists the plugin. Use Remove from Claude Code to retry, or run the commands under \u{201C}What this changes\u{201D} in Terminal.\(note)",
+                message: "\(spec.notRemovedLead) \(why) Claude Code still lists the plugin. \(spec.retryHint)\(note)",
                 log: log
             )
         }
@@ -340,17 +383,19 @@ public struct HookInstaller: HookInstalling {
             log.append("Kept only the newest settings.json backup in \(paths.backups.path)")
         }
         return InstallResult(
-            succeeded: true, message: "Alerts are off and the plugin is removed from Claude Code.\(backupNote(backup, kept: 1))", log: log
+            succeeded: true, message: "\(spec.removedMessage)\(backupNote(backup, kept: 1))", log: log
         )
     }
 
     /// Refreshes the installed plugin copy from the app bundle when the plugin is registered and the copy differs.
     /// Never creates the spool: that is the module's job, and only while alerts are enabled.
     ///
-    /// Claude Code runs the plugin from its own copy in its cache, at the version it installed, so a refreshed folder
-    /// alone changes nothing. When the version Claude Code has registered differs from the bundled one, the
-    /// marketplace is re-read and the plugin updated through the `claude` CLI, as install does; open sessions take it
-    /// up when they next start. Nothing registered, or no CLI: left as it is, and said in the log.
+    /// Claude Code 2.1.339 reads a plugin from a folder marketplace in place (a broken file in the folder fails the next
+    /// session's load, whatever its cache holds), so the refreshed folder is the update. Older versions ran their own
+    /// copy in the cache, at the version they installed, so when the version Claude Code has registered differs from
+    /// the bundled one, the marketplace is also re-read and the plugin updated through the `claude` CLI, as install
+    /// does. Open sessions take either up when they next start. Nothing registered, or no CLI: left as it is, and said
+    /// in the log.
     public func prepare() async -> [String] {
         guard status() == .installed else { return [] }
         let fm = FileManager.default
@@ -364,27 +409,27 @@ public struct HookInstaller: HookInstalling {
                 log.append("could not refresh the plugin copy: \(error.localizedDescription)")
             }
         }
-        guard let bundled = paths.bundledPlugin.flatMap(Self.pluginVersion(in:)),
+        guard let bundled = paths.bundledPlugin.flatMap(pluginVersion(in:)),
               let registered = registeredVersion(), registered != bundled
         else { return log }
         guard let cli = locateCLI() else {
-            log.append("Claude Code runs \(Self.plugin) \(registered), the app has \(bundled), but the claude CLI was not found")
+            log.append("Claude Code runs \(spec.plugin) \(registered), the app has \(bundled), but the claude CLI was not found")
             return log
         }
-        log.append("Claude Code runs \(Self.plugin) \(registered), the app has \(bundled): updating")
+        log.append("Claude Code runs \(spec.plugin) \(registered), the app has \(bundled): updating")
         for command in [
-            PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "update", Self.marketplace]),
-            PlannedCommand(executable: cli, arguments: ["plugin", "update", Self.pluginID, "--scope", "user"]),
+            PlannedCommand(executable: cli, arguments: ["plugin", "marketplace", "update", spec.marketplace]),
+            PlannedCommand(executable: cli, arguments: ["plugin", "update", spec.id, "--scope", "user"]),
         ] {
             guard let result = await run(command, log: &log), result.status == 0 else { return log }
         }
-        log.append("Claude Code now has \(Self.plugin) \(registeredVersion() ?? "at an unknown version")")
+        log.append("Claude Code now has \(spec.plugin) \(registeredVersion() ?? "at an unknown version")")
         return log
     }
 
-    /// The version in a plugin folder's `plugins/niche-bridge/.claude-plugin/plugin.json`.
-    static func pluginVersion(in root: URL) -> String? {
-        let manifest = root.appending(path: "plugins/\(plugin)/.claude-plugin/plugin.json")
+    /// The version in a marketplace folder's `plugins/<plugin>/.claude-plugin/plugin.json`.
+    public func pluginVersion(in root: URL) -> String? {
+        let manifest = root.appending(path: "plugins/\(spec.plugin)/.claude-plugin/plugin.json")
         guard let data = try? Data(contentsOf: manifest),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else { return nil }
         return json["version"] as? String
@@ -395,7 +440,7 @@ public struct HookInstaller: HookInstalling {
     func registeredVersion() -> String? {
         guard let data = try? Data(contentsOf: paths.claudeInstalledPlugins),
               let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let entries = (json["plugins"] as? [String: Any])?[Self.pluginID] as? [[String: Any]]
+              let entries = (json["plugins"] as? [String: Any])?[spec.id] as? [[String: Any]]
         else { return nil }
         let entry = entries.first { $0["scope"] as? String == "user" } ?? entries.first
         return entry?["version"] as? String
@@ -406,7 +451,7 @@ public struct HookInstaller: HookInstalling {
 
     // MARK: Helpers
 
-    private func run(_ command: PlannedCommand, log: inout [String]) async -> ProcessResult? {
+    private func run(_ command: PlannedCommand, log: inout [String]) async -> PluginCommandResult? {
         var env = baseEnvironment
         let dirs = [command.executable.deletingLastPathComponent().path, "/opt/homebrew/bin", "/usr/local/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
         env["PATH"] = (dirs + (env["PATH"]?.split(separator: ":").map(String.init) ?? [])).reduce(into: [String]()) {
@@ -429,13 +474,52 @@ public struct HookInstaller: HookInstalling {
         return object as? [String: Any]
     }
 
-    static func isEnabled(in settings: [String: Any]?) -> Bool {
-        (settings?["enabledPlugins"] as? [String: Any])?[pluginID] as? Bool == true
+    func isEnabled(in settings: [String: Any]?) -> Bool {
+        (settings?["enabledPlugins"] as? [String: Any])?[spec.id] as? Bool == true
+    }
+
+    /// Enabled, and for a plugin that `requiresOwnFolder`, from a folder marketplace at `paths.installedPlugin`
+    /// (named with `~` or not, through symlinks or not).
+    func isInstalled(in settings: [String: Any]?) -> Bool {
+        guard isEnabled(in: settings) else { return false }
+        guard spec.requiresOwnFolder else { return true }
+        guard let path = marketplaceFolder(in: settings) else { return false }
+        return Self.sameFolder(path, paths.installedPlugin)
+    }
+
+    /// Why the plugin is not set up from `paths.installedPlugin` after both commands said it was there.
+    private func notSetUp(_ settings: [String: Any]?) -> String {
+        if settings == nil {
+            return "Claude Code\u{2019}s settings.json could not be read, so it is not clear the plugin was set up. Check the details below, then try again."
+        }
+        if let folder = marketplaceFolder(in: settings), !Self.sameFolder(folder, paths.installedPlugin) {
+            return "Claude Code already has a \(spec.marketplace) marketplace from another folder (\(folder)), so Niche\u{2019}s copy was not set up. Remove that marketplace with \u{201C}claude plugin marketplace remove \(spec.marketplace)\u{201D} in Terminal, then try again."
+        }
+        if !isEnabled(in: settings) {
+            return "The plugin is installed but turned off in Claude Code. Turn on \(spec.id) with \u{201C}claude plugin enable \(spec.id)\u{201D} in Terminal, or in Claude Code\u{2019}s /plugin menu."
+        }
+        return "Claude Code did not confirm the plugin was set up from Niche\u{2019}s copy. Check the details below, then try again."
+    }
+
+    /// Whether a folder named in settings.json (with `~` or not, through symlinks or not) is `url`.
+    static func sameFolder(_ named: String, _ url: URL) -> Bool {
+        func canonical(_ url: URL) -> String { url.standardizedFileURL.resolvingSymlinksInPath().path }
+        let folder = URL(filePath: (named as NSString).expandingTildeInPath, directoryHint: .isDirectory)
+        return canonical(folder) == canonical(url)
+    }
+
+    /// The folder the spec's marketplace is read from, as settings.json names it; `nil` when it is not a folder
+    /// marketplace or not there.
+    func marketplaceFolder(in settings: [String: Any]?) -> String? {
+        guard let market = (settings?["extraKnownMarketplaces"] as? [String: Any])?[spec.marketplace] as? [String: Any],
+              let source = market["source"] as? [String: Any], source["source"] as? String == "directory"
+        else { return nil }
+        return source["path"] as? String
     }
 
     /// `claude plugin` reports an existing marketplace or install as already there (exit 0 in recent versions; older
     /// versions may exit 1 with the same words).
-    static func alreadyPresent(_ result: ProcessResult) -> Bool {
+    static func alreadyPresent(_ result: PluginCommandResult) -> Bool {
         let text = (result.stdout + result.stderr).lowercased()
         return text.contains("already installed") || text.contains("already on disk") || text.contains("already exists")
             || text.contains("already added")
@@ -447,8 +531,8 @@ public struct HookInstaller: HookInstalling {
         return " The previous settings.json is saved in \(paths.backups.path) (the last \(kept) are kept)."
     }
 
-    static func declaresMarketplace(in settings: [String: Any]?) -> Bool {
-        (settings?["extraKnownMarketplaces"] as? [String: Any])?[marketplace] != nil
+    func declaresMarketplace(in settings: [String: Any]?) -> Bool {
+        (settings?["extraKnownMarketplaces"] as? [String: Any])?[spec.marketplace] != nil
     }
 
     private func settingsBackupName(_ stamp: String) -> String { "settings-\(stamp).json" }
@@ -501,10 +585,14 @@ public struct HookInstaller: HookInstalling {
         let fm = FileManager.default
         let parent = paths.installedPlugin.deletingLastPathComponent()
         try fm.createDirectory(at: parent, withIntermediateDirectories: true)
-        let staging = parent.appending(path: ".claude-plugin-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        let staging = parent.appending(path: ".\(spec.folderName)-staging-\(UUID().uuidString)", directoryHint: .isDirectory)
+        // Gone once swapped in; after a failed copy or swap, not left for the next start to add another beside.
+        defer { try? fm.removeItem(at: staging) }
         try fm.copyItem(at: source, to: staging)
-        let script = staging.appending(path: "plugins/\(Self.plugin)/scripts/forward.sh")
-        if fm.fileExists(atPath: script.path) { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path) }
+        for file in spec.executables {
+            let script = staging.appending(path: "plugins/\(spec.plugin)/\(file)")
+            if fm.fileExists(atPath: script.path) { try? fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path) }
+        }
         if fm.fileExists(atPath: paths.installedPlugin.path) {
             _ = try fm.replaceItemAt(paths.installedPlugin, withItemAt: staging)
         } else {
@@ -512,22 +600,9 @@ public struct HookInstaller: HookInstalling {
         }
     }
 
-    static func sameContents(_ a: URL, _ b: URL) -> Bool {
-        func files(_ root: URL) -> [String: Data] {
-            var out: [String: Data] = [:]
-            let rootPath = root.resolvingSymlinksInPath().path
-            guard let e = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.isRegularFileKey]) else { return out }
-            for case let url as URL in e where (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true {
-                let path = url.resolvingSymlinksInPath().path
-                out[String(path.dropFirst(rootPath.count))] = try? Data(contentsOf: url)
-            }
-            return out
-        }
-        let fa = files(a)
-        return !fa.isEmpty && fa == files(b)
-    }
+    static func sameContents(_ a: URL, _ b: URL) -> Bool { FolderContents.same(a, b) }
 
-    static func render(_ object: [String: Any]) -> String {
+    public static func render(_ object: [String: Any]) -> String {
         guard let data = try? JSONSerialization.data(withJSONObject: object, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
               let s = String(data: data, encoding: .utf8) else { return "{}" }
         return s

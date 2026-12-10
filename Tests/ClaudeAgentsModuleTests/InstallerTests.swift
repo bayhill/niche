@@ -2,6 +2,7 @@ import Foundation
 import NotchCore
 import Testing
 @testable import ClaudeAgentsModule
+@testable import NotchCore
 
 @Suite struct InstallerTests {
     struct Setup {
@@ -97,7 +98,7 @@ import Testing
         let fm = FileManager.default
         #expect(fm.fileExists(atPath: s.paths.installedPlugin.appending(path: ".claude-plugin/marketplace.json").path))
         #expect(fm.isExecutableFile(atPath: s.paths.installedPlugin.appending(path: "plugins/niche-bridge/scripts/forward.sh").path))
-        #expect(!fm.fileExists(atPath: s.paths.spool.path), "the module creates the spool, only with alerts enabled")
+        #expect(!fm.fileExists(atPath: s.paths.spool!.path), "the module creates the spool, only with alerts enabled")
         let backups = try fm.contentsOfDirectory(atPath: s.paths.backups.path)
         #expect(backups.count == 1 && backups[0].hasPrefix("settings-") && backups[0].hasSuffix(".json"))
         #expect(try Data(contentsOf: s.paths.backups.appending(path: backups[0])) == originalSettings)
@@ -122,7 +123,7 @@ import Testing
         let calls = await runner.calls
         #expect(calls.suffix(2).map(\.arguments) == installer.plan().uninstallCommands.map(\.arguments))
         let fm = FileManager.default
-        #expect(!fm.fileExists(atPath: s.paths.spool.path))
+        #expect(!fm.fileExists(atPath: s.paths.spool!.path))
         #expect(!fm.fileExists(atPath: s.paths.installedPlugin.path))
         let left = try fm.contentsOfDirectory(atPath: s.paths.backups.path)
         #expect(left.count == 1, "only the newest backup is kept once the plugin is gone")
@@ -146,7 +147,7 @@ import Testing
         let result = await installer.install()
         #expect(!result.succeeded && result.message.contains("not found"))
         #expect(await runner.calls.isEmpty)
-        #expect(!FileManager.default.fileExists(atPath: s.paths.spool.path))
+        #expect(!FileManager.default.fileExists(atPath: s.paths.spool!.path))
         #expect(!FileManager.default.fileExists(atPath: s.paths.installedPlugin.path))
     }
 
@@ -164,7 +165,7 @@ import Testing
         let settings = try s.settingsObject()
         #expect((settings["extraKnownMarketplaces"] as? [String: Any])?["niche-local"] == nil, "no marketplace entry left behind")
         #expect(installer.status() == .notInstalled)
-        #expect(!FileManager.default.fileExists(atPath: s.paths.spool.path))
+        #expect(!FileManager.default.fileExists(atPath: s.paths.spool!.path))
     }
 
     @Test func retryAfterPartialInstallSucceeds() async throws {
@@ -199,12 +200,12 @@ import Testing
     @Test func uninstallWithoutCLIStillSilencesAndSaysWhatIsLeft() async throws {
         let s = try Setup(withCLI: false, settingsJSON: #"{"enabledPlugins":{"niche-bridge@niche-local":true},"extraKnownMarketplaces":{"niche-local":{"source":{"source":"directory","path":"/x"}}}}"#)
         defer { s.cleanUp() }
-        try FileManager.default.createDirectory(at: s.paths.spool, withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(at: s.paths.spool!, withIntermediateDirectories: true)
         let installer = s.installer(RecordingRunner(settings: s.settings))
         #expect(installer.status() == .installed)
         let result = await installer.uninstall()
         #expect(!result.succeeded && result.message.contains("not found"))
-        #expect(!FileManager.default.fileExists(atPath: s.paths.spool.path))
+        #expect(!FileManager.default.fileExists(atPath: s.paths.spool!.path))
         try installer.backupSettings()
         _ = await installer.uninstall()
         #expect(try FileManager.default.contentsOfDirectory(atPath: s.paths.backups.path).count == HookInstaller.backupsKept,
@@ -221,7 +222,7 @@ import Testing
         try Data("old".utf8).write(to: script)
         _ = await installer.prepare()
         #expect(HookInstaller.sameContents(s.paths.bundledPlugin!, s.paths.installedPlugin))
-        #expect(!FileManager.default.fileExists(atPath: s.paths.spool.path), "prepare never switches alerts on")
+        #expect(!FileManager.default.fileExists(atPath: s.paths.spool!.path), "prepare never switches alerts on")
 
         let fresh = try Setup()
         defer { fresh.cleanUp() }
@@ -238,7 +239,7 @@ import Testing
         let installer = s.installer(runner)
         _ = await installer.install()
         let installedCalls = await runner.calls.count
-        let bundled = try #require(HookInstaller.pluginVersion(in: s.paths.bundledPlugin!))
+        let bundled = try #require(installer.pluginVersion(in: s.paths.bundledPlugin!))
 
         func register(_ version: String?) throws {
             let registry = s.paths.claudeInstalledPlugins
