@@ -286,9 +286,10 @@ extension PhonesModule {
         var connections: [String: [Int: Set<String>]] = [:]
         for phone in phones {
             for port in targetsByPort.keys {
-                // Where it is listed, and where it held connections while live: those may outlast its listing.
+                // Where it is listed, where it held connections while live (those may outlast its listing), and for
+                // an Android phone anywhere: adb's connections are its own, listed or not.
                 let listed = PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known)
-                guard listed || input.presence[phone.id]?[port]?.held != nil,
+                guard listed || input.presence[phone.id]?[port]?.held != nil || phone.kind == .android,
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces

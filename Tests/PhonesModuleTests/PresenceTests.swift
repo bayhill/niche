@@ -252,6 +252,23 @@ struct PresenceTests {
         #expect(away(never) == true)
     }
 
+    /// An Android phone the server stopped listing, and a reload didn't bring back: adb's connections are its own,
+    /// so a live app's count of them is live, listed or not. Fewer is not, as nothing says it was ever live.
+    @Test func anUnlistedAndroidAppWithALiveAppsConnectionsIsLive() {
+        let pixel = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
+        func round(_ previous: [String: [Int: Presence]], at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
+            PhonesLogic.presence(
+                previous, phones: [pixel], answered: [8081: []], listeners: [8081: 100], known: [:], freshStarts: [:],
+                now: start.addingTimeInterval(seconds), connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
+            )
+        }
+        var p = round([:], at: 0, [627, 662, 670])
+        #expect(p["P1"]?[8081]?.isAway == false && p["P1"]?[8081]?.held?.count == 3)
+        p = round(p, at: 300, [670])
+        #expect(p["P1"]?[8081]?.isAway == false)
+        #expect(round([:], at: 0, [627, 662])["P1"]?[8081] == nil)
+    }
+
     /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
     /// On the cable all three stay open, and it stays live.
     @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {

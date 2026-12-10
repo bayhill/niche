@@ -142,12 +142,17 @@ extension PhonesLogic {
                     if listeners[port] == nil { mine[port]?.isAway = true }
                     continue
                 }
-                // Listed, or kept: no longer listed (a locked Android phone's debugger connection drops for minutes),
-                // yet still holding a connection it held while live here, so changes still reach it.
+                // Listed, or kept: no longer listed (a locked Android phone's debugger connection drops for minutes,
+                // and a reload doesn't bring it back), yet still holding a connection it held while live here, so
+                // changes still reach it. An Android phone's connections are its own (adb's, while it is the one in
+                // reach), so a live app's count of them is a live app, listed or not.
                 let listed = isLive(phone, targets: targets, known: known)
-                let kept = !listed && mine[port].map { seen in
-                    !seen.isAway && !seen.needsReload && !(seen.held ?? []).isDisjoint(with: connections[phone.id]?[port] ?? [])
+                let mineNow = connections[phone.id]?[port] ?? []
+                let holds = mine[port].map { seen in
+                    !seen.isAway && !seen.needsReload && !(seen.held ?? []).isDisjoint(with: mineNow)
                 } == true
+                let opened = phone.kind == .android && mineNow.count >= liveConnections
+                let kept = !listed && (holds || opened)
                 guard listed || kept else {
                     mine[port]?.isAway = true
                     continue
