@@ -18,13 +18,13 @@ struct PresenceTests {
     /// One round: the phone listed (or not) by an answer from `pid` on 8081; `pid` nil means nothing listens there.
     private func round(
         _ previous: [String: [Int: Presence]], pid: Int32?, listed: Bool = true, answered: Bool = true, at seconds: TimeInterval,
-        fresh: [String: Date] = [:], connections: Int? = nil
+        fresh: [String: Date] = [:], connections: [Int]? = nil
     ) -> [String: [Int: Presence]] {
         let listeners = pid.map { [8081: $0] } ?? [:]
         let answers: [Int: [MetroTarget]] = pid != nil && answered ? [8081: listed ? onIt : []] : [:]
         return PhonesLogic.presence(
             previous, phones: [iPhone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh,
-            now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: $0]] } ?? [:]
+            now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: Set($0.map { "c\($0)" })]] } ?? [:]
         )
     }
 
@@ -199,67 +199,96 @@ struct PresenceTests {
         #expect(needsReload(late) == false)
     }
 
-    /// Counted: fewer than a live app's connections, held `outOfDateAfter`, is out of date; a reload's brief gap is
-    /// not. Only once the app has been seen with all of them.
-    @Test func tooFewConnectionsForAWhileIsOutOfDate() {
-        var p = round([:], pid: 100, at: 0, connections: 3)
-        p = round(p, pid: 100, at: 3, connections: 2)
-        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter - 1, connections: 2)
+    // The connections below are named by number: the same number is the same connection, still open.
+
+    /// None of the connections it held open, and fewer than a live app's for `outOfDateAfter`: out of date. Only once
+    /// it has been seen with a live app's count.
+    @Test func losingEveryConnectionItHeldIsOutOfDate() {
+        // A dev server restarted under it in place (the same process seen, as a missed reading would): the two that
+        // reconnect come back new.
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, pid: 100, at: 3, connections: [4, 5])
+        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter - 1, connections: [4, 5])
         #expect(needsReload(p) == false)
-        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: 2)
+        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: [4, 5])
         #expect(needsReload(p) == true)
-        // An app never seen with all of them (one that opens no Fast Refresh) is never held to it.
-        var never = round([:], pid: 100, at: 0, connections: 2)
-        never = round(never, pid: 100, at: PhonesLogic.outOfDateAfter + 30, connections: 2)
+        // An app never seen with a live app's count (one that opens no Fast Refresh) is never held to it.
+        var never = round([:], pid: 100, at: 0, connections: [1, 2])
+        never = round(never, pid: 100, at: PhonesLogic.outOfDateAfter + 30, connections: [3, 4])
         #expect(needsReload(never) == false)
     }
 
-    /// The phone left (a phone on Wi‑Fi asleep) and came back with only the two that reconnect: out of date.
+    /// A locked Android phone on the cable: one, then both, of the two that reconnect drop for minutes and one comes
+    /// back, while Fast Refresh's stays open. Live all through, as the test with a real phone found.
+    @Test func keepingOneConnectionItHeldStaysLive() {
+        var p = round([:], pid: 100, at: 0, connections: [8, 9, 96, 99, 100])
+        p = round(p, pid: 100, at: 33, connections: [8, 9, 99])
+        p = round(p, pid: 100, at: 55, connections: [9, 99])
+        p = round(p, pid: 100, at: 300, connections: [99])
+        p = round(p, pid: 100, at: 380, connections: [99, 541])
+        p = round(p, pid: 100, at: 600, connections: [99, 541])
+        #expect(needsReload(p) == false)
+        // What it holds is followed: the one that came back counts too, once the one it kept goes.
+        p = round(p, pid: 100, at: 610, connections: [541, 600])
+        p = round(p, pid: 100, at: 610 + PhonesLogic.outOfDateAfter, connections: [541, 600])
+        #expect(needsReload(p) == false)
+    }
+
+    /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
+    /// On the cable all three stay open, and it stays live.
     @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {
-        var p = round([:], pid: 100, at: 0, connections: 3)
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
         p = round(p, pid: 100, listed: false, at: 30)
-        p = round(p, pid: 100, at: 300, connections: 2)
-        p = round(p, pid: 100, at: 300 + PhonesLogic.outOfDateAfter, connections: 2)
+        p = round(p, pid: 100, at: 300, connections: [4, 5])
+        p = round(p, pid: 100, at: 300 + PhonesLogic.outOfDateAfter, connections: [4, 5])
         #expect(needsReload(p) == true)
-        // Back with all three (a phone on the cable, locked) stays live.
-        var cable = round([:], pid: 100, at: 0, connections: 3)
-        cable = round(cable, pid: 100, at: 60, connections: 3)
+        var cable = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        cable = round(cable, pid: 100, at: 60, connections: [1, 2, 3])
         #expect(needsReload(cable) == false)
     }
 
-    /// A server restarted under the app: too few at once is out of date at once; all three means it was opened anew.
+    /// A server restarted under the app: too few at once is out of date at once; a live app's count means it was
+    /// opened anew.
     @Test func aRestartUnderTheAppIsToldByItsConnections() {
-        let p = round([:], pid: 100, at: 0, connections: 3)
-        #expect(needsReload(round(p, pid: 200, at: 3, connections: 2)) == true)
-        #expect(needsReload(round(p, pid: 200, at: 3, connections: 3)) == false)
+        let p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        #expect(needsReload(round(p, pid: 200, at: 3, connections: [4, 5])) == true)
+        #expect(needsReload(round(p, pid: 200, at: 3, connections: [4, 5, 6])) == false)
     }
 
-    /// Out of date until all three have held for `liveAgainAfter`: a load's downloads add connections for a while.
+    /// Out of date until a live app's count has held for `liveAgainAfter`: a load's downloads add connections for a
+    /// while, so one of them beside the two that reconnected is not a live app.
     @Test func liveAgainOnlyOnceAllConnectionsHold() {
-        var p = round([:], pid: 100, at: 0, connections: 3)
-        p = round(p, pid: 200, at: 3, connections: 2)
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, pid: 200, at: 3, connections: [4, 5])
         #expect(needsReload(p) == true)
-        p = round(p, pid: 200, at: 10, connections: 4)
-        p = round(p, pid: 200, at: 10 + PhonesLogic.liveAgainAfter - 1, connections: 3)
+        p = round(p, pid: 200, at: 10, connections: [4, 5, 7])
+        p = round(p, pid: 200, at: 40, connections: [4, 5])
         #expect(needsReload(p) == true)
-        p = round(p, pid: 200, at: 10 + PhonesLogic.liveAgainAfter, connections: 3)
+        // A reload: the two stay, Fast Refresh's and the downloads' open.
+        p = round(p, pid: 200, at: 50, connections: [4, 5, 8, 9, 10])
+        p = round(p, pid: 200, at: 50 + PhonesLogic.liveAgainAfter - 1, connections: [4, 5, 9])
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 200, at: 50 + PhonesLogic.liveAgainAfter, connections: [4, 5, 9])
         #expect(needsReload(p) == false)
-        // A round that could not count says nothing.
-        var gap = round([:], pid: 100, at: 0, connections: 3)
-        gap = round(gap, pid: 100, at: 3, connections: 2)
+        // A round that could not read them says nothing.
+        var gap = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        gap = round(gap, pid: 100, at: 3, connections: [4, 5])
         gap = round(gap, pid: 100, at: 30)
         #expect(needsReload(gap) == false)
-        gap = round(gap, pid: 100, at: 31, connections: 2)
+        gap = round(gap, pid: 100, at: 31, connections: [4, 5])
         #expect(needsReload(gap) == true)
     }
 
-    /// Niche starting the app anew clears it, counted or not.
+    /// Niche starting the app anew clears it, read or not, and what the new app holds is followed.
     @Test func aFreshStartClearsACountedOutOfDate() {
-        var p = round([:], pid: 100, at: 0, connections: 3)
-        p = round(p, pid: 200, at: 3, connections: 2)
-        p = round(p, pid: 200, at: 9, fresh: ["U1": start.addingTimeInterval(8)], connections: 2)
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, pid: 200, at: 3, connections: [4, 5])
+        p = round(p, pid: 200, at: 9, fresh: ["U1": start.addingTimeInterval(8)], connections: [6, 7, 8])
         #expect(needsReload(p) == false)
-        #expect(needsReload(PhonesLogic.settled(round(round([:], pid: 100, at: 0, connections: 3), pid: 200, at: 3, connections: 2), phoneID: "U1")) == false)
+        p = round(p, pid: 200, at: 200, connections: [7, 8])
+        p = round(p, pid: 200, at: 200 + PhonesLogic.outOfDateAfter, connections: [7, 8])
+        #expect(needsReload(p) == false)
+        #expect(needsReload(PhonesLogic.settled(round(round([:], pid: 100, at: 0, connections: [1, 2, 3]), pid: 200, at: 3, connections: [4, 5]), phoneID: "U1")) == false)
     }
 }
 

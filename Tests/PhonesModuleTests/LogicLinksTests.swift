@@ -96,7 +96,7 @@ struct LogicLinksTests {
             PhonesLogic.appConnections(
                 of: phone, port: 8081, phones: phones ?? [phone], targetsByPort: byPort, known: [:], established: established,
                 addresses: addresses ?? mine, cableInterfaces: [.iPhone: cable]
-            )
+            )?.count
         }
         #expect(count() == 3)
         // The cable pulled: its interface is gone, and the server's sockets on it are dead though still listed.
@@ -109,10 +109,46 @@ struct LogicLinksTests {
         #expect(PhonesLogic.appConnections(
             of: iPhone, port: 8081, phones: [iPhone], targetsByPort: byPort, known: [:], established: table, addresses: mine,
             cableInterfaces: [.iPhone: ["en9"], .iPad: ["en14"]]
-        ) == 1)
-        // Android (adb's reverse on loopback) and an unread table can't be told.
+        )?.count == 1)
+        // Each named by its far end, so the same connection is known again in the next reading.
+        let names = PhonesLogic.appConnections(
+            of: iPhone, port: 8081, phones: [iPhone], targetsByPort: byPort, known: [:], established: table, addresses: mine,
+            cableInterfaces: [.iPhone: cable]
+        )
+        #expect(names?.contains { $0.hasSuffix("[fe80:1d::98:39a2:95fc:785c]:54167") } == true)
+        #expect(names?.contains { $0.hasSuffix("10.10.100.97:54176") } == true)
+        // An Android phone with no adb connection there (none in this table) can't be told; nor can an unread table.
         #expect(count(Phone(name: "Pixel 8", kind: .android, id: "p1", link: .cable)) == nil)
         #expect(count(established: nil) == nil)
+    }
+
+    /// What adb held in the test with a real Android phone: its ends of the reverse forwarding, named by adb's port,
+    /// and not the server's loopback ends nor Niche's own reads. Only while it is the one Android phone in reach.
+    @Test func readsAnAndroidAppsConnectionsFromAdb() {
+        let pixel = Phone(name: "Pixel 8", kind: .android, id: "p1", link: .cable)
+        let table = """
+        node 1178 alex 30u IPv4 0x1 0t0 TCP 127.0.0.1:8081->127.0.0.1:62287 (ESTABLISHED)
+        node 1178 alex 31u IPv4 0x2 0t0 TCP 127.0.0.1:8081->127.0.0.1:61829 (ESTABLISHED)
+        node 1178 alex 32u IPv4 0x3 0t0 TCP 127.0.0.1:8081->127.0.0.1:64000 (ESTABLISHED)
+        adb 50158 alex 12u IPv4 0x4 0t0 TCP 127.0.0.1:62287->127.0.0.1:8081 (ESTABLISHED)
+        adb 50158 alex 13u IPv4 0x5 0t0 TCP 127.0.0.1:61829->127.0.0.1:8081 (ESTABLISHED)
+        adb 50158 alex 14u IPv4 0x6 0t0 TCP 127.0.0.1:61900->127.0.0.1:8082 (ESTABLISHED)
+        Niche 777 alex 9u IPv4 0x7 0t0 TCP 127.0.0.1:64000->127.0.0.1:8081 (ESTABLISHED)
+
+        """
+        func read(_ phones: [Phone], port: Int = 8081) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: pixel, port: port, phones: phones, targetsByPort: [:], known: [:], established: table, addresses: mine,
+                cableInterfaces: [:]
+            )
+        }
+        #expect(read([pixel]) == ["adb 62287", "adb 61829"])
+        #expect(read([pixel], port: 8082) == ["adb 61900"])
+        #expect(read([pixel], port: 8083) == nil)
+        // Two Android phones: adb carries both alike.
+        #expect(read([pixel, Phone(name: "Galaxy", kind: .android, id: "p2", link: .wifi)]) == nil)
+        // One out of reach doesn't count.
+        #expect(read([pixel, Phone(name: "Galaxy", kind: .android, id: "p2", link: .off)]) != nil)
     }
 
     @Test func liveOnAPortWhileAConnectionToItIsAlive() {

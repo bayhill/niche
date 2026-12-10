@@ -281,17 +281,17 @@ extension PhonesModule {
         // Who is live where: a Connect's new app id on its port is that phone's.
         let learned = rules.learnIDs(input.learned, input.pending, targetsByPort, phones)
         let known = rules.targetOwners(learned)
-        // How many connections each app holds to its server, where it can be told: Fast Refresh's is the one that
+        // The connections each app holds to its server, where they can be read: Fast Refresh's is the one that
         // never comes back.
-        var connections: [String: [Int: Int]] = [:]
+        var connections: [String: [Int: Set<String>]] = [:]
         for phone in phones {
             for port in targetsByPort.keys {
                 guard PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known),
-                      let count = PhonesLogic.appConnections(
+                      let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces
                       ) else { continue }
-                connections[phone.id, default: [:]][port] = count
+                connections[phone.id, default: [:]][port] = held
             }
         }
         // Only this round's answers are sightings; a server that missed one keeps what it said for the card alone.
