@@ -378,6 +378,9 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
+        /// Run with one project to run: no choice to make, so one click runs it and its tooltip says which. Switch To
+        /// stays a menu however few there are: beside Restart, one click would move the phone without naming where.
+        var runsAtOnce: Bool { menuTitle == PhonesCopy.run && choices.count == 1 }
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?

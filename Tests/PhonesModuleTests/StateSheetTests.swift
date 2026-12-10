@@ -75,10 +75,10 @@ struct PhonesStateSheetTests {
         let none = row(phone, [])
         #expect(none?.buttons.isEmpty == true && none?.choices.isEmpty == true && none?.menuTitle == nil)
         let single = row(phone, [one])
-        #expect(single?.buttons.isEmpty == true && single?.menuTitle == PhonesCopy.run)
+        #expect(single?.buttons.isEmpty == true && single?.menuTitle == PhonesCopy.run && single?.runsAtOnce == true)
         #expect(single?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081)])
         let both = row(phone, [one, two])
-        #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil)
+        #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil && both?.runsAtOnce == false)
         #expect(both?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])
         #expect(none?.detail != single?.detail)
         // Live on one: the menu holds only the other, and Restart goes to the one it is on.
@@ -88,6 +88,11 @@ struct PhonesStateSheetTests {
         #expect(onOne?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && onOne?.menuTitle != both?.menuTitle)
         #expect(onOne?.restart?.action == .show(phoneID: "P1", port: 8081))
         #expect(row(live, [one])?.menuTitle == nil)
+        // Out of date with one other project: still the Switch To menu, which names it, never one click beside Restart.
+        var stale = live
+        stale.needsReload = true
+        let staleOnOne = row(stale, [one, two])
+        #expect(staleOnOne?.menuTitle == PhonesCopy.switchTo && staleOnOne?.choices.count == 1 && staleOnOne?.runsAtOnce == false)
         // Not allowed to debug yet: nothing can be sent to it, so nothing is offered, though it is in reach.
         var waiting = phone
         waiting.needsApproval = true
