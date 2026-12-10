@@ -4,6 +4,24 @@ import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBui
 import type { Device } from '../types'
 
 describe('detectBuild', () => {
+  test('reads the device from the build step only, never from quoted text or another command', () => {
+    // A heredoc that mentions a Simulator before a build to a phone: the phone.
+    const heredoc = detectBuild(`cat <<'EOF' > notes.md\nUse --simulator "iPhone 17" for screenshots\nEOF\nnpx react-native run-ios --device "Work iPhone"`)
+    expect(heredoc).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
+    // A grep for run-ios before a Gradle install: an Android phone build, not the Simulator.
+    const grep = detectBuild(`grep 'react-native run-ios' docs && cd android && ./gradlew installDebug`)
+    expect(grep).toEqual({ platform: 'Android', target: '', onSimulator: false })
+    // A device name in double quotes is still the device.
+    expect(detectBuild('npx react-native run-ios --udid "00008110-000A1B2C3D4E5F6"')?.target).toBe('00008110-000A1B2C3D4E5F6')
+  })
+
+  test('a device picked from a prompt is not the Simulator', () => {
+    expect(detectBuild('npx react-native run-ios --list-devices')).toEqual({ platform: 'iOS', target: '', onSimulator: false })
+    expect(detectBuild('npx react-native run-ios --interactive')?.onSimulator).toBe(false)
+    // Plain run-ios still builds for the Simulator.
+    expect(detectBuild('npx react-native run-ios')?.onSimulator).toBe(true)
+  })
+
   test('finds an iOS build and its device', async () => {
     expect(
       detectBuild('npx react-native run-ios --scheme Notes --device "Work iPhone" --no-packager 2>&1 | tail -30'),
