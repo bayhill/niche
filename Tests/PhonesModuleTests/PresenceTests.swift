@@ -277,7 +277,8 @@ struct PresenceTests {
     /// On the cable all three stay open, and it stays live.
     @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {
         var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
-        p = round(p, pid: 100, listed: false, at: 30)
+        p = round(p, pid: 100, listed: false, at: 30, connections: [])
+        #expect(p["U1"]?[8081]?.isAway == true)
         p = round(p, pid: 100, at: 300, connections: [4, 5])
         p = round(p, pid: 100, at: 300 + PhonesLogic.outOfDateAfter, connections: [4, 5])
         #expect(needsReload(p) == true)
