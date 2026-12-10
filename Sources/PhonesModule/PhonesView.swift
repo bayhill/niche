@@ -364,6 +364,9 @@ private struct PhoneRowView: View {
     let isHero: Bool
     /// Lines for the state beside the buttons; the row grows from 30 pt for a second.
     var detailLines = 1
+    /// On the Test devices page: how the Mac reaches the device beside its name, and its right-click menu. The
+    /// layout is the card's, so the page and the widget space their rows alike.
+    var isPage = false
     let perform: (CardAction) -> Void
 
     var body: some View {
@@ -389,7 +392,15 @@ private struct PhoneRowView: View {
                         mark.frame(width: DeviceMark.cardWidth).notchHero(.phones, if: isHero)
                     }
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                        HStack(spacing: Tokens.Spacing.xs) {
+                            Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                            // How the Mac reaches it, apart from whether its app is live: "cable" beside "not live"
+                            // is no contradiction here.
+                            if isPage, let link = row.link {
+                                Text(link).notchStyle(.caption).lineLimit(1).fixedSize()
+                                    .accessibilityLabel("Connected by \(link)")
+                            }
+                        }
                         if row.hasLiveMenu {
                             LiveMenu(row: row, lines: detailLines, keepsLines: detailLines > 1, perform: perform)
                         } else {
@@ -408,6 +419,7 @@ private struct PhoneRowView: View {
         .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
         .accessibilityElement(children: .contain)
         .accessibilityHint(row.help ?? "")
+        .modifier(DeviceMenu(items: isPage ? row.deviceMenu : [], perform: perform))
     }
 
     @ViewBuilder private var buttons: some View {
@@ -563,7 +575,7 @@ struct PhonesPageContent: View {
                 .transition(.opacity)
         }
         ForEach(Array(page.connected.enumerated()), id: \.element.id) { index, row in
-            PagePhoneRow(row: row, isHero: !heroIsBuild && index == 0, perform: perform)
+            PhoneRowView(row: row, isHero: !heroIsBuild && index == 0, isPage: true, perform: perform)
                 .motionAppear(min(index, 6))
         }
     }
@@ -574,7 +586,7 @@ struct PhonesPageContent: View {
             let rowOnly = build.line.state == .failed && build.row != nil
             VStack(alignment: .leading, spacing: Tokens.Spacing.xs) {
                 if !rowOnly { BuildStatus(line: build.line, isHero: index == 0, markWidth: 14, perform: perform) }
-                if let row = build.row { PagePhoneRow(row: row, isHero: rowOnly && index == 0, perform: perform) }
+                if let row = build.row { PhoneRowView(row: row, isHero: rowOnly && index == 0, isPage: true, perform: perform) }
             }
             .transition(.opacity)
         }
@@ -637,95 +649,6 @@ struct PhonesPageContent: View {
 
 /// One phone (or a failed build) on the page: the mark, the name, two lines for where it stands, and its buttons on a
 /// line of their own, as many as fit.
-private struct PagePhoneRow: View {
-    let row: PhonesCardModel.Row
-    let isHero: Bool
-    let perform: (CardAction) -> Void
-
-    var body: some View {
-        HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-            // A device: its picture, with its state as a dot on the corner. A build's warning row: the mark.
-            if row.device != nil {
-                HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-                    DeviceMark(row: row, height: DeviceMark.pageHeight, width: DeviceMark.pageWidth)
-                        .notchHero(.phones, if: isHero)
-                    lines
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            } else {
-                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                    mark.frame(width: 14).notchHero(.phones, if: isHero)
-                    lines
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-            }
-            // At the row's end, centred on it: Run for a phone not live, then Restart, which acts on the device.
-            if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
-            if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform) }
-            if let dismiss = row.dismiss {
-                GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
-            }
-        }
-        // The whole status line, which the row may cut, with a tool's own error line when there is one.
-        .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
-        .accessibilityElement(children: .contain)
-        .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
-    }
-
-    /// The name and how the Mac reaches it, the status line, and a line of buttons when there are any.
-    private var lines: some View {
-        VStack(alignment: .leading, spacing: 1) {
-            HStack(spacing: Tokens.Spacing.xs) {
-                Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                // How the Mac reaches it, apart from whether its app is live: "cable" beside "not live" is no
-                // contradiction here.
-                if let link = row.link {
-                    Text(link).notchStyle(.caption).lineLimit(1).fixedSize().accessibilityLabel("Connected by \(link)")
-                }
-            }
-            // Live with other projects to run: the status line is the menu of them, the one it is live from
-            // chosen. Otherwise the line alone. One line either way, so every device takes the same height: a
-            // longer line is cut, and the row's tooltip and VoiceOver still give all of it.
-            if row.hasLiveMenu {
-                LiveMenu(row: row, lines: 1, keepsLines: false, perform: perform)
-            } else if !row.detail.isEmpty {
-                Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-            }
-            if hasButtonLine {
-                // As many buttons as fit, and last the first one alone, its title
-                // cut short ("Run" and a long branch), so the line never runs past the column's edge.
-                ViewThatFits(in: .horizontal) {
-                    if !row.buttons.isEmpty {
-                        ForEach((1...row.buttons.count).reversed(), id: \.self) { count in
-                            buttonLine(Array(row.buttons.prefix(count)), fixed: true)
-                        }
-                    }
-                    buttonLine(Array(row.buttons.prefix(1)), fixed: false)
-                }
-                .padding(.top, Tokens.Spacing.xs)
-            }
-        }
-    }
-
-    /// Only buttons get a line of their own: a live phone's projects are in its status line's menu, and a phone
-    /// not live has Run at the row's end.
-    private var hasButtonLine: Bool { !row.buttons.isEmpty }
-
-    /// The buttons. The menu of what the phone can run and Restart App are on the name's line. `fixed` keeps each button's whole title; otherwise it is cut short to the room there is.
-    private func buttonLine(_ list: [PhonesCardModel.Button], fixed: Bool) -> some View {
-        HStack(spacing: Tokens.Spacing.xs) {
-            ForEach(list) { button in
-                GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
-                    .lineLimit(1)
-                    .fixedSize(horizontal: fixed, vertical: fixed)
-                    .help(button.help ?? "")
-            }
-        }
-    }
-
-    private var mark: some View { PhoneMark(mark: row.mark) }
-}
-
 /// A device row's right-click menu (Hide; Disconnect for Android over Wi‑Fi), and the same as VoiceOver actions.
 /// Nothing on a row without one, such as a build's.
 private struct DeviceMenu: ViewModifier {
@@ -909,9 +832,6 @@ struct DeviceMark: View {
     /// On the Home card: as tall as a row's two lines, in a column the build's ring over it shares.
     static let cardHeight: CGFloat = 30
     static let cardWidth: CGFloat = 22
-    /// On the page.
-    static let pageHeight: CGFloat = 34
-    static let pageWidth: CGFloat = 26
 
     var body: some View {
         DevicePicture(id: row.id, isTablet: row.isTablet, modelCode: row.modelCode, asleep: row.mark == .dot(.off, pulsing: false), height: height)
