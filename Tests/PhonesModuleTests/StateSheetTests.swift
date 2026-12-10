@@ -80,7 +80,8 @@ struct PhonesStateSheetTests {
         let both = row(phone, [one, two])
         #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil)
         #expect(both?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])
-        #expect(none?.detail != single?.detail)
+        // Both say Not live: what differs is whether there is something to run.
+        #expect(none?.detail == PhonesCopy.notLive && single?.detail == PhonesCopy.notLive)
         // Live on one: the menu holds only the other, and Restart goes to the one it is on.
         var live = phone
         live.livePort = 8081

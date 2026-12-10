@@ -4,29 +4,33 @@ import Foundation
 // `launchError`, `adbError` and `rawError`, reworded to Niche's copy rules (no "you" or "your").
 
 extension PhonesLogic {
+    // The full sentences a failed opening is worded in: a row's tooltip. Its line is `PhonesCopy.Failure`'s.
+    static let connectLocked = "The phone is locked. Unlock it, then try again."
+    static let connectSlow = "The phone took too long to answer. Unlock it, then try again."
+    static let connectUnreachableWifi = "The Mac can't reach the phone. Unlock it and check it's on the Mac's Wi‑Fi, then try again."
+    static let connectUnreachableCable = "The Mac can't reach the phone. Unlock it and check the cable, then try again."
+    static let connectNoApp = "The app isn't on the phone. Build it to the phone once, then try again."
+    static let connectUnauthorized = "The phone is asking whether to allow USB debugging. Allow it, then try again."
+
     /// `launchError`: what `devicectl device process launch` said, as something a person can act on.
     public nonisolated static func connectError(devicectl text: String) -> String {
         let i: NSRegularExpression.Options = .caseInsensitive
-        if TextPattern.matches("locked", text, options: i) { return "The phone is locked. Unlock it, then try again." }
+        if TextPattern.matches("locked", text, options: i) { return connectLocked }
         if TextPattern.matches("not (be )?found|failed to find|unavailable|not connected", text, options: i) {
-            return "The Mac can't reach the phone. Unlock it and check it's on the Mac's Wi‑Fi, then try again."
+            return connectUnreachableWifi
         }
         if TextPattern.matches("not installed|no application|unknown (bundle|application)", text, options: i) {
-            return "The app isn't on the phone. Build it to the phone once, then try again."
+            return connectNoApp
         }
-        if TextPattern.matches("timed? ?out", text, options: i) { return "The phone took too long to answer. Unlock it, then try again." }
+        if TextPattern.matches("timed? ?out", text, options: i) { return connectSlow }
         return connectFailed
     }
 
     /// `adbError`: what adb said when a Connect failed.
     public nonisolated static func connectError(adb text: String) -> String {
         let i: NSRegularExpression.Options = .caseInsensitive
-        if TextPattern.matches("unauthorized", text, options: i) {
-            return "The phone is asking whether to allow USB debugging. Allow it, then try again."
-        }
-        if TextPattern.matches("not found|offline|no devices", text, options: i) {
-            return "The Mac can't reach the phone. Unlock it and check the cable, then try again."
-        }
+        if TextPattern.matches("unauthorized", text, options: i) { return connectUnauthorized }
+        if TextPattern.matches("not found|offline|no devices", text, options: i) { return connectUnreachableCable }
         return connectFailed
     }
 

@@ -165,16 +165,23 @@ enum PhonesCopy {
         static func ready(_ servers: [String]) -> String {
             "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
         }
-        /// Stale: the server restarted under the app.
+        /// Out of date: the app is open, but its Fast Refresh connection is gone.
         static func stale(_ code: String, phone: String, via: String) -> String {
-            "The dev server for \(code) restarted while the app on \(phone) stayed open, so saved changes no longer reach it. Restart the app to see them again. Connected by \(via)."
+            "The app on \(phone) is open, but saved changes from \(code) no longer reach it: its dev server restarted, the cable was pulled, or the phone slept on Wi‑Fi. Restart the app to see them again. Connected by \(via)."
         }
+        /// The same, back on another branch than the one the app loaded its code from.
+        static func stale(running new: String, still old: String) -> String {
+            "The app still runs the code it loaded from \(old); its dev server now runs \(new). Restart the app to run \(new)."
+        }
+        /// Opening, on the project it opens with.
+        static func opening(_ code: String) -> String { "Opening the app with \(code). Unlock the phone if nothing happens." }
     }
 
-    /// A phone whose server restarted under its app: the way back to live changes first, so a cut line keeps it.
-    static func stale(_ code: String) -> String { "Restart to see changes from \(code)" }
-    /// The same, when the server came back on another branch than the one the app loaded its code from.
-    static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
+    /// Out of date: the app is open but saved changes no longer reach it. The project, and a branch that changed
+    /// under it, are the tooltip's to say.
+    static let stale = "Restart to see changes"
+    /// While Run, Restart or Try Again opens the app.
+    static let opening = "Opening the app…"
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
     /// A phone not live: what opens its app on a project, a button for one, a menu for more.
@@ -209,6 +216,53 @@ enum PhonesCopy {
             .replacingOccurrences(of: "this phone", with: "this tablet")
     }
 
+    /// Why opening the app failed, as its row says it: one short line for each thing to do, the full sentence in the
+    /// tooltip.
+    enum Failure: Equatable {
+        /// Locked, or too slow to answer (devicectl's wait running out on a locked phone).
+        case locked
+        /// The Mac lost the phone, on the cable or the Wi‑Fi.
+        case unreachable
+        /// Android asking whether to allow USB debugging.
+        case allow
+        /// Nothing to open: the app was never built to the phone, or which app is the project's isn't known.
+        case noApp
+        /// Anything else; `canRetry` false where trying again can only fail again.
+        case other(canRetry: Bool)
+
+        var line: String {
+            switch self {
+            case .locked: "Unlock the phone"
+            case .unreachable: "Mac can't reach the phone"
+            case .allow: PhonesCopy.approval
+            case .noApp: "App isn't on the phone"
+            case .other: "Couldn't open the app"
+            }
+        }
+
+        /// Try Again can help: not without the app, nor without adb or an app to tell.
+        var canRetry: Bool {
+            switch self {
+            case .noApp: false
+            case .other(let canRetry): canRetry
+            default: true
+            }
+        }
+
+        /// The kind of one of the sentences Niche words a failed opening in (`PhonesLogic.connectError`, the
+        /// constants here). A sentence not known is `other`.
+        init(_ sentence: String) {
+            switch sentence {
+            case PhonesLogic.connectLocked, PhonesLogic.connectSlow: self = .locked
+            case PhonesLogic.connectUnreachableCable, PhonesLogic.connectUnreachableWifi: self = .unreachable
+            case PhonesLogic.connectUnauthorized: self = .allow
+            case PhonesLogic.connectNoApp, PhonesCopy.unknownApp: self = .noApp
+            case PhonesCopy.noAdb, PhonesCopy.unknownServer: self = .other(canRetry: false)
+            default: self = .other(canRetry: true)
+            }
+        }
+    }
+
     /// A failed build, by the kind the plugin read from its output.
     static func buildError(_ kind: BuildErrorKind?) -> String {
         switch kind ?? .unknown {
@@ -241,12 +295,14 @@ enum PhonesCopy {
     /// A Connect whose dev server stopped before the app opened on it.
     static let serverStopped = "The dev server stopped before the app could open."
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
+    /// The release build's line: the tooltip says the rest.
+    static let releaseLine = "Release build, no live changes"
     /// An Android phone that has not yet allowed this Mac to debug it.
-    static let approval = "Tap Allow on the phone's USB debugging prompt"
+    static let approval = "Tap Allow on the phone"
     /// A phone in reach whose app follows no project, with one to run beside it.
     static let notLive = "Not live"
-    /// A phone in reach with no project to run.
-    static let nothingToRun = "No live build"
+    /// A phone in reach with no project to run: as not live, its tooltip says why there is no Run.
+    static let nothingToRun = notLive
     /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
     /// then the next action.
     static let noServerTitle = "No dev server running"
@@ -605,6 +661,22 @@ struct PhonesReading {
         let state = rules.state(phone, record?.port ?? homePort(phone) ?? phone.livePort, record, now)
         let others = servers.filter { $0.port != phone.livePort }
         let choices = others.map { Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
+        // Not live: Run, at the row's end, a button for the one project, which its tooltip names, a menu for more.
+        func notLive() -> Card.Row {
+            guard !servers.isEmpty else {
+                return Card.Row(
+                    id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.nothingToRun,
+                    buttons: [], help: PhonesCopy.Help.noServer, link: via
+                )
+            }
+            let menuHelp = choices.count == 1
+                ? PhonesCopy.Help.run(choices[0].title, on: phone.name) : PhonesCopy.Help.runMenu(on: phone.name)
+            return Card.Row(
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: [],
+                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: choices,
+                menuTitle: PhonesCopy.run, menuHelp: menuHelp
+            )
+        }
         switch state {
         // Live where it was last put, or elsewhere: the same, "Live from" where it is.
         case .live, .other:
@@ -625,15 +697,15 @@ struct PhonesReading {
             // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
             let port = phone.livePort ?? 0
             let code = branch(port: port)
-            // Back from another branch than the app's code: both, by branch, as the branch is the news.
+            // Back from another branch than the app's code: the tooltip says both; the line is the same.
             let now = servers.first { $0.port == port }.flatMap { rules.shortBranch($0.branch) }
             let then = phone.loadedBranch.map(rules.shortBranch)
-            let detail = if let now, let then, now != then { PhonesCopy.stale(running: now, still: then) }
-                else { PhonesCopy.stale(code) }
+            let help = if let now, let then, now != then { PhonesCopy.Help.stale(running: now, still: then) }
+                else { PhonesCopy.Help.stale(code, phone: phone.name, via: via) }
             return Card.Row(
-                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: detail,
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale,
                 buttons: [],
-                help: PhonesCopy.Help.stale(code, phone: phone.name, via: via),
+                help: help,
                 restart: restartButton(phone, port: port, code: code, flagged: true),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
@@ -641,17 +713,25 @@ struct PhonesReading {
         case .connecting:
             return Card.Row(
                 id: phone.id, mark: .dot(.working, pulsing: true), title: phone.name,
-                detail: "Opening the app with \(branch(port: record?.port ?? 0))…", buttons: [], link: via
+                detail: PhonesCopy.opening, buttons: [],
+                help: PhonesCopy.naming(PhonesCopy.Help.opening(branch(port: record?.port ?? 0)), for: phone.kind), link: via
             )
         case .failed(let reason):
+            // Its server stopped before the app opened: nothing to try again, so not live.
+            guard reason != PhonesCopy.serverStopped else { return notLive() }
+            let failure = PhonesCopy.Failure(reason)
+            // The full sentence, and the tool's own line, in the tooltip.
+            let help = [PhonesCopy.naming(reason, for: phone.kind), record?.detail].compactMap { $0 }.joined(separator: "\n")
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
-                detail: PhonesCopy.naming(reason, for: phone.kind),
-                // Only while its server still runs: Try Again on a server that has gone could only fail again.
+                detail: PhonesCopy.naming(failure.line, for: phone.kind),
+                // Only where it can help, and while its server still runs: on a server that has gone it could only
+                // fail again.
                 buttons: record.flatMap { r in
-                    servers.contains(where: { $0.port == r.port }) ? [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: r.port))] : nil
+                    failure.canRetry && servers.contains(where: { $0.port == r.port })
+                        ? [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: r.port))] : nil
                 } ?? [],
-                link: via
+                help: help, link: via
             )
         case .releaseCopy:
             // Only a session's plugin can put the debug build back: without one, the row says so and offers nothing.
@@ -659,24 +739,11 @@ struct PhonesReading {
                 hasSession(port: r.port) ? [Card.Button(title: "Put the Debug Build Back", action: .debugBack(phoneID: phone.id, port: r.port))] : nil
             }
             return Card.Row(
-                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseCopy,
-                buttons: back ?? [], help: PhonesCopy.Help.releaseCopy, link: via
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseLine,
+                buttons: back ?? [], help: "\(PhonesCopy.releaseCopy) \(PhonesCopy.Help.releaseCopy)", link: via
             )
         case .off:
-            guard !servers.isEmpty else {
-                return Card.Row(
-                    id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.nothingToRun,
-                    buttons: [], help: PhonesCopy.Help.noServer, link: via
-                )
-            }
-            // Run, at the row's end: a button for the one project, which its tooltip names, a menu for more.
-            let menuHelp = choices.count == 1
-                ? PhonesCopy.Help.run(choices[0].title, on: phone.name) : PhonesCopy.Help.runMenu(on: phone.name)
-            return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: [],
-                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: choices,
-                menuTitle: PhonesCopy.run, menuHelp: menuHelp
-            )
+            return notLive()
         }
     }
 

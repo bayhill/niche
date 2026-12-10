@@ -179,18 +179,45 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
-    /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
+    /// Stale: one short line whichever branch the app last loaded; the branches go to the tooltip.
     @Test func aStaleRowLeadsWithTheRestart() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
-        func detail(loaded: String?) -> String? {
+        func row(loaded: String?) -> PhonesCardModel.Row? {
             var phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081, needsReload: true)
             phone.loadedBranch = loaded
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
-                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first?.detail
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
-        #expect(detail(loaded: "login-colours") == "Restart to see changes from login-colours")
-        #expect(detail(loaded: nil) == "Restart to see changes from login-colours")
-        #expect(detail(loaded: "main") == "Restart to run login-colours · still on main")
+        for loaded in ["login-colours", nil, "main"] { #expect(row(loaded: loaded)?.detail == PhonesCopy.stale) }
+        #expect(row(loaded: "main")?.help == PhonesCopy.Help.stale(running: "login-colours", still: "main"))
+        #expect(row(loaded: "login-colours")?.help != row(loaded: "main")?.help)
+    }
+
+    /// A failed opening: one short line per kind of fix, and Try Again only where it can help.
+    @Test func aFailedOpeningSaysTheFixInShort() {
+        typealias F = PhonesCopy.Failure
+        #expect(F(PhonesLogic.connectLocked) == .locked && F(PhonesLogic.connectSlow) == .locked)
+        #expect(F(PhonesLogic.connectUnreachableCable) == .unreachable && F(PhonesLogic.connectUnreachableWifi) == .unreachable)
+        #expect(F(PhonesLogic.connectUnauthorized) == .allow)
+        #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .noApp)
+        #expect(F(PhonesCopy.noAdb) == .other(canRetry: false) && F(PhonesCopy.unknownServer) == .other(canRetry: false))
+        #expect(F(PhonesLogic.connectTimedOut) == .other(canRetry: true) && F("Something new") == .other(canRetry: true))
+        #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.unreachable.canRetry)
+        // Five lines in all, none with a separator.
+        let lines = Set([F.locked, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line))
+        #expect(lines.count == 5 && lines.allSatisfy { !$0.contains("·") })
+
+        // On the row: the short line, the sentence in the tooltip, and no Try Again for an app not on the phone.
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop")]
+        let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable)
+        func row(_ error: String) -> PhonesCardModel.Row? {
+            let record = ConnectRecord(phoneID: "U1", status: .failed, port: 8081, at: now, error: error)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: ["U1": record], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        #expect(row(PhonesLogic.connectNoApp)?.detail == F.noApp.line && row(PhonesLogic.connectNoApp)?.buttons.isEmpty == true)
+        #expect(row(PhonesLogic.connectNoApp)?.help == PhonesLogic.connectNoApp)
+        #expect(row(PhonesLogic.connectLocked)?.buttons.map(\.title) == ["Try Again"])
     }
 
     @Test func aPhoneIsLiveFromWhicheverServerItIsOn() {
@@ -250,8 +277,10 @@ struct PhonesCardTests {
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
                   PhonesCopy.Help.ready(["develop on 8081"]),
-                  PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
-                  PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
+                  PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart, PhonesCopy.switchTo,
+                  PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]
+        texts += [PhonesCopy.Failure.locked, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line)
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]

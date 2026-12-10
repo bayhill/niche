@@ -172,16 +172,17 @@ struct PollingTests {
         try await Task.sleep(for: .milliseconds(50))
         // While the launch runs, past the 30 s wait, the row still says it is connecting.
         rig.clock.advance(40)
-        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
         gated.open()
         await waitFor { rig.module.connects[udid].map { $0.at == rig.clock.now } ?? false }
         try await Task.sleep(for: .milliseconds(50))
         #expect(tools.lines("xcrun devicectl device process launch").count == 1)
         // The wait starts when the launch returns.
         rig.clock.advance(20)
-        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
         rig.clock.advance(11)
-        #expect(rig.module.card.rows.first?.detail == PhonesLogic.connectTimedOut)
+        #expect(rig.module.card.rows.first?.detail == "Couldn't open the app")
+        #expect(rig.module.card.rows.first?.help?.hasPrefix(PhonesLogic.connectTimedOut) == true)
         #expect(rig.module.sentTo[udid] == SentRecord(port: 8082, at: rig.clock.now.addingTimeInterval(-31)))
         // Settled: a press works again.
         rig.module.perform(.tryAgain(phoneID: udid, port: 8082))
