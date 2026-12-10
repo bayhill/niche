@@ -130,6 +130,24 @@ struct PhonesPageTests {
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
     }
 
+    // MARK: A server in the wrong folder
+
+    /// A dev server started in its app's ios folder serves nothing: its row says where it is, in the problem colour,
+    /// and its tooltip says what to do. One in the app's own folder says nothing of the kind.
+    @Test func aServerInItsAppsNativeFolderIsFlagged() {
+        let servers = [
+            AppServer(port: 8081, pid: 1, folder: "/w/harbour-app/ios", branch: "develop", appAbove: "harbour-app"),
+            AppServer(port: 8082, pid: 2, folder: "/w/harbour-app", branch: "develop", projectName: "harbour-app"),
+        ]
+        let page = PhonesPageModel(
+            snapshot: Snapshot(servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard
+        )
+        #expect(page.servers[0].detail == "port 8081 · in harbour-app\u{2019}s ios folder")
+        #expect(page.servers[0].tone == .problem)
+        #expect(page.servers[0].help?.contains("start it again from harbour-app\u{2019}s own folder") == true)
+        #expect(page.servers[1].detail == "port 8082 · harbour-app" && page.servers[1].help == nil)
+    }
+
     // MARK: In reach only
 
     private func page(_ phones: [Phone]) -> PhonesPageModel {

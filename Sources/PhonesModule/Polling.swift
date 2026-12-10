@@ -15,6 +15,8 @@ struct FolderFacts: Sendable, Equatable {
     var branch: String?
     /// The React Native app in the folder, from its package.json.
     var project: String?
+    /// The app whose `ios` or `android` folder this is, when no app is in the folder itself (`PhonesLogic.appAbove`).
+    var appAbove: String?
 }
 
 /// What the last round read about live connections, for telling a dead connection from a live one.
@@ -34,6 +36,7 @@ struct ServerFacts: Sendable, Equatable {
     var folder: String?
     var branch: String?
     var project: String?
+    var appAbove: String?
     /// `pid → parent` for the server and its ancestors.
     var parents: [Int32: Int32]
     /// Metro answered `/json/list` lately: it is an app server, not some other node process.
@@ -251,9 +254,11 @@ extension PhonesModule {
         }
         for listener in listeners where folders[listener.pid] == nil {
             let folder = processes.workingDirectory(of: listener.pid)
+            let project = folder.flatMap(input.readProject)
             folders[listener.pid] = FolderFacts(
                 folder: folder, branch: await branch(of: folder, git: input.tools.git, runner: runner),
-                project: folder.flatMap(input.readProject)
+                project: project,
+                appAbove: project == nil ? folder.flatMap { PhonesLogic.appAbove($0, readProject: input.readProject) } : nil
             )
         }
         var macName: String?
@@ -310,7 +315,7 @@ extension PhonesModule {
         let servers = listeners.map { listener in
             let facts = folders[listener.pid]
             return ServerFacts(
-                listener: listener, folder: facts?.folder, branch: facts?.branch, project: facts?.project,
+                listener: listener, folder: facts?.folder, branch: facts?.branch, project: facts?.project, appAbove: facts?.appAbove,
                 parents: processes.ancestry(of: listener.pid), answers: targetsByPort[listener.port] != nil
             )
         }
@@ -423,7 +428,7 @@ extension PhonesModule {
             AppServer(
                 port: facts.listener.port, pid: facts.listener.pid, folder: facts.folder, branch: facts.branch,
                 ownerSessionID: rules.owner(facts.listener, facts.folder, facts.parents, sessions),
-                projectName: facts.project
+                projectName: facts.project, appAbove: facts.appAbove
             )
         }
     }

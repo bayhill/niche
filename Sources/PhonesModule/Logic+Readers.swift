@@ -55,6 +55,14 @@ extension PhonesLogic {
         }
     }
 
+    /// The React Native app one folder up, when `folder` is that app's `ios` or `android` folder: where a dev server
+    /// started by mistake finds no app. `nil` for any other folder.
+    nonisolated static func appAbove(_ folder: String, readProject: (String) -> String?) -> String? {
+        let url = URL(filePath: folder, directoryHint: .isDirectory).standardized
+        guard ["ios", "android"].contains(url.lastPathComponent) else { return nil }
+        return readProject(url.deletingLastPathComponent().path)
+    }
+
     /// Whether `getprop ro.build.characteristics` names a tablet: a comma list such as "tablet,nosdcard"; a phone
     /// says "default" or "nosdcard".
     nonisolated static func isTablet(characteristics: String) -> Bool {

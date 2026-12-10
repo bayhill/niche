@@ -618,7 +618,9 @@ struct PhonesPageContent: View {
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 30)
+            .help(server.help ?? "")
             .accessibilityElement(children: .contain)
+            .accessibilityHint(server.help ?? "")
         }
         // Nothing at all: centered, as the devices column's empty state. Under builds: one line.
         if page.builds.isEmpty, page.servers.isEmpty {

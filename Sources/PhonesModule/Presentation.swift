@@ -153,6 +153,9 @@ enum PhonesCopy {
         static func restart(on phone: String, code: String) -> String {
             "Quits and reopens the app on \(phone), connected to \(code), so the latest changes show. Unlock it first."
         }
+        static func inNativeFolder(port: Int, of app: String) -> String {
+            "This dev server was started in \(app)\u{2019}s ios or android folder, where it finds no app to send, so an app that loads from it stays black. Stop it, then start it again from \(app)\u{2019}s own folder, on port \(port)."
+        }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
         }
@@ -177,6 +180,8 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
+    /// A server's line when it runs in its app's `ios` or `android` folder.
+    static func inNativeFolder(_ folder: String, of app: String) -> String { "in \(app)\u{2019}s \(folder) folder" }
     /// After `live(_:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
@@ -769,6 +774,8 @@ struct PhonesPageModel: Sendable, Equatable {
         var building: [String] = []
         /// How long its first build has run, "1:32", at the end of its name's line.
         var elapsed: String?
+        /// What the pointer says over it, when there is more to say than its lines.
+        var help: String?
         var id: Int { port }
     }
 
@@ -836,14 +843,19 @@ struct PhonesPageModel: Sendable, Equatable {
             // estimate. While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083".
             var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
             if !building.isEmpty { building[0] += ", port \(server.port)" }
-            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [project].compactMap(\.self))
+            // Started in its app's ios or android folder: it serves nothing, which is what a black app comes from.
+            let misplaced = server.appAbove.map { app in
+                PhonesCopy.inNativeFolder(server.folder.map { URL(filePath: $0).lastPathComponent } ?? "ios", of: app)
+            }
+            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [misplaced ?? project].compactMap(\.self))
                 .joined(separator: " · ")
             // Working while any build for it runs, a lost one or one with a warning line too, which keep a line of
             // their own: the card says "Building …" for those, so the row must not say off or live.
             let isBuilding = all.contains { $0.running == server.port }
-            let tone: PhonesCardModel.Tone = isBuilding ? .working : live.isEmpty ? .off : .live
+            let tone: PhonesCardModel.Tone = isBuilding ? .working : misplaced != nil ? .problem : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
-                          elapsed: mine.first?.elapsed)
+                          elapsed: mine.first?.elapsed,
+                          help: server.appAbove.map { PhonesCopy.Help.inNativeFolder(port: server.port, of: $0) })
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

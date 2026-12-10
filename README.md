@@ -139,7 +139,8 @@ those permissions once more. The app is signed with the hardened runtime either 
   A device's right-click menu on the tab hides it until it next comes into reach (Settings › Test devices shows
   them all again), and ends adb's connection to an Android device over Wi‑Fi. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds and Ask Claude to
-  fix it appear too.
+  fix it appear too. A server started by mistake in an app's `ios` or `android` folder, where it finds no app to send
+  and the app stays black, says so on its row.
 - **Launch at login** is off until it is turned on in Settings › General.
 - **Updates** are described under the version in Settings › General, with Check Now beside them, or Update when
   there is one to install. The menu bar icon's menu has "Check for Updates…", which checks and opens them, and reads
@@ -247,7 +248,7 @@ What it reads:
   clicked twice.
 - **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
   connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
-  `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
+  `package.json` in that folder (or, for a server in an `ios` or `android` folder, the one above it), the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
   name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
   login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
