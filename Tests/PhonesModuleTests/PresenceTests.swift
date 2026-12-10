@@ -234,6 +234,24 @@ struct PresenceTests {
         #expect(needsReload(p) == false)
     }
 
+    /// No longer listed, yet holding a connection it held while live: kept there, not away. Once none is open, away.
+    @Test func anUnlistedAppHoldingItsConnectionIsKept() {
+        func away(_ p: [String: [Int: Presence]]) -> Bool? { p["U1"]?[8081]?.isAway }
+        var p = round([:], pid: 100, at: 0, connections: [8, 9, 99])
+        p = round(p, pid: 100, listed: false, at: 240, connections: [99])
+        #expect(away(p) == false && needsReload(p) == false)
+        p = round(p, pid: 100, listed: false, at: 320, connections: [99, 541])
+        #expect(away(p) == false)
+        p = round(p, pid: 100, listed: false, at: 400, connections: [541])
+        #expect(away(p) == false)
+        p = round(p, pid: 100, listed: false, at: 500, connections: [])
+        #expect(away(p) == true)
+        // Never seen with a live app's count: nothing to hold it by.
+        var never = round([:], pid: 100, at: 0, connections: [1, 2])
+        never = round(never, pid: 100, listed: false, at: 3, connections: [1, 2])
+        #expect(away(never) == true)
+    }
+
     /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
     /// On the cable all three stay open, and it stays live.
     @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {

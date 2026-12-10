@@ -143,6 +143,43 @@ struct PhonesModuleTests {
         #expect(rig.module.snapshot.phones.first { $0.id == udid }?.livePort == nil)
     }
 
+    /// A server that stops listing the app while it still holds the connections it held while live (a locked Android
+    /// phone's debugger connection drops for minutes): still live there, as changes still reach it. Once those
+    /// connections close too, not live.
+    @Test func aServerThatStopsListingTheAppKeepsItLiveWhileItsConnectionsHold() async throws {
+        let tools = Tools()
+        let three = """
+        node 9465 alex 19u IPv6 0x2 0t0 TCP 172.20.34.106:8081->172.20.12.201:56456 (ESTABLISHED)
+        node 9465 alex 20u IPv6 0x3 0t0 TCP 172.20.34.106:8081->172.20.12.201:56457 (ESTABLISHED)
+        node 9465 alex 21u IPv6 0x4 0t0 TCP 172.20.34.106:8081->172.20.12.201:56458 (ESTABLISHED)
+
+        """
+        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        tools.answer(establishedLsof, three)
+        tools.answer("ifconfig", Fixtures.ifconfig)
+        tools.answer("ioreg -w0 -t -r -c IONetworkInterface", Fixtures.ioregNetworkTree)
+        tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
+        tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
+        let metro = FakeMetro([8081: Fixtures.metroList])
+        let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
+        func live() -> Int? { rig.module.snapshot.phones.first { $0.id == udid }?.livePort }
+        await rig.module.refreshDevices()
+        #expect(live() == 8081)
+
+        // No longer listed, one of the three still open: still live.
+        metro.set(8081, "[]")
+        tools.answer(establishedLsof, String(three.split(separator: "\n")[2]) + "\n")
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(live() == 8081)
+
+        // Every one it held closed: not live.
+        tools.answer(establishedLsof, CommandResult(status: 1))
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(live() == nil)
+    }
+
     @Test func sessionFilesAreFreshAliveOrGone() async throws {
         let rig0 = try Rig(processes: FakeProcesses(alive: [100, 200]))
         defer { rig0.cleanUp() }
