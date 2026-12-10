@@ -142,6 +142,29 @@ error export GCC_WARN_PEDANTIC\\=YES
 error Failed to build ios project. "xcodebuild" exited with error code '65'. To debug build logs further, consider building your app with Xcode.app, by opening 'NotesApp.xcworkspace'.
 `
 
+// The React Native CLI's end when the phone was locked: built and installed, then iOS would not open the app.
+const LOCKED_AT_OPENING = `success Successfully built the app
+info Installing and launching your app on Test iPhone
+success Installed the app on the device.
+info Launching "notesApp"
+error Failed to launch the app on simulator, ERROR: The application failed to launch. (com.apple.dt.CoreDeviceError error 10002 (0x2712))
+           The request to open "notesApp" failed. (FBSOpenApplicationServiceErrorDomain error 1 (0x01))
+           BSErrorCodeDescription = RequestDenied
+           NSLocalizedFailureReason = The request was denied by service delegate (SBMainWorkspace) for reason: Locked ("Unable to launch notesApp because the device was not, or could not be, unlocked").
+               BSErrorCodeDescription = Locked
+
+[exited with code 0]`
+
+test('ios: a locked phone that would not open the app is no failed build', () => {
+  const r = readOutput(LOCKED_AT_OPENING)
+  expect(r.hasFailed).toBe(false)
+  expect(r.lockedAtOpening).toBe(true)
+  // Locked before it installed: a failure, as before.
+  const notInstalled = LOCKED_AT_OPENING.replace('success Installed the app on the device.\n', '')
+  expect(readOutput(notInstalled).hasFailed).toBe(true)
+  expect(readOutput(notInstalled).explained).toContain('locked')
+})
+
 describe('a failed build, in plain words', () => {
   test('the real ones', async () => {
     expect(readOutput(NO_DEVICE).explained).toContain("couldn't find the phone")

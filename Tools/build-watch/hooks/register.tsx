@@ -340,6 +340,8 @@ export type Reading = {
   errorKind: string | null
   /** Android: installed, but the CLI could not open the app, so the plugin opens it. */
   needsOpening: boolean
+  /** iOS: installed, but the phone was locked, so iOS would not let the Mac open the app. Built all the same. */
+  lockedAtOpening: boolean
   /** Ended by a signal (Ctrl-C, a kill), not by an error of its own. */
   wasStopped: boolean
 }
@@ -368,7 +370,12 @@ export function readOutput(text: string): Reading {
   // the app hasn't got ("Error type 3") and exited 1. The build worked; only the opening didn't.
   const needsOpening =
     /^Success\s*$/m.test(text) && /Error type 3|Activity class \{[^}]*\} does not exist/.test(text) && !/INSTALL_FAILED|BUILD FAILED/.test(text)
-  const hasFailed = !needsOpening && (FAILURE.test(text) || (exitCode !== null && exitCode !== 0))
+  // iOS's like it: the app installed ("Installed the app on the device"), then iOS refused to open it because the
+  // phone was locked. Unlocking it is all that is left; building again would cost minutes for nothing.
+  const lockedAtOpening =
+    /Installed the app on the device/.test(text) && /Failed to launch the app/.test(text) &&
+    /reason: Locked|BSErrorCodeDescription = Locked|could not be, unlocked/.test(text) && !/BUILD FAILED/.test(text)
+  const hasFailed = !needsOpening && !lockedAtOpening && (FAILURE.test(text) || (exitCode !== null && exitCode !== 0))
   // 130, 137 and 143: interrupted, killed, terminated. A build that stopped on its own error says so first.
   const wasStopped = hasFailed && exitCode !== null && [130, 137, 143].includes(exitCode) && !FAILURE.test(text)
   return {
@@ -381,6 +388,7 @@ export function readOutput(text: string): Reading {
     explained: wasStopped ? STOPPED_TEXT : hasFailed ? explainBuildError(text) : null,
     errorKind: wasStopped ? 'stopped' : hasFailed ? buildErrorKind(text) : null,
     needsOpening,
+    lockedAtOpening,
     wasStopped,
   }
 }
@@ -406,7 +414,7 @@ const squashName = (projectName: string) =>
 
 // What a build's error means, in plain words, and what to do: the first that matches wins.
 const BUILD_ERRORS: Array<[RegExp, string, string]> = [
-  [/device is locked|passcode/i, 'Your phone is locked. Unlock it, then build again.', 'locked'],
+  [/device is locked|passcode|could not be, unlocked|reason: Locked/i, 'Your phone is locked. Unlock it, then build again.', 'locked'],
   [/no space left on device/i, "The Mac's disk is full. Free up some space, then build again.", 'disk-full'],
   [/INSTALL_FAILED_INSUFFICIENT_STORAGE|not enough (free )?space/i, 'The phone is out of space. Free up some space on it, then build again.', 'phone-full'],
   [/INSTALL_FAILED_UPDATE_INCOMPATIBLE|INSTALL_FAILED_VERSION_DOWNGRADE/,
@@ -1538,7 +1546,7 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
       ? `${b.platform} build failed after ${took}. ${reading.explained ?? explainBuildError('')}`
       : outcome === 'built'
         ? `${b.platform} app built in ${took}`
-        : `${b.platform} build installed${where} in ${took}`
+        : `${b.platform} build installed${where} in ${took}${reading.lockedAtOpening ? '. Unlock the phone to open it.' : ''}`
   const folder = appFolder?.cwd ?? (await $.session.cwd())
   // A build picked up after a reload is timed from its start all the same. Only a whole build teaches its time.
   // An install of an app already built took seconds: it is no guess for the next whole build.
