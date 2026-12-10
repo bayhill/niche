@@ -286,7 +286,9 @@ extension PhonesModule {
         var connections: [String: [Int: Set<String>]] = [:]
         for phone in phones {
             for port in targetsByPort.keys {
-                guard PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known),
+                // Where it is listed, and where it held connections while live: those may outlast its listing.
+                let listed = PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known)
+                guard listed || input.presence[phone.id]?[port]?.held != nil,
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces
@@ -312,6 +314,13 @@ extension PhonesModule {
             if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
                 ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
             }
+            // Kept on a server that no longer lists it, by a connection it still holds there.
+            let kept = (presence[phones[index].id] ?? [:]).filter { port, seen in
+                // Only by a server that answered this round: one that missed it says nothing, and is dropped after three.
+                answered[port] != nil && seen.seen == input.at && !seen.isAway
+                    && !PhonesLogic.isLive(phones[index], targets: targetsByPort[port] ?? [], known: known)
+            }.keys
+            ports += kept.filter { !ports.contains($0) }.sorted()
             let live = PhonesLogic.freshestPort(ports, presence: presence[phones[index].id] ?? [:])
             phones[index].livePort = live
             let seen = live.flatMap { presence[phones[index].id]?[$0] }

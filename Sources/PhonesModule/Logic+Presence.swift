@@ -142,7 +142,13 @@ extension PhonesLogic {
                     if listeners[port] == nil { mine[port]?.isAway = true }
                     continue
                 }
-                guard isLive(phone, targets: targets, known: known) else {
+                // Listed, or kept: no longer listed (a locked Android phone's debugger connection drops for minutes),
+                // yet still holding a connection it held while live here, so changes still reach it.
+                let listed = isLive(phone, targets: targets, known: known)
+                let kept = !listed && mine[port].map { seen in
+                    !seen.isAway && !seen.needsReload && !(seen.held ?? []).isDisjoint(with: connections[phone.id]?[port] ?? [])
+                } == true
+                guard listed || kept else {
                     mine[port]?.isAway = true
                     continue
                 }
