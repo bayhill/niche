@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
+import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
 import type { Device } from '../types'
 
 describe('detectBuild', () => {
@@ -161,6 +161,48 @@ test('a build is an assemble-only or a run, in debug or release', () => {
   expect(buildKind('cd android && ./gradlew installDebug')).toBe('run')
   expect(buildKind('npx react-native run-ios --mode Release')).toBe('run-release')
   expect(buildKind('npm run android:dev')).toBe('run')
+  // Only putting an app already built on the phone: seconds, its own sort.
+  expect(buildKind('npm run android:ncsPlus -- --device R5XX --port 8082 --binary-path android/app/build/app.apk')).toBe('install')
+  expect(buildKind('npx react-native run-ios --binary-path build/App.app')).toBe('install')
+  // Built first, then installed: a whole build.
+  expect(buildKind('(cd android && ./gradlew :app:assembleNcsPlusDebug) && npm run android:ncsPlus -- --binary-path android/app/build/app.apk')).toBe('run')
+  expect(buildKind('npx react-native build-android --mode release && npx react-native run-android --binary-path app.apk')).toBe('run-release')
+  expect(buildKind('npm run build:android && npm run android:x -- --binary-path app.apk')).toBe('run')
+  // What comes after the install builds nothing, and quoted text is no step.
+  expect(buildKind('npm run android:x -- --binary-path app.apk 2>&1 | tee /tmp/gradlew.log; adb reverse --list')).toBe('install')
+  expect(buildKind("git commit -m 'skip --binary-path' && npx react-native run-android")).toBe('run')
+  expect(buildKind('git commit -m "Install with --binary-path" && npx react-native run-android')).toBe('run')
+  expect(buildKind(`echo "it's" && npx react-native run-ios --binary-path build/App.app && echo 'ok'`)).toBe('install')
+  // The install is the step that runs the app with --binary-path; a step that only mentions it installs nothing.
+  expect(
+    buildKind('grep -r -- --binary-path node_modules/@react-native-community/cli-platform-android && ./gradlew assembleDebug && npx react-native run-android --binary-path app.apk'),
+  ).toBe('run')
+  expect(buildKind('grep -r -- --binary-path node_modules/x && npx react-native run-android --binary-path app.apk')).toBe('install')
+  // Native builds the step before it runs, under other names.
+  for (const before of [
+    'npm run android:build',
+    'yarn android:build',
+    'pnpm run build:android',
+    'bun run ios:archive',
+    'cd android && gradle assembleDebug',
+    'bundle exec fastlane android build',
+    'npx react-native run-android',
+    'npx expo run:android',
+    'xcodebuild -workspace ios/App.xcworkspace -scheme App',
+  ]) {
+    expect(buildKind(`${before} && npm run android:x -- --binary-path app.apk`)).toStartWith('run')
+  }
+  // Steps that build no app: the install after them is still an install.
+  for (const before of [
+    'yarn build',
+    'npm run build',
+    'cd android && ./gradlew --stop',
+    'cd android && ./gradlew clean',
+    'cat /tmp/gradlew.log',
+    'xcodebuild -version',
+  ]) {
+    expect(buildKind(`${before} && npx react-native run-ios --binary-path build/App.app`)).toBe('install')
+  }
 })
 
 test('an estimate is the median of past builds, else a guess that says so', () => {
@@ -169,13 +211,18 @@ test('an estimate is the median of past builds, else a guess that says so', () =
   // No history in this folder: the last build anywhere, then the fixed guess; both are guesses.
   expect(estimateOf(undefined, 90_000, 'iOS')).toEqual({ estimateMs: 90_000, estimateIsGuess: true })
   expect(estimateOf(['x', -1], undefined, 'Android')).toEqual({ estimateMs: 180_000, estimateIsGuess: true })
+  // An install guesses seconds, never the last whole build; one with a history of its own uses it.
+  expect(estimateOf(undefined, 600_000, 'Android', 'install')).toEqual({ estimateMs: 30_000, estimateIsGuess: true })
+  expect(estimateOf([4_000], 600_000, 'Android', 'install')).toEqual({ estimateMs: 4_000, estimateIsGuess: false })
 })
 
 test('the history keeps the newest eight build times', () => {
   const nine = withBuildTime([1, 2, 3, 4, 5, 6, 7, 8], 9)
   expect(nine).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
   expect(withBuildTime(undefined, 5)).toEqual([5])
-  expect(historyKey('/w/app', 'iOS', 'run')).toBe('durations:/w/app:iOS:run')
+  // Version 2: times kept before installs were told apart from builds are not read.
+  expect(historyKey('/w/app', 'iOS', 'run')).toBe('durations:v2:/w/app:iOS:run')
+  expect(lastBuildKey('Android')).toBe('last-v2-Android')
 })
 
 test('a build ended by a signal was stopped, not failed by an error', () => {

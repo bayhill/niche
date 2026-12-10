@@ -756,14 +756,24 @@ private struct DeviceMenu: ViewModifier {
     }
 }
 
-/// Settings › Test devices: Show Hidden Devices while any device is hidden, else nothing below the switch.
+/// Settings › Test devices: build tracking, and Show Hidden Devices while any device is hidden. In the sample module,
+/// which offers no build tracking, nothing below the switch until a device is hidden.
 struct PhonesSettings: View {
     let module: PhonesModule
 
     var body: some View {
         let hidden = module.hiddenPhones.count
-        if hidden > 0 {
-            Form {
+        if !module.offersBuildTracking && hidden == 0 {
+            Color.clear
+        } else {
+            form(hidden: hidden)
+        }
+    }
+
+    private func form(hidden: Int) -> some View {
+        Form {
+            if module.offersBuildTracking { BuildTrackingSection(module: module) }
+            if hidden > 0 {
                 Section {
                     LabeledContent(PhonesCopy.Hidden.count(hidden)) {
                         Button(PhonesCopy.Hidden.show) { module.showHiddenPhones() }
@@ -774,9 +784,65 @@ struct PhonesSettings: View {
                     Text(PhonesCopy.Hidden.footer).foregroundStyle(.secondary)
                 }
             }
-            .formStyle(.grouped)
-        } else {
-            Color.clear
+        }
+        .formStyle(.grouped)
+        .onAppear { module.reloadBuildTracking() }
+    }
+}
+
+/// Setting up build tracking: the build-watch plugin, from the app's copy, which Niche then keeps up to date. One
+/// button, what it changes under a disclosure, and a warning while an older copy loaded another way takes its place.
+private struct BuildTrackingSection: View {
+    let module: PhonesModule
+
+    var body: some View {
+        Section {
+            LabeledContent {
+                HStack(spacing: Tokens.Spacing.s) {
+                    if module.isChangingPlugin { ProgressView().controlSize(.small) }
+                    switch module.pluginStatus {
+                    case .installed:
+                        Button("Remove Build Tracking") { Task { await module.removeBuildTracking() } }
+                    case .notInstalled, .cliNotFound:
+                        Button("Set Up Build Tracking") { Task { await module.setUpBuildTracking() } }
+                            .disabled(module.pluginStatus == .cliNotFound)
+                    }
+                }
+                .disabled(module.isChangingPlugin)
+            } label: {
+                Text("Build tracking")
+                Text(module.pluginStatus == .installed
+                     ? "Set up. Niche keeps the plugin up to date as Niche updates."
+                     : "Shows each Claude Code session\u{2019}s app builds and which project a phone runs.")
+            }
+            if module.pluginStatus == .cliNotFound {
+                Label("Install Claude Code to set up build tracking.", systemImage: "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+            }
+            ForEach(module.pluginLoadedTheOldWay, id: \.self) { folder in
+                Label {
+                    Text("Claude Code also loads the plugin from \(folder), named in CLAUDE_CODE_PLUGIN_DIRS. That copy takes the place of the one Niche keeps up to date: remove it from that setting in ~/.claude/settings.json, then restart your sessions.")
+                } icon: {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                }
+                .symbolRenderingMode(.multicolor)
+            }
+            if let result = module.pluginResult {
+                Label(result.message, systemImage: result.succeeded ? "checkmark.circle.fill" : "exclamationmark.triangle.fill")
+                    .symbolRenderingMode(.multicolor)
+                if !result.log.isEmpty {
+                    SettingsDisclosure("Details") {
+                        Text(result.log.joined(separator: "\n")).font(.caption.monospaced()).textSelection(.enabled)
+                    }
+                }
+            }
+            SettingsDisclosure("What this changes") {
+                Text("Setting up build tracking adds Niche\u{2019}s build-watch plugin to Claude Code. It follows app builds a session runs and writes their progress, and the session\u{2019}s folder and dev server, to a status file for Niche; nothing goes over the network. From then on Niche replaces the plugin with the copy it carries each time it starts, so the two stay in step.")
+                    .foregroundStyle(.secondary)
+                if let plan = module.pluginPlan {
+                    ClaudePluginPlanView(plan: plan, removing: "Remove Build Tracking")
+                }
+            }
         }
     }
 }
