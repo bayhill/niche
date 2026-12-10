@@ -179,13 +179,20 @@ struct PhonesModuleTests {
         // A version 3 file in a shape this Niche cannot read at all: still a version, not a broken file.
         try Data(#"{"version":3,"session":{"id":"three"}}"#.utf8).write(to: rig.paths.session("three"))
 
-        let (sessions, others) = await PhonesModule.loadSessions(folder: rig.paths.sessions, now: now, processes: FakeProcesses(alive: [100]))
+        // A version 0 file from a plugin long gone: not live, so no one is told to restart it.
+        try Data(#"{"version":0,"pid":100,"updatedAt":0}"#.utf8).write(to: rig.paths.session("zero"))
+
+        let (sessions, others, live) = await PhonesModule.loadSessions(folder: rig.paths.sessions, now: now, processes: FakeProcesses(alive: [100]))
         #expect(sessions.map(\.sessionID) == ["one"])
-        #expect(others == [2, 3])
+        #expect(others == [0, 2, 3])
+        #expect(live == [2], "version 2 is live; 3 says nothing of when it was written; 0 is long quiet")
         await rig.module.readSessions()
         await rig.module.readSessions()
         #expect(rig.module.snapshot.sessions.map(\.sessionID) == ["one"])
-        #expect(rig.module.loggedVersions == [2, 3])
+        #expect(rig.module.loggedVersions == [0, 2, 3])
+        #expect(rig.module.snapshot.otherPluginVersions == [2])
+        rig.module.apply(phones: [], macName: nil)
+        #expect(rig.module.snapshot.otherPluginVersions == [2], "a device reading keeps what the session reading found")
         #expect(FileManager.default.fileExists(atPath: rig.paths.session("two").path))
     }
 

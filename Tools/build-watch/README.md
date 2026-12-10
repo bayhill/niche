@@ -12,7 +12,25 @@ servers. While Niche runs, it leaves all of that to the notch, and reads no phon
 
 ## Loading it
 
-It is a mod: `hooks/register.tsx`, run by Claude Code's plugin engine. Load it from this folder, for one session:
+It is a mod: `hooks/register.tsx`, run by Claude Code's plugin engine.
+
+**With Niche, kept up to date.** Niche.app carries the plugin that matches it, in a marketplace of its own
+(`Contents/Resources/BuildWatchPlugin`). Set it up from Test devices' settings: Set Up Build Tracking copies it to
+`~/Library/Application Support/Niche/build-watch-plugin`, backs up `~/.claude/settings.json`, and runs
+`claude plugin marketplace add` and `claude plugin install build-watch@niche-build-watch` (What this changes shows the
+exact commands and settings first).
+
+From then on, each time Niche starts with Test devices on (after an update too), it replaces that folder with the copy
+it carries, when they differ. Claude Code reads a folder marketplace in place, so every session started after that
+runs the new plugin; one already open keeps the old until it restarts. Each build of Niche gives its plugin a version
+of its own, and should Claude Code still run an older one, Niche asks it to update too. A copy installed from any other
+folder is left alone.
+
+A folder named in `CLAUDE_CODE_PLUGIN_DIRS` (below) takes the place of the installed plugin, which would then never
+run: Test devices' settings say so, and the entry is yours to remove. The plugin's learned build times and app ids start
+over once on the switch, as Claude Code keeps them per install; later updates keep them.
+
+**From this folder, while working on it**, for one session:
 
     claude --plugin-dir /path/to/niche/Tools/build-watch
 
@@ -53,7 +71,7 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - Under `~/Library/Application Support/Niche/build-watch/`: a status file per session. Niche removes what is left
   over: a session's file a day after it was last written.
 - Its own state in Claude Code's plugin store: the last eight build times per project (a worktree counts towards the
-  repository it belongs to), platform and sort of build (an estimate is their median), the last build's time per platform, which app ids belong to which
+  repository it belongs to), platform and sort of build (an estimate is their median), the last whole build's time per platform (an install of an app already built, `--binary-path`, takes seconds and is not counted), which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 
 Nothing is installed on a phone, and a dev server is never stopped.

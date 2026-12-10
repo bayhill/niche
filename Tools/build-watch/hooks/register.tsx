@@ -62,6 +62,8 @@ const ASKED_START_MS = 60_000
 const QUIET_BUILD_MS = 5 * 60_000
 // A first build's guess, before this folder has built that kind of build for that platform.
 const DEFAULT_ESTIMATE_MS = { iOS: 4 * 60_000, Android: 3 * 60_000 }
+/** The fixed guess for putting an app already built on a phone: seconds, not minutes. */
+const DEFAULT_INSTALL_ESTIMATE_MS = 30_000
 // How many past build times an estimate is the median of.
 const HISTORY_LENGTH = 8
 const TAIL_BYTES = 256 * 1024
@@ -165,10 +167,48 @@ export function detectBuild(command: string): { platform: Build['platform']; tar
 }
 
 /**
- * What sort of build a command runs, for its estimate: one that only builds (Gradle's assemble) or one that also
- * installs and opens the app, each in debug or release. Builds of one sort take alike; of another, not.
+ * A step that builds the app natively, before an install of what it built: Gradle's assemble, install or bundle
+ * tasks (`./gradlew clean`, `--stop` and a file named `gradlew.log` build nothing), xcodebuild, React Native's,
+ * Expo's or EAS's build, fastlane, or a package script named for a platform and a build ("android:build",
+ * "build:ios"). A plain `yarn build` builds JavaScript, not the app.
+ */
+const NATIVE_BUILD_STEP = new RegExp(
+  [
+    /(?:^|[\s(])(?:\S*\/)?gradlew?(?=\s)[^|]*?\s:?(?:[\w-]+:)*(?:assemble|install|bundle)\w*/.source,
+    /(?:^|[\s(])xcodebuild\b(?![^|]*\s-(?:version|list|showsdks|showBuildSettings|showdestinations)\b)/.source,
+    /\breact-native\s+(?:build-(?:android|ios)|run-(?:android|ios))\b/.source,
+    /\bexpo\s+run:(?:android|ios)\b/.source,
+    /\beas\s+build\b/.source,
+    /(?:^|[\s(])fastlane\s+\w/.source,
+    /\b(?:npm|pnpm|bun)\s+run\s+(?:[\w.-]*:)*(?:(?:android|ios)[\w:.-]*(?:build|assemble|bundle|archive|release)|(?:build|assemble|bundle|archive|release)[\w:.-]*(?:android|ios))/.source,
+    /\byarn\s+(?:run\s+)?(?:[\w.-]*:)*(?:(?:android|ios)[\w:.-]*(?:build|assemble|bundle|archive|release)|(?:build|assemble|bundle|archive|release)[\w:.-]*(?:android|ios))/.source,
+  ].join('|'),
+  'i',
+)
+
+/**
+ * Whether a command only puts an app already built on a phone: the install is a step that runs the app
+ * (`BUILD_COMMAND`) and names `--binary-path`, and no step before it builds the app natively (`NATIVE_BUILD_STEP`),
+ * nor runs it without `--binary-path`, which builds it. Quoted text (a commit message, a heredoc, a grep pattern) is
+ * no step; what comes after the install (a pipe to `tail`, an `adb` check) does not build what was installed.
+ */
+function installsOnly(command: string): boolean {
+  // `ANY_TEXT` in one pass, left to right, so a quote inside the other kind ("it's") is text, not a string's start.
+  const steps = command.replace(ANY_TEXT, "''").split(/&&|\|\||;|\n/)
+  const at = steps.findIndex(step => BUILD_COMMAND.test(step) && /--binary-path\b/.test(step))
+  return (
+    at >= 0 &&
+    !steps.slice(0, at).some(step => NATIVE_BUILD_STEP.test(step) || (BUILD_COMMAND.test(step) && !/--binary-path\b/.test(step)))
+  )
+}
+
+/**
+ * What sort of build a command runs, for its estimate: one that only builds (Gradle's assemble), one that also
+ * installs and opens the app, each in debug or release, or one that only installs an app already built
+ * (`installsOnly`). Builds of one sort take alike; of another, not.
  */
 export function buildKind(command: string): string {
+  if (installsOnly(command)) return 'install'
   const assembleOnly = /gradlew\b[^|;&]*\bassemble\w*/.test(command) && !/\binstall\w*|react-native\s+run-|npm\s+run\s/.test(command)
   const release = /--mode[=\s]+["']?release|--configuration[=\s]+["']?release|--variant[=\s]+["']?release|(assemble|install)Release/i.test(command)
   return `${assembleOnly ? 'assemble' : 'run'}${release ? '-release' : ''}`
@@ -209,19 +249,30 @@ async function projectOf($: EngineInterface, folder: string): Promise<string> {
   return folder
 }
 
-/** The store key of a project's past build times, per platform and sort of build. */
+/**
+ * The store key of a project's past build times, per platform and sort of build. Version 2: before it, an install
+ * of an app already built was counted as a whole build, and its seconds kept the next build's guess at seconds.
+ * Those times are left behind, not read.
+ */
 export function historyKey(folder: string, platform: Build['platform'], kind: string): string {
-  return `durations:${folder}:${platform}:${kind}`
+  return `durations:v2:${folder}:${platform}:${kind}`
+}
+
+/** The store key of the last whole build's time on a platform, anywhere: a new folder's first guess. Version 2, as above. */
+export function lastBuildKey(platform: Build['platform']): string {
+  return `last-v2-${platform}`
 }
 
 /**
  * How long a build will take: the median of this folder's past builds of the same sort, newest last. Without any,
- * the last build of that platform anywhere, else a fixed guess; either is only a guess, and says so.
+ * the last build of that platform anywhere, else a fixed guess; either is only a guess, and says so. An install of an
+ * app already built takes seconds, so the last whole build says nothing of it: its guess is its own.
  */
 export function estimateOf(
   history: unknown,
   lastAnywhere: unknown,
   platform: Build['platform'],
+  kind = 'run',
 ): { estimateMs: number; estimateIsGuess: boolean } {
   const times = Array.isArray(history) ? history.filter((x): x is number => typeof x === 'number' && x > 0) : []
   if (times.length > 0) {
@@ -230,6 +281,7 @@ export function estimateOf(
     const median = sorted.length % 2 === 1 ? sorted[mid]! : (sorted[mid - 1]! + sorted[mid]!) / 2
     return { estimateMs: Math.round(median), estimateIsGuess: false }
   }
+  if (kind === 'install') return { estimateMs: DEFAULT_INSTALL_ESTIMATE_MS, estimateIsGuess: true }
   const estimateMs = typeof lastAnywhere === 'number' && lastAnywhere > 0 ? lastAnywhere : DEFAULT_ESTIMATE_MS[platform]
   return { estimateMs, estimateIsGuess: true }
 }
@@ -1477,8 +1529,9 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
         : `${b.platform} build installed${where} in ${took}`
   const folder = appFolder?.cwd ?? (await $.session.cwd())
   // A build picked up after a reload is timed from its start all the same. Only a whole build teaches its time.
+  // An install of an app already built took seconds: it is no guess for the next whole build.
   if (!failed) {
-    await $.store.set(`last-${b.platform}`, endedAt - b.startedAt)
+    if (b.kind !== 'install') await $.store.set(lastBuildKey(b.platform), endedAt - b.startedAt)
     const key = historyKey(await projectOf($, folder), b.platform, b.kind ?? 'run')
     await $.store.set(key, withBuildTime(await $.store.get(key), endedAt - b.startedAt))
   }
@@ -1849,12 +1902,14 @@ export const register: Register = (on, options) => {
     const portOfBuild = buildPort(step)
 
     const startedAt = await $.clock.now()
-    const kind = buildKind(step)
+    // From the whole command: a native build in a step before the install makes it a build, not an install only.
+    const kind = buildKind(e.command)
     const folder = appFolder?.cwd ?? (await $.session.cwd())
     const { estimateMs, estimateIsGuess } = estimateOf(
       await $.store.get(historyKey(await projectOf($, folder), found.platform, kind)),
-      await $.store.get(`last-${found.platform}`),
+      await $.store.get(lastBuildKey(found.platform)),
       found.platform,
+      kind,
     )
     stopWatching(found.platform)
     await setBuild($, found.platform, () => ({

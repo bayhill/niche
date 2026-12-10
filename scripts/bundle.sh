@@ -106,6 +106,21 @@ if [ -n "$(ls -A Support/ClaudePlugin 2>/dev/null)" ]; then
   cp -R Support/ClaudePlugin "$APP/Contents/Resources/ClaudePlugin"
 fi
 
+# The build-watch plugin (Tools/build-watch, its tests left out), in a marketplace of its own. Installed into Claude
+# Code only when the user sets it up in Test devices; from then on Niche refreshes that copy from this one at start
+# (BuildWatchPlugin.swift).
+BW="$APP/Contents/Resources/BuildWatchPlugin"
+cp -R Support/BuildWatchPlugin "$BW"
+mkdir -p "$BW/plugins"
+cp -R Tools/build-watch "$BW/plugins/build-watch"
+rm -rf "$BW/plugins/build-watch/tests" "$BW/plugins/build-watch/.gitignore" "$BW/plugins/build-watch/.claude-plugin/types"
+# Each build's plugin is a version of its own ("0.1.0-build.812.h1a2b3c4d": the build number, then a hash of the plugin's
+# files), so Claude Code can tell it from the last should it run a cached copy rather than the folder
+# (ClaudePluginInstaller.prepare). The hash tells apart a rebuild with uncommitted changes, and branches at the same
+# commit count.
+PLUGIN_HASH=$(cd "$BW/plugins/build-watch" && find . -type f -print0 | LC_ALL=C sort -z | xargs -0 shasum | shasum | cut -c1-8)
+sed -i '' -E "s/(\"version\": *\"[^\"+-]+)[^\"]*\"/\1-build.$BUILD_NUMBER.h$PLUGIN_HASH\"/" "$BW/plugins/build-watch/.claude-plugin/plugin.json"
+
 # Now Playing adapter: build.sh <outdir> must produce MediaRemoteAdapter.framework and mediaremote-adapter.pl.
 if [ -x Vendor/MediaRemoteAdapter/build.sh ]; then
   echo "==> Building MediaRemoteAdapter"
