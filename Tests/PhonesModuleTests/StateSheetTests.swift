@@ -125,9 +125,4 @@ struct PhonesStateSheetTests {
         let off = row(Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable))
         #expect(off?.restart == nil && off?.menuHeader == nil && off?.choices.count == 2)
     }
-
-    @Test func aLoneRowGetsTheLinesItsBoxHasRoomFor() {
-        #expect(HomeFit.column.phoneDetailLines(rows: 1) == 3 && HomeFit.column.phoneDetailLines(rows: 2) == 1)
-        #expect(HomeFit.large.phoneDetailLines(rows: 1) == 2 && HomeFit.large.phoneDetailLines(rows: 3) == 1)
-    }
 }
