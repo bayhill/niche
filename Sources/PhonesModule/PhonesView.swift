@@ -912,8 +912,6 @@ struct DeviceMark: View {
     }
 }
 
-/// A device's picture: for an iPhone or iPad, the one macOS draws for its model in Finder (found by its model code);
-/// for Android, or a model macOS does not know, a plain outline of a phone or a tablet, drawn the same size.
 /// The colours a device's picture is drawn in. Not tokens: they belong to a drawn device, not to Niche's surfaces.
 private enum DeviceColors {
     /// Behind the not-live ring, so it stays clear on a wallpaper.
@@ -927,6 +925,8 @@ private enum DeviceColors {
     static let bezelEdge = Color.white.opacity(0.3)
 }
 
+/// A device's picture: for an iPhone or iPad, the one macOS draws for its model in Finder (found by its model code);
+/// for Android, or a model macOS does not know, a plain outline of a phone or a tablet, drawn the same size.
 struct DevicePicture: View {
     let id: String
     let isTablet: Bool
