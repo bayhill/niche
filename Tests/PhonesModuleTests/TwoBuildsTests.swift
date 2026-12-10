@@ -408,6 +408,20 @@ struct TwoBuildsCardTests {
         #expect(late?.state == .running(progress: nil) && late?.canDismiss == false)
     }
 
+    /// A build long past its estimate, or one with none that has run twenty minutes, may be stuck (a signing
+    /// prompt, a shell gone while its session lives on): it can be cleared, though one only a little late cannot.
+    @Test func aStuckBuildCanBeCleared() {
+        // Twice the estimate and five minutes over: 150 s → 450 s.
+        let slow = card(snapshot([session(builds: [running(.iOS, since: 449, estimate: 150)])]), at: 0).build
+        #expect(slow?.canDismiss == false)
+        let stuck = card(snapshot([session(builds: [running(.iOS, since: 451, estimate: 150)])]), at: 0).build
+        #expect(stuck?.canDismiss == true)
+        #expect(!PhonesTimers.isStuck(elapsed: 1_199, estimate: 0))
+        #expect(PhonesTimers.isStuck(elapsed: 1_201, estimate: 0))
+        // A long build is not called stuck early: 20 minutes estimated → stuck only after 40.
+        #expect(!PhonesTimers.isStuck(elapsed: 2_399, estimate: 1_200))
+    }
+
     /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.
     @Test func aStoppedBuildIsNotAFailure() {
         var stopped = failed(.iOS, started: 60, ended: 5)

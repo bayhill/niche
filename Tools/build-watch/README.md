@@ -35,12 +35,12 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   15 seconds old and its process is alive (checked every two seconds); when it quits, the plugin takes over again.
 - **Connects a phone.** Restarts the app on a phone pointed at this window's dev server (`devicectl … process launch`,
   or `adb` `reverse`, `force-stop` and a launch).
-- **Asks Claude to start a dev server.** Where the window has none, its row offers Ask Claude to start it: a prompt
-  of the plugin's own words, for this window's Claude to start one in the background on the first free port, and to
-  ask before `npm install`. For a minute after, or until a server serves the window, the row says Claude was asked,
-  with no button, so it is never asked twice. The plugin itself starts nothing.
-- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Ask Claude to Start It, Put the
-  Debug Build Back, Dismiss) and acts on those that are recent, of a known kind and carry no free text; all but
+- **Asks Claude to start a dev server, for an older Niche.** Niche no longer offers Ask Claude to start it, but the
+  plugin still answers an older Niche that does: a prompt of the plugin's own words, for this window's Claude to
+  start one in the background on the first free port, and to ask before `npm install`. The plugin itself starts
+  nothing.
+- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Put the Debug Build Back, Dismiss,
+  and Ask Claude to Start It from an older Niche) and acts on those that are recent, of a known kind and carry no free text; all but
   Dismiss become a prompt in the session, in the plugin's own words. Ask Claude to Start It is held to the button's
   limits where it arrives: once a minute at most, and not while a server serves the window, read afresh then.
 

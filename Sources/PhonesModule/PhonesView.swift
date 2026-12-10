@@ -225,7 +225,7 @@ private struct StackedPhoneRow: View {
             Group {
                 // Live with other projects to run: the state line is the menu of them, as on the page.
                 if row.hasLiveMenu {
-                    LiveMenu(row: row, perform: perform)
+                    LiveMenu(row: row, lines: detailLines, keepsLines: keepsLines, perform: perform)
                 } else {
                     Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: keepsLines)
@@ -239,7 +239,7 @@ private struct StackedPhoneRow: View {
                         }
                         if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
                     }
-                    .padding(.top, 6)
+                    .padding(.top, Tokens.Spacing.xs)
                 }
             }
             .padding(.leading, 14 + Tokens.Spacing.s)
@@ -286,7 +286,7 @@ private struct BuildStatus: View {
 
     var body: some View {
         // A little room after the ring, so the text does not sit on it.
-        HStack(spacing: markWidth == nil ? 6 : Tokens.Spacing.s) {
+        HStack(spacing: Tokens.Spacing.s) {
             glyph.frame(width: markWidth).notchHero(.phones, if: isHero)
             // A running build's time is never cut: a long device name gives way to it.
             if let (name, time) = line.nameAndTime {
@@ -371,7 +371,7 @@ private struct PhoneRowView: View {
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         if row.hasLiveMenu {
-                            LiveMenu(row: row, perform: perform)
+                            LiveMenu(row: row, lines: detailLines, keepsLines: detailLines > 1, perform: perform)
                         } else {
                             Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
                                 .fixedSize(horizontal: false, vertical: detailLines > 1)
@@ -533,8 +533,12 @@ struct PhonesPageContent: View {
     /// state sits in its middle. 120 pt on today's page.
     static func emptyHeight(forPageHeight height: CGFloat) -> CGFloat { max(0, height - 64) }
 
-    /// The glyph flies into the first build when there is one, else into the first phone.
-    private var heroIsBuild: Bool { !page.builds.isEmpty }
+    /// The glyph flies into the first build when there is one, a line of its own or in its server's row, else into
+    /// the first phone.
+    private var heroIsBuild: Bool { !page.builds.isEmpty || heroServer != nil }
+
+    /// The server whose mark the glyph flies into: the first building one, when no build has a line of its own.
+    private var heroServer: Int? { page.builds.isEmpty ? page.servers.first { !$0.builds.isEmpty }?.port : nil }
 
     /// The devices the Mac reaches now; all of them are, so no heading. With none, the empty state takes the whole column.
     @ViewBuilder private var phones: some View {
@@ -562,7 +566,7 @@ struct PhonesPageContent: View {
         }
         ForEach(page.servers) { server in
             HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                ServerMark(server: server).frame(width: 14)
+                ServerMark(server: server).frame(width: 14).notchHero(.phones, if: server.port == heroServer)
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: Tokens.Spacing.xs) {
                         Text(server.title).notchStyle(.body).lineLimit(1).truncationMode(.middle)
@@ -571,6 +575,12 @@ struct PhonesPageContent: View {
                         if let elapsed = server.elapsed {
                             Text(elapsed).notchStyle(.caption).monospacedDigit().fixedSize()
                                 .contentTransition(.numericText())
+                        }
+                        // A build long overdue may be stuck: the one way to clear it.
+                        if let stuck = server.builds.first(where: \.canDismiss) {
+                            GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) {
+                                perform(.dismissBuild(sessionID: stuck.sessionID, platform: stuck.platform))
+                            }
                         }
                     }
                     // What builds for it, above where it stands: the build is what is happening.
@@ -817,6 +827,10 @@ extension PhonesCardModel.Row {
 /// from chosen, the others to restart the app with. The whole line opens it.
 private struct LiveMenu: View {
     let row: PhonesCardModel.Row
+    /// As the plain status line it stands in for: the card's `detailLines`, and whether it keeps them all. The page
+    /// has room for two.
+    var lines = 2
+    var keepsLines = true
     let perform: (CardAction) -> Void
 
     var body: some View {
@@ -832,11 +846,13 @@ private struct LiveMenu: View {
             }
             .pickerStyle(.inline)
         } label: {
-            HStack(spacing: 4) {
-                // Two lines, as the plain status line: "· may need a restart" wraps on a narrow card, not cut.
-                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
-                Image(systemName: "chevron.down").font(.system(size: 8, weight: .bold)).foregroundStyle(.secondary)
+            HStack(spacing: Tokens.Spacing.xs) {
+                // As many lines as the plain status line gets: on the page "· may need a restart" wraps, not cut; a
+                // card short of room keeps its rows in the box instead.
+                Text(row.detail).notchStyle(.caption).lineLimit(lines).truncationMode(.tail)
+                    .fixedSize(horizontal: false, vertical: keepsLines)
+                Image(systemName: "chevron.down").font(NotchTextStyle.footnote.font).imageScale(.small)
+                    .foregroundStyle(.secondary)
                 Spacer(minLength: 0)
             }
             .contentShape(Rectangle())
