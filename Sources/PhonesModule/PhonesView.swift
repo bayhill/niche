@@ -214,7 +214,8 @@ private struct StackedPhoneRow: View {
     let perform: (CardAction) -> Void
 
     /// The column the mark takes: a device's picture is wider than a dot.
-    private var markWidth: CGFloat { row.device == nil ? 14 : DeviceMark.cardWidth }
+    /// One column for every row's mark, a picture or a dot, and the build line's: so dots and names line up.
+    private var markWidth: CGFloat { DeviceMark.cardWidth }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
@@ -225,7 +226,7 @@ private struct StackedPhoneRow: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: Tokens.Spacing.s) {
                         if row.device == nil {
-                            PhoneMark(mark: row.mark).frame(width: 14).notchHero(.phones, if: isHero)
+                            PhoneMark(mark: row.mark).frame(width: markWidth).notchHero(.phones, if: isHero)
                         }
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
@@ -243,7 +244,7 @@ private struct StackedPhoneRow: View {
                                 .fixedSize(horizontal: false, vertical: keepsLines)
                         }
                     }
-                    .padding(.leading, row.device == nil ? 14 + Tokens.Spacing.s : 0)
+                    .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
             }
             Group {
@@ -277,7 +278,7 @@ private struct PhoneMark: View {
             // Not live: a ring, empty, rather than a dot. It reads as "nothing on it", not as an error; the dark
             // fill keeps it clear on a picture's wallpaper.
             Circle().strokeBorder(TintRole.secondary.color, lineWidth: 1.5)
-                .background(Circle().fill(Color(white: 0.1)))
+                .background(Circle().fill(DeviceColors.ringFill))
                 .frame(width: 7, height: 7)
                 .accessibilityHidden(true)
         case .dot(let tone, let pulsing):
@@ -436,14 +437,7 @@ private struct PhoneRowView: View {
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        switch row.mark {
-        case .dot(let tone, let pulsing):
-            StatusDot(tone.tint, pulsing: pulsing)
-        case .symbol(let symbol, let tone):
-            Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
-        }
-    }
+    private var mark: some View { PhoneMark(mark: row.mark) }
 }
 
 /// The app servers in one line.
@@ -737,12 +731,7 @@ private struct PagePhoneRow: View {
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        switch row.mark {
-        case .dot(let tone, let pulsing): StatusDot(tone.tint, pulsing: pulsing)
-        case .symbol(let symbol, let tone): Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
-        }
-    }
+    private var mark: some View { PhoneMark(mark: row.mark) }
 }
 
 /// A device row's right-click menu (Hide; Disconnect for Android over Wi‑Fi), and the same as VoiceOver actions.
@@ -868,6 +857,19 @@ struct DeviceMark: View {
 
 /// A device's picture: for an iPhone or iPad, the one macOS draws for its model in Finder (found by its model code);
 /// for Android, or a model macOS does not know, a plain outline of a phone or a tablet, drawn the same size.
+/// The colours a device's picture is drawn in. Not tokens: they belong to a drawn device, not to Niche's surfaces.
+private enum DeviceColors {
+    /// Behind the not-live ring, so it stays clear on a wallpaper.
+    static let ringFill = Color(white: 0.1)
+    /// A faint light rim around a picture, so a black frame shows its shape on the dark card.
+    static let rim = Color.white.opacity(0.35)
+    /// A drawn device's screen when its wallpaper could not be made.
+    static let emptyScreen = Color(white: 0.15)
+    /// A drawn device's frame, and the faint light edge round it.
+    static let bezel = Color(white: 0.08)
+    static let bezelEdge = Color.white.opacity(0.3)
+}
+
 struct DevicePicture: View {
     let id: String
     let isTablet: Bool
@@ -881,7 +883,15 @@ struct DevicePicture: View {
     private var wallpaper: Wallpaper { .for(id: id, tablet: isTablet || modelCode.map(Self.opensWide) == true) }
 
     /// Whether macOS draws this model as an iPhone that opens wide: its type is a kind of `com.apple.iphone-duo`.
-    static func opensWide(_ code: String) -> Bool {
+    @MainActor private static var opensWideCache: [String: Bool] = [:]
+    @MainActor static func opensWide(_ code: String) -> Bool {
+        if let known = opensWideCache[code] { return known }
+        let wide = typeOpensWide(code)
+        opensWideCache[code] = wide
+        return wide
+    }
+
+    private static func typeOpensWide(_ code: String) -> Bool {
         guard let type = UTType(tag: code, tagClass: UTTagClass(rawValue: "com.apple.device-model-code"), conformingTo: nil),
               let duo = UTType("com.apple.iphone-duo") else { return false }
         return type.conforms(to: duo)
@@ -891,7 +901,7 @@ struct DevicePicture: View {
         if let image = modelCode.flatMap({ Self.picture(for: $0, wallpaper: wallpaper, asleep: asleep) }) {
             Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
                 // A faint light rim, so a black frame still shows its shape on the dark card.
-                .shadow(color: .white.opacity(0.35), radius: 0.6)
+                .shadow(color: DeviceColors.rim, radius: 0.6)
                 .frame(height: height)
                 .accessibilityHidden(true)
         } else {
@@ -901,13 +911,13 @@ struct DevicePicture: View {
                 if let wall = asleep ? wallpaper.asleep : wallpaper.image {
                     Image(decorative: wall, scale: 1).resizable().interpolation(.high)
                 } else {
-                    Color(white: 0.15)
+                    DeviceColors.emptyScreen
                 }
             }
             .clipShape(shape)
             // A dark bezel with a faint light edge, so the shape reads before the wallpaper.
-            .overlay(shape.strokeBorder(Color(white: 0.08), lineWidth: 1.5))
-            .overlay(shape.strokeBorder(Color.white.opacity(0.3), lineWidth: 0.5))
+            .overlay(shape.strokeBorder(DeviceColors.bezel, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(DeviceColors.bezelEdge, lineWidth: 0.5))
             .frame(width: height * (isTablet ? 0.52 : 0.34), height: height * 0.68)
             .frame(height: height)
             .accessibilityHidden(true)
@@ -928,6 +938,9 @@ struct DevicePicture: View {
         return image
     }
 
+    /// Pictures and wallpapers are drawn in sRGB, so their colours are the same on a wide-colour display.
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
     /// The picture with the wallpaper on its screen. Finder draws the screen a bright blue, which beside the page's
     /// coloured dots read as a state: only strongly blue pixels change, each to the wallpaper's pixel at the same
     /// place in the screen; the frame keeps its colour.
@@ -939,7 +952,7 @@ struct DevicePicture: View {
         guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
               let context = CGContext(
                   data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else { return icon }
         context.interpolationQuality = .high
         context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
@@ -957,6 +970,8 @@ struct DevicePicture: View {
             }
         }
         guard maxX >= minX else { return icon }
+        // A little past the strongly blue pixels, to take in the screen's soft edge, which the loop below blends.
+        minX = max(0, minX - 2); minY = max(0, minY - 2); maxX = min(side - 1, maxX + 2); maxY = min(side - 1, maxY + 2)
         let width = maxX - minX + 1, height = maxY - minY + 1
         // The wallpaper at the screen's size, or a dark screen when it could not be drawn.
         var wall = [UInt8](repeating: 0, count: width * height * 4)
@@ -965,7 +980,7 @@ struct DevicePicture: View {
             wall.withUnsafeMutableBytes { buffer in
                 guard let fit = CGContext(
                     data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
-                    space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                    space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
                 ) else { return }
                 fit.interpolationQuality = .high
                 // Fill, cropping the wallpaper's sides or ends rather than stretching it.
@@ -1010,7 +1025,7 @@ struct DevicePicture: View {
         guard abs(shift) >= 1,
               let moved = CGContext(
                   data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
-                  space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                  space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
               ) else { return nil }
         moved.draw(image, in: CGRect(x: shift.rounded(), y: 0, width: CGFloat(side), height: CGFloat(side)))
         return moved.makeImage()

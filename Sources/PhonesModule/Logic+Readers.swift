@@ -55,15 +55,15 @@ extension PhonesLogic {
         }
     }
 
-    /// Whether adb reaches a device over Wi‑Fi, by its serial (the plugin's `isWifiSerial`): an address and port
-    /// (`adb connect`), or the mDNS name adb gives a phone paired by Wireless debugging
-    /// (`adb-<id>._adb-tls-connect._tcp`, or `._adb._tcp` for one found the older way). Any other serial is a cable's.
     /// Whether `getprop ro.build.characteristics` names a tablet: a comma list such as "tablet,nosdcard"; a phone
     /// says "default" or "nosdcard".
     nonisolated static func isTablet(characteristics: String) -> Bool {
         characteristics.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == "tablet" }
     }
 
+    /// Whether adb reaches a device over Wi‑Fi, by its serial (the plugin's `isWifiSerial`): an address and port
+    /// (`adb connect`), or the mDNS name adb gives a phone paired by Wireless debugging
+    /// (`adb-<id>._adb-tls-connect._tcp`, or `._adb._tcp` for one found the older way). Any other serial is a cable's.
     nonisolated static func isWiFiSerial(_ serial: String) -> Bool {
         serial.contains(":") || TextPattern.matches(#"\._adb(-tls-connect)?\._tcp\.?$"#, serial)
     }
