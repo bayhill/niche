@@ -228,8 +228,11 @@ enum PhonesCopy {
         case unreachable
         /// Android asking whether to allow USB debugging.
         case allow
-        /// Nothing to open: the app was never built to the phone, or which app is the project's isn't known.
+        /// Nothing to open: the app was never built to the phone.
         case noApp
+        /// The app opened, but never reached its dev server in the wait (another Wi‑Fi, a VPN, a first bundle slow
+        /// to build).
+        case timedOut
         /// Anything else; `canRetry` false where trying again can only fail again.
         case other(canRetry: Bool)
 
@@ -240,6 +243,7 @@ enum PhonesCopy {
             case .unreachable: "Mac can't reach the phone"
             case .allow: PhonesCopy.approval
             case .noApp: "App isn't on the phone"
+            case .timedOut: "Didn't reach the dev server"
             case .other: "Couldn't open the app"
             }
         }
@@ -262,6 +266,7 @@ enum PhonesCopy {
             case PhonesLogic.connectUnreachableCable, PhonesLogic.connectUnreachableWifi: self = .unreachable
             case PhonesLogic.connectUnauthorized: self = .allow
             case PhonesLogic.connectNoApp: self = .noApp
+            case PhonesLogic.connectTimedOut: self = .timedOut
             case PhonesCopy.noAdb, PhonesCopy.unknownServer: self = .other(canRetry: false)
             default: self = .other(canRetry: true)
             }

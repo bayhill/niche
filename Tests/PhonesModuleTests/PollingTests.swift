@@ -181,7 +181,7 @@ struct PollingTests {
         rig.clock.advance(20)
         #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
         rig.clock.advance(11)
-        #expect(rig.module.card.rows.first?.detail == "Couldn't open the app")
+        #expect(rig.module.card.rows.first?.detail == "Didn't reach the dev server")
         #expect(rig.module.card.rows.first?.help?.hasPrefix(PhonesLogic.connectTimedOut) == true)
         #expect(rig.module.sentTo[udid] == SentRecord(port: 8082, at: rig.clock.now.addingTimeInterval(-31)))
         // Settled: a press works again.

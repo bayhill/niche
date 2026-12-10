@@ -209,11 +209,12 @@ struct PhonesCardTests {
         // Which app is the project's not known yet: it may well be on the phone, so not "isn't on the phone".
         #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .other(canRetry: true))
         #expect(F(PhonesCopy.noAdb) == .other(canRetry: false) && F(PhonesCopy.unknownServer) == .other(canRetry: false))
-        #expect(F(PhonesLogic.connectTimedOut) == .other(canRetry: true) && F("Something new") == .other(canRetry: true))
+        // Opened, but it never reached its dev server: not "Couldn't open the app", as it is open.
+        #expect(F(PhonesLogic.connectTimedOut) == .timedOut && F.timedOut.canRetry && F("Something new") == .other(canRetry: true))
         #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.slow.canRetry && F.unreachable.canRetry)
-        // Six lines in all, none with a separator.
-        let lines = Set([F.locked, .slow, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line))
-        #expect(lines.count == 6 && lines.allSatisfy { !$0.contains("·") })
+        // Seven lines in all, none with a separator.
+        let lines = Set([F.locked, .slow, .unreachable, .allow, .noApp, .timedOut, .other(canRetry: true)].map(\.line))
+        #expect(lines.count == 7 && lines.allSatisfy { !$0.contains("·") })
         #expect(PhonesCopy.naming(F.locked.line, for: .iPad) == "Tablet is locked")
 
         // On the row: the short line, the sentence in the tooltip, and no Try Again for an app not on the phone.
