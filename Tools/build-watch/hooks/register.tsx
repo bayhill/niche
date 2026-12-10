@@ -106,15 +106,27 @@ function stepsOf(plain: string): Step[] {
     for (const g of closed[open.length] ?? []) groupEnder[g] = ender
     closed[open.length] = []
   }
+  // `$( … )` and `${ … }` are words, not groups: their brackets are skipped whole, nested ones too.
+  const kinds: Array<'group' | 'word'> = []
+  let words = 0
   for (let i = 0; i < plain.length; i++) {
     const c = plain[i]
-    if (c === '(' || c === '{') {
+    if ((c === '(' || c === '{') && plain[i - 1] === '$') {
+      kinds.push('word')
+      words++
+      continue
+    }
+    // A brace is a group only as a word of its own (`{ …; }`), not in `file.{a,b}`.
+    if (c === '(' || (c === '{' && /[\s;&|(]|^$/.test(plain[i - 1] ?? '') && /\s/.test(plain[i + 1] ?? ''))) {
+      if (words > 0) { kinds.push('word'); words++; continue }
+      kinds.push('group')
       open.push(groupEnder.length)
       groupEnder.push('')
       closed[open.length] = []
       continue
     }
-    if ((c === ')' || c === '}') && open.length > 0) {
+    if ((c === ')' || c === '}') && kinds.length > 0) {
+      if (kinds.pop() === 'word') { words--; continue }
       endStep(i, '')
       start = i + 1
       const g = open.pop() as number
@@ -126,7 +138,7 @@ function stepsOf(plain: string): Step[] {
     if (two === '&&' || two === '||') ender = two
     else if (c === ';' || c === '\n') ender = c
     else if (c === '&' && !/[<>&|]/.test(plain[i - 1] ?? '') && !/[&>]/.test(plain[i + 1] ?? '')) ender = '&'
-    if (ender === null) continue
+    if (ender === null || words > 0) continue
     endStep(i, ender)
     i += ender.length - 1
     start = i + 1

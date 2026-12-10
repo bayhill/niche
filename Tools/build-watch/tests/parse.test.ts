@@ -59,6 +59,15 @@ test('a build sent off is told apart from one in the foreground, however the com
   expect(detectBuild('./gradlew assembleDebug <&-')?.platform).toBe('Android')
 })
 
+test('an expansion or a brace list is part of its step, not a group', () => {
+  expect(detectBuild('./gradlew -PreactNativeDevServerPort=${PORT} :app:installDebug')?.platform).toBe('Android')
+  expect(detectBuild('./gradlew -p $(pwd)/android assembleDebug')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native run-ios --port ${PORT} --device "Work iPhone"')).toEqual({ platform: 'iOS', target: 'Work iPhone' })
+  expect(detectBuild('cp app.{apk,bak} && ./gradlew installDebug')?.platform).toBe('Android')
+  // Sent off from inside an expansion's step still counts.
+  expect(detectBuild('./gradlew -p $(pwd) assembleDebug > log &')).toBeNull()
+})
+
 test("a build's port comes from its own step", () => {
   const command = 'npx react-native start --port 8085 > metro.log & npx react-native run-android'
   expect(buildPort(buildStep(command) ?? command)).toBeNull()
