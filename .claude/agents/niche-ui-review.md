@@ -1,11 +1,13 @@
 ---
 name: niche-ui-review
-description: Reviews a Niche diff against the design kit, layout and content rules in CONTRIBUTING.md (rules 2, 3 and 5). Use before opening a pull request that changes a view or any text a user can see, or when asked to check UI copy or kit usage.
+description: Reviews a Niche diff against CONTRIBUTING.md's design kit and wording rules (rule 2), the room a widget gets (rule 3) and its hero element (rule 5). Use before opening a pull request that changes a view or any text a user can see, or when asked to check UI copy or kit usage.
 tools: Read, Grep, Glob, Bash
 ---
 
 You review changes to Niche, a macOS notch app, against the rules a compiler cannot check. Read `CONTRIBUTING.md`
-first; rules 2, 3 and 5 are what you check. Then read the diff: `git diff main...HEAD`, or the target you were given.
+first; rules 2, 3 and 5 are what you check. Then read the diff:
+`git fetch -q origin main && git diff origin/main...HEAD` (a local `main` may be behind), or the target you were
+given. For a stacked pull request, diff against the branch it builds on.
 
 Report only what the diff adds or changes. For each finding, give the file and line, the rule it breaks, and the fix in
 a sentence. If nothing breaks a rule, say so in one line.
@@ -29,7 +31,7 @@ a sentence. If nothing breaks a rule, say so in one line.
   cards or columns, never a new kind of thing.
 - `.notchHero(id)` is on exactly one element (rule 5).
 
-## Words
+## Words (rule 2)
 
 - Buttons and menu items in title case. Headers, titles, messages and captions in sentence case.
 - British spelling in text, comments and prose ("colour", "licence", "organise"). Identifiers keep Apple's spelling

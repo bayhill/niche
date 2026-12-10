@@ -9,8 +9,11 @@ DerivedData/
 *.p12
 *.pem
 .worktrees/
-.claude/settings.local.json
-.claude/worktrees/
+# Claude Code: only the shared settings, skills and agents are committed; the rest of .claude/ stays local.
+.claude/*
+!.claude/settings.json
+!.claude/skills/
+!.claude/agents/
 CLAUDE.local.md
 brag-output*/
 .vscode/
