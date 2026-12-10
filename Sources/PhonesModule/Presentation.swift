@@ -246,7 +246,7 @@ enum PhonesCopy {
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
-    static let notLive = "Not showing live changes"
+    static let notLive = "Not live"
     /// A phone in reach with no project to run.
     static let nothingToRun = "No live build"
     /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
