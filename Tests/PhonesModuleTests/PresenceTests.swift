@@ -18,13 +18,13 @@ struct PresenceTests {
     /// One round: the phone listed (or not) by an answer from `pid` on 8081; `pid` nil means nothing listens there.
     private func round(
         _ previous: [String: [Int: Presence]], pid: Int32?, listed: Bool = true, answered: Bool = true, at seconds: TimeInterval,
-        fresh: [String: Date] = [:]
+        fresh: [String: Date] = [:], connections: Int? = nil
     ) -> [String: [Int: Presence]] {
         let listeners = pid.map { [8081: $0] } ?? [:]
         let answers: [Int: [MetroTarget]] = pid != nil && answered ? [8081: listed ? onIt : []] : [:]
         return PhonesLogic.presence(
             previous, phones: [iPhone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh,
-            now: start.addingTimeInterval(seconds)
+            now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: $0]] } ?? [:]
         )
     }
 
@@ -187,55 +187,79 @@ struct PresenceTests {
         #expect(later.isEmpty)
     }
 
-    @Test func anAppThatLeftAndCameBackOnItsOwnIsOnlyAHint() {
+    /// Uncounted, an app that left and came back on its own says nothing: it is as live as it was.
+    @Test func anAppThatLeftAndCameBackUncountedIsLive() {
         var p = round([:], pid: 100, at: 0)
         p = round(p, pid: 100, listed: false, at: 3)
         #expect(p["U1"]?[8081]?.isAway == true)
         let back = round(p, pid: 100, at: 6)
-        #expect(back["U1"]?[8081]?.cameBack == true && needsReload(back) == false)
-        #expect(back["U1"]?[8081]?.since == start.addingTimeInterval(6))
-        // Niche restarted it meanwhile: a fresh start, no hint.
-        let restarted = round(p, pid: 100, at: 6, fresh: ["U1": start.addingTimeInterval(4)])
-        #expect(restarted["U1"]?[8081]?.cameBack == false)
-        // A restart too long ago to be certain of is a hint too.
+        #expect(needsReload(back) == false && back["U1"]?[8081]?.since == start.addingTimeInterval(6))
+        // A restart too long ago to be certain of is not held against it.
         let late = round(round(p, pid: nil, at: 4), pid: 200, at: PhonesLogic.reattachWindow + 10)
-        #expect(late["U1"]?[8081]?.cameBack == true && needsReload(late) == false)
-        // Niche's restart of the app puts it right.
-        #expect(PhonesLogic.settled(back, phoneID: "U1")["U1"]?[8081]?.cameBack == false)
+        #expect(needsReload(late) == false)
     }
 
-    @Test func aPhoneOutOfReachIsSeenLeavingButNeverArriving() {
-        let p = round([:], pid: 100, at: 0)
-        var away = iPhone
-        away.link = .off
-        func next(_ targets: [MetroTarget]) -> Presence? {
-            PhonesLogic.presence(p, phones: [away], answered: [8081: targets], listeners: [8081: 100], known: [:], freshStarts: [:],
-                                 now: start.addingTimeInterval(3))["U1"]?[8081]
-        }
-        #expect(next([])?.isAway == true)
-        // An app like it is listed: maybe another iPhone's. Nothing changes.
-        #expect(next(onIt) == p["U1"]?[8081])
+    /// Counted: fewer than a live app's connections, held `outOfDateAfter`, is out of date; a reload's brief gap is
+    /// not. Only once the app has been seen with all of them.
+    @Test func tooFewConnectionsForAWhileIsOutOfDate() {
+        var p = round([:], pid: 100, at: 0, connections: 3)
+        p = round(p, pid: 100, at: 3, connections: 2)
+        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter - 1, connections: 2)
+        #expect(needsReload(p) == false)
+        p = round(p, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: 2)
+        #expect(needsReload(p) == true)
+        // An app never seen with all of them (one that opens no Fast Refresh) is never held to it.
+        var never = round([:], pid: 100, at: 0, connections: 2)
+        never = round(never, pid: 100, at: PhonesLogic.outOfDateAfter + 30, connections: 2)
+        #expect(needsReload(never) == false)
     }
 
-    @Test func aPhoneOnTwoServersIsLiveOnTheOneItArrivedOnLast() {
-        let early = Presence(pid: 1, at: start), late = Presence(pid: 2, at: start.addingTimeInterval(30))
-        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: early, 8082: late]) == 8082)
-        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: late, 8082: early]) == 8081)
-        // A tie, or nothing seen: the lowest port, as before.
-        #expect(PhonesLogic.freshestPort([8082, 8081], presence: [8081: early, 8082: early]) == 8081)
-        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [:]) == 8081)
-        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8082: early]) == 8082)
-        #expect(PhonesLogic.freshestPort([], presence: [:]) == nil)
+    /// The phone left (a phone on Wi‑Fi asleep) and came back with only the two that reconnect: out of date.
+    @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {
+        var p = round([:], pid: 100, at: 0, connections: 3)
+        p = round(p, pid: 100, listed: false, at: 30)
+        p = round(p, pid: 100, at: 300, connections: 2)
+        p = round(p, pid: 100, at: 300 + PhonesLogic.outOfDateAfter, connections: 2)
+        #expect(needsReload(p) == true)
+        // Back with all three (a phone on the cable, locked) stays live.
+        var cable = round([:], pid: 100, at: 0, connections: 3)
+        cable = round(cable, pid: 100, at: 60, connections: 3)
+        #expect(needsReload(cable) == false)
     }
 
-    @Test func aStalePhoneIsNeitherLiveNorOther() {
-        var phone = iPhone
-        phone.livePort = 8081
-        phone.needsReload = true
-        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .stale)
-        #expect(PhonesLogic.state(of: phone, myPort: 8082, connect: nil, now: start) == .stale)
-        phone.needsReload = false
-        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .live)
+    /// A server restarted under the app: too few at once is out of date at once; all three means it was opened anew.
+    @Test func aRestartUnderTheAppIsToldByItsConnections() {
+        let p = round([:], pid: 100, at: 0, connections: 3)
+        #expect(needsReload(round(p, pid: 200, at: 3, connections: 2)) == true)
+        #expect(needsReload(round(p, pid: 200, at: 3, connections: 3)) == false)
+    }
+
+    /// Out of date until all three have held for `liveAgainAfter`: a load's downloads add connections for a while.
+    @Test func liveAgainOnlyOnceAllConnectionsHold() {
+        var p = round([:], pid: 100, at: 0, connections: 3)
+        p = round(p, pid: 200, at: 3, connections: 2)
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 200, at: 10, connections: 4)
+        p = round(p, pid: 200, at: 10 + PhonesLogic.liveAgainAfter - 1, connections: 3)
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 200, at: 10 + PhonesLogic.liveAgainAfter, connections: 3)
+        #expect(needsReload(p) == false)
+        // A round that could not count says nothing.
+        var gap = round([:], pid: 100, at: 0, connections: 3)
+        gap = round(gap, pid: 100, at: 3, connections: 2)
+        gap = round(gap, pid: 100, at: 30)
+        #expect(needsReload(gap) == false)
+        gap = round(gap, pid: 100, at: 31, connections: 2)
+        #expect(needsReload(gap) == true)
+    }
+
+    /// Niche starting the app anew clears it, counted or not.
+    @Test func aFreshStartClearsACountedOutOfDate() {
+        var p = round([:], pid: 100, at: 0, connections: 3)
+        p = round(p, pid: 200, at: 3, connections: 2)
+        p = round(p, pid: 200, at: 9, fresh: ["U1": start.addingTimeInterval(8)], connections: 2)
+        #expect(needsReload(p) == false)
+        #expect(needsReload(PhonesLogic.settled(round(round([:], pid: 100, at: 0, connections: 3), pid: 200, at: 3, connections: 2), phoneID: "U1")) == false)
     }
 }
 
@@ -291,7 +315,7 @@ struct StaleModuleTests {
         #expect(phone(rig)?.livePort == 8082)
     }
 
-    @Test func anAppThatCameBackOnItsOwnKeepsItsRowAndOnlyRestartStandsOut() async throws {
+    @Test func anAppThatCameBackOnItsOwnKeepsItsRow() async throws {
         let rig = try rig(); defer { rig.cleanUp() }
         await rig.module.refreshDevices()
         let before = try #require(rig.module.card.rows.first)
@@ -301,14 +325,10 @@ struct StaleModuleTests {
         rig.metro.set(8081, iPhoneLive)
         rig.clock.advance(3)
         await rig.module.refreshDevices()
-        #expect(phone(rig)?.cameBack == true && phone(rig)?.needsReload == false)
+        #expect(phone(rig)?.needsReload == false)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.mark == before.mark && row.detail == before.detail + " · may need a restart" && row.buttons.isEmpty)
-        #expect(row.restart?.action == before.restart?.action && row.restart?.prominent == true && before.restart?.prominent == false)
-        // Restarting the app puts it right.
-        await rig.module.connect(try #require(phone(rig)), to: 8081)
-        #expect(phone(rig)?.cameBack == false)
-        #expect(rig.module.card.rows.first?.restart?.prominent == false)
+        #expect(row.mark == before.mark && row.detail == before.detail && row.buttons.isEmpty)
+        #expect(row.restart?.action == before.restart?.action && row.restart?.prominent == false)
     }
 
     @Test func restartingTheAppOnThePhoneSettlesIt() async throws {

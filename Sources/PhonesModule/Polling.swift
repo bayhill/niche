@@ -100,7 +100,7 @@ struct RoundResult: Sendable {
     var macName: String?
     var learned: [String: [String]]
     var presence: [String: [Int: Presence]]
-    /// With `livePort`, `needsReload` and `cameBack` set.
+    /// With `livePort` and `needsReload` set.
     var phones: [Phone]
     /// Only of the Android devices adb lists now.
     var androidShapes: [String: AndroidShape]
@@ -281,6 +281,19 @@ extension PhonesModule {
         // Who is live where: a Connect's new app id on its port is that phone's.
         let learned = rules.learnIDs(input.learned, input.pending, targetsByPort, phones)
         let known = rules.targetOwners(learned)
+        // How many connections each app holds to its server, where it can be told: Fast Refresh's is the one that
+        // never comes back.
+        var connections: [String: [Int: Int]] = [:]
+        for phone in phones {
+            for port in targetsByPort.keys {
+                guard PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known),
+                      let count = PhonesLogic.appConnections(
+                          of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
+                          established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces
+                      ) else { continue }
+                connections[phone.id, default: [:]][port] = count
+            }
+        }
         // Only this round's answers are sightings; a server that missed one keeps what it said for the card alone.
         let presence = PhonesLogic.presence(
             input.presence, phones: phones, answered: answered,
@@ -288,7 +301,8 @@ extension PhonesModule {
             known: known, freshStarts: input.freshStarts, now: input.at,
             branches: Dictionary(
                 listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
-            )
+            ),
+            connections: connections
         )
         for index in phones.indices {
             var ports = rules.livePorts(
@@ -302,7 +316,6 @@ extension PhonesModule {
             phones[index].livePort = live
             let seen = live.flatMap { presence[phones[index].id]?[$0] }
             phones[index].needsReload = seen?.needsReload ?? false
-            phones[index].cameBack = seen?.cameBack ?? false
             phones[index].loadedBranch = seen?.needsReload == true ? seen?.branch : nil
             phones[index].liveSince = seen?.since
         }

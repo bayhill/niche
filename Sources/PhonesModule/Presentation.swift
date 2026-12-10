@@ -177,8 +177,6 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
-    /// After `live(_:)`: the app left and came back on its own, so Fast Refresh may be gone.
-    static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
     /// An Android device's menu, on adb over Wi‑Fi: end that connection.
@@ -611,14 +609,12 @@ struct PhonesReading {
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
             // Live from whichever server it is, said the same way: a phone has no server it ought to be on, and a
-            // build on its way to it is its server's row's to say. Came back on its own: that it may need a restart,
-            // and Restart App stands out.
+            // build on its way to it is its server's row's to say. Saved changes no longer reaching it is `.stale`.
             return Card.Row(
                 id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
-                detail: PhonesCopy.live(code)
-                    + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
+                detail: PhonesCopy.live(code), buttons: [],
                 help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
-                restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
+                restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: false),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
                 liveFrom: port == 0 ? nil : code
@@ -684,8 +680,7 @@ struct PhonesReading {
         }
     }
 
-    /// A live or stale phone's one button: Restart App on the project it is on, prominent while the phone is flagged
-    /// (its server restarted under it, or it came back on its own).
+    /// A live or stale phone's one button: Restart App on the project it is on, prominent while the phone is stale.
     func restartButton(_ phone: Phone, port: Int, code: String, flagged: Bool) -> PhonesCardModel.Button {
         PhonesCardModel.Button(
             title: PhonesCopy.restart, action: .show(phoneID: phone.id, port: port), prominent: flagged,

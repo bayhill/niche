@@ -79,6 +79,42 @@ struct LogicLinksTests {
             == ServerLinks(cable: false, wifi: false))
     }
 
+    /// What a phone's app held in the test with a real iPhone: the two connections that reconnect by themselves and
+    /// Fast Refresh's, some on the cable and some on the Wi‑Fi, and loopback (the Mac's own tools) left out.
+    @Test func countsAnAppsConnectionsOnEveryRouteItUses() throws {
+        let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
+        let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]
+        let table = """
+        node 9465 alex 14u IPv6 0x1 0t0 TCP [::1]:8081->[::1]:61534 (ESTABLISHED)
+        node 9465 alex 21u IPv6 0x6 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::98:39a2:95fc:785c]:54167 (ESTABLISHED)
+        node 9465 alex 22u IPv6 0x7 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::98:39a2:95fc:785c]:54168 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)
+        node 9465 alex 24u IPv6 0x9 0t0 TCP 10.10.100.98:8082->10.10.100.97:54177 (ESTABLISHED)
+
+        """
+        func count(_ phone: Phone = iPhone, phones: [Phone]? = nil, established: String? = table, addresses: MacAddresses? = nil) -> Int? {
+            PhonesLogic.appConnections(
+                of: phone, port: 8081, phones: phones ?? [phone], targetsByPort: byPort, known: [:], established: established,
+                addresses: addresses ?? mine, cableInterfaces: [.iPhone: cable]
+            )
+        }
+        #expect(count() == 3)
+        // The cable pulled: its interface is gone, and the server's sockets on it are dead though still listed.
+        let cut = try #require(Fixtures.ifconfig.range(of: "en14:"))
+        #expect(count(addresses: PhonesLogic.macAddresses(ifconfig: String(Fixtures.ifconfig[..<cut.lowerBound]))) == 1)
+        // Another iPhone in reach listed there too: connections carry no name, so it can't be told.
+        let second = Phone(name: "Test iPhone", kind: .iPhone, id: "u2", link: .wifi)
+        #expect(count(phones: [iPhone, second]) == nil)
+        // An iPad's cable never counts for an iPhone.
+        #expect(PhonesLogic.appConnections(
+            of: iPhone, port: 8081, phones: [iPhone], targetsByPort: byPort, known: [:], established: table, addresses: mine,
+            cableInterfaces: [.iPhone: ["en9"], .iPad: ["en14"]]
+        ) == 1)
+        // Android (adb's reverse on loopback) and an unread table can't be told.
+        #expect(count(Phone(name: "Pixel 8", kind: .android, id: "p1", link: .cable)) == nil)
+        #expect(count(established: nil) == nil)
+    }
+
     @Test func liveOnAPortWhileAConnectionToItIsAlive() {
         let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
         let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]

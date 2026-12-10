@@ -1,11 +1,10 @@
 import Foundation
 
 // What the readings remember of each phone on each app server from one round to the next, for what one reading
-// cannot see: the server restarting under an app that stayed open. The app then attaches to the new process again,
-// and lists there, but its Fast Refresh socket never reconnects, so saved changes stop reaching it.
-//
-// A phone that left a server's list and came back without Niche restarting it may have lost Fast Refresh the same
-// way, or may not: that is only a hint, which makes Restart App stand out and changes nothing the row says.
+// cannot see: whether the app's Fast Refresh connection is still there. After the server restarts, the cable is
+// pulled, or a phone on Wi‑Fi sleeps, the app attaches again and lists, but its Fast Refresh socket never reconnects,
+// so saved changes stop reaching it. The count of its connections (`appConnections`) says so; where it can't be
+// counted, a server process that changed under the open app still does.
 //
 // Only a server's fresh answer says whether a phone is on it: a server that missed this round's answer (bundling,
 // say) says nothing, and its remembered list is not a sighting.
@@ -21,15 +20,39 @@ struct Presence: Sendable, Equatable, Codable {
     var seen: Date
     /// The server's last fresh answer left it out, or nothing listens on the port any more.
     var isAway = false
-    /// Certain: the server process changed while the app stayed open, so Fast Refresh no longer reaches it.
+    /// Fast Refresh no longer reaches it: its Fast Refresh connection is gone, or, where connections can't be
+    /// counted, the server process changed while the app stayed open.
     var needsReload = false
-    /// A hint: it left the list and came back without Niche restarting it (or after a restart too long ago to call
-    /// certain). Fast Refresh may be gone.
-    var cameBack = false
+    /// It has been seen holding its Fast Refresh connection here: only then does a missing one mean anything (an app
+    /// that never opens one would always look out of date).
+    var sawFull: Bool?
+    /// Since when it has held fewer connections than a live app does, while counted.
+    var shortSince: Date?
+    /// Since when it has held a live app's connections, while counted.
+    var fullSince: Date?
     /// The server's branch when the app last loaded its code from it: what it runs while `needsReload` holds.
     var branch: String?
 
     init(pid: Int32, at date: Date, branch: String? = nil) { self.pid = pid; since = date; seen = date; self.branch = branch }
+
+    /// One round's count of the app's connections here. A server restarted under it with too few is out of date at
+    /// once, as before counting; otherwise too few for `outOfDateAfter`, once it has been seen with all of them, and all of them again
+    /// for `liveAgainAfter` before it is live again. A count with all of them right after a restart under it means the
+    /// app was opened anew.
+    mutating func count(_ count: Int, restartedUnder: Bool, now: Date) {
+        if count >= PhonesLogic.liveConnections {
+            shortSince = nil
+            sawFull = true
+            let since = fullSince ?? now
+            fullSince = since
+            if needsReload, restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.liveAgainAfter { needsReload = false }
+        } else {
+            fullSince = nil
+            let since = shortSince ?? now
+            shortSince = since
+            if restartedUnder || (sawFull == true && now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter) { needsReload = true }
+        }
+    }
 
     /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`.
     static func kept(_ map: [String: [Int: Presence]], now: Date) -> [String: [Int: Presence]] {
@@ -49,17 +72,24 @@ struct Presence: Sendable, Equatable, Codable {
 }
 
 extension Phone {
-    /// Clears what Niche has just put right on it: `needsReload` and `cameBack`.
+    /// Clears what Niche has just put right on it: `needsReload`.
     mutating func settle() {
         needsReload = false
-        cameBack = false
     }
 }
 
 extension PhonesLogic {
     /// An app back on a restarted server within this long of its last sighting stayed open through the restart. After
-    /// longer it may have been opened anew, which nothing here can tell, so the restart is not held against it.
+    /// longer it may have been opened anew, which nothing here can tell, so the restart is not held against it. Only
+    /// where connections can't be counted.
     static let reattachWindow: TimeInterval = 300
+    /// A live app holds this many connections to its server: the debugger's, the messages', and Fast Refresh's.
+    static let liveConnections = 3
+    /// Fewer than `liveConnections` this long means Fast Refresh is gone, rather than a reload opening it anew.
+    static let outOfDateAfter: TimeInterval = 15
+    /// Back to `liveConnections` this long before an out-of-date app counts as live again: a load's downloads hold
+    /// extra connections for half a minute.
+    static let liveAgainAfter: TimeInterval = 45
     /// For this long after Niche restarts the app on a phone, or a build installs to it, the app arriving anywhere is
     /// a fresh start: the launch, and the wait for the app, both fit in it.
     static let freshWindow: TimeInterval = 120
@@ -76,9 +106,12 @@ extension PhonesLogic {
     ///   - known: learned app id → phone id, as `isLive` takes it.
     ///   - freshStarts: phone id → when Niche last restarted its app or a build last installed to it.
     ///   - branches: each port's server's branch now, where known.
+    ///   - connections: phone id → port → how many connections its app holds there (`appConnections`), where it
+    ///     could be counted this round.
     nonisolated static func presence(
         _ previous: [String: [Int: Presence]], phones: [Phone], answered: [Int: [MetroTarget]], listeners: [Int: Int32],
-        known: [String: String], freshStarts: [String: Date], now: Date, branches: [Int: String] = [:]
+        known: [String: String], freshStarts: [String: Date], now: Date, branches: [Int: String] = [:],
+        connections: [String: [Int: Int]] = [:]
     ) -> [String: [Int: Presence]] {
         var next = previous
         for phone in phones where phone.link == .off {
@@ -101,23 +134,24 @@ extension PhonesLogic {
                     continue
                 }
                 guard var seen = mine[port] else {
-                    mine[port] = Presence(pid: pid, at: now, branch: branches[port])
+                    var first = Presence(pid: pid, at: now, branch: branches[port])
+                    if let count = connections[phone.id]?[port] { first.count(count, restartedUnder: false, now: now) }
+                    mine[port] = first
                     continue
                 }
                 let fresh = freshStarts[phone.id].flatMap { now.timeIntervalSince($0) <= freshWindow ? $0 : nil }
                 let isNewStay = seen.isAway || seen.pid != pid
+                let restartedUnder = seen.pid != pid && now.timeIntervalSince(seen.seen) <= reattachWindow
                 if let fresh {
                     seen.needsReload = false
-                    seen.cameBack = false
+                    seen.shortSince = nil
                     // The app was started anew (an install, Restart App), most often between two readings, so it is
                     // never seen away: its stay begins no earlier than that start.
                     seen.since = max(seen.since, fresh)
-                } else if seen.pid != pid, now.timeIntervalSince(seen.seen) <= reattachWindow {
+                } else if let count = connections[phone.id]?[port] {
+                    seen.count(count, restartedUnder: restartedUnder, now: now)
+                } else if restartedUnder {
                     seen.needsReload = true
-                } else if isNewStay {
-                    // Back on the very process it was stale on stays stale: a reload by hand looks the same as a phone
-                    // locked a while, and a warning no longer true is better than a missed one.
-                    seen.cameBack = true
                 }
                 // While it runs stale code, the branch it loaded that code from stays; otherwise it follows the server
                 // (Fast Refresh carries a branch switched under a running server to the app).
@@ -165,7 +199,7 @@ extension PhonesLogic {
         var next = presence
         for key in ports.keys {
             next[phoneID]?[key]?.needsReload = false
-            next[phoneID]?[key]?.cameBack = false
+            next[phoneID]?[key]?.shortSince = nil
         }
         return next
     }

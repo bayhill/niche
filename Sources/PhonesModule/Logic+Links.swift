@@ -80,31 +80,64 @@ extension PhonesLogic {
         ports: Set<Int> = [8081]
     ) -> ServerLinks {
         var links = ServerLinks(cable: false, wifi: false)
-        func count(_ iface: String?) {
-            guard let iface else { return }
+        for iface in connectionInterfaces(established: lsof, addresses: addresses, ports: ports) {
             if cableInterfaces.contains(iface) {
                 links.cable = true
             } else if !ignoring.contains(iface) {
                 links.wifi = true
             }
         }
+        return links
+    }
+
+    /// The Mac's interface of every live connection to one of `ports`, one entry per connection. A connection whose
+    /// Mac-side address the Mac no longer has (a cable pulled: its interface is gone, yet the server keeps the socket
+    /// for minutes) is left out, as is loopback.
+    nonisolated static func connectionInterfaces(established lsof: String, addresses: MacAddresses, ports: Set<Int>) -> [String] {
+        var found: [String] = []
         let v4 = #"TCP ([0-9]+\.[0-9]+\.[0-9]+\.[0-9]+):([0-9]+)->[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+:[0-9]+ \(ESTABLISHED\)"#
         for m in TextPattern.all(v4, in: lsof) where m[2].flatMap({ Int($0) }).map(ports.contains) == true {
-            count(addresses.byAddress[m[1] ?? ""])
+            if let iface = addresses.byAddress[m[1] ?? ""] { found.append(iface) }
         }
         let v6 = #"TCP \[fe80:([0-9a-f]+)::([0-9a-f:]+)\]:([0-9]+)->\[[^\]]+\]:[0-9]+ \(ESTABLISHED\)"#
         for m in TextPattern.all(v6, in: lsof) where m[3].flatMap({ Int($0) }).map(ports.contains) == true {
             guard let iface = m[1].flatMap({ Int($0, radix: 16) }).flatMap({ addresses.byScope[$0] }) else { continue }
             // Still the Mac's own address on that interface: else the connection is a dead one.
-            if addresses.byAddress["fe80::\(m[2] ?? "")"] == iface { count(iface) }
+            if addresses.byAddress["fe80::\(m[2] ?? "")"] == iface { found.append(iface) }
         }
         // Any other IPv6 address of the Mac's (a phone on a network with global or unique local addresses).
         let global = #"TCP \[([0-9a-f:]+)\]:([0-9]+)->\[[^\]]+\]:[0-9]+ \(ESTABLISHED\)"#
         for m in TextPattern.all(global, in: lsof) where m[2].flatMap({ Int($0) }).map(ports.contains) == true {
             guard let address = m[1], !address.hasPrefix("fe80:"), let canonical = canonicalIPv6(address) else { continue }
-            count(addresses.byAddress[canonical])
+            if let iface = addresses.byAddress[canonical] { found.append(iface) }
         }
-        return links
+        return found
+    }
+
+    /// How many live connections the phone's app holds to the server on `port`, or `nil` when that can't be told.
+    ///
+    /// A React Native debug app keeps two connections that reconnect by themselves (the debugger's and the dev
+    /// server's messages) and one for Fast Refresh, which its code opens once and never again: after the server
+    /// restarts, the cable is pulled, or a phone on Wi‑Fi sleeps, only the two come back. So fewer than three, held a
+    /// while, means saved changes no longer reach the app; downloads add a few for half a minute at a load.
+    ///
+    /// Counted on every route the phone may use (its kind's cable and any other interface but another kind's cable),
+    /// as an app opened on the cable can come back on Wi‑Fi. Only while no other phone in reach is listed on that
+    /// server, as connections carry no name. Android (adb's reverse arrives on loopback) and a table that could not
+    /// be read can't be told.
+    public nonisolated static func appConnections(
+        of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
+        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>]
+    ) -> Int? {
+        guard phone.kind != .android, phone.link != .off, let established else { return nil }
+        let targets = targetsByPort[port] ?? []
+        let shared = phones.contains { $0.id != phone.id && $0.link != .off && isLive($0, targets: targets, known: known) }
+        guard !shared else { return nil }
+        let own = cableInterfaces[phone.kind] ?? []
+        let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
+            .subtracting(own)
+        return connectionInterfaces(established: established, addresses: addresses, ports: [port])
+            .filter { !others.contains($0) }.count
     }
 
     /// The lowest of `livePorts`: where the plugin's `livePort` closure in `checkDevices` would put the phone.

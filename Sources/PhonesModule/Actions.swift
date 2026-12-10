@@ -58,10 +58,9 @@ extension PhonesModule {
 
     // MARK: Shared by the buttons
 
-    /// Clears `needsReload` and `cameBack` at once on the phones shown that `matches` picks, without waiting for a
-    /// reading.
+    /// Clears `needsReload` at once on the phones shown that `matches` picks, without waiting for a reading.
     func settleShown(_ matches: (Phone) -> Bool) {
-        guard snapshot.phones.contains(where: { matches($0) && ($0.needsReload || $0.cameBack) }) else { return }
+        guard snapshot.phones.contains(where: { matches($0) && $0.needsReload }) else { return }
         var next = snapshot
         for index in next.phones.indices where matches(next.phones[index]) { next.phones[index].settle() }
         Motion.animate(Motion.morph) { snapshot = next }
