@@ -253,7 +253,8 @@ struct PresenceTests {
     }
 
     /// An Android phone the server stopped listing, and a reload didn't bring back: adb's connections are its own,
-    /// so a live app's count of them is live, listed or not. Fewer is not, as nothing says it was ever live.
+    /// and with the debugger's gone, two are the messages' and Fast Refresh's: live, listed or not. One is not, as
+    /// nothing says which it is.
     @Test func anUnlistedAndroidAppWithALiveAppsConnectionsIsLive() {
         let pixel = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         func round(_ previous: [String: [Int: Presence]], at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
@@ -262,11 +263,13 @@ struct PresenceTests {
                 now: start.addingTimeInterval(seconds), connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
             )
         }
-        var p = round([:], at: 0, [627, 662, 670])
-        #expect(p["P1"]?[8081]?.isAway == false && p["P1"]?[8081]?.held?.count == 3)
-        p = round(p, at: 300, [670])
+        var p = round([:], at: 0, [627, 662])
+        #expect(p["P1"]?[8081]?.isAway == false && p["P1"]?[8081]?.held?.count == 2 && p["P1"]?[8081]?.needsReload == false)
+        p = round(p, at: 300, [662])
         #expect(p["P1"]?[8081]?.isAway == false)
-        #expect(round([:], at: 0, [627, 662])["P1"]?[8081] == nil)
+        p = round(p, at: 400, [])
+        #expect(p["P1"]?[8081]?.isAway == true)
+        #expect(round([:], at: 0, [627])["P1"]?[8081] == nil)
     }
 
     /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
