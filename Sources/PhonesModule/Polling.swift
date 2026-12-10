@@ -305,7 +305,7 @@ extension PhonesModule {
             branches: Dictionary(
                 listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
             ),
-            connections: connections
+            connections: connections, connectionsRead: links.established != nil
         )
         for index in phones.indices {
             var ports = rules.livePorts(

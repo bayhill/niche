@@ -16,7 +16,7 @@ struct Presence: Sendable, Equatable, Codable {
     var pid: Int32
     /// When its current stay began: the reading that listed it after it was away, or on a new process.
     var since: Date
-    /// The last reading that listed it.
+    /// The last reading that listed it, or kept it by a connection it held there.
     var seen: Date
     /// The server's last fresh answer left it out, or nothing listens on the port any more.
     var isAway = false
@@ -24,8 +24,8 @@ struct Presence: Sendable, Equatable, Codable {
     /// counted, the server process changed while the app stayed open.
     var needsReload = false
     /// The connections it held while live, by `appConnections`' names: followed while one of them stays open, so
-    /// one that reconnects is taken in. `nil` until it has been seen with a live app's count of them: only then does
-    /// losing them mean anything (an app that never opens Fast Refresh's would always look out of date).
+    /// one that reconnects is taken in. `nil` until it has been seen with a live app's count of them (an unlisted
+    /// Android app: adb's two, `unlistedAndroidConnections`): only then does losing them mean anything (an app that never opens Fast Refresh's would always look out of date).
     var held: Set<String>?
     /// Since when none it held is open and it has fewer than a live app's, while read.
     var shortSince: Date?
@@ -61,24 +61,39 @@ struct Presence: Sendable, Equatable, Codable {
             if held != nil || full { held = connections }
             return
         }
-        guard held != nil else { return }
+        // Never seen holding a live app's count, so nothing to follow: a restart under it is out of date, as without
+        // connections.
+        guard held != nil else {
+            if restartedUnder { needsReload = true }
+            return
+        }
         let since = shortSince ?? now
         shortSince = since
         if restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { needsReload = true }
     }
 
-    /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`.
+    /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`,
+    /// with the times its connections were counted from let go: they count from the first reading after it.
     static func kept(_ map: [String: [Int: Presence]], now: Date) -> [String: [Int: Presence]] {
         map.compactMapValues { ports in
             let kept = ports.filter { now.timeIntervalSince($0.value.seen) <= PhonesLogic.presenceKeep }
+                .mapValues { var p = $0; p.shortSince = nil; p.fullSince = nil; return p }
             return kept.isEmpty ? nil : kept
         }
     }
 
-    /// Alike but for when each was last seen: a round that changed nothing else.
+    /// Alike but for when each was last seen and the connections it is followed by, which change with every load:
+    /// a round that changed nothing a restart of Niche needs at once.
     static func sameButSightings(_ a: [String: [Int: Presence]], _ b: [String: [Int: Presence]]) -> Bool {
         func unseen(_ map: [String: [Int: Presence]]) -> [String: [Int: Presence]] {
-            map.mapValues { $0.mapValues { var p = $0; p.seen = .distantPast; return p } }
+            map.mapValues { $0.mapValues { p in
+                var p = p
+                p.seen = .distantPast
+                p.held = p.held.map { _ in [] }
+                p.shortSince = nil
+                p.fullSince = nil
+                return p
+            } }
         }
         return unseen(a) == unseen(b)
     }
@@ -124,10 +139,12 @@ extension PhonesLogic {
     ///   - branches: each port's server's branch now, where known.
     ///   - connections: phone id → port → the connections its app holds there (`appConnections`), where they could
     ///     be read this round.
+    ///   - connectionsRead: whether the table of connections could be read this round. A round that could not says
+    ///     nothing of them: an app kept by what it held stays kept.
     nonisolated static func presence(
         _ previous: [String: [Int: Presence]], phones: [Phone], answered: [Int: [MetroTarget]], listeners: [Int: Int32],
         known: [String: String], freshStarts: [String: Date], now: Date, branches: [Int: String] = [:],
-        connections: [String: [Int: Set<String>]] = [:]
+        connections: [String: [Int: Set<String>]] = [:], connectionsRead: Bool = true
     ) -> [String: [Int: Presence]] {
         var next = previous
         for phone in phones where phone.link == .off {
@@ -153,7 +170,8 @@ extension PhonesLogic {
                 let listed = isLive(phone, targets: targets, known: known)
                 let mineNow = connections[phone.id]?[port] ?? []
                 let holds = mine[port].map { seen in
-                    !seen.isAway && !seen.needsReload && !(seen.held ?? []).isDisjoint(with: mineNow)
+                    !seen.isAway && !seen.needsReload
+                        && (connectionsRead ? !(seen.held ?? []).isDisjoint(with: mineNow) : seen.held != nil)
                 } == true
                 let opened = !listed && phone.kind == .android && mineNow.count >= unlistedAndroidConnections
                 let kept = !listed && (holds || opened)

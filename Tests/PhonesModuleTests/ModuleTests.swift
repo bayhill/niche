@@ -173,11 +173,42 @@ struct PhonesModuleTests {
         await rig.module.refreshDevices()
         #expect(live() == 8081)
 
+        // A round that could not read the connections says nothing: still live, and still so once they read again.
+        tools.fail(establishedLsof, status: 2)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(live() == 8081)
+        tools.answer(establishedLsof, String(three.split(separator: "\n")[2]) + "\n")
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(live() == 8081)
+
         // Every one it held closed: not live.
         tools.answer(establishedLsof, CommandResult(status: 1))
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         #expect(live() == nil)
+    }
+
+    /// An Android app the server does not list (a locked phone's debugger connection gone): adb's connections to the
+    /// server are its own while it is the one Android phone in reach, so two of them are a live app, one is not.
+    @Test func anUnlistedAndroidAppIsLiveByAdbsConnections() async throws {
+        let adbLine = { (port: Int) in "adb 50158 alex 12u IPv4 0x4 0t0 TCP 127.0.0.1:\(port)->127.0.0.1:8081 (ESTABLISHED)\n" }
+        func rig(_ table: String) throws -> Rig {
+            let tools = Tools()
+            tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+            tools.answer(establishedLsof, table)
+            tools.answer("ifconfig", Fixtures.ifconfig)
+            tools.answer("ioreg -w0 -t -r -c IONetworkInterface", Fixtures.ioregNetworkTree)
+            tools.answer("adb devices -l", "List of devices attached\nRF8T1 device usb:1-1 product:x model:SM_S911B device:y\n\n")
+            return try Rig(tools: tools, metro: FakeMetro([8081: "[]"]))
+        }
+        let two = try rig(adbLine(62287) + adbLine(61829)); defer { two.cleanUp() }
+        await two.module.refreshDevices()
+        #expect(two.module.snapshot.phones.first { $0.id == "RF8T1" }?.livePort == 8081)
+        let one = try rig(adbLine(62287)); defer { one.cleanUp() }
+        await one.module.refreshDevices()
+        #expect(one.module.snapshot.phones.first { $0.id == "RF8T1" }?.livePort == nil)
     }
 
     @Test func sessionFilesAreFreshAliveOrGone() async throws {

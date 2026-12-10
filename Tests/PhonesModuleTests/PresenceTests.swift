@@ -24,7 +24,8 @@ struct PresenceTests {
         let answers: [Int: [MetroTarget]] = pid != nil && answered ? [8081: listed ? onIt : []] : [:]
         return PhonesLogic.presence(
             previous, phones: [iPhone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh,
-            now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: Set($0.map { "c\($0)" })]] } ?? [:]
+            now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: Set($0.map { "c\($0)" })]] } ?? [:],
+            connectionsRead: connections != nil
         )
     }
 
@@ -291,6 +292,38 @@ struct PresenceTests {
         let p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
         #expect(needsReload(round(p, pid: 200, at: 3, connections: [4, 5])) == true)
         #expect(needsReload(round(p, pid: 200, at: 3, connections: [4, 5, 6])) == false)
+        // Never seen with a live app's count (Fast Refresh off, say): nothing to follow, so a restart under it is
+        // out of date at once, as without connections.
+        let short = round([:], pid: 100, at: 0, connections: [1, 2])
+        #expect(needsReload(round(short, pid: 200, at: 3, connections: [4, 5])) == true)
+    }
+
+    /// Read back after a restart of Niche, the times its connections were counted from start again; and a round that
+    /// only changed which connections it holds is no change worth writing at once.
+    @Test func connectionTimesStartAgainAfterARestartAndAreNoChangeOfTheirOwn() {
+        let live = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        let short = round(live, pid: 100, at: 3, connections: [4, 5])
+        #expect(short["U1"]?[8081]?.shortSince != nil)
+        let back = Presence.kept(short, now: start.addingTimeInterval(60))
+        #expect(back["U1"]?[8081]?.shortSince == nil && back["U1"]?[8081]?.held == short["U1"]?[8081]?.held)
+        let moved = round(live, pid: 100, at: 3, connections: [1, 2, 3, 6])
+        #expect(moved["U1"]?[8081]?.held != live["U1"]?[8081]?.held)
+        #expect(Presence.sameButSightings(moved, live))
+        #expect(!Presence.sameButSightings(short, round(short, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: [4, 5])))
+    }
+
+    /// Kept on a server that stopped listing it by a connection it held: a round that could not read the connections
+    /// says nothing, so it stays kept, and the next round that reads them follows them again.
+    @Test func aKeptAppOutlastsARoundThatCouldNotReadConnections() {
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, pid: 100, listed: false, at: 3, connections: [3])
+        #expect(p["U1"]?[8081]?.isAway == false)
+        p = round(p, pid: 100, listed: false, at: 6)
+        #expect(p["U1"]?[8081]?.isAway == false)
+        p = round(p, pid: 100, listed: false, at: 9, connections: [3])
+        #expect(p["U1"]?[8081]?.isAway == false)
+        p = round(p, pid: 100, listed: false, at: 12, connections: [])
+        #expect(p["U1"]?[8081]?.isAway == true)
     }
 
     /// Out of date until a live app's count has held for `liveAgainAfter`: a load's downloads add connections for a
@@ -308,6 +341,12 @@ struct PresenceTests {
         #expect(needsReload(p) == true)
         p = round(p, pid: 200, at: 50 + PhonesLogic.liveAgainAfter, connections: [4, 5, 9])
         #expect(needsReload(p) == false)
+        // Out of date, then restarted under it again and opened anew with a live app's count: live at once.
+        var again = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        again = round(again, pid: 200, at: 3, connections: [4, 5])
+        #expect(needsReload(again) == true)
+        again = round(again, pid: 300, at: 6, connections: [11, 12, 13])
+        #expect(needsReload(again) == false)
         // A round that could not read them says nothing.
         var gap = round([:], pid: 100, at: 0, connections: [1, 2, 3])
         gap = round(gap, pid: 100, at: 3, connections: [4, 5])
@@ -327,6 +366,40 @@ struct PresenceTests {
         p = round(p, pid: 200, at: 200 + PhonesLogic.outOfDateAfter, connections: [7, 8])
         #expect(needsReload(p) == false)
         #expect(needsReload(PhonesLogic.settled(round(round([:], pid: 100, at: 0, connections: [1, 2, 3]), pid: 200, at: 3, connections: [4, 5]), phoneID: "U1")) == false)
+    }
+
+    @Test func aPhoneOutOfReachIsSeenLeavingButNeverArriving() {
+        let p = round([:], pid: 100, at: 0)
+        var away = iPhone
+        away.link = .off
+        func next(_ targets: [MetroTarget]) -> Presence? {
+            PhonesLogic.presence(p, phones: [away], answered: [8081: targets], listeners: [8081: 100], known: [:], freshStarts: [:],
+                                 now: start.addingTimeInterval(3))["U1"]?[8081]
+        }
+        #expect(next([])?.isAway == true)
+        // An app like it is listed: maybe another iPhone's. Nothing changes.
+        #expect(next(onIt) == p["U1"]?[8081])
+    }
+
+    @Test func aPhoneOnTwoServersIsLiveOnTheOneItArrivedOnLast() {
+        let early = Presence(pid: 1, at: start), late = Presence(pid: 2, at: start.addingTimeInterval(30))
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: early, 8082: late]) == 8082)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8081: late, 8082: early]) == 8081)
+        // A tie, or nothing seen: the lowest port, as before.
+        #expect(PhonesLogic.freshestPort([8082, 8081], presence: [8081: early, 8082: early]) == 8081)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [:]) == 8081)
+        #expect(PhonesLogic.freshestPort([8081, 8082], presence: [8082: early]) == 8082)
+        #expect(PhonesLogic.freshestPort([], presence: [:]) == nil)
+    }
+
+    @Test func aStalePhoneIsNeitherLiveNorOther() {
+        var phone = iPhone
+        phone.livePort = 8081
+        phone.needsReload = true
+        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .stale)
+        #expect(PhonesLogic.state(of: phone, myPort: 8082, connect: nil, now: start) == .stale)
+        phone.needsReload = false
+        #expect(PhonesLogic.state(of: phone, myPort: 8081, connect: nil, now: start) == .live)
     }
 }
 
