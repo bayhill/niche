@@ -177,6 +177,8 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
+    /// A phone not live: what opens its app on a project, a button for one, a menu for more.
+    static let run = "Run"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
     /// An Android device's menu, on adb over Wi‑Fi: end that connection.
@@ -242,7 +244,7 @@ enum PhonesCopy {
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
-    static let notLive = "Not showing live changes"
+    static let notLive = "Not live"
     /// A phone in reach with no project to run.
     static let nothingToRun = "No live build"
     /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
@@ -667,15 +669,13 @@ struct PhonesReading {
                     buttons: [], help: PhonesCopy.Help.noServer, link: via
                 )
             }
-            // One Run button for the one project, a Run menu for more.
-            let run = others.count == 1 ? choices.map {
-                Card.Button(title: "Run \($0.title)", action: $0.action, help: PhonesCopy.Help.run($0.title, on: phone.name))
-            } : []
-            let menu = others.count > 1
+            // Run, at the row's end: a button for the one project, which its tooltip names, a menu for more.
+            let menuHelp = choices.count == 1
+                ? PhonesCopy.Help.run(choices[0].title, on: phone.name) : PhonesCopy.Help.runMenu(on: phone.name)
             return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: run,
-                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: menu ? choices : [],
-                menuTitle: menu ? "Run" : nil, menuHelp: PhonesCopy.Help.runMenu(on: phone.name)
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: [],
+                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: choices,
+                menuTitle: PhonesCopy.run, menuHelp: menuHelp
             )
         }
     }
