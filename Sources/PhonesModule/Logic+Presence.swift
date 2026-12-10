@@ -98,6 +98,9 @@ extension PhonesLogic {
     static let reattachWindow: TimeInterval = 300
     /// A live app holds this many connections to its server: the debugger's, the messages', and Fast Refresh's.
     static let liveConnections = 3
+    /// An Android app its server no longer lists has lost its debugger's connection: this many left are the
+    /// messages' and Fast Refresh's, so it is live. Found with a real phone after a long lock and a reload.
+    static let unlistedAndroidConnections = 2
     /// Fewer than `liveConnections` this long means Fast Refresh is gone, rather than a reload opening it anew.
     static let outOfDateAfter: TimeInterval = 15
     /// Back to `liveConnections` this long before an out-of-date app counts as live again: a load's downloads hold
@@ -145,13 +148,14 @@ extension PhonesLogic {
                 // Listed, or kept: no longer listed (a locked Android phone's debugger connection drops for minutes,
                 // and a reload doesn't bring it back), yet still holding a connection it held while live here, so
                 // changes still reach it. An Android phone's connections are its own (adb's, while it is the one in
-                // reach), so a live app's count of them is a live app, listed or not.
+                // reach): unlisted, its debugger's is gone, so two left are the messages' and Fast Refresh's, and it is
+                // live there, listed or not.
                 let listed = isLive(phone, targets: targets, known: known)
                 let mineNow = connections[phone.id]?[port] ?? []
                 let holds = mine[port].map { seen in
                     !seen.isAway && !seen.needsReload && !(seen.held ?? []).isDisjoint(with: mineNow)
                 } == true
-                let opened = phone.kind == .android && mineNow.count >= liveConnections
+                let opened = !listed && phone.kind == .android && mineNow.count >= unlistedAndroidConnections
                 let kept = !listed && (holds || opened)
                 guard listed || kept else {
                     mine[port]?.isAway = true
@@ -159,10 +163,12 @@ extension PhonesLogic {
                 }
                 guard var seen = mine[port] else {
                     var first = Presence(pid: pid, at: now, branch: branches[port])
+                    if opened { first.held = mineNow }
                     if let held = connections[phone.id]?[port] { first.read(held, restartedUnder: false, now: now) }
                     mine[port] = first
                     continue
                 }
+                if opened, seen.held == nil || seen.isAway { seen.held = mineNow }
                 let fresh = freshStarts[phone.id].flatMap { now.timeIntervalSince($0) <= freshWindow ? $0 : nil }
                 let isNewStay = seen.isAway || seen.pid != pid
                 let restartedUnder = seen.pid != pid && now.timeIntervalSince(seen.seen) <= reattachWindow
