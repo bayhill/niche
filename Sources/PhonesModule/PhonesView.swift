@@ -380,7 +380,7 @@ private struct PhoneRowView: View {
             if row.isStacked {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: Tokens.Spacing.s) {
-                        mark.frame(width: 14).notchHero(.phones, if: isHero)
+                        mark.frame(width: DeviceMark.cardWidth).notchHero(.phones, if: isHero)
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
                         buttons
@@ -388,7 +388,7 @@ private struct PhoneRowView: View {
                     // Two lines at most: the longest reason fits the card's width in two.
                     Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
                         .fixedSize(horizontal: false, vertical: true)
-                        .padding(.leading, 14 + Tokens.Spacing.s)
+                        .padding(.leading, DeviceMark.cardWidth + Tokens.Spacing.s)
                 }
             } else {
                 HStack(spacing: Tokens.Spacing.s) {
@@ -396,7 +396,7 @@ private struct PhoneRowView: View {
                         DeviceMark(row: row, height: DeviceMark.cardHeight, width: DeviceMark.cardWidth)
                             .notchHero(.phones, if: isHero)
                     } else {
-                        mark.frame(width: 14).notchHero(.phones, if: isHero)
+                        mark.frame(width: DeviceMark.cardWidth).notchHero(.phones, if: isHero)
                     }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
