@@ -303,7 +303,7 @@ enum PhonesCopy {
     /// The release build's line: the tooltip says the rest.
     static let releaseLine = "Release build, no live changes"
     /// An Android phone that has not yet allowed this Mac to debug it.
-    static let approval = "Tap Allow on the phone"
+    static let approval = "Allow USB debugging"
     /// A phone in reach whose app follows no project, with one to run beside it.
     static let notLive = "Not live"
     /// A phone in reach with no project to run: as not live, its tooltip says why there is no Run.
