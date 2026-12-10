@@ -1,5 +1,13 @@
 import Foundation
 import NotchCore
+import os
+
+/// What Niche knows of an Android device's shape, by serial: its answer, kept while adb lists the device, or when it
+/// last failed to answer, so a device that is slow or busy is asked again only after `shapeRetry`.
+enum AndroidShape: Sendable, Equatable {
+    case tablet(Bool)
+    case unanswered(at: Date)
+}
 
 /// A server's folder and that folder's branch, read once per server process (the branch again every slow round).
 struct FolderFacts: Sendable, Equatable {
@@ -72,6 +80,7 @@ struct RoundInput: Sendable {
     var freshStarts: [String: Date]
     /// Port → the Android packages its project's app may be, for asking a phone whether that app runs.
     var androidPackages: [Int: [String]]
+    var androidShapes: [String: AndroidShape]
 }
 
 /// One round's reading, parsed.
@@ -93,12 +102,18 @@ struct RoundResult: Sendable {
     var presence: [String: [Int: Presence]]
     /// With `livePort`, `needsReload` and `cameBack` set.
     var phones: [Phone]
+    /// Only of the Android devices adb lists now.
+    var androidShapes: [String: AndroidShape]
 }
 
 extension PhonesModule {
     /// devicectl takes most of a second: read again only this often, or when the USB set changes.
     nonisolated static let slowInterval: TimeInterval = 10
     nonisolated static let commandTimeout: Duration = .seconds(15)
+    /// Asking a device its shape: short, as a device that does not answer at once holds up no round for long.
+    nonisolated static let shapeTimeout: Duration = .seconds(2)
+    /// How long a device that did not say its shape waits before it is asked again.
+    nonisolated static let shapeRetry: TimeInterval = 60
     /// A server that misses this many answers in a row is gone.
     nonisolated static let missesToDrop = 3
     nonisolated static let listenArguments = ["-nP", "-iTCP:8081-8099", "-sTCP:LISTEN"]
@@ -124,7 +139,7 @@ extension PhonesModule {
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
-            androidPackages: androidPackages()
+            androidPackages: androidPackages(), androidShapes: androidShapes
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
         // A restart that landed while the round ran is newer than what the round read.
@@ -140,6 +155,7 @@ extension PhonesModule {
         links = round.links
         apple = round.apple
         presence = round.presence
+        androidShapes = round.androidShapes
         if let missing = round.xcodeMissing { xcodeMissing = missing }
         if round.wasSlow {
             lastUSB = round.usb
@@ -248,6 +264,10 @@ extension PhonesModule {
         }
 
         var phones = rules.phones(apple, adbText.map { rules.androidDevices($0) } ?? [], usb)
+        let androidShapes = await androidShapes(of: phones, known: input.androidShapes, adb: input.tools.adb, at: input.at, runner: runner)
+        for index in phones.indices where phones[index].kind == .android {
+            if case .tablet(let isTablet) = androidShapes[phones[index].id] { phones[index].isAndroidTablet = isTablet }
+        }
         // Whether a connection is still alive matters only with a phone to match and a server to match it on.
         var links = LinkFacts(usb: usb)
         if phones.contains(where: { $0.link != .off }), !targetsByPort.isEmpty {
@@ -297,8 +317,43 @@ extension PhonesModule {
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
-            presence: presence, phones: phones
+            presence: presence, phones: phones, androidShapes: androidShapes
         )
+    }
+
+    /// Each listed Android device's shape, by its `ro.build.characteristics`. A device's answer never changes, so it is
+    /// kept for as long as adb lists the device, offline or not; dropped when it leaves the list, as a serial such as
+    /// an IP address may come back as another device. Only a device adb can talk to is asked, all of them at once and
+    /// briefly; one that does not answer is asked again after `shapeRetry`.
+    nonisolated static func androidShapes(
+        of phones: [Phone], known: [String: AndroidShape], adb: URL?, at: Date, runner: any CommandRunning
+    ) async -> [String: AndroidShape] {
+        let android = phones.filter { $0.kind == .android }
+        let listed = Set(android.map(\.id))
+        var shapes = known.filter { listed.contains($0.key) }
+        guard let adb else { return shapes }
+        let due = android.filter { phone in
+            guard phone.link != .off, !phone.needsApproval else { return false }
+            switch shapes[phone.id] {
+            case nil: return true
+            case .tablet: return false
+            case .unanswered(let since): return at.timeIntervalSince(since) >= shapeRetry
+            }
+        }
+        await withTaskGroup(of: (String, Bool?).self) { group in
+            for phone in due {
+                group.addTask {
+                    let answer = await runner.run(
+                        adb, arguments: ["-s", phone.id, "shell", "getprop", "ro.build.characteristics"], timeout: shapeTimeout
+                    )
+                    return (phone.id, answer.succeeded ? PhonesLogic.isTablet(characteristics: answer.text) : nil)
+                }
+            }
+            for await (serial, isTablet) in group {
+                shapes[serial] = isTablet.map(AndroidShape.tablet) ?? .unanswered(at: at)
+            }
+        }
+        return shapes
     }
 
     /// An Android phone's listed ports, less those adb contradicts: the app known not to run (`pidof`, when its

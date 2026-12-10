@@ -75,9 +75,8 @@ struct LogicDecidingTests {
     @Test func aKindOnUSBIsOnTheCableWhenReachableOrAlone() {
         let apple = PhonesLogic.appleDevices(devicectlTable: Fixtures.devicectlList)
         let usb = PhonesLogic.usbKinds(ioreg: Fixtures.ioregUSB)
-        #expect(PhonesLogic.phones(apple: apple, android: [], usb: usb) == [
-            Phone(name: "Åsa's iPhone", kind: .iPhone, id: "00008130-0019A4E23C58802E", link: .cable),
-            Phone(name: "iPad", kind: .iPad, id: "00008103-000E35D80C61001E", link: .off),
+        #expect(PhonesLogic.phones(apple: apple, android: [], usb: usb).map { [$0.name, $0.link.rawValue, $0.modelCode] } == [
+            ["Åsa's iPhone", "cable", "iPhone15,4"], ["iPad", "off", "iPad14,5"],
         ])
         #expect(PhonesLogic.phones(apple: apple, android: [], usb: []).map(\.link) == [.wifi, .off])
         // The only iPad, plugged in though devicectl does not reach it yet.

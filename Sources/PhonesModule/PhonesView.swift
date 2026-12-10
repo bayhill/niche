@@ -1,5 +1,7 @@
+import AppKit
 import NotchCore
 import SwiftUI
+import UniformTypeIdentifiers
 
 /// The wide card on Home: the header with the build's state, up to three rows (phones, and a failed
 /// build's reason), then the app servers when there is room. Everything truncates; nothing grows the card.
@@ -85,7 +87,7 @@ struct PhonesColumnContent: View {
     var body: some View {
         GlassCard {
             if let build = card.build {
-                BuildStatus(line: build, isHero: true, markWidth: 14, perform: perform).transition(.opacity)
+                BuildStatus(line: build, isHero: true, markWidth: DeviceMark.cardWidth, perform: perform).transition(.opacity)
             } else {
                 SectionHeader(PhonesCopy.title, symbol: "iphone.gen3")
             }
@@ -171,7 +173,7 @@ struct PhonesStripContent: View {
         // Two phone rows fill the box only with nothing between them; a build's line over one phone keeps a gap.
         GlassCard(spacing: card.build == nil ? 0 : Tokens.Spacing.xs) {
             if let build = card.build {
-                BuildStatus(line: build, isHero: true, markWidth: 14, perform: perform).transition(.opacity)
+                BuildStatus(line: build, isHero: true, markWidth: DeviceMark.cardWidth, perform: perform).transition(.opacity)
             }
             if let empty = card.emptyTitle {
                 // One row of Home: the prompt draws its title alone, beside its button if it had one.
@@ -200,25 +202,41 @@ private struct StackedPhoneRow: View {
     let keepsLines: Bool
     let perform: (CardAction) -> Void
 
+    /// The column the mark takes: a device's picture is wider than a dot.
+    /// One column for every row's mark, a picture or a dot, and the build line's: so dots and names line up.
+    private var markWidth: CGFloat { DeviceMark.cardWidth }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: Tokens.Spacing.s) {
-                PhoneMark(mark: row.mark).frame(width: 14).notchHero(.phones, if: isHero)
-                Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
-                Spacer(minLength: Tokens.Spacing.xs)
-                if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
-                if let dismiss = row.dismiss {
-                    GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
+            HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+                if row.device != nil {
+                    DeviceMark(row: row, height: DeviceMark.cardHeight, width: markWidth).notchHero(.phones, if: isHero)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: Tokens.Spacing.s) {
+                        if row.device == nil {
+                            PhoneMark(mark: row.mark).frame(width: markWidth).notchHero(.phones, if: isHero)
+                        }
+                        Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
+                        Spacer(minLength: Tokens.Spacing.xs)
+                        if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
+                        if let dismiss = row.dismiss {
+                            GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
+                        }
+                    }
+                    // Live with other projects to run: the state line is the menu of them, as on the page.
+                    Group {
+                        if row.hasLiveMenu {
+                            LiveMenu(row: row, lines: detailLines, keepsLines: keepsLines, perform: perform)
+                        } else {
+                            Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
+                                .fixedSize(horizontal: false, vertical: keepsLines)
+                        }
+                    }
+                    .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
             }
             Group {
-                // Live with other projects to run: the state line is the menu of them, as on the page.
-                if row.hasLiveMenu {
-                    LiveMenu(row: row, lines: detailLines, keepsLines: keepsLines, perform: perform)
-                } else {
-                    Text(row.detail).notchStyle(.caption).lineLimit(detailLines).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: keepsLines)
-                }
                 if !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
@@ -231,7 +249,7 @@ private struct StackedPhoneRow: View {
                     .padding(.top, Tokens.Spacing.xs)
                 }
             }
-            .padding(.leading, 14 + Tokens.Spacing.s)
+            .padding(.leading, markWidth + Tokens.Spacing.s)
         }
         // The whole status line, which the row may cut, with a tool's own error line when there is one.
         .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
@@ -246,6 +264,13 @@ private struct PhoneMark: View {
 
     var body: some View {
         switch mark {
+        case .dot(.off, _):
+            // Not live: a ring, empty, rather than a dot. It reads as "nothing on it", not as an error; the dark
+            // fill keeps it clear on a picture's wallpaper.
+            Circle().strokeBorder(TintRole.secondary.color, lineWidth: 1.5)
+                .background(Circle().fill(DeviceColors.ringFill))
+                .frame(width: 7, height: 7)
+                .accessibilityHidden(true)
         case .dot(let tone, let pulsing):
             StatusDot(tone.tint, pulsing: pulsing)
         case .symbol(let symbol, let tone):
@@ -345,18 +370,23 @@ private struct PhoneRowView: View {
             if row.isStacked {
                 VStack(alignment: .leading, spacing: 1) {
                     HStack(spacing: Tokens.Spacing.s) {
-                        mark.frame(width: 14).notchHero(.phones, if: isHero)
+                        mark.frame(width: DeviceMark.cardWidth).notchHero(.phones, if: isHero)
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
                         buttons
                     }
                     // One line, as every device's: a longer reason is cut, and the tooltip gives all of it.
                     Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
-                        .padding(.leading, 14 + Tokens.Spacing.s)
+                        .padding(.leading, DeviceMark.cardWidth + Tokens.Spacing.s)
                 }
             } else {
                 HStack(spacing: Tokens.Spacing.s) {
-                    mark.frame(width: 14).notchHero(.phones, if: isHero)
+                    if row.device != nil {
+                        DeviceMark(row: row, height: DeviceMark.cardHeight, width: DeviceMark.cardWidth)
+                            .notchHero(.phones, if: isHero)
+                    } else {
+                        mark.frame(width: DeviceMark.cardWidth).notchHero(.phones, if: isHero)
+                    }
                     VStack(alignment: .leading, spacing: 1) {
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         if row.hasLiveMenu {
@@ -397,14 +427,7 @@ private struct PhoneRowView: View {
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        switch row.mark {
-        case .dot(let tone, let pulsing):
-            StatusDot(tone.tint, pulsing: pulsing)
-        case .symbol(let symbol, let tone):
-            Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
-        }
-    }
+    private var mark: some View { PhoneMark(mark: row.mark) }
 }
 
 /// The app servers in one line.
@@ -620,11 +643,21 @@ private struct PagePhoneRow: View {
 
     var body: some View {
         HStack(alignment: .center, spacing: Tokens.Spacing.s) {
-            HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
-                mark.frame(width: 14).notchHero(.phones, if: isHero)
-                lines
+            // A device: its picture, with its state as a dot on the corner. A build's warning row: the mark.
+            if row.device != nil {
+                HStack(alignment: .center, spacing: Tokens.Spacing.s) {
+                    DeviceMark(row: row, height: DeviceMark.pageHeight, width: DeviceMark.pageWidth)
+                        .notchHero(.phones, if: isHero)
+                    lines
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            } else {
+                HStack(alignment: .firstTextBaseline, spacing: Tokens.Spacing.s) {
+                    mark.frame(width: 14).notchHero(.phones, if: isHero)
+                    lines
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
             // At the row's end, centred on it: Run for a phone not live, then Restart, which acts on the device.
             if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
             if let restart = row.restart { RestartIcon(restart: restart, size: 24, perform: perform) }
@@ -689,12 +722,7 @@ private struct PagePhoneRow: View {
         }
     }
 
-    @ViewBuilder private var mark: some View {
-        switch row.mark {
-        case .dot(let tone, let pulsing): StatusDot(tone.tint, pulsing: pulsing)
-        case .symbol(let symbol, let tone): Image(systemName: symbol).font(NotchTextStyle.body.font).foregroundStyle(tone.tint.color)
-        }
-    }
+    private var mark: some View { PhoneMark(mark: row.mark) }
 }
 
 /// A device row's right-click menu (Hide; Disconnect for Android over Wi‑Fi), and the same as VoiceOver actions.
@@ -861,6 +889,203 @@ private struct RunMenu: View {
             .help(row.menuHelp ?? "")
             .accessibilityHint(row.menuHelp ?? "")
         }
+    }
+}
+
+/// A device's picture with its state as the row's mark on the picture's corner.
+struct DeviceMark: View {
+    let row: PhonesCardModel.Row
+    let height: CGFloat
+    /// The column it takes; the dot keeps one place in it, whatever the device's width.
+    let width: CGFloat
+    /// On the Home card: as tall as a row's two lines, in a column the build's ring over it shares.
+    static let cardHeight: CGFloat = 30
+    static let cardWidth: CGFloat = 22
+    /// On the page.
+    static let pageHeight: CGFloat = 34
+    static let pageWidth: CGFloat = 26
+
+    var body: some View {
+        DevicePicture(id: row.id, isTablet: row.isTablet, modelCode: row.modelCode, asleep: row.mark == .dot(.off, pulsing: false), height: height)
+            .frame(width: width, height: height)
+            .overlay(alignment: .bottomTrailing) { PhoneMark(mark: row.mark).offset(x: 1, y: -1) }
+    }
+}
+
+/// The colours a device's picture is drawn in. Not tokens: they belong to a drawn device, not to Niche's surfaces.
+private enum DeviceColors {
+    /// Behind the not-live ring, so it stays clear on a wallpaper.
+    static let ringFill = Color(white: 0.1)
+    /// A faint light rim around a picture, so a black frame shows its shape on the dark card.
+    static let rim = Color.white.opacity(0.35)
+    /// A drawn device's screen when its wallpaper could not be made.
+    static let emptyScreen = Color(white: 0.15)
+    /// A drawn device's frame, and the faint light edge round it.
+    static let bezel = Color(white: 0.08)
+    static let bezelEdge = Color.white.opacity(0.3)
+}
+
+/// A device's picture: for an iPhone or iPad, the one macOS draws for its model in Finder (found by its model code);
+/// for Android, or a model macOS does not know, a plain outline of a phone or a tablet, drawn the same size.
+struct DevicePicture: View {
+    let id: String
+    let isTablet: Bool
+    let modelCode: String?
+    /// Not live: its screen as a device's asleep, its wallpaper grey and dark.
+    var asleep = false
+    let height: CGFloat
+
+    /// A tablet's wallpaper for a tablet, and for an iPhone that opens out to a near-square screen (the duo): the
+    /// phone ones are drawn for a tall, narrow screen and lose their shape cropped that wide.
+    private var wallpaper: Wallpaper { .for(id: id, tablet: isTablet || modelCode.map(Self.opensWide) == true) }
+
+    /// Whether macOS draws this model as an iPhone that opens wide: its type is a kind of `com.apple.iphone-duo`.
+    @MainActor private static var opensWideCache: [String: Bool] = [:]
+    @MainActor static func opensWide(_ code: String) -> Bool {
+        if let known = opensWideCache[code] { return known }
+        let wide = typeOpensWide(code)
+        opensWideCache[code] = wide
+        return wide
+    }
+
+    private static func typeOpensWide(_ code: String) -> Bool {
+        guard let type = UTType(tag: code, tagClass: UTTagClass(rawValue: "com.apple.device-model-code"), conformingTo: nil),
+              let duo = UTType("com.apple.iphone-duo") else { return false }
+        return type.conforms(to: duo)
+    }
+
+    var body: some View {
+        if let image = modelCode.flatMap({ Self.picture(for: $0, wallpaper: wallpaper, asleep: asleep) }) {
+            Image(nsImage: image).resizable().interpolation(.high).aspectRatio(contentMode: .fit)
+                // A faint light rim, so a black frame still shows its shape on the dark card.
+                .shadow(color: DeviceColors.rim, radius: 0.6)
+                .frame(height: height)
+                .accessibilityHidden(true)
+        } else {
+            // The size Finder's pictures draw a device at inside their square: about two thirds of it high.
+            let shape = RoundedRectangle(cornerRadius: height * (isTablet ? 0.06 : 0.09), style: .continuous)
+            Group {
+                if let wall = asleep ? wallpaper.asleep : wallpaper.image {
+                    Image(decorative: wall, scale: 1).resizable().interpolation(.high)
+                } else {
+                    DeviceColors.emptyScreen
+                }
+            }
+            .clipShape(shape)
+            // A dark bezel with a faint light edge, so the shape reads before the wallpaper.
+            .overlay(shape.strokeBorder(DeviceColors.bezel, lineWidth: 1.5))
+            .overlay(shape.strokeBorder(DeviceColors.bezelEdge, lineWidth: 0.5))
+            .frame(width: height * (isTablet ? 0.52 : 0.34), height: height * 0.68)
+            .frame(height: height)
+            .accessibilityHidden(true)
+        }
+    }
+
+    /// Finder's picture of a device model with the wallpaper on its screen, kept once made: the lookup reads a
+    /// bundle on disk.
+    @MainActor private static var cache: [String: NSImage?] = [:]
+    @MainActor static func picture(for code: String, wallpaper: Wallpaper, asleep: Bool = false) -> NSImage? {
+        let key = "\(code) \(wallpaper) \(asleep)"
+        if let known = cache[key] { return known }
+        let type = UTType(tag: code, tagClass: UTTagClass(rawValue: "com.apple.device-model-code"), conformingTo: nil)
+        // An unknown code still gets an icon, the generic document one: only a type macOS declares has a picture.
+        let image = type.flatMap { $0.isDynamic ? nil : NSWorkspace.shared.icon(for: $0) }
+            .map { withWallpaper($0, asleep ? wallpaper.asleep : wallpaper.image) }
+        cache[key] = image
+        return image
+    }
+
+    /// Pictures and wallpapers are drawn in sRGB, so their colours are the same on a wide-colour display.
+    private static let srgb = CGColorSpace(name: CGColorSpace.sRGB) ?? CGColorSpaceCreateDeviceRGB()
+
+    /// The picture with the wallpaper on its screen. Finder draws the screen a bright blue, which beside the page's
+    /// coloured dots read as a state: only strongly blue pixels change, each to the wallpaper's pixel at the same
+    /// place in the screen; the frame keeps its colour.
+    private static func withWallpaper(_ icon: NSImage, _ wallpaper: CGImage?) -> NSImage {
+        // Twice the largest size a picture shows at (Retina), so a camera hole stays round and corners smooth.
+        let side = 256
+        // At that size: with no size asked for, an icon gives its 32-point version.
+        var rect = CGRect(x: 0, y: 0, width: side, height: side)
+        guard let source = icon.cgImage(forProposedRect: &rect, context: nil, hints: nil),
+              let context = CGContext(
+                  data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                  space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return icon }
+        context.interpolationQuality = .high
+        context.draw(source, in: CGRect(x: 0, y: 0, width: side, height: side))
+        guard let data = context.data else { return icon }
+        let pixels = data.bindMemory(to: UInt8.self, capacity: side * side * 4)
+        func isScreen(_ i: Int) -> Bool {
+            let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+            return pixels[i + 3] > 0 && b > 90 && b - max(r, g) > 40
+        }
+        // The screen's bounds, to lay the wallpaper over.
+        var minX = side, minY = side, maxX = -1, maxY = -1
+        for y in 0..<side {
+            for x in 0..<side where isScreen((y * side + x) * 4) {
+                minX = min(minX, x); maxX = max(maxX, x); minY = min(minY, y); maxY = max(maxY, y)
+            }
+        }
+        guard maxX >= minX else { return icon }
+        // A little past the strongly blue pixels, to take in the screen's soft edge, which the loop below blends.
+        minX = max(0, minX - 2); minY = max(0, minY - 2); maxX = min(side - 1, maxX + 2); maxY = min(side - 1, maxY + 2)
+        let width = maxX - minX + 1, height = maxY - minY + 1
+        // The wallpaper at the screen's size, or a dark screen when it could not be drawn.
+        var wall = [UInt8](repeating: 0, count: width * height * 4)
+        for i in stride(from: 0, to: wall.count, by: 4) { wall[i] = 30; wall[i + 1] = 30; wall[i + 2] = 34; wall[i + 3] = 255 }
+        if let wallpaper {
+            wall.withUnsafeMutableBytes { buffer in
+                guard let fit = CGContext(
+                    data: buffer.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+                    space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+                ) else { return }
+                fit.interpolationQuality = .high
+                // Fill, cropping the wallpaper's sides or ends rather than stretching it.
+                let scale = max(CGFloat(width) / CGFloat(wallpaper.width), CGFloat(height) / CGFloat(wallpaper.height))
+                let w = CGFloat(wallpaper.width) * scale, h = CGFloat(wallpaper.height) * scale
+                fit.draw(wallpaper, in: CGRect(x: (CGFloat(width) - w) / 2, y: (CGFloat(height) - h) / 2, width: w, height: h))
+            }
+        }
+        for y in minY...maxY {
+            for x in minX...maxX {
+                let i = (y * side + x) * 4
+                // Inside the screen's bounds, its soft edge too, where the screen meets the frame or a camera:
+                // a pixel only partly blue takes the wallpaper only as far as it is blue, so no blue fleck stays
+                // in a corner and a round camera stays round.
+                let r = Int(pixels[i]), g = Int(pixels[i + 1]), b = Int(pixels[i + 2])
+                guard pixels[i + 3] > 0, b > 50, b - max(r, g) > 15 else { continue }
+                let share = isScreen(i) ? 1 : min(1, Double(b - max(r, g) - 15) / 25)
+                let j = ((y - minY) * width + (x - minX)) * 4
+                // At the pixel's own coverage: the colours are premultiplied.
+                let scale = Double(pixels[i + 3]) / 255
+                for k in 0..<3 {
+                    let own = Double(pixels[i + k])
+                    pixels[i + k] = UInt8(own + (Double(wall[j + k]) * scale - own) * share)
+                }
+            }
+        }
+        guard let result = context.makeImage() else { return icon }
+        return NSImage(cgImage: centred(result, pixels: pixels, side: side) ?? result, size: NSSize(width: side, height: side))
+    }
+
+    /// The picture moved sideways so the device's own body, not Finder's square, is in the middle: some sit off
+    /// centre in it (a camera bump, side buttons, a fold's hinge), which shows in a column of devices.
+    private static func centred(_ image: CGImage, pixels: UnsafeMutablePointer<UInt8>, side: Int) -> CGImage? {
+        var minX = side, maxX = -1
+        for y in 0..<side {
+            for x in 0..<side where pixels[(y * side + x) * 4 + 3] > 128 {
+                minX = min(minX, x); maxX = max(maxX, x)
+            }
+        }
+        guard maxX >= minX else { return nil }
+        let shift = CGFloat(side) / 2 - CGFloat(minX + maxX + 1) / 2
+        guard abs(shift) >= 1,
+              let moved = CGContext(
+                  data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side * 4,
+                  space: Self.srgb, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+              ) else { return nil }
+        moved.draw(image, in: CGRect(x: shift.rounded(), y: 0, width: CGFloat(side), height: CGFloat(side)))
+        return moved.makeImage()
     }
 }
 

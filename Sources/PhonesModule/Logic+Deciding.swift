@@ -114,7 +114,9 @@ extension PhonesLogic {
             let reachable = isReachable(device)
             let isPlugged = usb.contains(device.kind) && (reachable || apple.filter { $0.kind == device.kind }.count == 1)
             let link: PhoneLink = isPlugged ? .cable : reachable ? .wifi : .off
-            list.append(Phone(name: device.name, kind: device.kind, id: device.udid, link: link))
+            var phone = Phone(name: device.name, kind: device.kind, id: device.udid, link: link)
+            phone.modelCode = device.model
+            list.append(phone)
         }
         for device in android {
             let isAttached = device.state == "device" || device.state == "unauthorized"

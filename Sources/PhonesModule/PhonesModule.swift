@@ -142,6 +142,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var presenceSavedAt: Date?
     /// `presence` was read from disk, once, before the first round.
     @ObservationIgnored var presenceLoaded = false
+    /// Which Android devices are tablets, asked once per device: see `androidShapes(of:known:adb:at:runner:)`.
+    @ObservationIgnored var androidShapes: [String: AndroidShape] = [:]
     /// Phone id → when Niche last restarted its app (a Connect or Restart App, pressed or sent).
     @ObservationIgnored var restartedAt: [String: Date] = [:]
     /// Contract versions of session files already logged as skipped: each is said once per launch.
