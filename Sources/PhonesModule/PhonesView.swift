@@ -235,16 +235,17 @@ private struct StackedPhoneRow: View {
                     }
                     .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
+                // At the row's end, centred on it, as on the page: Run for a phone not live.
+                if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
             }
             Group {
-                if !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) {
+                if !row.buttons.isEmpty {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
-                        if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -882,12 +883,11 @@ private struct RunMenu: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        // One project: no choice to make, so a plain button runs it, and says which, "Run develop".
+        // One project: no choice to make, so a plain Run runs it; its tooltip says which.
         if let title = row.menuTitle, row.choices.count == 1, let only = row.choices.first {
-            // A long branch is cut in the middle rather than pushing the row past its edge.
-            GlassButton("\(title) \(only.title)") { perform(only.action) }
+            GlassButton(title) { perform(only.action) }
                 .lineLimit(1)
-                .truncationMode(.middle)
+                .fixedSize()
                 .help(row.menuHelp ?? "")
                 .accessibilityHint(row.menuHelp ?? "")
         } else if let title = row.menuTitle, !row.choices.isEmpty {
