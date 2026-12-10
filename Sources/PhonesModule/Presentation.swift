@@ -214,13 +214,16 @@ enum PhonesCopy {
             .replacingOccurrences(of: "The phone", with: "The tablet")
             .replacingOccurrences(of: "the phone", with: "the tablet")
             .replacingOccurrences(of: "this phone", with: "this tablet")
+            .replacingOccurrences(of: "Phone is", with: "Tablet is")
     }
 
     /// Why opening the app failed, as its row says it: one short line for each thing to do, the full sentence in the
     /// tooltip.
     enum Failure: Equatable {
-        /// Locked, or too slow to answer (devicectl's wait running out on a locked phone).
+        /// Locked.
         case locked
+        /// Too slow to answer: devicectl's wait ran out, most often on a phone that locked meanwhile.
+        case slow
         /// The Mac lost the phone, on the cable or the Wi‑Fi.
         case unreachable
         /// Android asking whether to allow USB debugging.
@@ -232,7 +235,8 @@ enum PhonesCopy {
 
         var line: String {
             switch self {
-            case .locked: "Unlock the phone"
+            case .locked: "Phone is locked"
+            case .slow: "Took too long to answer"
             case .unreachable: "Mac can't reach the phone"
             case .allow: PhonesCopy.approval
             case .noApp: "App isn't on the phone"
@@ -253,7 +257,8 @@ enum PhonesCopy {
         /// constants here). A sentence not known is `other`.
         init(_ sentence: String) {
             switch sentence {
-            case PhonesLogic.connectLocked, PhonesLogic.connectSlow: self = .locked
+            case PhonesLogic.connectLocked: self = .locked
+            case PhonesLogic.connectSlow: self = .slow
             case PhonesLogic.connectUnreachableCable, PhonesLogic.connectUnreachableWifi: self = .unreachable
             case PhonesLogic.connectUnauthorized: self = .allow
             case PhonesLogic.connectNoApp, PhonesCopy.unknownApp: self = .noApp

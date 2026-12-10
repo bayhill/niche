@@ -301,7 +301,7 @@ struct PhonesModuleTests {
         #expect(record.detail == "ERROR: The device is locked.")
         let row = try #require(rig.module.card.rows.first)
         // The short line, and the full sentence and the tool's own line in the tooltip.
-        #expect(row.detail == "Unlock the phone")
+        #expect(row.detail == "Phone is locked")
         #expect(row.help == "The phone is locked. Unlock it, then try again.\nERROR: The device is locked.")
         #expect(row.buttons.map(\.title) == ["Try Again"])
     }

@@ -196,16 +196,17 @@ struct PhonesCardTests {
     /// A failed opening: one short line per kind of fix, and Try Again only where it can help.
     @Test func aFailedOpeningSaysTheFixInShort() {
         typealias F = PhonesCopy.Failure
-        #expect(F(PhonesLogic.connectLocked) == .locked && F(PhonesLogic.connectSlow) == .locked)
+        #expect(F(PhonesLogic.connectLocked) == .locked && F(PhonesLogic.connectSlow) == .slow)
         #expect(F(PhonesLogic.connectUnreachableCable) == .unreachable && F(PhonesLogic.connectUnreachableWifi) == .unreachable)
         #expect(F(PhonesLogic.connectUnauthorized) == .allow)
         #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .noApp)
         #expect(F(PhonesCopy.noAdb) == .other(canRetry: false) && F(PhonesCopy.unknownServer) == .other(canRetry: false))
         #expect(F(PhonesLogic.connectTimedOut) == .other(canRetry: true) && F("Something new") == .other(canRetry: true))
-        #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.unreachable.canRetry)
-        // Five lines in all, none with a separator.
-        let lines = Set([F.locked, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line))
-        #expect(lines.count == 5 && lines.allSatisfy { !$0.contains("·") })
+        #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.slow.canRetry && F.unreachable.canRetry)
+        // Six lines in all, none with a separator.
+        let lines = Set([F.locked, .slow, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line))
+        #expect(lines.count == 6 && lines.allSatisfy { !$0.contains("·") })
+        #expect(PhonesCopy.naming(F.locked.line, for: .iPad) == "Tablet is locked")
 
         // On the row: the short line, the sentence in the tooltip, and no Try Again for an app not on the phone.
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop")]
@@ -280,7 +281,7 @@ struct PhonesCardTests {
                   PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart, PhonesCopy.switchTo,
                   PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]
-        texts += [PhonesCopy.Failure.locked, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line)
+        texts += [PhonesCopy.Failure.locked, .slow, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line)
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]
