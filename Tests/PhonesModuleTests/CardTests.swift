@@ -43,10 +43,12 @@ struct PhonesCardTests {
     @Test func theSampleCard() {
         let module = PhonesModule.sample()
         let card = module.card
-        #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS · Compiling · 0:4") == true)
+        #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
-        // Live: the line names its project, a menu holds the other ones, no buttons.
+        // Live: the line names its project, a menu holds the other ones, no buttons. A build on its way to it is
+        // its server's to say.
         #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
+        #expect(card.rows[0].liveFrom == "HB-1204")
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
         #expect(card.rows[0].restart?.action == .show(phoneID: card.rows[0].id, port: 8082))
@@ -104,29 +106,12 @@ struct PhonesCardTests {
         #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
     }
 
-    @Test func onItsTabASessionWithNoServerOffersToAskClaudeToStartOne() throws {
-        let sessions = [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))]
-        let snapshot = Snapshot(sessions: sessions, checkedAt: now)
-        func page(asked: [String: Date]) -> PhonesPageModel {
-            PhonesPageModel(snapshot: snapshot, connects: [:], asked: asked, dismissed: [], now: now, rules: .standard)
-        }
-        let line = try #require(page(asked: [:]).noServer.first)
-        #expect(line.text == "No dev server for HB-1205" && line.button?.title == "Ask Claude to Start It")
-        #expect(line.button?.action == .askStart(sessionID: "s1"))
-
-        // For a minute after it was asked, the line says so, with no button to ask again.
-        let asked = try #require(page(asked: ["s1": now.addingTimeInterval(-12)]).noServer.first)
-        #expect(asked.text == "Asked Claude to start a dev server for HB-1205" && asked.button == nil)
-        #expect(page(asked: ["s1": now.addingTimeInterval(-61)]).noServer.first?.button?.title == "Ask Claude to Start It")
-    }
-
-    /// Home leaves the line out at every size: the card has no line for it, and the page in a big box lists none.
-    @Test func onHomeASessionWithNoServerShowsNoLine() {
+    /// A session with no server gets no line of its own.
+    @Test func aSessionWithNoServerShowsNoLine() {
         let unserved = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "HB-1205-x", isAppFolder: true, updatedAt: ms(now))
         let alone = Snapshot(sessions: [unserved], checkedAt: now)
         #expect(PhonesCardModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard).servers == nil)
-        let home = PhonesPageModel(snapshot: alone, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
-        #expect(home.noServer.isEmpty)
+        let home = PhonesPageModel(snapshot: alone, connects: [:], dismissed: [], now: now, rules: .standard)
         // Still not a first run: the servers column says there is none to run, as on the tab, not the guide.
         #expect(!home.isFirstRun && home.servers.isEmpty)
 
@@ -135,8 +120,8 @@ struct PhonesCardTests {
         let both = Snapshot(servers: [other], sessions: [unserved], checkedAt: now)
         let card = PhonesCardModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
         #expect(card.servers?.text == "Ready to run: main" && card.servers?.button == nil)
-        let homePage = PhonesPageModel(snapshot: both, connects: [:], asked: [:], dismissed: [], now: now, rules: .standard, onHome: true)
-        #expect(homePage.noServer.isEmpty && homePage.servers.map(\.port) == [8081])
+        let homePage = PhonesPageModel(snapshot: both, connects: [:], dismissed: [], now: now, rules: .standard)
+        #expect(homePage.servers.map(\.port) == [8081])
     }
 
     @Test func aSessionInTheFolderOfAServerIsServedByIt() {
@@ -152,9 +137,6 @@ struct PhonesCardTests {
         #expect(card.servers?.button == nil && card.servers?.text == "Ready to run: HB-1")
         // A session beside it, not under it, is not.
         let beside = SessionFile(sessionID: "s4", cwd: "/w/ab", branch: "HB-4-x", isAppFolder: true, updatedAt: ms(now))
-        let other = PhonesPageModel(snapshot: Snapshot(servers: [server], sessions: sessions + [beside], checkedAt: now),
-                                    connects: [:], asked: [:], dismissed: [], now: now, rules: .standard)
-        #expect(other.noServer.map(\.text) == ["No dev server for HB-4"])
         #expect(PhonesLogic.servingPort(for: sessions[2], servers: [server]) == 8081)
         #expect(PhonesLogic.servingPort(for: beside, servers: [server]) == nil)
     }
@@ -176,6 +158,27 @@ struct PhonesCardTests {
         #expect(line(arrived: 600)?.hasPrefix("Installed on Test iPhone in 1:25") == true)
     }
 
+    /// A build to a Simulator is never put on a phone: not the only iPhone in reach, not one out of reach, and never
+    /// named by its UDID.
+    @Test func aSimulatorBuildIsNoPhones() {
+        let build = SessionFile.Build(platform: .iOS, target: "C7B0E422-8CA6-487D-BDBE-8547AE06A4C3", status: .done,
+                                      startedAt: ms(now) - 90_000, endedAt: ms(now) - 5_000, outcome: .opened, onSimulator: true)
+        let session = SessionFile(sessionID: "s1", cwd: "/w/a", branch: "main", isAppFolder: true, updatedAt: ms(now), build: build)
+        let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+        let snapshot = Snapshot(phones: [phone], sessions: [session], checkedAt: now)
+        #expect(PhonesRules.standard.phone(for: build, in: [phone]) == nil)
+        let card = PhonesCardModel(snapshot: snapshot, connects: [:], dismissed: [], now: now, rules: .standard)
+        #expect(card.build?.text == "Installed in the Simulator in 1:25")
+        let running = SessionFile.Build(platform: .iOS, target: "C7B0E422-8CA6-487D-BDBE-8547AE06A4C3", status: .running,
+                                        startedAt: ms(now) - 20_000, onSimulator: true)
+        let page = PhonesPageModel(
+            snapshot: Snapshot(phones: [phone], sessions: [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "main", isAppFolder: true,
+                                                                       updatedAt: ms(now), build: running)], checkedAt: now),
+            connects: [:], dismissed: [], now: now, rules: .standard
+        )
+        #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
+    }
+
     /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
     @Test func aStaleRowLeadsWithTheRestart() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
@@ -190,7 +193,7 @@ struct PhonesCardTests {
         #expect(detail(loaded: "main") == "Restart to run login-colours · still on main")
     }
 
-    @Test func aPhoneLiveOnAnotherBranchThanItsLastBuildsIsMarkedSo() {
+    @Test func aPhoneIsLiveFromWhicheverServerItIsOn() {
         let build = SessionFile.Build(platform: .iOS, target: "Test iPhone", status: .done, startedAt: ms(now) - 900_000,
                                       endedAt: ms(now) - 800_000)
         let sessions = [
@@ -206,9 +209,10 @@ struct PhonesCardTests {
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
                                    connects: [:], dismissed: [], now: now, rules: .standard, sentTo: sentTo).rows.first
         }
-        // Built from s1, live on s2's server: the other branch.
-        #expect(row(livePort: 8081)?.mark == .dot(.other, pulsing: false))
-        #expect(row(livePort: 8081)?.detail == "Live from develop, not HB-1", "said in words, not by the dot alone")
+        // Built from s1, live on s2's server: live from develop, as any live phone. A phone has no server it ought
+        // to be on.
+        #expect(row(livePort: 8081)?.mark == .dot(.live, pulsing: false))
+        #expect(row(livePort: 8081)?.detail == "Live from develop" && row(livePort: 8081)?.liveFrom == "develop")
         #expect(row(livePort: 8081)?.choices.map(\.title) == ["HB-1"])
         // On none: a Run menu for the two servers, and no button.
         #expect(row(livePort: nil)?.menuTitle == "Run" && row(livePort: nil)?.buttons.isEmpty == true)
@@ -227,20 +231,13 @@ struct PhonesCardTests {
         // Shown on develop with the card's own button since: live there is live.
         let shown = ["U1": SentRecord(port: 8081, at: now.addingTimeInterval(-60))]
         #expect(row(livePort: 8081, sentTo: shown)?.mark == .dot(.live, pulsing: false))
-        #expect(row(livePort: 8082, sentTo: shown)?.mark == .dot(.other, pulsing: false))
-        // A Show before the build: the build is the later word.
-        let before = ["U1": SentRecord(port: 8081, at: now.addingTimeInterval(-3_600))]
-        #expect(row(livePort: 8081, sentTo: before)?.mark == .dot(.other, pulsing: false))
-        // Sent to a server that has since stopped: the build's server stands.
-        let stopped = ["U1": SentRecord(port: 8085, at: now)]
-        #expect(row(livePort: 8081, sentTo: stopped)?.mark == .dot(.other, pulsing: false))
+        #expect(row(livePort: 8082, sentTo: shown)?.mark == .dot(.live, pulsing: false))
     }
 
     @Test func theCardsWordsKeepToTheCopyRules() {
         var texts = BuildErrorKind.allCases.map(PhonesCopy.buildError)
         texts += [PhonesCopy.cantReach("Test iPhone"), PhonesCopy.noMacName, PhonesCopy.noAdb,
-                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy, PhonesCopy.connected,
-                  PhonesCopy.OutOfReach.title, PhonesCopy.noneConnected,
+                  PhonesCopy.unknownApp, PhonesCopy.unknownServer, PhonesCopy.serverStopped, PhonesCopy.releaseCopy,
                   PhonesCopy.hide, PhonesCopy.disconnect, PhonesCopy.Hidden.title, PhonesCopy.Hidden.show,
                   PhonesCopy.Hidden.count(1), PhonesCopy.Hidden.count(2), PhonesCopy.Hidden.footer,
                   PhonesCopy.pluginNote, PhonesCopy.noServer, PhonesCopy.approval, PhonesCopy.notLive, PhonesCopy.nothingToRun]
@@ -250,13 +247,12 @@ struct PhonesCardTests {
         texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
                   PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
-                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.liveElsewhere("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.Help.askStart("develop"),
+                  PhonesCopy.Help.ready(["develop on 8081"]),
                   PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
                   PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
         texts += PhoneLink.allCases.map(PhonesCopy.link)
-        texts += [PhonesCopy.noServer(for: "develop"), PhonesCopy.askedStart(for: "develop"), PhonesCopy.askStart]
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]
         for line in ["locked", "not found", "not installed", "timed out", "something else", Fixtures.launchErrorOther] {

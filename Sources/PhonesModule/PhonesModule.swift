@@ -49,8 +49,6 @@ public final class PhonesModule: NotchModule {
     var connects: [String: ConnectRecord] = [:]
     /// The last server each phone was sent to, kept after its Connect settles: the row is held against it.
     var sentTo: [String: SentRecord] = [:]
-    /// When Ask Claude to Start It was sent, per session id, until a server serves the session.
-    var askedToStart: [String: Date] = [:]
     /// Builds dismissed on the card (`SessionFile.buildKey(_:)`: session, platform and start), kept out of the card
     /// and the wing.
     var dismissed: Set<String> = []
@@ -144,6 +142,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var presenceSavedAt: Date?
     /// `presence` was read from disk, once, before the first round.
     @ObservationIgnored var presenceLoaded = false
+    /// Which Android devices are tablets, asked once per device: see `androidShapes(of:known:adb:at:runner:)`.
+    @ObservationIgnored var androidShapes: [String: AndroidShape] = [:]
     /// Phone id → when Niche last restarted its app (a Connect or Restart App, pressed or sent).
     @ObservationIgnored var restartedAt: [String: Date] = [:]
     /// Contract versions of session files already logged as skipped: each is said once per launch.
@@ -350,14 +350,11 @@ public final class PhonesModule: NotchModule {
         return pluginStatus == .installed ? .restart : .setUp
     }
 
-    /// What the page shows now, on its own tab.
-    var page: PhonesPageModel { page(onHome: false) }
-
-    /// What the page shows now; in a Home box (`onHome`) without the lines for sessions with no server.
-    func page(onHome: Bool) -> PhonesPageModel {
+    /// What the page shows now, on its own tab or in a Home box: the same.
+    var page: PhonesPageModel {
         PhonesPageModel(
-            snapshot: snapshot, connects: connects, asked: askedToStart, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
-            windowNames: windowNames(), onHome: onHome, hidden: hiddenPhones, olderPluginFix: olderPluginFix
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now(), rules: rules, sentTo: sentTo,
+            windowNames: windowNames(), hidden: hiddenPhones, olderPluginFix: olderPluginFix
         )
     }
 

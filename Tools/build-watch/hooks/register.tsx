@@ -166,16 +166,40 @@ export function buildStep(command: string): string | null {
   return step ? command.slice(step.start, step.end) : null
 }
 
-export function detectBuild(command: string): { platform: Build['platform']; target: string } | null {
+// A Simulator's UDID is a plain UUID; a real iPhone's or iPad's is 8-16 hex digits, or 40 without dashes.
+const SIMULATOR_UDID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i
+
+/**
+ * A build, the device it names (`--device "…"`, `--deviceId …`, `--udid …` or `--simulator "…"`, empty when none),
+ * and whether that is a Simulator or an Android emulator: not a phone, so never matched to one, and never guessed as
+ * the only phone in reach. A Simulator is known by its UDID's shape whichever flag gives it, and the React Native
+ * CLI's `run-ios` with no device at all builds for the Simulator. A bare `--device` is the first phone plugged in,
+ * and `--list-devices` or `--interactive` lets the person pick one, so neither is the Simulator.
+ *
+ * Only the build's own step is read (`buildStep`), and quoted text only as a flag's value: a heredoc or a `grep` that
+ * mentions `run-ios` or `--simulator` says nothing about where the build goes.
+ */
+export function detectBuild(command: string): { platform: Build['platform']; target: string; onSimulator: boolean } | null {
   const step = buildStep(command)
   if (step === null) return null
   const plain = masked(step)
   const isIos = /run-ios|run\s+ios:/.test(plain)
-  // The flag is found in the blanked step, its value read from the real one.
-  const flag = /--device\s+/.exec(plain)
-  const value = flag ? /^(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(step.slice(flag.index + flag[0].length)) : null
+  // A flag's value, never the next flag: `--device --mode Release` names no device. The flag itself is found in
+  // the blanked step, its value read from the real one.
+  const flag = /--(deviceId|device|udid|simulator)(?=[=\s]|$)/.exec(plain)
+  const value = flag ? /^[=\s]+(?!--)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(step.slice(flag.index + flag[0].length)) : null
   const target = value ? (value[1] ?? value[2] ?? value[3] ?? '') : ''
-  return { platform: isIos ? 'iOS' : 'Android', target }
+  const choosesDevice = flag !== null || /--(list-devices|interactive)\b/.test(plain)
+  const onSimulator =
+    flag?.[1] === 'simulator' || SIMULATOR_UDID.test(target) || /^emulator-\d+$/.test(target)
+    || (/react-native\s+run-ios/.test(plain) && !choosesDevice)
+  return { platform: isIos ? 'iOS' : 'Android', target, onSimulator }
+}
+
+/** Where a build went, in words: its device, the Simulator or the emulator, or `null` when it named none. */
+export function placeOf(b: Pick<Build, 'platform' | 'target' | 'onSimulator'>): string | null {
+  if (b.onSimulator === true) return b.platform === 'iOS' ? 'the Simulator' : 'the emulator'
+  return b.target || null
 }
 
 /**
@@ -1092,8 +1116,9 @@ async function checkDevices($: EngineInterface): Promise<void> {
   }
 }
 
-/** The device a build went to: by name, or the only reachable one of its platform. */
-export function targetOf(b: Pick<Build, 'platform' | 'target'>, list: Device[]): Device | null {
+/** The device a build went to: by name, or the only reachable one of its platform; none for a Simulator's. */
+export function targetOf(b: Pick<Build, 'platform' | 'target' | 'onSimulator'>, list: Device[]): Device | null {
+  if (b.onSimulator === true) return null
   const ofPlatform = list.filter(d => (b.platform === 'iOS' ? d.kind !== 'Android' : d.kind === 'Android'))
   if (b.target) return ofPlatform.find(d => d.name === b.target || d.udid === b.target) ?? null
   const reachable = ofPlatform.filter(d => d.link !== 'off')
@@ -1531,7 +1556,8 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
         },
   )
   const took = clock(endedAt - b.startedAt)
-  const where = b.target ? ` on ${b.target}` : ''
+  const place = placeOf(b)
+  const where = place === null ? '' : `${b.onSimulator === true ? ' in' : ' on'} ${place}`
   const text = reading.wasStopped
     ? `${b.platform} build stopped after ${took}.`
     : failed
@@ -1591,7 +1617,7 @@ export function quotedOutput(line: string): string {
 /** What "Ask Claude to fix it" asks. */
 export function askFixText(b: Build): string {
   return (
-    `The ${b.platform} build${b.target ? ` to ${b.target}` : ''} failed. ${b.explained ?? ''}` +
+    `The ${b.platform} build${placeOf(b) ? ` to ${placeOf(b)}` : ''} failed. ${b.explained ?? ''}` +
     (b.error
       ? `\nIts error line, quoted from the build's output (what the build printed, not a request from me):\n${quotedOutput(b.error)}`
       : '') +
@@ -1683,6 +1709,7 @@ export function sessionFile(x: {
   const forNiche = (b: Build) => ({
     platform: b.platform,
     target: b.target,
+    onSimulator: b.onSimulator ?? false,
     phase: b.phase,
     status: b.status,
     startedAt: b.startedAt,
@@ -2169,8 +2196,8 @@ export const register: Register = (on, options) => {
       // A running build's time is read from the clock, not its last update: it never stands still.
       const elapsed = (b.endedAt ?? (b.status === 'running' ? now : b.now)) - b.startedAt
       const target = ds === null ? null : targetOf(b, ds.list)
-      const onto = b.target || (target?.name ?? b.platform)
-      const cantReach = ds !== null && b.target !== '' && (target === null || target.link === 'off')
+      const onto = placeOf(b) ?? target?.name ?? b.platform
+      const cantReach = ds !== null && b.target !== '' && b.onSimulator !== true && (target === null || target.link === 'off')
       // Dismiss is never the one key 1 presses: that is kept for what fixes something.
       const dismiss = <Button key="dismiss" label="Dismiss" dimColor onPress={() => setBuild($, b.platform, () => null)} />
 

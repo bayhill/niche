@@ -10,8 +10,8 @@ struct LogicReadersTests {
     @Test func readsTheRealPhonesAndTabletsFromDevicectlNotTheSimulators() {
         let devices = PhonesLogic.appleDevices(devicectlTable: Fixtures.devicectlList)
         #expect(devices == [
-            AppleDevice(name: "Åsa's iPhone", udid: "00008130-0019A4E23C58802E", kind: .iPhone, state: "connected"),
-            AppleDevice(name: "iPad", udid: "00008103-000E35D80C61001E", kind: .iPad, state: "unavailable"),
+            AppleDevice(name: "Åsa's iPhone", udid: "00008130-0019A4E23C58802E", kind: .iPhone, state: "connected", model: "iPhone15,4"),
+            AppleDevice(name: "iPad", udid: "00008103-000E35D80C61001E", kind: .iPad, state: "unavailable", model: "iPad14,5"),
         ])
         #expect(devices.map(PhonesLogic.isReachable) == [true, false])
 
@@ -51,6 +51,15 @@ struct LogicReadersTests {
         // A cable's serial that merely mentions adb is still a cable's.
         #expect(!PhonesLogic.isWiFiSerial("TEST0003"))
         #expect(!PhonesLogic.isWiFiSerial("adb-TEST0004"))
+    }
+
+    @Test func tellsAnAndroidTabletFromAPhone() {
+        #expect(PhonesLogic.isTablet(characteristics: "tablet\n"))
+        #expect(PhonesLogic.isTablet(characteristics: "tablet,nosdcard"))
+        #expect(PhonesLogic.isTablet(characteristics: "nosdcard, tablet"))
+        #expect(!PhonesLogic.isTablet(characteristics: "default\n"))
+        #expect(!PhonesLogic.isTablet(characteristics: "nosdcard"))
+        #expect(!PhonesLogic.isTablet(characteristics: ""))
     }
 
     @Test func seesAPluggedInIPhoneOnUSB() {

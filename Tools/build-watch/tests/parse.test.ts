@@ -1,12 +1,31 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, buildStep, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, readOutput, withBuildTime } from '../hooks/register'
+import { buildKind, buildStep, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
+import type { Device } from '../types'
 
 describe('detectBuild', () => {
+  test('reads the device from the build step only, never from quoted text or another command', () => {
+    // A heredoc that mentions a Simulator before a build to a phone: the phone.
+    const heredoc = detectBuild(`cat <<'EOF' > notes.md\nUse --simulator "iPhone 17" for screenshots\nEOF\nnpx react-native run-ios --device "Work iPhone"`)
+    expect(heredoc).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
+    // A grep for run-ios before a Gradle install: an Android phone build, not the Simulator.
+    const grep = detectBuild(`grep 'react-native run-ios' docs && cd android && ./gradlew installDebug`)
+    expect(grep).toEqual({ platform: 'Android', target: '', onSimulator: false })
+    // A device name in double quotes is still the device.
+    expect(detectBuild('npx react-native run-ios --udid "00008110-000A1B2C3D4E5F6"')?.target).toBe('00008110-000A1B2C3D4E5F6')
+  })
+
+  test('a device picked from a prompt is not the Simulator', () => {
+    expect(detectBuild('npx react-native run-ios --list-devices')).toEqual({ platform: 'iOS', target: '', onSimulator: false })
+    expect(detectBuild('npx react-native run-ios --interactive')?.onSimulator).toBe(false)
+    // Plain run-ios still builds for the Simulator.
+    expect(detectBuild('npx react-native run-ios')?.onSimulator).toBe(true)
+  })
+
   test('finds an iOS build and its device', async () => {
     expect(
       detectBuild('npx react-native run-ios --scheme Notes --device "Work iPhone" --no-packager 2>&1 | tail -30'),
-    ).toEqual({ platform: 'iOS', target: 'Work iPhone' })
+    ).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
   })
   test('finds a Gradle build', async () => {
     expect(detectBuild('(cd android && ./gradlew :app:assembleDebug)')?.platform).toBe('Android')
@@ -22,7 +41,34 @@ describe('detectBuild', () => {
   })
   test('a real build after a heredoc is still found', async () => {
     const both = "cat > a.txt <<EOF\nhello\nEOF\nnpx react-native run-ios --device 'Test iPhone'"
-    expect(detectBuild(both)).toEqual({ platform: 'iOS', target: 'Test iPhone' })
+    expect(detectBuild(both)).toEqual({ platform: 'iOS', target: 'Test iPhone', onSimulator: false })
+  })
+  test('a Simulator or an emulator is named as such, never taken for a phone', async () => {
+    const sim = 'RCT_METRO_PORT=8085 npx react-native run-ios --udid C7B0E422-8CA6-487D-BDBE-8547AE06A4C3 --scheme NCSPlus --port 8085'
+    expect(detectBuild(sim)).toEqual({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true })
+    expect(detectBuild('npx react-native run-ios --simulator "iPhone 17"')).toEqual({ platform: 'iOS', target: 'iPhone 17', onSimulator: true })
+    expect(detectBuild('npx react-native run-android --device emulator-5590')?.onSimulator).toBe(true)
+    // A real iPhone's UDID, and a device by name or serial, are phones.
+    expect(detectBuild('npx react-native run-ios --udid 00008120-000C6C6A1162601E')).toEqual({ platform: 'iOS', target: '00008120-000C6C6A1162601E', onSimulator: false })
+    expect(detectBuild('npx react-native run-android --device R5GL33TMT2P')?.onSimulator).toBe(false)
+    expect(placeOf({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true })).toBe('the Simulator')
+    expect(placeOf({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })).toBe('Work iPhone')
+    // Not guessed as the only phone in reach.
+    const phone = { name: 'Test iPhone', udid: 'U1', kind: 'iPhone', link: 'cable' } as unknown as Device
+    expect(targetOf({ platform: 'iOS', target: 'C7B0E422-8CA6-487D-BDBE-8547AE06A4C3', onSimulator: true }, [phone])).toBe(null)
+    expect(targetOf({ platform: 'iOS', target: '' }, [phone])).toBe(phone)
+  })
+  test('a Simulator is known by its UDID under --device too, and an emulator under --deviceId', async () => {
+    expect(detectBuild('npx react-native run-ios --device C7B0E422-8CA6-487D-BDBE-8547AE06A4C3')?.onSimulator).toBe(true)
+    expect(detectBuild('npx react-native run-android --deviceId emulator-5554')).toEqual({ platform: 'Android', target: 'emulator-5554', onSimulator: true })
+    expect(detectBuild('npx react-native run-android --deviceId R5GL33TMT2P')).toEqual({ platform: 'Android', target: 'R5GL33TMT2P', onSimulator: false })
+  })
+  test('run-ios with no device builds for the Simulator; a bare --device is the phone plugged in', async () => {
+    expect(detectBuild('npx react-native run-ios --scheme Notes')).toEqual({ platform: 'iOS', target: '', onSimulator: true })
+    expect(detectBuild('npx react-native run-ios --device --mode Release')).toEqual({ platform: 'iOS', target: '', onSimulator: false })
+    expect(detectBuild('npx react-native run-ios --device')?.onSimulator).toBe(false)
+    // A script's own flags are not seen: it may name a phone, so it is not taken for the Simulator.
+    expect(detectBuild('npm run ios:dev')?.onSimulator).toBe(false)
   })
 })
 
@@ -54,7 +100,7 @@ test('a build sent off is told apart from one in the foreground, however the com
   expect(detectBuild('npx react-native run-android & npx react-native run-ios & wait')).not.toBeNull()
   expect(detectBuild('./gradlew assembleDebug > log & wait $!')?.platform).toBe('Android')
   // An & in double quotes or a comment, or an input redirect's, sends nothing off.
-  expect(detectBuild('npx react-native run-ios --device "Tom & Jerry iPhone"')).toEqual({ platform: 'iOS', target: 'Tom & Jerry iPhone' })
+  expect(detectBuild('npx react-native run-ios --device "Tom & Jerry iPhone"')).toEqual({ platform: 'iOS', target: 'Tom & Jerry iPhone', onSimulator: false })
   expect(detectBuild('./gradlew installDebug # build & install')?.platform).toBe('Android')
   expect(detectBuild('./gradlew assembleDebug <&-')?.platform).toBe('Android')
 })
@@ -62,7 +108,7 @@ test('a build sent off is told apart from one in the foreground, however the com
 test('an expansion or a brace list is part of its step, not a group', () => {
   expect(detectBuild('./gradlew -PreactNativeDevServerPort=${PORT} :app:installDebug')?.platform).toBe('Android')
   expect(detectBuild('./gradlew -p $(pwd)/android assembleDebug')?.platform).toBe('Android')
-  expect(detectBuild('npx react-native run-ios --port ${PORT} --device "Work iPhone"')).toEqual({ platform: 'iOS', target: 'Work iPhone' })
+  expect(detectBuild('npx react-native run-ios --port ${PORT} --device "Work iPhone"')).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
   expect(detectBuild('cp app.{apk,bak} && ./gradlew installDebug')?.platform).toBe('Android')
   // Sent off from inside an expansion's step still counts.
   expect(detectBuild('./gradlew -p $(pwd) assembleDebug > log &')).toBeNull()

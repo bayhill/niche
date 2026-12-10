@@ -28,13 +28,6 @@ extension PhonesModule {
         case .dismissBuild(let sessionID, let platform):
             dismissBuild(of: sessionID, platform: platform)
             send(.dismissBuild, to: sessionID, serial: nil, port: nil, platform: platform)
-        case .askStart(let sessionID):
-            // Only for a session no server serves, and once a minute at most: the line says it was asked meanwhile.
-            guard let session = snapshot.sessions.first(where: { $0.sessionID == sessionID }),
-                  !snapshot.servers.contains(where: { PhonesLogic.serves($0, session) }),
-                  askedToStart[sessionID].map({ now().timeIntervalSince($0) >= PhonesTimers.askedStart }) ?? true,
-                  send(.askStart, to: sessionID, serial: nil, port: nil) != nil else { return }
-            askedToStart[sessionID] = now()
         case .hide(let phoneID):
             hide(phoneID)
         case .disconnect(let phoneID):
@@ -256,7 +249,7 @@ extension PhonesModule {
                 continue
             }
             let port = PhonesLogic.servingPort(for: session, servers: snapshot.servers) ?? build.port
-            guard let port, let phone = rules.buildTarget(build.platform, build.target, snapshot.phones), phone.link != .off,
+            guard let port, let phone = rules.phone(for: build, in: snapshot.phones), phone.link != .off,
                   !inFlight.contains(phone.id) else {
                 continue  // The phones or the server may not be read yet, or a Connect is running: the next round tries again.
             }

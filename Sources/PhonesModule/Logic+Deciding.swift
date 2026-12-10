@@ -114,7 +114,9 @@ extension PhonesLogic {
             let reachable = isReachable(device)
             let isPlugged = usb.contains(device.kind) && (reachable || apple.filter { $0.kind == device.kind }.count == 1)
             let link: PhoneLink = isPlugged ? .cable : reachable ? .wifi : .off
-            list.append(Phone(name: device.name, kind: device.kind, id: device.udid, link: link))
+            var phone = Phone(name: device.name, kind: device.kind, id: device.udid, link: link)
+            phone.modelCode = device.model
+            list.append(phone)
         }
         for device in android {
             let isAttached = device.state == "device" || device.state == "unauthorized"
@@ -171,7 +173,7 @@ extension PhonesLogic {
     }
 
     /// Whether `server` already serves `session`: it is the session's, or it runs in the session's folder or a folder
-    /// above it (two windows in one folder share one server). Such a session is never offered Ask Claude to Start It.
+    /// above it (two windows in one folder share one server).
     public nonisolated static func serves(_ server: AppServer, _ session: SessionFile) -> Bool {
         if server.ownerSessionID == session.sessionID { return true }
         guard let folder = server.folder else { return false }

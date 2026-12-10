@@ -49,10 +49,10 @@ Glass.
 - **Test devices** — for React Native apps: the iPhones, iPads and Android devices on this Mac against the dev
   servers (Metro, ports 8081–8099) running here: which project's code each one runs live, and a button to run
   another's on it. "How it works" on its tab says what a device and a project need to be listed. With the
-  build-watch plugin for Claude Code (in `Tools/build-watch`, shipped inside Niche.app and set up from Test devices' settings), also each session's build
-  progress and which dev server it builds for, Ask Claude to fix it, and on its tab Ask Claude to start it for a
-  session with no dev server. Niche never starts
-  a dev server itself. A tab of its own, or a widget on Home. Off until turned on in Settings.
+  build-watch plugin for Claude Code (in `Tools/build-watch`, shipped inside Niche.app and set up from Test devices'
+  settings), also each session's build progress and which dev server it builds for, and Ask Claude to fix it. Only
+  the devices the Mac can reach now are listed. Niche never starts a dev server itself. A tab of its own, or a widget
+  on Home. Off until turned on in Settings.
 
 The panel opens on the tab that was used last; a setting in General makes it always open on Home.
 
@@ -135,11 +135,11 @@ those permissions once more. The app is signed with the hardened runtime either 
   more of the same, never more kinds of thing: a list shows more whole rows, and at 3×2 or larger, the size of a tab,
   several show their whole page. Three rows need a third row on Home, four columns a fourth column.
 
-- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; Switch to moves a live one to another.
+- **Test devices** has a tab of its own, and can also go on Home. Run opens a device's app with a project's code; a live one's "Live from …" line is the menu that moves it to another.
   A device's right-click menu on the tab hides it until it next comes into reach (Settings › Test devices shows
   them all again), and ends adb's connection to an Android device over Wi‑Fi. Without the build-watch plugin for
-  Claude Code, each server's app is found from the `package.json` in its folder; with it, builds, Ask Claude to fix it
-  and, on its tab only, Ask Claude to start it appear too.
+  Claude Code, each server's app is found from the `package.json` in its folder; with it, builds and Ask Claude to
+  fix it appear too.
 - **Launch at login** is off until it is turned on in Settings › General.
 - **Updates** are described under the version in Settings › General, with Check Now beside them, or Update when
   there is one to install. The menu bar icon's menu has "Check for Updates…", which checks and opens them, and reads
@@ -270,8 +270,7 @@ What it changes on the Mac:
   over mDNS and connects to by itself, may be connected again by adb soon after, so Disconnect may not stick for it;
   this is untested, for want of such a phone. Niche starts nothing itself: no
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
-  Application Support folder for the build-watch plugin (Ask Claude to fix it, Ask Claude to start it, Put the debug
-  build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
+  Application Support folder for the build-watch plugin (Ask Claude to fix it, Put the debug build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
   over there once a day old, and keeps under `phones/` the app ids it has learned per phone and which dev server
   process and branch each phone's app last loaded from, so a restart of Niche still tells a stale app. Set Up Build Tracking
   in its settings installs the build-watch plugin into Claude Code from Niche's copy, after a backup of

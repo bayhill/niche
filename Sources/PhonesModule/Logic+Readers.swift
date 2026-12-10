@@ -21,7 +21,8 @@ extension PhonesLogic {
                 name: (m[1] ?? "").trimmingCharacters(in: .whitespaces),
                 udid: m[2] ?? "",
                 kind: model.hasPrefix("iPad") ? .iPad : .iPhone,
-                state: m[3] ?? ""
+                state: m[3] ?? "",
+                model: TextPattern.first(#"\(([A-Za-z]+\d+,\d+)\)\s*$"#, in: model)?[1]
             )
         }
     }
@@ -52,6 +53,12 @@ extension PhonesLogic {
             let model = TextPattern.first(#"model:(\S+)"#, in: m[3] ?? "")?[1]?.replacingOccurrences(of: "_", with: " ")
             return AndroidDevice(serial: serial, model: model ?? serial, state: state, isUSB: !isWiFiSerial(serial))
         }
+    }
+
+    /// Whether `getprop ro.build.characteristics` names a tablet: a comma list such as "tablet,nosdcard"; a phone
+    /// says "default" or "nosdcard".
+    nonisolated static func isTablet(characteristics: String) -> Bool {
+        characteristics.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespacesAndNewlines) == "tablet" }
     }
 
     /// Whether adb reaches a device over Wi‑Fi, by its serial (the plugin's `isWifiSerial`): an address and port
