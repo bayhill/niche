@@ -71,11 +71,12 @@ struct PhonesStateSheetTests {
             PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
         let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
-        // Nothing to run: no control. One project: a button for it. Two: one menu.
+        // Nothing to run: no control. One project: a Run button for it. Two: one menu.
         let none = row(phone, [])
         #expect(none?.buttons.isEmpty == true && none?.choices.isEmpty == true && none?.menuTitle == nil)
         let single = row(phone, [one])
-        #expect(single?.buttons.map(\.action) == [.show(phoneID: "P1", port: 8081)] && single?.choices.isEmpty == true)
+        #expect(single?.buttons.isEmpty == true && single?.menuTitle == PhonesCopy.run)
+        #expect(single?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081)])
         let both = row(phone, [one, two])
         #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil)
         #expect(both?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])

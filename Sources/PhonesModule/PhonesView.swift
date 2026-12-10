@@ -882,7 +882,15 @@ private struct RunMenu: View {
     let perform: (CardAction) -> Void
 
     var body: some View {
-        if let title = row.menuTitle, !row.choices.isEmpty {
+        // One project: no choice to make, so a plain button runs it, and says which, "Run develop".
+        if let title = row.menuTitle, row.choices.count == 1, let only = row.choices.first {
+            // A long branch is cut in the middle rather than pushing the row past its edge.
+            GlassButton("\(title) \(only.title)") { perform(only.action) }
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .help(row.menuHelp ?? "")
+                .accessibilityHint(row.menuHelp ?? "")
+        } else if let title = row.menuTitle, !row.choices.isEmpty {
             GlassMenuButton(title, header: row.menuHeader, choices: row.choices.map { choice in
                 GlassMenuButton.Choice(choice.title, id: "\(choice.action)") { perform(choice.action) }
             })
