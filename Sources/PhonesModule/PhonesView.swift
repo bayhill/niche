@@ -53,7 +53,7 @@ struct PhonesCardContent: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     PhoneRowView(
                         row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                        detailLines: HomeFit.large.phoneDetailLines(rows: rows.count), perform: perform
+                        detailLines: 1, perform: perform
                     )
                     .motionAppear(min(index, 6))
                 }
@@ -64,16 +64,6 @@ struct PhonesCardContent: View {
             }
         }
         .motion(Motion.morph, value: card)
-    }
-}
-
-extension HomeFit {
-    /// Lines for a phone's state: more when it is the box's only row, which leaves the room, so a reason such as
-    /// "Unlock it and check the cable" is not cut (three in the narrow column, two beside the 2×2's buttons); one
-    /// otherwise. A failed build's row has two wherever it is.
-    func phoneDetailLines(rows: Int) -> Int {
-        guard rows == 1 else { return 1 }
-        return self == .column ? 3 : 2
     }
 }
 
@@ -118,8 +108,7 @@ struct PhonesColumnContent: View {
                 ForEach(Array(rows.enumerated()), id: \.element.id) { index, row in
                     StackedPhoneRow(
                         row: row, isHero: card.build == nil && card.emptyTitle == nil && index == 0,
-                        detailLines: row.isStacked ? 2 : HomeFit.column.phoneDetailLines(rows: rows.count),
-                        keepsLines: rows.count == 1, perform: perform
+                        detailLines: 1, keepsLines: false, perform: perform
                     )
                     // A narrow column's phones a little further apart than the card's lines: each is two lines and
                     // its buttons, and they ran together.
@@ -244,7 +233,8 @@ private struct StackedPhoneRow: View {
             }
             .padding(.leading, 14 + Tokens.Spacing.s)
         }
-        .help(row.help ?? "")
+        // The whole status line, which the row may cut, with a tool's own error line when there is one.
+        .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
         .accessibilityElement(children: .contain)
         .accessibilityHint(row.help ?? "")
     }
@@ -360,9 +350,8 @@ private struct PhoneRowView: View {
                         Spacer(minLength: Tokens.Spacing.xs)
                         buttons
                     }
-                    // Two lines at most: the longest reason fits the card's width in two.
-                    Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
-                        .fixedSize(horizontal: false, vertical: true)
+                    // One line, as every device's: a longer reason is cut, and the tooltip gives all of it.
+                    Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                         .padding(.leading, 14 + Tokens.Spacing.s)
                 }
             } else {
@@ -384,7 +373,8 @@ private struct PhoneRowView: View {
                 .frame(height: detailLines == 1 ? 30 : nil)
             }
         }
-        .help(row.help ?? "")
+        // The whole status line, which the row may cut, with a tool's own error line when there is one.
+        .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
         .accessibilityElement(children: .contain)
         .accessibilityHint(row.help ?? "")
     }
