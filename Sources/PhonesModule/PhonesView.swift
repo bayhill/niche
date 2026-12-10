@@ -642,7 +642,8 @@ private struct PagePhoneRow: View {
                 GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 16) { perform(dismiss) }
             }
         }
-        .help(row.help ?? "")
+        // The whole status line, which the row may cut, with a tool's own error line when there is one.
+        .help(row.help.map { "\(row.detail)\n\($0)" } ?? row.detail)
         .accessibilityElement(children: .contain)
         .modifier(DeviceMenu(items: row.deviceMenu, perform: perform))
     }
@@ -659,12 +660,12 @@ private struct PagePhoneRow: View {
                 }
             }
             // Live with other projects to run: the status line is the menu of them, the one it is live from
-            // chosen. Otherwise the line alone.
+            // chosen. Otherwise the line alone. One line either way, so every device takes the same height: a
+            // longer line is cut, and the row's tooltip and VoiceOver still give all of it.
             if row.hasLiveMenu {
-                LiveMenu(row: row, perform: perform)
+                LiveMenu(row: row, lines: 1, keepsLines: false, perform: perform)
             } else if !row.detail.isEmpty {
-                Text(row.detail).notchStyle(.caption).lineLimit(2).truncationMode(.tail)
-                    .fixedSize(horizontal: false, vertical: true)
+                Text(row.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
             }
             if hasButtonLine {
                 // As many buttons as fit, and last the first one alone, its title
