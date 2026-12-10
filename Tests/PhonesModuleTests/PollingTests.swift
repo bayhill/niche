@@ -192,17 +192,6 @@ struct PollingTests {
 
     // MARK: C6: requests and what a Connect learns
 
-    @Test func putTheDebugBuildBackKeepsTheRowWhenNoSessionCanBeAsked() throws {
-        let rig = try Rig(); defer { rig.cleanUp() }
-        let now = rig.clock.now
-        let record = ConnectRecord(phoneID: "R5", status: .failed, port: 8083, at: now, error: PhonesCopy.releaseCopy, isRelease: true)
-        rig.module.snapshot = Snapshot(phones: [Phone(name: "SM", kind: .android, id: "R5", link: .cable)],
-                                       servers: [AppServer(port: 8083, pid: 1, folder: "/elsewhere")], checkedAt: now)
-        rig.module.connects["R5"] = record
-        rig.module.perform(.debugBack(phoneID: "R5", port: 8083))
-        #expect(rig.module.connects["R5"] == record)
-    }
-
     @Test func askClaudeToFixItHidesTheBuildOnlyOnceTheRequestIsWritten() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
         let now = rig.clock.now

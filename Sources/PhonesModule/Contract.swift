@@ -333,7 +333,8 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         /// "Ask Claude to Fix It": the session's failed build (`platform`'s).
         case askFix = "ask-fix"
-        /// "Put the Debug Build Back": the phone has a release copy.
+        /// From an older Niche's "Put the Debug Build Back", which this one no longer offers: the phone has a release
+        /// copy; its Claude is asked, in the plugin's own words, to install the branch's debug build.
         case debugBack = "debug-back"
         /// Dismiss the session's finished or failed build (`platform`'s).
         case dismissBuild = "dismiss-build"

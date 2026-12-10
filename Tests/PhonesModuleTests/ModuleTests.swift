@@ -388,7 +388,7 @@ struct PhonesModuleTests {
         #expect(row.detail == PhonesCopy.notLive && row.buttons.isEmpty)
     }
 
-    @Test func aReleaseCopyStopsTheConnectAndOffersTheDebugBuild() async throws {
+    @Test func aReleaseCopyStopsTheConnectAndSaysSo() async throws {
         let tools = Tools()
         tools.answer("adb -s RF8T1 shell pm list packages", Fixtures.adbPackageList)
         tools.answer("adb -s RF8T1 shell dumpsys package", Fixtures.dumpsysRelease)
@@ -399,15 +399,9 @@ struct PhonesModuleTests {
             "adb -s RF8T1 shell dumpsys package com.example.harbourapp",
         ])
         #expect(rig.module.connects["RF8T1"]?.isRelease == true)
+        // Said, with nothing to press: the debug build is the project's to build.
         let row = try #require(rig.module.card.rows.first { $0.id == "RF8T1" })
-        let button = try #require(row.buttons.first)
-        #expect(button.title == "Put the Debug Build Back" && button.action == .debugBack(phoneID: "RF8T1", port: 8082))
-
-        rig.module.perform(button.action)
-        #expect(rig.module.connects["RF8T1"] == nil)
-        let files = try FileManager.default.contentsOfDirectory(at: rig.paths.requests(for: "s1"), includingPropertiesForKeys: nil)
-        let request = try BuildWatchJSON.decodeRequest(Data(contentsOf: try #require(files.first)))
-        #expect(request == BuildWatchRequest(kind: .debugBack, serial: "RF8T1", port: 8082, at: rig.clock.now.milliseconds))
+        #expect(row.detail == PhonesCopy.releaseLine && row.buttons.isEmpty)
     }
 
     @Test func anIOSBuildThatFinishesConnectsItsPhoneOnce() async throws {

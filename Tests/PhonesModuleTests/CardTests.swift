@@ -103,7 +103,7 @@ struct PhonesCardTests {
             now: now, rules: .standard
         )
         #expect(dismissed.build == nil)
-        #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
+        #expect(dismissed.rows.last?.detail == PhonesCopy.releaseLine && dismissed.rows.last?.buttons.isEmpty == true)
     }
 
     /// A session with no server gets no line of its own.

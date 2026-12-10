@@ -369,7 +369,6 @@ enum CardAction: Sendable, Equatable, Hashable {
     /// Connect again, to the port of the last Connect.
     case tryAgain(phoneID: String, port: Int)
     /// Ask the session that owns `port` to put the debug build back on the phone.
-    case debugBack(phoneID: String, port: Int)
     /// Ask the session to fix its failed build on `platform` (`nil`: its most recent one).
     case askFix(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Dismiss the session's build on `platform` (`nil`: its most recent one).
@@ -546,11 +545,6 @@ struct PhonesReading {
 
     func branch(port: Int) -> String {
         servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
-    }
-
-    /// A session file speaks for the server on `port`: only then can a request (the debug build back) reach a session.
-    func hasSession(port: Int) -> Bool {
-        servers.first { $0.port == port }.flatMap { PhonesLogic.project(of: $0, sessions: snapshot.sessions) } != nil
     }
 
     /// The header line for one session's build, and a row when it failed or its phone can't be reached.
@@ -739,13 +733,10 @@ struct PhonesReading {
                 help: help, link: via
             )
         case .releaseCopy:
-            // Only a session's plugin can put the debug build back: without one, the row says so and offers nothing.
-            let back = record.flatMap { r in
-                hasSession(port: r.port) ? [Card.Button(title: "Put the Debug Build Back", action: .debugBack(phoneID: phone.id, port: r.port))] : nil
-            }
+            // What to do is the tooltip's to say: build the debug build from the project, as you would ask Claude to.
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseLine,
-                buttons: back ?? [], help: "\(PhonesCopy.releaseCopy) \(PhonesCopy.Help.releaseCopy)", link: via
+                buttons: [], help: "\(PhonesCopy.releaseCopy) \(PhonesCopy.Help.releaseCopy)", link: via
             )
         case .off:
             return notLive()
