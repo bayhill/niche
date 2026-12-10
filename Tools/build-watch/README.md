@@ -68,7 +68,7 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - Under `~/Library/Application Support/Niche/build-watch/`: a status file per session. Niche removes what is left
   over: a session's file a day after it was last written.
 - Its own state in Claude Code's plugin store: the last eight build times per project (a worktree counts towards the
-  repository it belongs to), platform and sort of build (an estimate is their median), the last build's time per platform, which app ids belong to which
+  repository it belongs to), platform and sort of build (an estimate is their median), the last whole build's time per platform (an install of an app already built, `--binary-path`, takes seconds and is not counted), which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 
 Nothing is installed on a phone, and a dev server is never stopped.
