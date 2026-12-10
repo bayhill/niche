@@ -192,7 +192,8 @@ struct PhonesStripContent: View {
 }
 
 /// One phone in a narrow column: the mark, its name, and Restart App (or dismiss) at the right; the state line under
-/// it, which is the menu of its projects while it is live; then any buttons, and Run while it runs nothing.
+/// it, which is the menu of its projects while it is live; then any buttons. Run (while it runs nothing) sits at the
+/// right beside Restart App.
 private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
@@ -799,15 +800,14 @@ struct PhonesPanel: View {
     }
 }
 
-/// The other projects a phone can run, as a menu: "Switch To" for a phone live on one, "Run" for a phone on none
-/// with two or more to choose from. Nothing for a row with no choices.
+/// The other projects a phone can run: "Switch To" as a menu, "Run" as a menu with two or more to choose from and a
+/// plain button with one (`runsAtOnce`). Nothing for a row with no choices.
 private struct RunMenu: View {
     let row: PhonesCardModel.Row
     let perform: (CardAction) -> Void
 
     var body: some View {
-        // One project: no choice to make, so a plain Run runs it; its tooltip says which.
-        if let title = row.menuTitle, row.choices.count == 1, let only = row.choices.first {
+        if row.runsAtOnce, let title = row.menuTitle, let only = row.choices.first {
             GlassButton(title) { perform(only.action) }
                 .lineLimit(1)
                 .fixedSize()
