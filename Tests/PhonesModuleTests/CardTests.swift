@@ -191,6 +191,13 @@ struct PhonesCardTests {
         for loaded in ["login-colours", nil, "main"] { #expect(row(loaded: loaded)?.detail == PhonesCopy.stale) }
         #expect(row(loaded: "main")?.help == PhonesCopy.Help.stale(running: "login-colours", still: "main"))
         #expect(row(loaded: "login-colours")?.help != row(loaded: "main")?.help)
+        #expect(row(loaded: "login-colours")?.help == PhonesCopy.Help.stale("login-colours", phone: "Test iPhone", via: "cable"))
+        // An iPad's says tablet, not phone.
+        var iPad = Phone(name: "Test iPad", kind: .iPad, id: "I1", link: .cable, livePort: 8081, needsReload: true)
+        iPad.loadedBranch = "login-colours"
+        let tablet = PhonesCardModel(snapshot: Snapshot(phones: [iPad], servers: servers, sessions: [], checkedAt: now),
+                                     connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+        #expect(tablet?.help?.contains("the tablet slept") == true && tablet?.help?.contains("phone") == false)
     }
 
     /// A failed opening: one short line per kind of fix, and Try Again only where it can help.
@@ -199,7 +206,8 @@ struct PhonesCardTests {
         #expect(F(PhonesLogic.connectLocked) == .locked && F(PhonesLogic.connectSlow) == .slow)
         #expect(F(PhonesLogic.connectUnreachableCable) == .unreachable && F(PhonesLogic.connectUnreachableWifi) == .unreachable)
         #expect(F(PhonesLogic.connectUnauthorized) == .allow)
-        #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .noApp)
+        // Which app is the project's not known yet: it may well be on the phone, so not "isn't on the phone".
+        #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .other(canRetry: true))
         #expect(F(PhonesCopy.noAdb) == .other(canRetry: false) && F(PhonesCopy.unknownServer) == .other(canRetry: false))
         #expect(F(PhonesLogic.connectTimedOut) == .other(canRetry: true) && F("Something new") == .other(canRetry: true))
         #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.slow.canRetry && F.unreachable.canRetry)

@@ -648,8 +648,6 @@ struct PhonesPageContent: View {
     }
 }
 
-/// One phone (or a failed build) on the page: the mark, the name, two lines for where it stands, and its buttons on a
-/// line of their own, as many as fit.
 /// A device row's right-click menu (Hide; Disconnect for Android over Wi‑Fi), and the same as VoiceOver actions.
 /// Nothing on a row without one, such as a build's.
 private struct DeviceMenu: ViewModifier {
@@ -1057,8 +1055,8 @@ private struct LiveMenu: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: Tokens.Spacing.xs) {
-                // As many lines as the plain status line gets: on the page "· may need a restart" wraps, not cut; a
-                // card short of room keeps its rows in the box instead.
+                // As many lines as the plain status line gets: on the page a long project name wraps, not cut; a card
+                // short of room keeps its rows in the box instead.
                 Text(row.detail).notchStyle(.caption).lineLimit(lines).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: keepsLines)
                 Image(systemName: "chevron.down").font(NotchTextStyle.footnote.font).imageScale(.small)

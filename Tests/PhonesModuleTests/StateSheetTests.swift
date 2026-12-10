@@ -77,6 +77,7 @@ struct PhonesStateSheetTests {
         let single = row(phone, [one])
         #expect(single?.buttons.isEmpty == true && single?.menuTitle == PhonesCopy.run && single?.runsAtOnce == true)
         #expect(single?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081)])
+        #expect(single?.menuHelp == PhonesCopy.Help.run("develop", on: "Pixel 8"))
         let both = row(phone, [one, two])
         #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil && both?.runsAtOnce == false)
         #expect(both?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])

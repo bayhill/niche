@@ -261,7 +261,7 @@ enum PhonesCopy {
             case PhonesLogic.connectSlow: self = .slow
             case PhonesLogic.connectUnreachableCable, PhonesLogic.connectUnreachableWifi: self = .unreachable
             case PhonesLogic.connectUnauthorized: self = .allow
-            case PhonesLogic.connectNoApp, PhonesCopy.unknownApp: self = .noApp
+            case PhonesLogic.connectNoApp: self = .noApp
             case PhonesCopy.noAdb, PhonesCopy.unknownServer: self = .other(canRetry: false)
             default: self = .other(canRetry: true)
             }
@@ -368,7 +368,6 @@ enum CardAction: Sendable, Equatable, Hashable {
     case show(phoneID: String, port: Int)
     /// Connect again, to the port of the last Connect.
     case tryAgain(phoneID: String, port: Int)
-    /// Ask the session that owns `port` to put the debug build back on the phone.
     /// Ask the session to fix its failed build on `platform` (`nil`: its most recent one).
     case askFix(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Dismiss the session's build on `platform` (`nil`: its most recent one).
@@ -703,7 +702,7 @@ struct PhonesReading {
             let now = servers.first { $0.port == port }.flatMap { rules.shortBranch($0.branch) }
             let then = phone.loadedBranch.map(rules.shortBranch)
             let help = if let now, let then, now != then { PhonesCopy.Help.stale(running: now, still: then) }
-                else { PhonesCopy.Help.stale(code, phone: phone.name, via: via) }
+                else { PhonesCopy.naming(PhonesCopy.Help.stale(code, phone: phone.name, via: via), for: phone.kind) }
             return Card.Row(
                 id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.stale,
                 buttons: [],
@@ -737,10 +736,12 @@ struct PhonesReading {
             )
         case .releaseCopy:
             // What to do is the tooltip's to say: build the debug build from the project, as you would ask Claude to.
-            return Card.Row(
-                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: PhonesCopy.releaseLine,
-                buttons: [], help: "\(PhonesCopy.releaseCopy) \(PhonesCopy.Help.releaseCopy)", link: via
-            )
+            // Run stays, as on a phone that is not live: once a debug build is on it, or to run another project.
+            var row = notLive()
+            row.mark = .dot(.problem, pulsing: false)
+            row.detail = PhonesCopy.releaseLine
+            row.help = PhonesCopy.Help.releaseCopy
+            return row
         case .off:
             return notLive()
         }

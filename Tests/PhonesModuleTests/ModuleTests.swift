@@ -355,6 +355,7 @@ struct PhonesModuleTests {
         ])
         #expect(rig.module.connects[udid]?.status == .connecting)
         #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
+        #expect(rig.module.card.rows.first?.help?.contains("HB-1205") == true)
     }
 
     @Test func anIPhoneWithNoStoredIDIsFoundByTheProjectName() async throws {
