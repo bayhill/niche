@@ -193,3 +193,11 @@ extension PhonesLogic {
         return false
     }
 }
+
+extension AppServer {
+    /// "ios" or "android": the folder of `appAbove`'s it runs in; `nil` when it runs in no such folder.
+    var nativeFolder: String? {
+        guard appAbove != nil, let folder else { return nil }
+        return URL(filePath: folder, directoryHint: .isDirectory).standardized.lastPathComponent
+    }
+}

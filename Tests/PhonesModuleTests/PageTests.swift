@@ -144,8 +144,46 @@ struct PhonesPageTests {
         )
         #expect(page.servers[0].detail == "port 8081 · in harbour-app\u{2019}s ios folder")
         #expect(page.servers[0].tone == .problem)
+        #expect(page.servers[0].help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "harbour-app"))
         #expect(page.servers[0].help?.contains("start it again from harbour-app\u{2019}s own folder") == true)
         #expect(page.servers[1].detail == "port 8082 · harbour-app" && page.servers[1].help == nil)
+
+        // A phone live on it: its code built after all, so live, still said where it runs.
+        let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
+        let live = PhonesPageModel(
+            snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now,
+            rules: .standard
+        )
+        #expect(live.servers[0].tone == .live && live.servers[0].detail == page.servers[0].detail)
+
+        // The widget: said there too, in the problem colour, not among the ready; live again once a phone is on it.
+        func card(_ phones: [Phone]) -> PhonesCardModel.ServerLine? {
+            PhonesCardModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
+                            dismissed: [], now: now, rules: .standard).servers
+        }
+        #expect(card([])?.text == "develop in harbour-app\u{2019}s ios folder · Ready to run: develop")
+        #expect(card([])?.tone == .problem)
+        #expect(card([])?.help?.contains(PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "harbour-app")) == true)
+        #expect(card([phone])?.text == "Ready to run: develop · develop" && card([phone])?.tone == .live)
+    }
+
+    /// Read from the server's folder in a round: an ios folder with no app, under one, is the app above's; an app's own
+    /// folder is not.
+    @Test func aServerInANativeFolderIsFoundByTheRound() async throws {
+        func appAbove(_ folder: String, apps: [String: String]) async throws -> String? {
+            let tools = Tools()
+            tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+            let rig = try Rig(
+                tools: tools, metro: FakeMetro([8081: "[]"]), processes: FakeProcesses(folders: [9465: folder], alive: []),
+                readProject: { apps[$0] }
+            )
+            defer { rig.cleanUp() }
+            await rig.module.refreshDevices()
+            return rig.module.snapshot.servers.first?.appAbove
+        }
+        #expect(try await appAbove("/w/harbour-app/ios", apps: ["/w/harbour-app": "harbour-app"]) == "harbour-app")
+        #expect(try await appAbove("/w/harbour-app/ios", apps: ["/w/harbour-app": "harbour-app", "/w/harbour-app/ios": "ios-app"]) == nil)
+        #expect(try await appAbove("/w/harbour-app", apps: ["/w/harbour-app": "harbour-app"]) == nil)
     }
 
     // MARK: In reach only

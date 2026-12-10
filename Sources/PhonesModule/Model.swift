@@ -77,8 +77,9 @@ public struct AppServer: Sendable, Equatable, Identifiable {
     /// The React Native app in its folder (package.json `name`), read without the plugin; `nil` when the folder holds
     /// no app.
     public var projectName: String?
-    /// The app whose `ios` or `android` folder it runs in, with no app in that folder itself: Metro started there finds
-    /// no app to send, so a phone that loads from it stays black.
+    /// The app whose `ios` or `android` folder it runs in, with no app in that folder itself. Metro finds the app above
+    /// it, but imports set from the folder Metro starts in (an alias such as `~/`) may not resolve from there, and the
+    /// app's code then can't be built.
     public var appAbove: String?
 
     public var id: Int { port }
