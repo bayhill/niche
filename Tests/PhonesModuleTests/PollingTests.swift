@@ -290,3 +290,43 @@ struct PollingTests {
         #expect(onMain.withLock { $0 } == ["listeners": false, "livePort": false, "learnIDs": false])
     }
 }
+
+@Suite("Android device shapes")
+struct AndroidShapeTests {
+    let adb = URL(fileURLWithPath: "/fake/adb")
+    let at = Date(timeIntervalSince1970: 1_000_000)
+
+    func phone(_ id: String, link: PhoneLink = .cable) -> Phone { Phone(name: id, kind: .android, id: id, link: link) }
+
+    /// Each device asked at once; a tablet's answer kept, one that failed asked again only after the wait.
+    @Test func askedOnceAndAgainAfterAFailure() async {
+        let runner = ScriptedCommandRunner { call in
+            call.arguments.contains("TAB-1")
+                ? CommandResult(status: 0, stdout: Data("tablet,nosdcard\n".utf8))
+                : CommandResult(status: 1)
+        }
+        let phones = [phone("TAB-1"), phone("SLOW-2")]
+        let first = await PhonesModule.androidShapes(of: phones, known: [:], adb: adb, at: at, runner: runner)
+        #expect(first["TAB-1"] == .tablet(true))
+        #expect(first["SLOW-2"] == .unanswered(at: at))
+        #expect(runner.calls.count == 2)
+
+        let soon = await PhonesModule.androidShapes(of: phones, known: first, adb: adb, at: at + 10, runner: runner)
+        #expect(soon == first)
+        #expect(runner.calls.count == 2)
+
+        _ = await PhonesModule.androidShapes(of: phones, known: first, adb: adb, at: at + PhonesModule.shapeRetry, runner: runner)
+        #expect(runner.calls.count == 3)
+    }
+
+    /// Kept while adb lists the device, offline too; dropped once it leaves the list. An offline device is not asked.
+    @Test func keptWhileListedDroppedWhenGone() async {
+        let runner = ScriptedCommandRunner()
+        let known: [String: AndroidShape] = ["TAB-1": .tablet(true), "GONE-3": .tablet(false)]
+        let shapes = await PhonesModule.androidShapes(
+            of: [phone("TAB-1", link: .off)], known: known, adb: adb, at: at, runner: runner
+        )
+        #expect(shapes == ["TAB-1": .tablet(true)])
+        #expect(runner.calls.isEmpty)
+    }
+}

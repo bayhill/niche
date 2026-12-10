@@ -61,3 +61,10 @@ struct PhonesRules: Sendable {
         state: { PhonesLogic.state(of: $0, myPort: $1, connect: $2, now: $3) }
     )
 }
+
+extension PhonesRules {
+    /// The phone a build went to (`buildTarget`); none for a build to a Simulator or an emulator, whatever is in reach.
+    func phone(for build: SessionFile.Build, in phones: [Phone]) -> Phone? {
+        build.onSimulator ? nil : buildTarget(build.platform, build.target, phones)
+    }
+}

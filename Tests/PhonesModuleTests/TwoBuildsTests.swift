@@ -279,7 +279,7 @@ struct TwoBuildsModuleTests {
             sessions: [session(builds: [failed(.iOS, started: 200, ended: 100), failed(.android, started: 90, ended: 5)])],
             checkedAt: turnStart
         )
-        let page = PhonesPageModel(snapshot: snapshot, connects: [:], asked: [:], dismissed: [], now: turnStart, rules: .standard)
+        let page = PhonesPageModel(snapshot: snapshot, connects: [:], dismissed: [], now: turnStart, rules: .standard)
         #expect(page.builds.compactMap { $0.row?.dismiss } == [
             .dismissBuild(sessionID: "s1", platform: .android), .dismissBuild(sessionID: "s1", platform: .iOS),
         ])
@@ -368,7 +368,7 @@ struct TwoBuildsCardTests {
         let two = snapshot([session(builds: [running(.iOS, since: 84, estimate: 150), running(.android, since: 50, estimate: 100)])])
         let headers = [0.0, 3, 6].map { card(two, at: $0).build }
         #expect(headers.map { $0?.text } == [
-            "iOS · Compiling · 1:24 of 2:30", "Android · Compiling · 0:53 of 1:40", "iOS · Compiling · 1:30 of 2:30",
+            "iOS for Åsa's iPhone · 1:24", "Android for Pixel 8 · 0:53", "iOS for Åsa's iPhone · 1:30",
         ])
         #expect(headers.map { $0?.platform } == [.iOS, .android, .iOS])
         for offset in [0.0, 3, 6] {
@@ -390,27 +390,36 @@ struct TwoBuildsCardTests {
         let two = snapshot([session(builds: [running(.iOS, since: 84, estimate: 150), running(.android, since: 50, estimate: 100)])])
         for offset in [0.0, 3] {
             let page = PhonesPageModel(
-                snapshot: two, connects: [:], asked: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
+                snapshot: two, connects: [:], dismissed: [], now: turnStart.addingTimeInterval(offset), rules: .standard
             )
-            #expect(page.builds.map(\.id) == ["s1/Android", "s1/iOS"])  // The latest first, as ever.
+            // Both in their server's row, the latest first, as ever; no line of their own.
+            #expect(page.builds.isEmpty)
+            #expect(page.servers.flatMap(\.builds).map(\.platform) == [.android, .iOS])
         }
     }
 
-    @Test func pastItsEstimateABuildSaysItIsTakingLonger() {
-        let late = snapshot([session(builds: [running(.iOS, since: 161, estimate: 150)])])
-        let line = card(late, at: 0).build
-        #expect(line?.text == "iOS · Compiling · 2:41 · taking longer than usual")
-        #expect(line?.canDismiss == true)
+    /// A running build says where it goes and how long it has run, never its estimate: the ring shows that alone,
+    /// and past it a spinner, not a ring that looks almost done; and no ×, which would read as cancel.
+    @Test func aBuildSaysOnlyHowLongItHasRun() {
+        let onTime = card(snapshot([session(builds: [running(.iOS, since: 84, estimate: 150)])]), at: 0).build
+        #expect(onTime?.text == "iOS for Åsa's iPhone · 1:24" && onTime?.state == .running(progress: 84.0 / 150))
+        let late = card(snapshot([session(builds: [running(.iOS, since: 161, estimate: 150)])]), at: 0).build
+        #expect(late?.text == "iOS for Åsa's iPhone · 2:41")
+        #expect(late?.state == .running(progress: nil) && late?.canDismiss == false)
     }
 
-    /// A first build's estimate is a guess, worded as one; past it, only the time: it may just be the first.
-    @Test func aGuessedEstimateSaysSo() {
-        var guess = running(.iOS, since: 84, estimate: 240)
-        guess.estimateIsGuess = true
-        #expect(card(snapshot([session(builds: [guess])]), at: 0).build?.text == "iOS · Compiling · 1:24 of about 4:00")
-        var late = running(.iOS, since: 261, estimate: 240)
-        late.estimateIsGuess = true
-        #expect(card(snapshot([session(builds: [late])]), at: 0).build?.text == "iOS · Compiling · 4:21")
+    /// A build long past its estimate, or one with none that has run twenty minutes, may be stuck (a signing
+    /// prompt, a shell gone while its session lives on): it can be cleared, though one only a little late cannot.
+    @Test func aStuckBuildCanBeCleared() {
+        // Twice the estimate and five minutes over: 150 s → 450 s.
+        let slow = card(snapshot([session(builds: [running(.iOS, since: 449, estimate: 150)])]), at: 0).build
+        #expect(slow?.canDismiss == false)
+        let stuck = card(snapshot([session(builds: [running(.iOS, since: 451, estimate: 150)])]), at: 0).build
+        #expect(stuck?.canDismiss == true)
+        #expect(!PhonesTimers.isStuck(elapsed: 1_199, estimate: 0))
+        #expect(PhonesTimers.isStuck(elapsed: 1_201, estimate: 0))
+        // A long build is not called stuck early: 20 minutes estimated → stuck only after 40.
+        #expect(!PhonesTimers.isStuck(elapsed: 2_399, estimate: 1_200))
     }
 
     /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.
@@ -444,5 +453,20 @@ struct TwoBuildsCardTests {
         #expect(PhonesLogic.aBuildFinished(from: [session(builds: [run])], to: [session(builds: [done])]))
         #expect(!PhonesLogic.aBuildFinished(from: [session(builds: [done])], to: [session(builds: [done])]))
         #expect(!PhonesLogic.aBuildFinished(from: [], to: [session(builds: [done])]), "a build found finished is not felt")
+    }
+}
+
+@Suite("A running build's line")
+struct BuildLineSplitTests {
+    @Test func theTimeIsKeptApartFromTheName() {
+        let line = PhonesCardModel.BuildLine(
+            sessionID: "s1", platform: .android, state: .running(progress: nil),
+            text: "Android for Pixel 8 Pro with a long name · 1:06", canDismiss: false, target: "Pixel 8 Pro with a long name",
+            elapsed: "1:06"
+        )
+        #expect(line.nameAndTime?.0 == "Android for Pixel 8 Pro with a long name" && line.nameAndTime?.1 == " · 1:06")
+        var done = line
+        done.elapsed = nil
+        #expect(done.nameAndTime == nil, "a finished build's line stays whole")
     }
 }

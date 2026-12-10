@@ -43,6 +43,10 @@ public struct Phone: Sendable, Equatable, Identifiable {
     public var loadedBranch: String?
     /// When the app arrived on `livePort` (its stay there began), where the readings saw it.
     public var liveSince: Date?
+    /// An iPhone's or iPad's model code ("iPhone15,4"), for its picture; `nil` for Android.
+    public var modelCode: String?
+    /// An Android device that says it is a tablet, for its picture. An iPad is one by its kind.
+    public var isAndroidTablet = false
 
     /// Live on `port` with an app that arrived there at `date` or later: the app a build installed, not the copy
     /// that was open before it. An arrival never seen does not count.

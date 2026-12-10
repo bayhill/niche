@@ -17,8 +17,6 @@ enum PhonesTimers {
     static let failedConnect: TimeInterval = 120
     /// A Connect whose server stopped says so this long: there is nothing to try again.
     static let serverStopped: TimeInterval = 10
-    /// After Ask Claude to Start It, the line says so this long, and the button stays away.
-    static let askedStart: TimeInterval = 60
     /// After an install the app restarts and reconnects: no "not live" note until then.
     static let reconnectGrace: TimeInterval = 15
     /// A finished build stays on the card this long.
@@ -33,6 +31,14 @@ enum PhonesTimers {
     static let sessionFresh: TimeInterval = 60
     /// A session file older than this is deleted.
     static let sessionKeep: TimeInterval = 86_400
+    /// A running build with no estimate that has run this long may be stuck, so it can be cleared.
+    static let stuckWithoutEstimate: TimeInterval = 1_200
+
+    /// Whether a running build is so far past its estimate (twice it, and five minutes over), or has run so long
+    /// with none, that it may be stuck: a signing prompt, or a shell that died while its session lives on.
+    static func isStuck(elapsed: TimeInterval, estimate: TimeInterval) -> Bool {
+        estimate > 0 ? elapsed > max(estimate * 2, estimate + 300) : elapsed > stuckWithoutEstimate
+    }
 }
 
 extension SessionFile {
@@ -120,16 +126,6 @@ enum PhonesCopy {
         return (plugIn, "iPhone and iPad: pair it in Xcode. Android: turn on USB debugging.")
     }
 
-    /// The card's line while it can reach no phone: the next action, or, when the Mac knows phones it can't reach
-    /// now (which the card leaves out), that they are there. The action first, so a long name is what gets cut.
-    static func noneReachable(known phones: [Phone], missing: Set<PhoneTool> = []) -> String {
-        switch phones.count {
-        case 0: empty(missing: missing).title
-        case 1: "Unlock or plug in \(phones[0].name)"
-        default: "No device in reach · unlock one, or plug it in"
-        }
-    }
-
     /// "How it works", on the tab: what the module is for, then where each of its three parts comes from.
     enum Guide {
         static let title = "How it works"
@@ -160,10 +156,6 @@ enum PhonesCopy {
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
         }
-        /// Live, but not from the project it was last built from or sent to: the orange dot.
-        static func liveElsewhere(_ code: String, phone: String, via: String) -> String {
-            "The app on \(phone) shows changes from \(code), not from the project it was last built from or sent to. Connected by \(via)."
-        }
         static func notLive(phone: String, via: String) -> String {
             "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
         }
@@ -172,9 +164,6 @@ enum PhonesCopy {
         static let releaseCopy = "A release build has live changes turned off. A debug build, installed from the project, shows them."
         static func ready(_ servers: [String]) -> String {
             "Projects with a dev server running, by Claude Code window and port: \(servers.joined(separator: ", ")). Any phone can run any of them."
-        }
-        static func askStart(_ code: String) -> String {
-            "Asks Claude, in the \(code) window, to start Metro, React Native's dev server, for its project, so a phone can run its code."
         }
         /// Stale: the server restarted under the app.
         static func stale(_ code: String, phone: String, via: String) -> String {
@@ -186,11 +175,9 @@ enum PhonesCopy {
     static func stale(_ code: String) -> String { "Restart to see changes from \(code)" }
     /// The same, when the server came back on another branch than the one the app loaded its code from.
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
-    /// Live, on another server than the one the phone was last built for or sent to (`homePort`).
-    static func live(_ code: String, not home: String?) -> String {
-        home.map { "Live from \(code), not \($0)" } ?? "Live from \(code)"
-    }
-    /// After `live(_:not:)`: the app left and came back on its own, so Fast Refresh may be gone.
+    /// Live, from whichever server it is: a phone has no server it ought to be on.
+    static func live(_ code: String) -> String { "Live from \(code)" }
+    /// After `live(_:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
@@ -236,6 +223,11 @@ enum PhonesCopy {
         }
     }
 
+    /// Where a build to a Simulator (iOS) or an emulator (Android) went.
+    static func simulator(_ platform: SessionFile.Build.Platform) -> String {
+        platform == .iOS ? "the Simulator" : "the emulator"
+    }
+
     /// A build's target that the Mac cannot reach.
     static func cantReach(_ target: String) -> String {
         "\(target) can't be reached from the Mac. Unlock it and join the Mac's Wi‑Fi."
@@ -249,23 +241,18 @@ enum PhonesCopy {
     /// A Connect whose dev server stopped before the app opened on it.
     static let serverStopped = "The dev server stopped before the app could open."
     static let releaseCopy = "Has a release build of the app, which can't show live changes."
-    /// The page's group of devices the Mac reaches now.
-    static let connected = "Connected"
-    /// The page's group of devices the Mac knows but can't reach now (the card leaves them out). The heading says it
-    /// all: how to bring a device back is well known, and a line saying so under it was clutter.
-    enum OutOfReach {
-        static let title = "Out of reach"
-    }
-    /// The page's empty state while every device it knows is out of reach: a fact, with the Out of reach group below.
-    static let noneConnected = "No device connected"
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
     static let notLive = "Not showing live changes"
     /// A phone in reach with no project to run.
-    static let nothingToRun = "No dev server running yet"
-    /// The page's servers column with nothing in it: the next action.
-    static let noServer = "No dev server running. Start Metro in a React Native project, or ask Claude Code to run the app."
+    static let nothingToRun = "No live build"
+    /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
+    /// then the next action.
+    static let noServerTitle = "No dev server running"
+    static let noServerMessage = "Start Metro in a React Native project, or ask Claude Code to run the app."
+    /// The same as one line, under builds that have no server yet.
+    static let noServer = "\(noServerTitle). \(noServerMessage)"
     /// What brings an older session's plugin up to date. A restart does only when Niche keeps the plugin Claude Code
     /// loads: not when build tracking is not set up from Niche, nor while a folder in `CLAUDE_CODE_PLUGIN_DIRS` takes
     /// its place, where a restart loads the same old copy.
@@ -300,14 +287,7 @@ enum PhonesCopy {
     }
 
     /// Shown while no Claude Code session reports through the plugin: what the plugin adds.
-    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here, and Claude can be asked to start a dev server from this page."
-
-    /// A session's line while no dev server serves it.
-    static func noServer(for name: String) -> String { "No dev server for \(name)" }
-    /// The same line for a minute after Ask Claude to Start It.
-    static func askedStart(for name: String) -> String { "Asked Claude to start a dev server for \(name)" }
-    /// The button on that line.
-    static let askStart = "Ask Claude to Start It"
+    static let pluginNote = "With the build-watch plugin for Claude Code, each build shows its progress here."
 
     static func link(_ link: PhoneLink) -> String {
         switch link {
@@ -319,8 +299,6 @@ enum PhonesCopy {
 
     /// "1:05".
     static func clock(_ seconds: TimeInterval) -> String { Format.playback(seconds: seconds) }
-    /// A build past the time builds like it take (never past a guess: the first build of its sort may just be slow).
-    static let longerThanUsual = "taking longer than usual"
 }
 
 /// One action a button on the card performs.
@@ -335,8 +313,6 @@ enum CardAction: Sendable, Equatable, Hashable {
     case askFix(sessionID: String, platform: SessionFile.Build.Platform?)
     /// Dismiss the session's build on `platform` (`nil`: its most recent one).
     case dismissBuild(sessionID: String, platform: SessionFile.Build.Platform?)
-    /// Ask the session's Claude to start a dev server for its folder.
-    case askStart(sessionID: String)
     /// Stop listing the device until it next comes into reach (`PhonesModule.hiddenPhones`).
     case hide(phoneID: String)
     /// End adb's Wi‑Fi connection to an Android device (`adb disconnect`).
@@ -364,6 +340,10 @@ struct PhonesCardModel: Sendable, Equatable {
         var state: State
         var text: String
         var canDismiss: Bool
+        /// A running build: the device it builds for ("Månss iPhone", "the Simulator"), and how long it has run
+        /// ("1:32"), for a server's row, which says them apart, with no phase and no estimate.
+        var target: String? = nil
+        var elapsed: String? = nil
     }
 
     struct Row: Sendable, Equatable, Identifiable {
@@ -396,6 +376,14 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
+        /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
+        /// its menu, beside `choices`.
+        var liveFrom: String?
+        /// A device's row: what it is, for its picture on the page; its model code when an Apple device.
+        var device: PhoneKind?
+        var modelCode: String?
+        /// An iPad, or an Android device that says it is a tablet: drawn as one, with a tablet's wallpaper.
+        var isTablet = false
         /// The device's right-click menu on the page, and the same as VoiceOver actions: Hide, and Disconnect for an
         /// Android device on adb over Wi‑Fi. None on a build's row.
         var deviceMenu: [Button] = []
@@ -427,8 +415,6 @@ struct PhonesCardModel: Sendable, Equatable {
 struct PhonesReading {
     let snapshot: Snapshot
     let connects: [String: ConnectRecord]
-    /// When Ask Claude to Start It was sent, per session id.
-    let asked: [String: Date]
     let now: Date
     let rules: PhonesRules
     let sentTo: [String: SentRecord]
@@ -443,10 +429,10 @@ struct PhonesReading {
     let builds: [SessionBuild]
 
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord], windowNames: [String: String] = [:]
     ) {
-        self.snapshot = snapshot; self.connects = connects; self.asked = asked; self.now = now; self.rules = rules
+        self.snapshot = snapshot; self.connects = connects; self.now = now; self.rules = rules
         self.sentTo = sentTo; self.windowNames = windowNames
         appSessions = snapshot.sessions.filter(\.isAppFolder)
         servers = snapshot.servers.sorted { $0.port < $1.port }
@@ -511,9 +497,10 @@ struct PhonesReading {
     func build(_ s: SessionFile, _ b: SessionFile.Build, rowID: String) -> (line: PhonesCardModel.BuildLine, row: PhonesCardModel.Row?) {
         typealias Card = PhonesCardModel
         let elapsed = (b.endedDate ?? now).timeIntervalSince(b.startedDate)
-        let target = rules.buildTarget(b.platform, b.target, snapshot.phones)
-        let named = (b.target?.isEmpty == false ? b.target : nil) ?? target?.name
-        let cantReach = (b.target?.isEmpty == false) && (target == nil || target?.link == .off)
+        let target = rules.phone(for: b, in: snapshot.phones)
+        // A Simulator or an emulator is named as such, never by its UDID, and is never out of reach.
+        let named = b.onSimulator ? PhonesCopy.simulator(b.platform) : (b.target?.isEmpty == false ? b.target : nil) ?? target?.name
+        let cantReach = !b.onSimulator && (b.target?.isEmpty == false) && (target == nil || target?.link == .off)
         switch b.status {
         case .running where b.isLost:
             return (Card.BuildLine(
@@ -522,17 +509,20 @@ struct PhonesReading {
             ), nil)
         case .running:
             let estimate = (b.estimateMs ?? 0) / 1000
-            let progress = estimate > 0 ? min(0.95, elapsed / estimate) : nil
-            // Past the estimate, the time it has taken, and that it is slow when the estimate was no guess. A guess is
-            // worded as one.
-            let timing = estimate <= 0 ? PhonesCopy.clock(elapsed)
-                : elapsed > estimate
-                    ? b.estimateIsGuess ? PhonesCopy.clock(elapsed) : "\(PhonesCopy.clock(elapsed)) · \(PhonesCopy.longerThanUsual)"
-                    : "\(PhonesCopy.clock(elapsed)) of \(b.estimateIsGuess ? "about " : "")\(PhonesCopy.clock(estimate))"
-            let phase = b.phase.map { " · \($0)" } ?? ""
+            let isOver = estimate > 0 && elapsed > estimate
+            // A ring only while the estimate holds: past it, or with none, a spinner, so a slow build never looks
+            // almost done.
+            let progress = estimate > 0 && !isOver ? min(0.95, elapsed / estimate) : nil
+            let place = named.map { " for \($0)" } ?? ""
+            // No × while it runs as expected: there it reads as cancel, which it is not. A build long overdue may
+            // be stuck (a signing prompt, a shell that died while its session lives on), so it can be cleared.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
-                text: "\(b.platform.label)\(phase) · \(timing)", canDismiss: elapsed > estimate
+                // Where it goes and how long it has run, "Android for Pixel 8 · 2:26": no phase, no estimate, which
+                // the ring alone shows.
+                text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))",
+                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: estimate), target: named,
+                elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }
             return (line, Card.Row(
@@ -567,17 +557,18 @@ struct PhonesReading {
             // and put on no phone.
             let text = b.outcome == .built ? "\(b.platform.label) app built in \(took)"
                 : isLiveNow ? "Live on \(named ?? b.platform.label) · built in \(took)"
-                : "Installed on \(named ?? b.platform.label) in \(took)"
+                : "Installed \(b.onSimulator ? "in" : "on") \(named ?? b.platform.label) in \(took)"
                     + (target == nil ? "" : settling ? " · waiting for the app" : " · not live yet")
             return (Card.BuildLine(sessionID: s.sessionID, platform: b.platform, state: .done, text: text, canDismiss: true), nil)
         }
     }
 
     /// The server a phone's row is held against: where it was last put, by a Connect or by a build from a session,
-    /// whichever came later and still runs. Live anywhere else is the other branch; with neither, live is live.
+    /// whichever came later and still runs. It decides which Connect's outcome the row shows (connecting, failed, a
+    /// release copy); a phone live anywhere is shown live from there.
     func homePort(_ phone: Phone) -> Int? {
         var put = appSessions.flatMap { s in s.allBuilds.map { (s, $0) } }.compactMap { s, b -> (Date, Int)? in
-            guard rules.buildTarget(b.platform, b.target, snapshot.phones)?.id == phone.id,
+            guard rules.phone(for: b, in: snapshot.phones)?.id == phone.id,
                   let port = PhonesLogic.servingPort(for: s, servers: servers) ?? b.port else { return nil }
             return (b.startedDate, port)
         }
@@ -586,10 +577,13 @@ struct PhonesReading {
     }
 
     /// One phone's row: the project it runs live, an opening under way or failed, a release build, or nothing; and
-    /// a Run button for the one other project, or a menu for two or more. A phone the Mac can't reach is its name alone,
-    /// under the page's Out of reach hint; one that has not allowed the Mac yet has no buttons.
+    /// the menu of the other projects it can run. One that has not allowed the Mac yet has no buttons. Only phones
+    /// the Mac can reach get a row: the card and the page leave the others out.
     func phoneRow(_ phone: Phone) -> PhonesCardModel.Row {
         var row = stateRow(phone)
+        row.device = phone.kind
+        row.modelCode = phone.modelCode
+        row.isTablet = phone.kind == .iPad || phone.isAndroidTablet
         row.deviceMenu = [PhonesCardModel.Button(title: PhonesCopy.hide, action: .hide(phoneID: phone.id))]
         if phone.kind == .android, phone.link == .wifi {
             row.deviceMenu.append(PhonesCardModel.Button(title: PhonesCopy.disconnect, action: .disconnect(phoneID: phone.id)))
@@ -600,11 +594,6 @@ struct PhonesReading {
     /// `phoneRow(_:)` without its menu.
     private func stateRow(_ phone: Phone) -> PhonesCardModel.Row {
         typealias Card = PhonesCardModel
-        guard phone.link != .off else {
-            return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: "", buttons: []
-            )
-        }
         let via = PhonesCopy.link(phone.link)
         guard !phone.needsApproval else {
             return Card.Row(
@@ -617,20 +606,22 @@ struct PhonesReading {
         let others = servers.filter { $0.port != phone.livePort }
         let choices = others.map { Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
         switch state {
+        // Live where it was last put, or elsewhere: the same, "Live from" where it is.
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
-            // Live elsewhere than expected says where it is not, in words as well as by the dot. Came back on its
-            // own: that it may need a restart, and Restart App stands out.
-            let home = state == .other ? homePort(phone).map(branch(port:)).flatMap { $0 == code ? nil : $0 } : nil
+            // Live from whichever server it is, said the same way: a phone has no server it ought to be on, and a
+            // build on its way to it is its server's row's to say. Came back on its own: that it may need a restart,
+            // and Restart App stands out.
             return Card.Row(
-                id: phone.id, mark: .dot(state == .live ? .live : .other, pulsing: false), title: phone.name,
-                detail: PhonesCopy.live(code, not: home) + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
-                help: state == .live ? PhonesCopy.Help.live(code, phone: phone.name, via: via)
-                    : PhonesCopy.Help.liveElsewhere(code, phone: phone.name, via: via),
+                id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
+                detail: PhonesCopy.live(code)
+                    + (phone.cameBack ? PhonesCopy.mayNeedRestart : ""), buttons: [],
+                help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: phone.cameBack),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
+                liveFrom: port == 0 ? nil : code
             )
         case .stale:
             // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
@@ -701,23 +692,6 @@ struct PhonesReading {
             help: PhonesCopy.Help.restart(on: phone.name, code: code)
         )
     }
-
-    /// The app-folder sessions that no server serves: a folder a server already runs in, or one under it, shares
-    /// that server.
-    var unserved: [SessionFile] { appSessions.filter { s in !servers.contains { PhonesLogic.serves($0, s) } } }
-
-    /// The line for a session with no server: Ask Claude to Start It, or, for a minute after, that it was asked.
-    func noServerLine(_ s: SessionFile) -> PhonesCardModel.ServerLine {
-        typealias Card = PhonesCardModel
-        let name = windowNames[s.sessionID].flatMap { $0.isEmpty ? nil : $0 } ?? rules.shortBranch(s.branch)
-        if let at = asked[s.sessionID], now.timeIntervalSince(at) < PhonesTimers.askedStart {
-            return Card.ServerLine(text: PhonesCopy.askedStart(for: name), tone: .working)
-        }
-        return Card.ServerLine(
-            text: PhonesCopy.noServer(for: name), tone: .other,
-            button: Card.Button(title: PhonesCopy.askStart, action: .askStart(sessionID: s.sessionID), help: PhonesCopy.Help.askStart(name))
-        )
-    }
 }
 
 extension PhonesCardModel {
@@ -734,7 +708,7 @@ extension PhonesCardModel {
         hidden: Set<String> = []
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, asked: [:], dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames
         )
         // A hidden device is left out of the rows and the empty state; builds and servers still find it.
@@ -753,8 +727,11 @@ extension PhonesCardModel {
         var rows = reachable.map { reading.phoneRow($0) }
         if let buildRow { rows.append(buildRow) }
         self.rows = rows
-        emptyTitle = reachable.isEmpty ? PhonesCopy.noneReachable(known: visible, missing: snapshot.missingTools) : nil
-        emptyMessage = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools).message : nil
+        // A device the Mac knows but can't reach is left out, and never named: asleep on the desk and in another
+        // building look the same, so the next action is the general one.
+        let empty = reachable.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
+        emptyTitle = empty?.title
+        emptyMessage = empty?.message
 
         // The servers line, only when there is room under the rows, and only for servers there are: a session with
         // none is the page's to show.
@@ -777,15 +754,21 @@ extension PhonesCardModel {
 }
 
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
-/// with its branch and its session, and on its own tab Ask Claude to Start It for each session without one. The columns
-/// scroll; nothing is cut for room.
+/// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
-    /// One dev server: the name its phones' rows call it by, who is live on it, its branch and its port.
+    /// One dev server: the name its phones' rows call it by, its port and its branch, whether a phone is live on it
+    /// (its tone; which one is the phone's row's to say), and the builds running for it, which it shows in its own row rather than on a line of their own.
     struct Server: Sendable, Equatable, Identifiable {
         var port: Int
         var title: String
         var detail: String
         var tone: PhonesCardModel.Tone
+        /// Running builds for it, each "iOS for Månss iPhone · 0:19"; the first one's ring is the row's mark.
+        var builds: [PhonesCardModel.BuildLine] = []
+        /// What each of those builds is for, "Building for Månss iPhone".
+        var building: [String] = []
+        /// How long its first build has run, "1:32", at the end of its name's line.
+        var elapsed: String?
         var id: Int { port }
     }
 
@@ -797,17 +780,12 @@ struct PhonesPageModel: Sendable, Equatable {
         var id: String { "\(line.sessionID)/\(line.platform.rawValue)" }
     }
 
-    /// The devices the Mac reaches now, each with where it stands and what it can run.
+    /// The devices the Mac reaches now, each with where it stands and what it can run. One the Mac knows but can't
+    /// reach is left out: asleep on the desk and in another building look the same, and neither can be acted on.
     var connected: [PhonesCardModel.Row]
-    /// The devices the Mac knows but can't reach: their names alone, under the Out of reach heading.
-    var outOfReach: [PhonesCardModel.Row]
     var builds: [Build]
     var servers: [Server]
-    /// Sessions with no app server: Ask Claude to Start It, or that it was asked. A line per app-folder session no server
-    /// serves, on the page's own tab only: Home leaves them out.
-    var noServer: [PhonesCardModel.ServerLine]
-    /// Shown while no device is connected: with none known at all, the next action and what a device needs to be
-    /// listed; with some out of reach, only that none is connected, the group's hint saying the rest.
+    /// Shown while no device is connected: the next action, and what a device needs to be listed.
     var emptyTitle: String?
     var emptyMessage: String?
     /// What the Claude Code plugin would add, shown while no session file is there.
@@ -819,48 +797,56 @@ struct PhonesPageModel: Sendable, Equatable {
     /// Nothing at all to list yet: the second column explains the module instead (`PhonesCopy.Guide`).
     var isFirstRun: Bool
 
-    /// `onHome` for the page in a Home box, which leaves out `noServer`; whether it is a first run does not change.
     /// `hidden`: the ids of devices left out of the lists, the count and the empty state. `olderPluginFix`: what the
     /// note for a session with an older plugin asks for.
     init(
-        snapshot: Snapshot, connects: [String: ConnectRecord], asked: [String: Date], dismissed: Set<String>,
+        snapshot: Snapshot, connects: [String: ConnectRecord], dismissed: Set<String>,
         now: Date, rules: PhonesRules, sentTo: [String: SentRecord] = [:], windowNames: [String: String] = [:],
-        onHome: Bool = false, hidden: Set<String> = [], olderPluginFix: PhonesCopy.OlderPluginFix = .restart
+        hidden: Set<String> = [], olderPluginFix: PhonesCopy.OlderPluginFix = .restart
     ) {
         let reading = PhonesReading(
-            snapshot: snapshot, connects: connects, asked: asked, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
+            snapshot: snapshot, connects: connects, dismissed: dismissed, now: now, rules: rules, sentTo: sentTo,
             windowNames: windowNames
         )
-        // Two groups, each in the order the tools list them.
-        let visible = snapshot.phones.filter { !hidden.contains($0.id) }
-        connected = visible.filter { $0.link != .off }.map { reading.phoneRow($0) }
-        outOfReach = visible.filter { $0.link == .off }.map { reading.phoneRow($0) }
-        builds = reading.builds.map { pair in
+        // In the order the tools list them.
+        let visible = snapshot.phones.filter { !hidden.contains($0.id) && $0.link != .off }
+        connected = visible.map { reading.phoneRow($0) }
+        // A running build shows once, in the row of the server it builds for. A build with no server, one that
+        // ended, one whose progress was lost or one with a warning to show keeps a line of its own.
+        let all = reading.builds.map { pair in
             let s = pair.session, b = pair.build
             let parts = reading.build(s, b, rowID: "build-\(s.sessionID)-\(b.platform.rawValue)")
-            return Build(line: parts.line, row: parts.row)
+            let port = PhonesLogic.servingPort(for: s, servers: reading.servers) ?? b.port
+            let inRow = b.status == .running && !b.isLost && parts.row == nil
+                && reading.servers.contains { $0.port == port }
+            return (build: Build(line: parts.line, row: parts.row), port: inRow ? port : nil,
+                    running: b.status == .running ? port : nil)
         }
+        builds = all.filter { $0.port == nil }.map(\.build)
         servers = reading.servers.map { server in
             // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
             let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
-            // The same name its phones' rows use; the branch after it only when that says more.
+            // The same name its phones' rows use, and nothing of its branch beyond that.
             let title = reading.branch(of: server)
-            let branch = server.branch.flatMap { $0 == title ? nil : $0 }
             // With no session to name it, the app in its folder.
             let project = reading.session(server.ownerSessionID) == nil ? server.projectName : nil
-            let liveText = live.isEmpty ? "On no phone yet" : "Live on " + live.joined(separator: ", ")
-            // A build for it leads the line, with working's pulsing dot, until it ends.
-            let building = reading.building(on: server)
-            let buildText = building.isEmpty ? nil : PhonesCopy.building(building)
-            let detail = ([buildText, liveText, branch, project].compactMap(\.self) + ["port \(server.port)"])
+            // Which phone is live on it is the phone's row's to say ("Live from …"); its dot alone says that one is.
+            let mine = all.filter { $0.port == server.port }.map(\.build.line)
+            // A build says only whom it is for, and how long it has run beside the server's name: no phase, no
+            // estimate. While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083".
+            var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
+            if !building.isEmpty { building[0] += ", port \(server.port)" }
+            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [project].compactMap(\.self))
                 .joined(separator: " · ")
-            let tone: PhonesCardModel.Tone = !building.isEmpty ? .working : live.isEmpty ? .off : .live
-            return Server(port: server.port, title: title, detail: detail, tone: tone)
+            // Working while any build for it runs, a lost one or one with a warning line too, which keep a line of
+            // their own: the card says "Building …" for those, so the row must not say off or live.
+            let isBuilding = all.contains { $0.running == server.port }
+            let tone: PhonesCardModel.Tone = isBuilding ? .working : live.isEmpty ? .off : .live
+            return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
+                          elapsed: mine.first?.elapsed)
         }
-        let unserved = reading.unserved
-        noServer = onHome ? [] : unserved.map(reading.noServerLine)
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
-        emptyTitle = empty?.title ?? (connected.isEmpty ? PhonesCopy.noneConnected : nil)
+        emptyTitle = empty?.title
         emptyMessage = empty?.message
         pluginNote = PhonesCopy.outOfStep(snapshot.otherPluginVersions, fix: olderPluginFix)
             ?? (snapshot.sessions.isEmpty ? PhonesCopy.pluginNote : nil)
@@ -868,7 +854,7 @@ struct PhonesPageModel: Sendable, Equatable {
         phoneCount = phones == 0 ? nil : "\(phones) \(phones == 1 ? "device" : "devices")"
         serverCount = servers == 0 ? nil : "\(servers) dev \(servers == 1 ? "server" : "servers")"
         // A session out of step with Niche is something to act on, so the column says so rather than explain the module.
-        isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && unserved.isEmpty
+        isFirstRun = visible.isEmpty && reading.servers.isEmpty && builds.isEmpty && reading.appSessions.isEmpty
             && snapshot.otherPluginVersions.isEmpty
     }
 }
