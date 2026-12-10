@@ -5,10 +5,12 @@ import NotchCore
 // together with the plugin. Reading is lenient (unknown fields are ignored, missing optional ones take their
 // defaults); writing is literal (every key is written, `null` included).
 //
-// Still version 1 with four additions, each optional so either side may be older: a session file's `builds` (an
-// iOS and an Android build at once, at most one per platform; `build` stays for older readers), a request's
+// Still version 1 with five additions, each optional so either side may be older: a session file's `builds` (an
+// iOS and an Android build at once, at most one per platform; `build` stays for older readers), a build's
+// `onSimulator` (it went to a Simulator or an emulator, not a phone; missing reads as false), a request's
 // `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), a
 // request's `version`, and the request kind `ask-start` (a plugin that does not know a kind ignores the request).
+// Niche no longer sends `ask-start`; the plugin still answers it, for older Niche builds.
 //
 // The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
 // version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
@@ -21,8 +23,8 @@ import NotchCore
 //   requests/<sessionId>/<ms>-<rand>.json written by Niche, read and deleted by that session's plugin (`BuildWatchRequest`)
 //   niche.json                           Niche's heartbeat (`NicheHeartbeat`)
 //
-// Neither side starts an app server: a request can ask the session's Claude to start one (`ask-start`), in words the
-// plugin writes itself.
+// Neither side starts an app server. An older Niche could ask the session's Claude to start one (`ask-start`), in
+// words the plugin writes itself.
 //
 // Folders are 0700 and the files Niche writes 0600. The plugin writes only while `<appSupport>` exists.
 //
@@ -335,8 +337,8 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
         case debugBack = "debug-back"
         /// Dismiss the session's finished or failed build (`platform`'s).
         case dismissBuild = "dismiss-build"
-        /// "Ask Claude to Start It": the session has no app server; its Claude is asked, in the plugin's own fixed
-        /// words, to start one for its folder.
+        /// From an older Niche's "Ask Claude to Start It", which this one no longer offers: the session has no app
+        /// server; its Claude is asked, in the plugin's own fixed words, to start one for its folder.
         case askStart = "ask-start"
     }
 

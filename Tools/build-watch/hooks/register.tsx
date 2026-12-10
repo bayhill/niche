@@ -80,22 +80,48 @@ const QUOTED_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*
 // A Simulator's UDID is a plain UUID; a real iPhone's or iPad's is 8-16 hex digits, or 40 without dashes.
 const SIMULATOR_UDID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i
 
+// Text a command only writes or searches for, never runs: a heredoc's body, or a quoted string.
+const ANY_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'|"(?:[^"\\]|\\.)*"/g
+
+/** The command with its quoted text and heredocs blanked to the same length, so a match's place is the same in both. */
+function masked(command: string): string {
+  return command.replace(ANY_TEXT, text => text.replace(/[^\n]/g, '_'))
+}
+
 /**
  * A build, the device it names (`--device "…"`, `--deviceId …`, `--udid …` or `--simulator "…"`, empty when none),
  * and whether that is a Simulator or an Android emulator: not a phone, so never matched to one, and never guessed as
  * the only phone in reach. A Simulator is known by its UDID's shape whichever flag gives it, and the React Native
- * CLI's `run-ios` with no device at all builds for the Simulator. A bare `--device` is the first phone plugged in.
+ * CLI's `run-ios` with no device at all builds for the Simulator. A bare `--device` is the first phone plugged in,
+ * and `--list-devices` or `--interactive` lets the person pick one, so neither is the Simulator.
+ *
+ * Only the build's own step is read, and quoted text only as a flag's value: a heredoc or a `grep` that mentions
+ * `run-ios` or `--simulator` says nothing about where the build goes.
  */
 export function detectBuild(command: string): { platform: Build['platform']; target: string; onSimulator: boolean } | null {
-  if (!BUILD_COMMAND.test(command.replace(QUOTED_TEXT, "''"))) return null
-  const isIos = /run-ios|run\s+ios:/.test(command)
-  // A flag's value, never the next flag: `--device --mode Release` names no device.
-  const named = /--(deviceId|device|udid|simulator)[=\s]+(?!--)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)
-  const target = named ? (named[2] ?? named[3] ?? named[4] ?? '') : ''
-  const choosesDevice = /--(deviceId|device|udid|simulator)\b/.test(command)
+  const blank = masked(command)
+  if (!BUILD_COMMAND.test(blank)) return null
+  // The step that builds: from the step break before the build command to the one after it.
+  const at = blank.search(BUILD_COMMAND)
+  const breaks = /&&|\|\||[;|&\n]/g
+  let start = 0
+  let end = blank.length
+  for (let m = breaks.exec(blank); m !== null; m = breaks.exec(blank)) {
+    if (m.index < at) start = m.index + m[0].length
+    else { end = m.index; break }
+  }
+  const step = command.slice(start, end)
+  const plain = blank.slice(start, end)
+  const isIos = /run-ios|run\s+ios:/.test(plain)
+  // A flag's value, never the next flag: `--device --mode Release` names no device. The flag itself is found in
+  // the blanked step, its value read from the real one.
+  const flag = /--(deviceId|device|udid|simulator)(?=[=\s]|$)/.exec(plain)
+  const value = flag ? /^[=\s]+(?!--)(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(step.slice(flag.index + flag[0].length)) : null
+  const target = value ? (value[1] ?? value[2] ?? value[3] ?? '') : ''
+  const choosesDevice = flag !== null || /--(list-devices|interactive)\b/.test(plain)
   const onSimulator =
-    named?.[1] === 'simulator' || SIMULATOR_UDID.test(target) || /^emulator-\d+$/.test(target)
-    || (/react-native\s+run-ios/.test(command) && !choosesDevice)
+    flag?.[1] === 'simulator' || SIMULATOR_UDID.test(target) || /^emulator-\d+$/.test(target)
+    || (/react-native\s+run-ios/.test(plain) && !choosesDevice)
   return { platform: isIos ? 'iOS' : 'Android', target, onSimulator }
 }
 

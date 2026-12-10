@@ -31,6 +31,14 @@ enum PhonesTimers {
     static let sessionFresh: TimeInterval = 60
     /// A session file older than this is deleted.
     static let sessionKeep: TimeInterval = 86_400
+    /// A running build with no estimate that has run this long may be stuck, so it can be cleared.
+    static let stuckWithoutEstimate: TimeInterval = 1_200
+
+    /// Whether a running build is so far past its estimate (twice it, and five minutes over), or has run so long
+    /// with none, that it may be stuck: a signing prompt, or a shell that died while its session lives on.
+    static func isStuck(elapsed: TimeInterval, estimate: TimeInterval) -> Bool {
+        estimate > 0 ? elapsed > max(estimate * 2, estimate + 300) : elapsed > stuckWithoutEstimate
+    }
 }
 
 extension SessionFile {
@@ -473,12 +481,14 @@ struct PhonesReading {
             // almost done.
             let progress = estimate > 0 && !isOver ? min(0.95, elapsed / estimate) : nil
             let place = named.map { " for \($0)" } ?? ""
-            // Never dismissed while it runs: an × there reads as cancel, which it is not.
+            // No × while it runs as expected: there it reads as cancel, which it is not. A build long overdue may
+            // be stuck (a signing prompt, a shell that died while its session lives on), so it can be cleared.
             let line = Card.BuildLine(
                 sessionID: s.sessionID, platform: b.platform, state: .running(progress: progress),
                 // Where it goes and how long it has run, "Android for Pixel 8 · 2:26": no phase, no estimate, which
                 // the ring alone shows.
-                text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))", canDismiss: false, target: named,
+                text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))",
+                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: estimate), target: named,
                 elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }
@@ -775,7 +785,8 @@ struct PhonesPageModel: Sendable, Equatable {
             let port = PhonesLogic.servingPort(for: s, servers: reading.servers) ?? b.port
             let inRow = b.status == .running && !b.isLost && parts.row == nil
                 && reading.servers.contains { $0.port == port }
-            return (build: Build(line: parts.line, row: parts.row), port: inRow ? port : nil)
+            return (build: Build(line: parts.line, row: parts.row), port: inRow ? port : nil,
+                    running: b.status == .running ? port : nil)
         }
         builds = all.filter { $0.port == nil }.map(\.build)
         servers = reading.servers.map { server in
@@ -793,7 +804,10 @@ struct PhonesPageModel: Sendable, Equatable {
             if !building.isEmpty { building[0] += ", port \(server.port)" }
             let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [project].compactMap(\.self))
                 .joined(separator: " · ")
-            let tone: PhonesCardModel.Tone = !mine.isEmpty ? .working : live.isEmpty ? .off : .live
+            // Working while any build for it runs, a lost one or one with a warning line too, which keep a line of
+            // their own: the card says "Building …" for those, so the row must not say off or live.
+            let isBuilding = all.contains { $0.running == server.port }
+            let tone: PhonesCardModel.Tone = isBuilding ? .working : live.isEmpty ? .off : .live
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
                           elapsed: mine.first?.elapsed)
         }
