@@ -131,17 +131,6 @@ struct ClaudeEmptyPrompt: View {
     }
 }
 
-private struct JSONPreview: View {
-    let title: String
-    let json: String
-    var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(title).foregroundStyle(.secondary)
-            Text(json).font(.caption.monospaced()).textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-        }
-    }
-}
-
 /// Settings pane: the Alerts switch and one sentence, what the switch changes under a disclosure, then the wing's names
 /// and how a click finds a session's window.
 struct ClaudeSettingsView: View {
@@ -226,7 +215,7 @@ struct ClaudeSettingsView: View {
                     Text("Turning alerts on adds a small Claude Code plugin, niche-bridge. For each session event it passes the session, folder, event name, tool name and notification text to Niche, and when a turn ends, each background task still running by its id, type, status and kind (build, tests or CI); prompts, tool input and tool output, and what a background task runs, are never written. Nothing is collected while alerts are off or Niche isn\u{2019}t running, and nothing goes over the network.")
                         .foregroundStyle(.secondary)
                     if let plan = module.plan {
-                        AlertsPlanDetails(plan: plan)
+                        ClaudePluginPlanView(plan: plan, removing: "Turning alerts off")
                     }
                 }
             }
@@ -243,31 +232,6 @@ struct ClaudeSettingsView: View {
         }
         .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) {
             if TerminalApp(notification: $0) != nil { module.refreshTerminalPermissions() }
-        }
-    }
-}
-
-/// The exact plan behind the Alerts switch: the steps, the commands, the settings file before and after, and what
-/// turning alerts off runs.
-private struct AlertsPlanDetails: View {
-    let plan: InstallPlan
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: Tokens.Spacing.s) {
-            ForEach(Array(plan.installSteps.enumerated()), id: \.offset) { i, step in
-                Text("\(i + 1). \(step)").textSelection(.enabled)
-            }
-            ForEach(plan.installCommands, id: \.display) { command in
-                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
-            }
-            JSONPreview(title: "~/.claude/settings.json before", json: plan.settingsBefore)
-            JSONPreview(title: "After", json: plan.settingsAfter)
-            Text("Only these two keys change, after a timestamped backup. Run /reload-plugins or restart open sessions to pick up the plugin.")
-                .foregroundStyle(.secondary)
-            Text("Turning alerts off runs:").foregroundStyle(.secondary)
-            ForEach(plan.uninstallCommands, id: \.display) { command in
-                Text(command.display).font(.callout.monospaced()).textSelection(.enabled)
-            }
         }
     }
 }

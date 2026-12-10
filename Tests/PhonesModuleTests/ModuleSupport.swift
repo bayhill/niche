@@ -174,7 +174,8 @@ struct Rig {
     init(
         tools: Tools = Tools(), metro: FakeMetro = FakeMetro(), processes: FakeProcesses = FakeProcesses(alive: [7367, 39236]),
         clock: PhonesTestClock = PhonesTestClock(), rules: PhonesRules = .standard, runner: (any CommandRunning)? = nil,
-        sleeps: SleepLog = SleepLog(), readProject: @escaping @Sendable (String) -> String? = { _ in nil }
+        sleeps: SleepLog = SleepLog(), readProject: @escaping @Sendable (String) -> String? = { _ in nil },
+        pluginInstaller: (any HookInstalling)? = nil
     ) throws {
         env = try TestEnvironment()
         self.tools = tools; self.metro = metro; self.clock = clock
@@ -184,7 +185,7 @@ struct Rig {
             directories: env.directories, metro: metro, processes: processes, rules: rules,
             isExecutable: { $0.hasPrefix("/fake/bin/") || $0.hasPrefix("/fake/sdk/") },
             environment: ["PATH": "/usr/bin", "HOME": "/fake/home"], ownPID: 4242,
-            readProject: readProject
+            readProject: readProject, pluginInstaller: pluginInstaller
         )
     }
 

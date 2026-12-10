@@ -354,7 +354,7 @@ extension PhonesModule {
         }
         let next = Snapshot(
             phones: phones, servers: servers(sessions: snapshot.sessions), sessions: snapshot.sessions,
-            macName: macName, missingTools: missingTools, checkedAt: at
+            macName: macName, missingTools: missingTools, checkedAt: at, otherPluginVersions: snapshot.otherPluginVersions
         )
         connects = PhonesLogic.settledConnects(connects, servedPorts: Set(next.servers.map(\.port)), at: at)
         settleAsked(servers: next.servers, sessions: next.sessions)
@@ -470,7 +470,8 @@ extension PhonesModule {
     /// file is gone, then updates the servers' owners, the wing and the auto-connect.
     func readSessions() async {
         guard !isFixture else { return }
-        let (sessions, otherVersions) = await Self.loadSessions(folder: paths.sessions, now: now(), processes: processes)
+        let (sessions, otherVersions, liveOthers) = await Self.loadSessions(folder: paths.sessions, now: now(), processes: processes)
+        if liveOthers != snapshot.otherPluginVersions { snapshot.otherPluginVersions = liveOthers }
         for version in otherVersions.subtracting(loggedVersions).sorted() {
             loggedVersions.insert(version)
             log?.notice("skipping session files of build-watch contract version \(version, privacy: .public): this Niche reads version \(SessionFile.currentVersion, privacy: .public); update Niche or the plugin so they match")
@@ -499,14 +500,16 @@ extension PhonesModule {
     /// The fresh session files in `folder`: `updatedAt` under 60 s old, the session's process alive (or not named),
     /// and `sessionId` the file's own name. Files over a day old are deleted, and so are temporary files (`*.tmp`) a
     /// write left behind; anything unreadable is skipped, and so is a file of another contract version, whose version
-    /// is returned in `otherVersions`.
+    /// is returned in `otherVersions`, and once more in `liveOthers` for each such session that is live by the same
+    /// rule (fresh, its process alive).
     @concurrent nonisolated static func loadSessions(
         folder: URL, now: Date, processes: any ProcessTableReading
-    ) async -> (sessions: [SessionFile], otherVersions: Set<Int>) {
+    ) async -> (sessions: [SessionFile], otherVersions: Set<Int>, liveOthers: [Int]) {
         let fm = FileManager.default
-        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return ([], []) }
+        guard let names = try? fm.contentsOfDirectory(atPath: folder.path) else { return ([], [], []) }
         var sessions: [SessionFile] = []
         var otherVersions: Set<Int> = []
+        var liveOthers: [Int] = []
         func removeIfOld(_ url: URL) {
             let modified = (try? fm.attributesOfItem(atPath: url.path)[.modificationDate]) as? Date
             if let modified, now.timeIntervalSince(modified) > PhonesTimers.sessionKeep { try? fm.removeItem(at: url) }
@@ -522,6 +525,10 @@ extension PhonesModule {
             }
             if let version = BuildWatchJSON.version(of: data), version != SessionFile.currentVersion {
                 otherVersions.insert(version)
+                if let live = BuildWatchJSON.liveness(of: data), now.timeIntervalSince(live.updatedAt) < PhonesTimers.sessionFresh,
+                   live.pid.map(processes.isAlive) ?? true {
+                    liveOthers.append(version)
+                }
                 removeIfOld(url)
                 continue
             }
@@ -539,7 +546,7 @@ extension PhonesModule {
             if let pid = file.pid, !processes.isAlive(pid) { continue }
             sessions.append(file)
         }
-        return (sessions, otherVersions)
+        return (sessions, otherVersions, liveOthers)
     }
 
     /// Removes `requests/<id>/` for each session whose file is gone (a stale file keeps its folder: the session may
