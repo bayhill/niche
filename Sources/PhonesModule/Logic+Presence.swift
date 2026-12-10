@@ -3,8 +3,8 @@ import Foundation
 // What the readings remember of each phone on each app server from one round to the next, for what one reading
 // cannot see: whether the app's Fast Refresh connection is still there. After the server restarts, the cable is
 // pulled, or a phone on Wi‑Fi sleeps, the app attaches again and lists, but its Fast Refresh socket never reconnects,
-// so saved changes stop reaching it. The count of its connections (`appConnections`) says so; where it can't be
-// counted, a server process that changed under the open app still does.
+// so saved changes stop reaching it. Its connections (`appConnections`) say so: while one it held when live is still
+// open, changes reach it. Where they can't be read, a server process that changed under the open app still does.
 //
 // Only a server's fresh answer says whether a phone is on it: a server that missed this round's answer (bundling,
 // say) says nothing, and its remembered list is not a sighting.
@@ -23,35 +23,48 @@ struct Presence: Sendable, Equatable, Codable {
     /// Fast Refresh no longer reaches it: its Fast Refresh connection is gone, or, where connections can't be
     /// counted, the server process changed while the app stayed open.
     var needsReload = false
-    /// It has been seen holding its Fast Refresh connection here: only then does a missing one mean anything (an app
-    /// that never opens one would always look out of date).
-    var sawFull: Bool?
-    /// Since when it has held fewer connections than a live app does, while counted.
+    /// The connections it held while live, by `appConnections`' names: followed while one of them stays open, so
+    /// one that reconnects is taken in. `nil` until it has been seen with a live app's count of them: only then does
+    /// losing them mean anything (an app that never opens Fast Refresh's would always look out of date).
+    var held: Set<String>?
+    /// Since when none it held is open and it has fewer than a live app's, while read.
     var shortSince: Date?
-    /// Since when it has held a live app's connections, while counted.
+    /// Since when it has held a live app's count of connections, while read.
     var fullSince: Date?
     /// The server's branch when the app last loaded its code from it: what it runs while `needsReload` holds.
     var branch: String?
 
     init(pid: Int32, at date: Date, branch: String? = nil) { self.pid = pid; since = date; seen = date; self.branch = branch }
 
-    /// One round's count of the app's connections here. A server restarted under it with too few is out of date at
-    /// once, as before counting; otherwise too few for `outOfDateAfter`, once it has been seen with all of them, and all of them again
-    /// for `liveAgainAfter` before it is live again. A count with all of them right after a restart under it means the
-    /// app was opened anew.
-    mutating func count(_ count: Int, restartedUnder: Bool, now: Date) {
-        if count >= PhonesLogic.liveConnections {
+    /// One round's reading of the app's connections here.
+    ///
+    /// Live: while one it held is still open, it stays live and follows what it holds now (a locked Android phone
+    /// drops the two that reconnect and keeps Fast Refresh's). None open and fewer than a live app's for
+    /// `outOfDateAfter` is out of date; on a server restarted under it, at once. None open but a live app's count
+    /// means it was opened anew, and that is what it holds now.
+    ///
+    /// Out of date: a live app's count held for `liveAgainAfter` (a load's downloads add some for half a minute), or
+    /// at once right after a restart under it (opened anew), before it is live and what it holds is followed again.
+    mutating func read(_ connections: Set<String>, restartedUnder: Bool, now: Date) {
+        let full = connections.count >= PhonesLogic.liveConnections
+        if full { fullSince = fullSince ?? now } else { fullSince = nil }
+        if needsReload {
+            guard full, restartedUnder || now.timeIntervalSince(fullSince ?? now) >= PhonesLogic.liveAgainAfter else { return }
+            needsReload = false
             shortSince = nil
-            sawFull = true
-            let since = fullSince ?? now
-            fullSince = since
-            if needsReload, restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.liveAgainAfter { needsReload = false }
-        } else {
-            fullSince = nil
-            let since = shortSince ?? now
-            shortSince = since
-            if restartedUnder || (sawFull == true && now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter) { needsReload = true }
+            held = connections
+            return
         }
+        let survives = !(held ?? []).isDisjoint(with: connections)
+        if survives || full {
+            shortSince = nil
+            if held != nil || full { held = connections }
+            return
+        }
+        guard held != nil else { return }
+        let since = shortSince ?? now
+        shortSince = since
+        if restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { needsReload = true }
     }
 
     /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`.
@@ -106,12 +119,12 @@ extension PhonesLogic {
     ///   - known: learned app id → phone id, as `isLive` takes it.
     ///   - freshStarts: phone id → when Niche last restarted its app or a build last installed to it.
     ///   - branches: each port's server's branch now, where known.
-    ///   - connections: phone id → port → how many connections its app holds there (`appConnections`), where it
-    ///     could be counted this round.
+    ///   - connections: phone id → port → the connections its app holds there (`appConnections`), where they could
+    ///     be read this round.
     nonisolated static func presence(
         _ previous: [String: [Int: Presence]], phones: [Phone], answered: [Int: [MetroTarget]], listeners: [Int: Int32],
         known: [String: String], freshStarts: [String: Date], now: Date, branches: [Int: String] = [:],
-        connections: [String: [Int: Int]] = [:]
+        connections: [String: [Int: Set<String>]] = [:]
     ) -> [String: [Int: Presence]] {
         var next = previous
         for phone in phones where phone.link == .off {
@@ -135,7 +148,7 @@ extension PhonesLogic {
                 }
                 guard var seen = mine[port] else {
                     var first = Presence(pid: pid, at: now, branch: branches[port])
-                    if let count = connections[phone.id]?[port] { first.count(count, restartedUnder: false, now: now) }
+                    if let held = connections[phone.id]?[port] { first.read(held, restartedUnder: false, now: now) }
                     mine[port] = first
                     continue
                 }
@@ -148,8 +161,10 @@ extension PhonesLogic {
                     // The app was started anew (an install, Restart App), most often between two readings, so it is
                     // never seen away: its stay begins no earlier than that start.
                     seen.since = max(seen.since, fresh)
-                } else if let count = connections[phone.id]?[port] {
-                    seen.count(count, restartedUnder: restartedUnder, now: now)
+                    // What the new app holds, once it holds a live app's count: the old app's are all gone.
+                    if let opened = connections[phone.id]?[port], opened.count >= liveConnections { seen.held = opened }
+                } else if let held = connections[phone.id]?[port] {
+                    seen.read(held, restartedUnder: restartedUnder, now: now)
                 } else if restartedUnder {
                     seen.needsReload = true
                 }
