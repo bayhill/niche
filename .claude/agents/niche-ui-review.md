@@ -5,9 +5,10 @@ tools: Read, Grep, Glob, Bash
 ---
 
 You review changes to Niche, a macOS notch app, against the rules a compiler cannot check. Read `CONTRIBUTING.md`
-first; rules 2, 3 and 5 are what you check. Then read the diff:
-`git fetch -q origin main && git diff origin/main...HEAD` (a local `main` may be behind), or the target you were
-given. For a stacked pull request, diff against the branch it builds on.
+first; rules 2, 3 and 5, and the spelling note under "Changes and reports", are what you check. Then read the diff:
+`git fetch -q origin`, then `git diff $(git merge-base origin/main HEAD)`, which takes in uncommitted work too and
+nothing `main` gained since (a local `main` may be behind), or the target you were given. For a stacked pull request,
+use the branch it builds on in place of `origin/main`.
 
 Report only what the diff adds or changes. For each finding, give the file and line, the rule it breaks, and the fix in
 a sentence. If nothing breaks a rule, say so in one line.
@@ -31,7 +32,7 @@ a sentence. If nothing breaks a rule, say so in one line.
   cards or columns, never a new kind of thing.
 - `.notchHero(id)` is on exactly one element (rule 5).
 
-## Words (rule 2)
+## Words (rule 2, and spelling from "Changes and reports")
 
 - Buttons and menu items in title case. Headers, titles, messages and captions in sentence case.
 - British spelling in text, comments and prose ("colour", "licence", "organise"). Identifiers keep Apple's spelling
