@@ -25,7 +25,9 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   against the last one, and on failure the error in plain words, with Ask Claude to Fix It. Its output is read every
   second, every five once it has printed nothing for five minutes (it may have been killed without an exit line), and
   no more once it has ended or its row is dismissed. A build sent off on its own (`./gradlew assembleDebug > log &`)
-  is not followed: the command ends in seconds while the build goes on, so its end says nothing of the build's.
+  is not followed: the command ends in seconds while the build goes on, so its end says nothing of the build's. A
+  group sent off whole (`( … ) &`) counts too; a build a later `wait` waits for, or one beside another sent off, is
+  followed.
 - **Watches the phones and dev servers**, only while Niche isn't running: the dev servers on ports 8081–8099
   (`lsof`), which window's folder and branch each serves (`ps`, `git`), and the iPhones, iPads and Android devices
   (`xcrun devicectl`, `ioreg`, `adb`), with which server each one's app is live on. Every second while something is

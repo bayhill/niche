@@ -74,31 +74,93 @@ const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform
 const BUILD_COMMAND =
   /react-native\s+run-(ios|android)|npm\s+run\s+(ios|android):|gradlew\b[^|;&]*\b(assemble|install)\w*/
 
-// A heredoc's body and a single-quoted string are text a command writes or searches for, never a command it runs.
-const QUOTED_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'/g
-
-// What ends a step: `&&`, `||`, `;`, a line, or a lone `&`, which sends the step off on its own. The `&` of a
-// redirect (`2>&1`, `&>`, `>&2`, `|&`) ends nothing.
-const STEP_END = /(&&|\|\||;|\n|(?<![>&|])&(?![&>]))/
+// Text a command only writes or searches for, never runs: a heredoc's body, a quoted string, or a comment.
+const ANY_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'|"(?:[^"\\]|\\.)*"|(?<![^\s;&|()])#[^\n]*/g
 
 /**
- * Whether every step that builds runs off on its own (`./gradlew assembleDebug > log &`, `nohup … &`): the command
- * then ends in seconds while the build goes on, so its end says nothing of the build's. Such a build is not followed
- * rather than shown as built when it has barely begun.
+ * The command with its quoted text, heredocs and comments blanked to the same length, and a line continued with
+ * `\` joined to the next, so a match's place is the same in both and every step is on one line.
  */
-export function buildsDetached(command: string): boolean {
-  const parts = command.replace(QUOTED_TEXT, "''").split(STEP_END)
-  // Steps at even places, what ended each at the odd place after it.
-  const builds = parts.flatMap((step, i) => (i % 2 === 0 && BUILD_COMMAND.test(step) ? [parts[i + 1]] : []))
-  return builds.length > 0 && builds.every(end => end === '&')
+function masked(command: string): string {
+  return command.replace(ANY_TEXT, text => text.replace(/[^\n]/g, '_')).replace(/\\\n/g, '__')
+}
+
+type Step = { start: number; end: number; sentOff: boolean }
+
+/**
+ * A command's steps, split at `&&`, `||`, `;`, a line, or a lone `&`, inside groups too. A step is sent off on its own
+ * when a lone `&` ends it, or ends a group it is in (`( … ) &`, `{ …; } &`, `( … & )`), unless a later step is `wait`,
+ * which waits for it. The `&` of a redirect (`2>&1`, `&>`, `>&2`, `<&-`, `|&`) ends nothing.
+ */
+function stepsOf(plain: string): Step[] {
+  const steps: Array<{ start: number; end: number; ender: string; groups: number[] }> = []
+  // Each group's ender, once known; the groups open now; and, by depth, groups closed and still awaiting theirs.
+  const groupEnder: string[] = []
+  const open: number[] = []
+  const closed: number[][] = [[]]
+  let start = 0
+  const endStep = (end: number, ender: string): void => {
+    steps.push({ start, end, ender, groups: [...open] })
+    for (const g of closed[open.length] ?? []) groupEnder[g] = ender
+    closed[open.length] = []
+  }
+  for (let i = 0; i < plain.length; i++) {
+    const c = plain[i]
+    if (c === '(' || c === '{') {
+      open.push(groupEnder.length)
+      groupEnder.push('')
+      closed[open.length] = []
+      continue
+    }
+    if ((c === ')' || c === '}') && open.length > 0) {
+      endStep(i, '')
+      start = i + 1
+      const g = open.pop() as number
+      closed[open.length].push(g)
+      continue
+    }
+    const two = plain.slice(i, i + 2)
+    let ender: string | null = null
+    if (two === '&&' || two === '||') ender = two
+    else if (c === ';' || c === '\n') ender = c
+    else if (c === '&' && !/[<>&|]/.test(plain[i - 1] ?? '') && !/[&>]/.test(plain[i + 1] ?? '')) ender = '&'
+    if (ender === null) continue
+    endStep(i, ender)
+    i += ender.length - 1
+    start = i + 1
+  }
+  endStep(plain.length, '')
+  const isWait = (step: { start: number; end: number }): boolean =>
+    /^[\s({]*wait\b/.test(plain.slice(step.start, step.end))
+  const lastWait = steps.reduce((at, step, i) => (isWait(step) ? i : at), -1)
+  return steps.map((step, i) => ({
+    start: step.start,
+    end: step.end,
+    sentOff: i > lastWait && (step.ender === '&' || step.groups.some(g => groupEnder[g] === '&')),
+  }))
+}
+
+/**
+ * The step of a command that builds in the foreground, as the command gives it: the first that is not sent off
+ * (`./gradlew assembleDebug > log &`, `nohup … &`, `( … ) &`). `null` when no step builds, or when every build is
+ * sent off: the command then ends in seconds while the build goes on, so its end says nothing of the build's, and
+ * such a build is not followed rather than shown as built when it has barely begun.
+ */
+export function buildStep(command: string): string | null {
+  const plain = masked(command)
+  const step = stepsOf(plain).find(s => !s.sentOff && BUILD_COMMAND.test(plain.slice(s.start, s.end)))
+  return step ? command.slice(step.start, step.end) : null
 }
 
 export function detectBuild(command: string): { platform: Build['platform']; target: string } | null {
-  if (!BUILD_COMMAND.test(command.replace(QUOTED_TEXT, "''"))) return null
-  if (buildsDetached(command)) return null
-  const isIos = /run-ios|run\s+ios:/.test(command)
-  const device = /--device\s+(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(command)
-  const target = device ? (device[1] ?? device[2] ?? device[3] ?? '') : ''
+  const step = buildStep(command)
+  if (step === null) return null
+  const plain = masked(step)
+  const isIos = /run-ios|run\s+ios:/.test(plain)
+  // The flag is found in the blanked step, its value read from the real one.
+  const flag = /--device\s+/.exec(plain)
+  const value = flag ? /^(?:"([^"]+)"|'([^']+)'|(\S+))/.exec(step.slice(flag.index + flag[0].length)) : null
+  const target = value ? (value[1] ?? value[2] ?? value[3] ?? '') : ''
   return { platform: isIos ? 'iOS' : 'Android', target }
 }
 
@@ -1782,10 +1844,12 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const found = detectBuild(e.command)
     if (found === null) return next(e)
-    const portOfBuild = buildPort(e.command)
+    // Read from the build's own step: a server started beside it may name another port.
+    const step = buildStep(e.command) ?? e.command
+    const portOfBuild = buildPort(step)
 
     const startedAt = await $.clock.now()
-    const kind = buildKind(e.command)
+    const kind = buildKind(step)
     const folder = appFolder?.cwd ?? (await $.session.cwd())
     const { estimateMs, estimateIsGuess } = estimateOf(
       await $.store.get(historyKey(await projectOf($, folder), found.platform, kind)),

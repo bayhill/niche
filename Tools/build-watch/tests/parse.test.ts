@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
+import { buildKind, buildStep, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, readOutput, withBuildTime } from '../hooks/register'
 
 describe('detectBuild', () => {
   test('finds an iOS build and its device', async () => {
@@ -40,6 +40,29 @@ test('a build sent off on its own is not followed: the command ends long before 
   expect(detectBuild('npx react-native run-android &> /tmp/build.log')?.platform).toBe('Android')
   expect(detectBuild('npx react-native start --port 8081 & npx react-native run-android')?.platform).toBe('Android')
   expect(detectBuild("echo 'a & b' && npx react-native run-ios")?.platform).toBe('iOS')
+})
+
+// The review's cases, each run against the command as an agent might write it.
+test('a build sent off is told apart from one in the foreground, however the command is written', () => {
+  // Sent off: a continued line, a subshell or a brace group sent off whole.
+  expect(detectBuild('./gradlew \\\n:app:assembleDebug > log 2>&1 &')).toBeNull()
+  expect(detectBuild('(cd android && ./gradlew assembleDebug > log 2>&1; echo done) &')).toBeNull()
+  expect(detectBuild('{ ./gradlew assembleDebug > log; } &')).toBeNull()
+  // The foreground build is the one followed, and named.
+  expect(detectBuild('npx react-native run-ios > ios.log 2>&1 & npx react-native run-android')?.platform).toBe('Android')
+  // `wait` waits for the builds sent off before it.
+  expect(detectBuild('npx react-native run-android & npx react-native run-ios & wait')).not.toBeNull()
+  expect(detectBuild('./gradlew assembleDebug > log & wait $!')?.platform).toBe('Android')
+  // An & in double quotes or a comment, or an input redirect's, sends nothing off.
+  expect(detectBuild('npx react-native run-ios --device "Tom & Jerry iPhone"')).toEqual({ platform: 'iOS', target: 'Tom & Jerry iPhone' })
+  expect(detectBuild('./gradlew installDebug # build & install')?.platform).toBe('Android')
+  expect(detectBuild('./gradlew assembleDebug <&-')?.platform).toBe('Android')
+})
+
+test("a build's port and kind come from its own step", () => {
+  const command = 'npx react-native start --port 8085 > metro.log & npx react-native run-android'
+  expect(buildPort(buildStep(command) ?? command)).toBeNull()
+  expect(buildStep('npx react-native start --port 8081 & ./gradlew installRelease')).toBe(' ./gradlew installRelease')
 })
 
 describe('readOutput', () => {
