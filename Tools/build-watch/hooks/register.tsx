@@ -1516,11 +1516,12 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
   if (b === null || b.status !== 'running') return
   const endedAt = await $.clock.now()
   const failed = reading.hasFailed
-  // What the person has now: an app file only, the app on the phone, or the app open on it.
+  // What the person has now: an app file only, the app on the phone, or the app open on it. A locked phone's app was
+  // named as it launched, and then never opened.
   const outcome: Outcome =
     b.kind?.startsWith('assemble') === true
       ? 'built'
-      : reading.launched !== null || reading.launchedAndroid !== null || reading.needsOpening
+      : !reading.lockedAtOpening && (reading.launched !== null || reading.launchedAndroid !== null || reading.needsOpening)
         ? 'opened'
         : 'installed'
   await setBuild($, platform, x =>

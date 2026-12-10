@@ -187,6 +187,34 @@ test("a finished build's time is the next one's estimate, in the same folder, an
   await clock.advance(0)
 })
 
+test('a build a locked phone would not open is installed, not opened', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  mock.store(on)
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', async () => {
+    await clock.advance(90_000)
+    return {
+      result: {
+        stdout:
+          'success Successfully built the app\nsuccess Installed the app on the device.\ninfo Launching "notesApp"\n' +
+          'error Failed to launch the app on simulator, ERROR: The application failed to launch.\n' +
+          '  NSLocalizedFailureReason = The request was denied by service delegate (SBMainWorkspace) for reason: Locked\n',
+        stderr: '',
+        interrupted: false,
+      },
+    }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' } as const)
+  const ios = (state.get('builds') as Record<string, { status?: string; outcome?: string }>).iOS
+  expect(ios?.status).toBe('done')
+  expect(ios?.outcome).toBe('installed')
+  await clock.advance(0)
+})
+
 test("an install of an app already built is no guess for the next whole build", async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
