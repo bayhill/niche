@@ -287,7 +287,8 @@ enum PhonesCopy {
         let olderLine: String = switch fix {
         case .restart: "\(lead) Restart \(it) to see \(its) builds here."
         case .setUp: "\(lead) Set up build tracking in Niche\u{2019}s Test devices settings, then restart \(it) to see \(its) builds here."
-        case .removeOldFolder: "\(lead) It comes from a folder named in CLAUDE_CODE_PLUGIN_DIRS: remove that from ~/.claude/settings.json, then restart \(it) to see \(its) builds here."
+        case .removeOldFolder:
+            "\(lead) \(older == 1 ? "It comes" : "They come") from a folder named in CLAUDE_CODE_PLUGIN_DIRS: remove it from there (in ~/.claude/settings.json or your shell), then restart \(it) to see \(its) builds here."
         }
         let lines = [
             older == 0 ? nil : olderLine,
