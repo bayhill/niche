@@ -76,19 +76,98 @@ const ADB_PATHS = ['adb', '/opt/homebrew/share/android-commandlinetools/platform
 const BUILD_COMMAND =
   /react-native\s+run-(ios|android)|npm\s+run\s+(ios|android):|gradlew\b[^|;&]*\b(assemble|install)\w*/
 
-// A heredoc's body and a single-quoted string are text a command writes or searches for, never a command it runs.
-const QUOTED_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'/g
+// Text a command only writes or searches for, never runs: a heredoc's body, a quoted string, or a comment.
+const ANY_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'|"(?:[^"\\]|\\.)*"|(?<![^\s;&|()])#[^\n]*/g
+
+/**
+ * The command with its quoted text, heredocs and comments blanked to the same length, and a line continued with
+ * `\` joined to the next, so a match's place is the same in both and every step is on one line.
+ */
+function masked(command: string): string {
+  return command.replace(ANY_TEXT, text => text.replace(/[^\n]/g, '_')).replace(/\\\n/g, '__')
+}
+
+type Step = { start: number; end: number; sentOff: boolean }
+
+/**
+ * A command's steps, split at `&&`, `||`, `;`, a line, or a lone `&`, inside groups too. A step is sent off on its own
+ * when a lone `&` ends it, or ends a group it is in (`( … ) &`, `{ …; } &`, `( … & )`), unless a later step is `wait`,
+ * which waits for it. The `&` of a redirect (`2>&1`, `&>`, `>&2`, `<&-`, `|&`) ends nothing.
+ */
+function stepsOf(plain: string): Step[] {
+  const steps: Array<{ start: number; end: number; ender: string; groups: number[] }> = []
+  // Each group's ender, once known; the groups open now; and, by depth, groups closed and still awaiting theirs.
+  const groupEnder: string[] = []
+  const open: number[] = []
+  const closed: number[][] = [[]]
+  let start = 0
+  const endStep = (end: number, ender: string): void => {
+    steps.push({ start, end, ender, groups: [...open] })
+    for (const g of closed[open.length] ?? []) groupEnder[g] = ender
+    closed[open.length] = []
+  }
+  // `$( … )` and `${ … }` are words, not groups: their brackets are skipped whole, nested ones too.
+  const kinds: Array<'group' | 'word'> = []
+  let words = 0
+  for (let i = 0; i < plain.length; i++) {
+    const c = plain[i]
+    if ((c === '(' || c === '{') && plain[i - 1] === '$') {
+      kinds.push('word')
+      words++
+      continue
+    }
+    // A brace is a group only as a word of its own (`{ …; }`), not in `file.{a,b}`.
+    if (c === '(' || (c === '{' && /[\s;&|(]|^$/.test(plain[i - 1] ?? '') && /\s/.test(plain[i + 1] ?? ''))) {
+      if (words > 0) { kinds.push('word'); words++; continue }
+      kinds.push('group')
+      open.push(groupEnder.length)
+      groupEnder.push('')
+      closed[open.length] = []
+      continue
+    }
+    if ((c === ')' || c === '}') && kinds.length > 0) {
+      if (kinds.pop() === 'word') { words--; continue }
+      endStep(i, '')
+      start = i + 1
+      const g = open.pop() as number
+      closed[open.length].push(g)
+      continue
+    }
+    const two = plain.slice(i, i + 2)
+    let ender: string | null = null
+    if (two === '&&' || two === '||') ender = two
+    else if (c === ';' || c === '\n') ender = c
+    else if (c === '&' && !/[<>&|]/.test(plain[i - 1] ?? '') && !/[&>]/.test(plain[i + 1] ?? '')) ender = '&'
+    if (ender === null || words > 0) continue
+    endStep(i, ender)
+    i += ender.length - 1
+    start = i + 1
+  }
+  endStep(plain.length, '')
+  const isWait = (step: { start: number; end: number }): boolean =>
+    /^[\s({]*wait\b/.test(plain.slice(step.start, step.end))
+  const lastWait = steps.reduce((at, step, i) => (isWait(step) ? i : at), -1)
+  return steps.map((step, i) => ({
+    start: step.start,
+    end: step.end,
+    sentOff: i > lastWait && (step.ender === '&' || step.groups.some(g => groupEnder[g] === '&')),
+  }))
+}
+
+/**
+ * The step of a command that builds in the foreground, as the command gives it: the first that is not sent off
+ * (`./gradlew assembleDebug > log &`, `nohup … &`, `( … ) &`). `null` when no step builds, or when every build is
+ * sent off: the command then ends in seconds while the build goes on, so its end says nothing of the build's, and
+ * such a build is not followed rather than shown as built when it has barely begun.
+ */
+export function buildStep(command: string): string | null {
+  const plain = masked(command)
+  const step = stepsOf(plain).find(s => !s.sentOff && BUILD_COMMAND.test(plain.slice(s.start, s.end)))
+  return step ? command.slice(step.start, step.end) : null
+}
 
 // A Simulator's UDID is a plain UUID; a real iPhone's or iPad's is 8-16 hex digits, or 40 without dashes.
 const SIMULATOR_UDID = /^[0-9A-F]{8}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{4}-[0-9A-F]{12}$/i
-
-// Text a command only writes or searches for, never runs: a heredoc's body, or a quoted string.
-const ANY_TEXT = /<<-?\s*(['"]?)(\w+)\1[^\n]*\n[\s\S]*?\n\s*\2(?=\s|$)|'[^']*'|"(?:[^"\\]|\\.)*"/g
-
-/** The command with its quoted text and heredocs blanked to the same length, so a match's place is the same in both. */
-function masked(command: string): string {
-  return command.replace(ANY_TEXT, text => text.replace(/[^\n]/g, '_'))
-}
 
 /**
  * A build, the device it names (`--device "…"`, `--deviceId …`, `--udid …` or `--simulator "…"`, empty when none),
@@ -97,23 +176,13 @@ function masked(command: string): string {
  * CLI's `run-ios` with no device at all builds for the Simulator. A bare `--device` is the first phone plugged in,
  * and `--list-devices` or `--interactive` lets the person pick one, so neither is the Simulator.
  *
- * Only the build's own step is read, and quoted text only as a flag's value: a heredoc or a `grep` that mentions
- * `run-ios` or `--simulator` says nothing about where the build goes.
+ * Only the build's own step is read (`buildStep`), and quoted text only as a flag's value: a heredoc or a `grep` that
+ * mentions `run-ios` or `--simulator` says nothing about where the build goes.
  */
 export function detectBuild(command: string): { platform: Build['platform']; target: string; onSimulator: boolean } | null {
-  const blank = masked(command)
-  if (!BUILD_COMMAND.test(blank)) return null
-  // The step that builds: from the step break before the build command to the one after it.
-  const at = blank.search(BUILD_COMMAND)
-  const breaks = /&&|\|\||[;|&\n]/g
-  let start = 0
-  let end = blank.length
-  for (let m = breaks.exec(blank); m !== null; m = breaks.exec(blank)) {
-    if (m.index < at) start = m.index + m[0].length
-    else { end = m.index; break }
-  }
-  const step = command.slice(start, end)
-  const plain = blank.slice(start, end)
+  const step = buildStep(command)
+  if (step === null) return null
+  const plain = masked(step)
   const isIos = /run-ios|run\s+ios:/.test(plain)
   // A flag's value, never the next flag: `--device --mode Release` names no device. The flag itself is found in
   // the blanked step, its value read from the real one.
@@ -153,10 +222,6 @@ const NATIVE_BUILD_STEP = new RegExp(
   'i',
 )
 
-// For `installsOnly`: `QUOTED_TEXT`, and double-quoted strings too, as much a commit message as single-quoted ones.
-// One pass, left to right, so a quote inside the other kind ("it's") is text, not the start of a string.
-const ANY_QUOTED_TEXT = new RegExp(`${QUOTED_TEXT.source}|"(?:[^"\\\\]|\\\\.)*"`, 'g')
-
 /**
  * Whether a command only puts an app already built on a phone: the install is a step that runs the app
  * (`BUILD_COMMAND`) and names `--binary-path`, and no step before it builds the app natively (`NATIVE_BUILD_STEP`),
@@ -164,7 +229,8 @@ const ANY_QUOTED_TEXT = new RegExp(`${QUOTED_TEXT.source}|"(?:[^"\\\\]|\\\\.)*"`
  * no step; what comes after the install (a pipe to `tail`, an `adb` check) does not build what was installed.
  */
 function installsOnly(command: string): boolean {
-  const steps = command.replace(ANY_QUOTED_TEXT, "''").split(/&&|\|\||;|\n/)
+  // `ANY_TEXT` in one pass, left to right, so a quote inside the other kind ("it's") is text, not a string's start.
+  const steps = command.replace(ANY_TEXT, "''").split(/&&|\|\||;|\n/)
   const at = steps.findIndex(step => BUILD_COMMAND.test(step) && /--binary-path\b/.test(step))
   return (
     at >= 0 &&
@@ -1870,9 +1936,12 @@ export const register: Register = (on, options) => {
   on('tool.call', { tool: 'Bash' }, async ($, e, next) => {
     const found = detectBuild(e.command)
     if (found === null) return next(e)
-    const portOfBuild = buildPort(e.command)
+    // Read from the build's own step: a server started beside it may name another port.
+    const step = buildStep(e.command) ?? e.command
+    const portOfBuild = buildPort(step)
 
     const startedAt = await $.clock.now()
+    // From the whole command: a native build in a step before the install makes it a build, not an install only.
     const kind = buildKind(e.command)
     const folder = appFolder?.cwd ?? (await $.session.cwd())
     const { estimateMs, estimateIsGuess } = estimateOf(

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
+import { buildKind, buildStep, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
 import type { Device } from '../types'
 
 describe('detectBuild', () => {
@@ -70,6 +70,54 @@ describe('detectBuild', () => {
     // A script's own flags are not seen: it may name a phone, so it is not taken for the Simulator.
     expect(detectBuild('npm run ios:dev')?.onSimulator).toBe(false)
   })
+})
+
+test('a build sent off on its own is not followed: the command ends long before it does', () => {
+  const S = '/w/e2e'
+  // As an agent ran it: Gradle under nohup in the background, the command over five seconds later.
+  expect(
+    detectBuild(
+      `(cd android && nohup ./gradlew :app:assembleNcsPlusDebug -PreactNativeDevServerPort=8085 > ${S}/gradle.log 2>&1 &)\nnohup npx react-native start --port 8085 > ${S}/metro.log 2>&1 &\nsleep 5; echo started`,
+    ),
+  ).toBeNull()
+  expect(detectBuild('npx react-native run-android > /tmp/build.log 2>&1 &')).toBeNull()
+  // A redirect's & sends nothing off; a build in the foreground is followed even beside one sent off.
+  expect(detectBuild('cd android && ./gradlew assembleDebug 2>&1 | tail -5')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native run-android &> /tmp/build.log')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native start --port 8081 & npx react-native run-android')?.platform).toBe('Android')
+  expect(detectBuild("echo 'a & b' && npx react-native run-ios")?.platform).toBe('iOS')
+})
+
+// The review's cases, each run against the command as an agent might write it.
+test('a build sent off is told apart from one in the foreground, however the command is written', () => {
+  // Sent off: a continued line, a subshell or a brace group sent off whole.
+  expect(detectBuild('./gradlew \\\n:app:assembleDebug > log 2>&1 &')).toBeNull()
+  expect(detectBuild('(cd android && ./gradlew assembleDebug > log 2>&1; echo done) &')).toBeNull()
+  expect(detectBuild('{ ./gradlew assembleDebug > log; } &')).toBeNull()
+  // The foreground build is the one followed, and named.
+  expect(detectBuild('npx react-native run-ios > ios.log 2>&1 & npx react-native run-android')?.platform).toBe('Android')
+  // `wait` waits for the builds sent off before it.
+  expect(detectBuild('npx react-native run-android & npx react-native run-ios & wait')).not.toBeNull()
+  expect(detectBuild('./gradlew assembleDebug > log & wait $!')?.platform).toBe('Android')
+  // An & in double quotes or a comment, or an input redirect's, sends nothing off.
+  expect(detectBuild('npx react-native run-ios --device "Tom & Jerry iPhone"')).toEqual({ platform: 'iOS', target: 'Tom & Jerry iPhone', onSimulator: false })
+  expect(detectBuild('./gradlew installDebug # build & install')?.platform).toBe('Android')
+  expect(detectBuild('./gradlew assembleDebug <&-')?.platform).toBe('Android')
+})
+
+test('an expansion or a brace list is part of its step, not a group', () => {
+  expect(detectBuild('./gradlew -PreactNativeDevServerPort=${PORT} :app:installDebug')?.platform).toBe('Android')
+  expect(detectBuild('./gradlew -p $(pwd)/android assembleDebug')?.platform).toBe('Android')
+  expect(detectBuild('npx react-native run-ios --port ${PORT} --device "Work iPhone"')).toEqual({ platform: 'iOS', target: 'Work iPhone', onSimulator: false })
+  expect(detectBuild('cp app.{apk,bak} && ./gradlew installDebug')?.platform).toBe('Android')
+  // Sent off from inside an expansion's step still counts.
+  expect(detectBuild('./gradlew -p $(pwd) assembleDebug > log &')).toBeNull()
+})
+
+test("a build's port comes from its own step", () => {
+  const command = 'npx react-native start --port 8085 > metro.log & npx react-native run-android'
+  expect(buildPort(buildStep(command) ?? command)).toBeNull()
+  expect(buildStep('npx react-native start --port 8081 & ./gradlew installRelease')).toBe(' ./gradlew installRelease')
 })
 
 describe('readOutput', () => {
