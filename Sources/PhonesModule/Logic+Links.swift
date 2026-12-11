@@ -351,6 +351,38 @@ extension PhonesLogic {
 
     /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
     /// addresses.
+    /// The connections to each server on `ports` that no phone holds (`owned`, by port) and Niche didn't open (`ownPid`):
+    /// another app's (a Simulator's, an emulator's, a device's that isn't paired, a browser's). One from a program on
+    /// the Mac (a Simulator's app, an emulator reaching the Mac) is named by that program and its own end, once, not
+    /// again by the server's end of it; one from the network by its interface and far end, as a phone's is. adb's are
+    /// counted only while `countAdb`: adb then has a device that is no phone in reach (an emulator), whose connections
+    /// can't be told from a phone's.
+    public nonisolated static func foreign(
+        established lsof: String, ports: Set<Int>, addresses: MacAddresses, owned: [Int: Set<String>], ownPid: Int32,
+        countAdb: Bool
+    ) -> [Int: Set<String>] {
+        var found: [Int: Set<String>] = [:]
+        let client = #"^(\S+)\s+([0-9]+)\s.*TCP (\S+):([0-9]+)->(\S+):([0-9]+) \(ESTABLISHED\)"#
+        for line in lsof.split(separator: "\n") {
+            guard let m = TextPattern.first(client, in: String(line)), let command = m[1], let host = m[5],
+                  let pid = m[2].flatMap({ Int32($0) }), let own = m[4].flatMap({ Int($0) }),
+                  let port = m[6].flatMap({ Int($0) }), ports.contains(port), !ports.contains(own), pid != ownPid
+            else { continue }
+            // To this Mac's own server, not to one elsewhere on those ports.
+            guard host == "127.0.0.1" || host == "[::1]" || isMacsOwn(peer: "\(host):\(port)", addresses: addresses) else { continue }
+            if command == "adb" && !countAdb { continue }
+            found[port, default: []].insert("local \(command) \(m[3] ?? ""):\(own)")
+        }
+        for port in ports {
+            for connection in liveConnections(established: lsof, addresses: addresses, ports: [port])
+            where !isMacsOwn(peer: connection.peer, addresses: addresses) {
+                let name = "\(connection.interface) \(connection.peer)"
+                if owned[port]?.contains(name) != true { found[port, default: []].insert(name) }
+            }
+        }
+        return found
+    }
+
     nonisolated static func isMacsOwn(peer: String, addresses: MacAddresses) -> Bool {
         if peer.hasPrefix("["), let close = peer.firstIndex(of: "]") {
             let host = String(peer[peer.index(after: peer.startIndex)..<close])

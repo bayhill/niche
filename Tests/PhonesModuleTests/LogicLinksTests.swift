@@ -513,4 +513,47 @@ struct LogicLinksTests {
             #expect(!line.contains("!"))
         }
     }
+
+    /// `lsof` as it was with a Simulator, an iPad on Wi‑Fi, an Android phone through adb, an iPhone on a second server,
+    /// Niche itself and another program all connected: the connections no phone holds are the Simulator's and that
+    /// program's, each once, not Niche's, not the server's end of them, and adb's only while it has an emulator.
+    @Test func theConnectionsNoPhoneHoldsAreAnotherAppsOnly() {
+        let lsof = """
+            COMMAND     PID         USER   FD   TYPE             DEVICE SIZE/OFF NODE NAME
+            node      25550 dev            21u  IPv6 0x8fb7bbcc811c02c6      0t0  TCP [::1]:8081->[::1]:62378 (ESTABLISHED)
+            node      25550 dev            49u  IPv6 0xf7e12ffdd088fea1      0t0  TCP 127.0.0.1:8081->127.0.0.1:59859 (ESTABLISHED)
+            node      25550 dev            51u  IPv6 0x3d04e587f5bc4179      0t0  TCP [fe80:e::c91:98cd:928c:989d]:8081->[fe80:e::897:aa33:508c:de3b]:55037 (ESTABLISHED)
+            node      25550 dev            53u  IPv6  0x8b29e21a25f896c      0t0  TCP [fe80:e::c91:98cd:928c:989d]:8081->[fe80:e::897:aa33:508c:de3b]:55038 (ESTABLISHED)
+            node      25550 dev            54u  IPv6 0x33c4afb4300a0e9f      0t0  TCP 127.0.0.1:8081->127.0.0.1:57008 (ESTABLISHED)
+            node      25550 dev            56u  IPv6 0x54665d773c8680de      0t0  TCP 127.0.0.1:8081->127.0.0.1:57263 (ESTABLISHED)
+            node      25550 dev            57u  IPv6 0x78ddbe3e674d2045      0t0  TCP [::1]:8081->[::1]:63577 (ESTABLISHED)
+            node      25550 dev            58u  IPv6 0xb1d9e46a97821226      0t0  TCP [::1]:8081->[::1]:63573 (ESTABLISHED)
+            adb       50158 dev            12u  IPv4 0x9179ac65a48dee85      0t0  TCP 127.0.0.1:57008->127.0.0.1:8081 (ESTABLISHED)
+            adb       50158 dev            13u  IPv4 0xd232649ac82c6f0a      0t0  TCP 127.0.0.1:57263->127.0.0.1:8081 (ESTABLISHED)
+            node      55467 dev            12u  IPv4 0xb9c62dde5005eef3      0t0  TCP 127.0.0.1:59859->127.0.0.1:8081 (ESTABLISHED)
+            node      69403 dev            16u  IPv6 0xea07ba905910916b      0t0  TCP [::1]:8082->[::1]:62377 (ESTABLISHED)
+            node      69403 dev            45u  IPv6 0x270bfbec0b5219a8      0t0  TCP [fe80:e::c91:98cd:928c:989d]:8082->[fe80:e::18b2:be2d:cd11:cccf]:61482 (ESTABLISHED)
+            node      69403 dev            47u  IPv6 0xbf70da81dc41f70f      0t0  TCP [fe80:e::c91:98cd:928c:989d]:8082->[fe80:e::18b2:be2d:cd11:cccf]:61483 (ESTABLISHED)
+            node      69403 dev            49u  IPv6 0xf41ccb5b74296533      0t0  TCP [fe80:e::c91:98cd:928c:989d]:8082->[fe80:e::18b2:be2d:cd11:cccf]:61486 (ESTABLISHED)
+            Niche     88799 dev             4u  IPv6 0xfc6fc34b2253bd06      0t0  TCP [::1]:62377->[::1]:8082 (ESTABLISHED)
+            Niche     88799 dev             8u  IPv6 0x3947efe90e22998b      0t0  TCP [::1]:62378->[::1]:8081 (ESTABLISHED)
+            PhoenixPr 94379 dev            21u  IPv6 0x741e87f7c5f90744      0t0  TCP [::1]:63577->[::1]:8081 (ESTABLISHED)
+            PhoenixPr 94379 dev            22u  IPv6 0x741e87f7c5f90744      0t0  TCP [::1]:63577->[::1]:8081 (ESTABLISHED)
+            PhoenixPr 94379 dev            23u  IPv6 0xb72aada01d93aab9      0t0  TCP [::1]:63573->[::1]:8081 (ESTABLISHED)
+            PhoenixPr 94379 dev            24u  IPv6 0xb72aada01d93aab9      0t0  TCP [::1]:63573->[::1]:8081 (ESTABLISHED)
+            """
+        let addresses = MacAddresses(byAddress: ["fe80::c91:98cd:928c:989d": "en0", "192.168.1.98": "en0"], byScope: [14: "en0"])
+        let iPad: Set<String> = ["en0 [fe80:e::897:aa33:508c:de3b]:55037", "en0 [fe80:e::897:aa33:508c:de3b]:55038"]
+        let iPhone: Set<String> = ["en0 [fe80:e::18b2:be2d:cd11:cccf]:61482", "en0 [fe80:e::18b2:be2d:cd11:cccf]:61483",
+                                   "en0 [fe80:e::18b2:be2d:cd11:cccf]:61486"]
+        let others: Set<String> = ["local PhoenixPr [::1]:63573", "local PhoenixPr [::1]:63577", "local node 127.0.0.1:59859"]
+        func foreign(owned: [Int: Set<String>], countAdb: Bool = false) -> [Int: Set<String>] {
+            PhonesLogic.foreign(established: lsof, ports: [8081, 8082], addresses: addresses, owned: owned, ownPid: 88799, countAdb: countAdb)
+        }
+        #expect(foreign(owned: [8081: iPad, 8082: iPhone]) == [8081: others])
+        #expect(foreign(owned: [8081: iPad, 8082: iPhone], countAdb: true)
+            == [8081: others.union(["local adb 127.0.0.1:57008", "local adb 127.0.0.1:57263"])])
+        // The iPad's not counted as a phone's: its connections are another device's.
+        #expect(foreign(owned: [8082: iPhone]) == [8081: others.union(iPad)])
+    }
 }

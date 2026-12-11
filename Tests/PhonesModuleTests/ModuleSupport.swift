@@ -69,16 +69,18 @@ final class FakeMetro: MetroReading {
     /// Changes what a port answers; `nil` stops it answering.
     func set(_ port: Int, _ body: String?) { bodies.withLock { $0[port] = body.map { Data($0.utf8) } } }
 
-    private let listening = Mutex<(asked: [Int], heard: [Int: AsyncStream<String>.Continuation])>(([], [:]))
+    private let listening = Mutex<(asked: [Int], heard: [Int: AsyncStream<HeardBuild>.Continuation])>(([], [:]))
     /// Each port whose builds were listened to, in order, once per listener.
     var buildsAsked: [Int] { listening.withLock { $0.asked } }
-    func builds(port: Int) -> AsyncStream<String> {
+    func builds(port: Int) -> AsyncStream<HeardBuild> {
         AsyncStream { continuation in
             listening.withLock { $0.asked.append(port); $0.heard[port] = continuation }
         }
     }
-    /// A build for `platform` heard on `port`, by its latest listener.
-    func build(_ platform: String, on port: Int) { _ = listening.withLock { $0.heard[port] }?.yield(platform) }
+    /// A build for `platform` heard on `port`, by its latest listener, started at `startedAt` where given.
+    func build(_ platform: String, on port: Int, startedAt: Date? = nil, entryFile: String? = nil) {
+        _ = listening.withLock { $0.heard[port] }?.yield(HeardBuild(platform: platform, startedAt: startedAt, entryFile: entryFile))
+    }
     /// The server's `/events` stream ends, as when the Mac sleeps.
     func endBuilds(on port: Int) { listening.withLock { $0.heard[port] }?.finish() }
 }

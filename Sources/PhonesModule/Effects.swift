@@ -90,14 +90,22 @@ struct ToolPaths: Sendable, Equatable {
 protocol MetroReading: Sendable {
     /// The body, or `nil` when the server does not answer with 200 within its time.
     func list(port: Int) async -> Data?
-    /// The platform ("ios", "android") of each app bundle the server builds from now on, as it finishes building
-    /// (`PhonesLogic.builtPlatform`). Ends when the server closes it or has none (`/events`).
-    func builds(port: Int) -> AsyncStream<String>
+    /// Each app bundle the server builds from now on, as it finishes building (`PhonesLogic.builtPlatform`). Ends when
+    /// the server closes it or has none (`/events`).
+    func builds(port: Int) -> AsyncStream<HeardBuild>
+}
+
+/// An app bundle a server built: for which platform ("ios", "android"), when it started, where that was heard, and
+/// from which file (Metro's `entryFile`).
+struct HeardBuild: Sendable, Equatable {
+    var platform: String
+    var startedAt: Date?
+    var entryFile: String? = nil
 }
 
 extension MetroReading {
     /// Hears nothing.
-    func builds(port: Int) -> AsyncStream<String> { AsyncStream { $0.finish() } }
+    func builds(port: Int) -> AsyncStream<HeardBuild> { AsyncStream { $0.finish() } }
 }
 
 /// `URLSession`, 1.5 s for the whole exchange: a server that hangs counts as not answering, and so does one whose
@@ -134,7 +142,7 @@ struct URLSessionMetro: MetroReading {
     /// Metro's `/events` WebSocket (the React Native CLI's), open until the server closes it or the stream's reader
     /// stops. It also carries the app's logs, and takes commands for the apps: only the build events are read from it
     /// (`PhonesLogic.builtPlatform`), everything else is dropped unread, and nothing is ever sent on it.
-    func builds(port: Int) -> AsyncStream<String> {
+    func builds(port: Int) -> AsyncStream<HeardBuild> {
         AsyncStream { continuation in
             guard let url = URL(string: "ws://localhost:\(port)/events") else { continuation.finish(); return }
             let configuration = URLSessionConfiguration.ephemeral
@@ -144,7 +152,7 @@ struct URLSessionMetro: MetroReading {
             let socket = session.webSocketTask(with: url)
             socket.resume()
             let reader = Task {
-                var started: [String: String] = [:]
+                var started: [String: HeardBuild] = [:]
                 while !Task.isCancelled, let message = try? await socket.receive() {
                     let data: Data
                     switch message {
@@ -152,7 +160,7 @@ struct URLSessionMetro: MetroReading {
                     case .string(let text): data = Data(text.utf8)
                     @unknown default: continue
                     }
-                    if let platform = PhonesLogic.builtPlatform(data, started: &started) { continuation.yield(platform) }
+                    if let built = PhonesLogic.builtPlatform(data, started: &started) { continuation.yield(built) }
                 }
                 continuation.finish()
             }

@@ -31,8 +31,6 @@ struct Presence: Sendable, Equatable, Codable {
     var held: Set<String>?
     /// Since when none it held is open and it has fewer than a live app's, while read.
     var shortSince: Date?
-    /// Since when it has held a live app's count of connections, while read.
-    var fullSince: Date?
     /// The last round that could read its connections: kept by what it held, it is kept through rounds that can't
     /// for `PhonesLogic.keptUnreadFor` at most.
     var connectionsReadAt: Date?
@@ -41,65 +39,33 @@ struct Presence: Sendable, Equatable, Codable {
     /// An iPhone or iPad app's page ids (`MetroTarget.pages`) while it was live, kept as they were once it stopped
     /// being: a page id not among them since is a reload.
     var pages: Set<String>?
-    /// An iPhone or iPad app waiting for a sign that it loaded: since when each connection it holds has been open.
-    var waitingSince: [String: Date]?
     /// The round each connection it holds now was first seen in: one first seen after a build for its platform is
     /// the load's.
     var opened: [String: Date]?
-    /// An iPhone or iPad app: when a load was last seen (a build, a reload, Niche's restart), until its count of
-    /// connections once loaded is learned.
-    var loadedAt: Date?
     /// The start by Niche (`freshStarts`) last taken in: each one clears it once, not every round of `freshWindow`.
     var freshAt: Date?
     /// When it was last seen leaving (`isAway` set).
     var leftAt: Date?
-    /// An iPhone or iPad app: how many connections it held `outlastsDownloads` after a load, while live. A relaunch the
-    /// readings missed shows by at least this many (and never fewer than `liveConnections`).
-    var liveCount: Int?
 
     init(pid: Int32, at date: Date, branch: String? = nil) { self.pid = pid; since = date; seen = date; self.branch = branch }
 
-    /// One round's reading of the app's connections here.
-    ///
-    /// Live: while one it held is still open, it stays live and follows what it holds now (a locked Android phone
-    /// drops the two that reconnect and keeps Fast Refresh's). None open and fewer than a live app's for
-    /// `outOfDateAfter` is out of date; on a server restarted under it, at once. None open but a live app's count
-    /// means it was opened anew, and that is what it holds now.
-    ///
-    /// Out of date: a live app's count held for `liveAgainAfter` (a load's downloads add some for half a minute), or
-    /// at once right after a restart under it (opened anew), before it is live and what it holds is followed again.
-    ///
-    /// `liveCount` is a live app's count there: `PhonesLogic.liveConnections`, or for an Android app the server does
-    /// not list, `PhonesLogic.unlistedAndroidConnections`. That smaller count is what the app comes back with after a
-    /// restart under it too, so it never says opened anew: only holding for `liveAgainAfter` does.
-    mutating func read(
-        _ connections: Set<String>, restartedUnder: Bool, now: Date, liveCount: Int = PhonesLogic.liveConnections
-    ) {
-        let full = connections.count >= liveCount
-        let saysOpenedAnew = restartedUnder && liveCount >= PhonesLogic.liveConnections
-        if full { fullSince = fullSince ?? now } else { fullSince = nil }
-        if needsReload {
-            guard full, saysOpenedAnew || now.timeIntervalSince(fullSince ?? now) >= PhonesLogic.liveAgainAfter else { return }
-            needsReload = false
-            shortSince = nil
-            held = connections
+    /// One round's reading of a live Android app's connections where its downloads can't be read: while one it held
+    /// is still open, it stays live and takes in what it holds now (a locked phone drops the two that reconnect and
+    /// keeps Fast Refresh's, then one comes back). None of them open for `outOfDateAfter` is out of date. Never seen
+    /// holding `liveCount`, there is nothing to follow until it does.
+    mutating func keep(_ connections: Set<String>, liveCount: Int, now: Date) {
+        guard let held else {
+            if connections.count >= liveCount { self.held = connections }
             return
         }
-        let survives = !(held ?? []).isDisjoint(with: connections)
-        if survives || (full && (!restartedUnder || saysOpenedAnew)) {
+        if !held.isDisjoint(with: connections) {
+            self.held = connections
             shortSince = nil
-            if held != nil || full { held = connections }
-            return
-        }
-        // Never seen holding a live app's count, so nothing to follow: a restart under it is out of date, as without
-        // connections.
-        guard held != nil else {
-            if restartedUnder { markOutOfDate(full: full, now: now) }
             return
         }
         let since = shortSince ?? now
         shortSince = since
-        if restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { markOutOfDate(full: full, now: now) }
+        if now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { markOutOfDate(now: now) }
     }
 
     /// One round's reading of a live iPhone or iPad app's connections. What it holds of its last load is followed
@@ -120,7 +86,7 @@ struct Presence: Sendable, Equatable, Codable {
         }
         let since = shortSince ?? now
         shortSince = since
-        if now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { markOutOfDate(full: false, now: now) }
+        if now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { markOutOfDate(now: now) }
     }
 
     /// Out of date from now: the wait to be live again counts from here, not from a count held before.
@@ -130,10 +96,9 @@ struct Presence: Sendable, Equatable, Codable {
         isAway = true
     }
 
-    mutating func markOutOfDate(full: Bool, now: Date) {
+    mutating func markOutOfDate(now: Date) {
         needsReload = true
         shortSince = nil
-        fullSince = full ? now : nil
     }
 
     /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`,
@@ -143,7 +108,7 @@ struct Presence: Sendable, Equatable, Codable {
             let kept = ports.filter { now.timeIntervalSince($0.value.seen) <= PhonesLogic.presenceKeep }
                 .mapValues { p in
                     var p = p
-                    p.shortSince = nil; p.fullSince = nil; p.waitingSince = nil; p.opened = nil
+                    p.shortSince = nil; p.opened = nil
                     return p
                 }
             return kept.isEmpty ? nil : kept
@@ -160,11 +125,8 @@ struct Presence: Sendable, Equatable, Codable {
             p.seen = .distantPast
             p.held = nil
             p.shortSince = nil
-            p.fullSince = nil
             p.connectionsReadAt = nil
-            p.waitingSince = nil
             p.opened = nil
-            p.loadedAt = nil
             return p
         }
         guard Set(a.keys) == Set(b.keys) else { return false }
@@ -200,11 +162,8 @@ extension PhonesLogic {
     /// An Android app its server no longer lists has lost its debugger's connection: this many left are the
     /// messages' and Fast Refresh's, so it is live. Found with a real phone after a long lock and a reload.
     static let unlistedAndroidConnections = 2
-    /// Fewer than `liveConnections` this long means Fast Refresh is gone, rather than a reload opening it anew.
+    /// None of the connections a live app held open this long means Fast Refresh is gone, not a moment's gap.
     static let outOfDateAfter: TimeInterval = 15
-    /// Back to `liveConnections` this long before an out-of-date app counts as live again: a load's downloads hold
-    /// extra connections for half a minute.
-    static let liveAgainAfter: TimeInterval = 45
     /// For this long after Niche restarts the app on a phone, or a build installs to it, the app arriving anywhere is
     /// a fresh start: the launch, and the wait for the app, both fit in it.
     static let freshWindow: TimeInterval = 120
@@ -213,12 +172,12 @@ extension PhonesLogic {
     /// How long an app kept by the connections it held stays kept while they can't be read (`lsof` timing out in a
     /// long build): a closed app is not taken for live for longer than this.
     static let keptUnreadFor: TimeInterval = 60
-    /// An iPhone or iPad app waiting for a sign that it loaded: this many of its connections each open this long are a
-    /// live app's, for a load the readings missed (a relaunch by hand). A load's downloads close within 40 s.
-    static let outlastsDownloads: TimeInterval = 50
     /// A build for a phone's platform on its server stays a sign of its load this long: the load's connections open
     /// a few seconds after the build, and the rounds it sets off come within it.
     static let loadWindow: TimeInterval = 15
+    /// How long a connection no phone held is remembered after it closes, counted from when it was first seen: past
+    /// the longest build and its `loadWindow`, so a reload whose connections closed fast still holds back a claim.
+    static let foreignKeep: TimeInterval = 300
     /// What a server sends over one connection for it to be a load's download (Phoenix's code is 24 MB; a live
     /// app's other connections carry well under 1 MB).
     static let downloadBytes = 1_000_000
@@ -242,22 +201,32 @@ extension PhonesLogic {
     ///   - builds: port → platform ("ios", "android") → when its server last finished building an app bundle for it
     ///     (Metro's `/events`). Within `loadWindow`, a phone of that platform holding a connection first seen since
     ///     then has loaded: live, at once.
+    ///   - buildStarts: port → platform → when that build started, where known.
+    ///   - foreignSeen: port → the connections to its server no phone holds → when each was first seen
+    ///     (`foreign`), or `nil` when they could not be read this round.
     nonisolated static func presence(
         _ previous: [String: [Int: Presence]], phones: [Phone], answered: [Int: [MetroTarget]], listeners: [Int: Int32],
         known: [String: String], freshStarts: [String: Date], now: Date, branches: [Int: String] = [:],
         connections: [String: [Int: Set<String>]] = [:], connectionsRead: Bool = true, builds: [Int: [String: Date]] = [:],
-        downloads: [Int: Set<String>] = [:]
+        downloads: [Int: Set<String>] = [:], buildStarts: [Int: [String: Date]] = [:], foreignSeen: [Int: [String: Date]]? = nil
     ) -> [String: [Int: Presence]] {
         var next = previous
         // One build is one load: when two phones of its platform could each claim it (one reloaded as the other
         // reconnected, stale), neither may, and the slower signs decide. A phone of it listed there whose connections
         // can't be counted could be the one that loaded, so it counts as a claim too, as does an app the server lists
-        // that is no phone's in reach (a Simulator, an emulator, a device that isn't paired).
+        // that is no phone's in reach (a Simulator, an emulator, a device that isn't paired), unless it plainly didn't
+        // load: no connection that no phone holds was first seen since the build started (an app asking for a build
+        // opens its connections as it starts). Not read, it may have.
         var claims: [Int: [String: Int]] = [:]
         for (port, platforms) in builds {
             for target in answered[port] ?? [] where !phones.contains(where: { isLive($0, targets: [target], known: known) }) {
                 let platform = TextPattern.matches(#" - [0-9.]+ - API [0-9]+$"#, target.name) ? "android" : "ios"
-                if platforms[platform] != nil { claims[port, default: [:]][platform, default: 0] += 1 }
+                guard let built = platforms[platform] else { continue }
+                // Only one first seen after it started: after a server restart every app reconnects, the Simulator
+                // too, often a round before a phone's relaunch asks for its build.
+                let from = buildStarts[port]?[platform] ?? built
+                if let foreignSeen, !(foreignSeen[port] ?? [:]).values.contains(where: { $0 >= from }) { continue }
+                claims[port, default: [:]][platform, default: 0] += 1
             }
         }
         for phone in phones where phone.link != .off {
@@ -333,32 +302,23 @@ extension PhonesLogic {
                     if phone.kind != .android {
                         // Never seen before (or not for `presenceKeep`): nothing tells what it loaded, and an app
                         // left stale overnight comes back like a live one. Live only on a sign of a load now (Niche
-                        // started it, or a build came with a connection of its); else out of date until one shows,
-                        // or until it holds a loaded app's count past the downloads.
+                        // started it, or a build came with a connection of its); else out of date until one shows.
                         if let apple, !apple.isEmpty { first.held = apple }
                         first.pages = pagesNow
                         let built = claimsBuild(phone, port: port, previous: previous, connections: connections, builds: builds, now: now)
                             && claims[port]?[platform(of: phone)] == 1
                         if fresh != nil || built {
-                            first.loadedAt = fresh ?? now
                             first.freshAt = fresh
                         } else {
-                            first.markOutOfDate(full: false, now: now)
-                            if let apple { first.waitingSince = Dictionary(uniqueKeysWithValues: apple.map { ($0, now) }) }
+                            first.markOutOfDate(now: now)
                         }
                     } else if let held = connections[phone.id]?[port] {
-                        // Never seen before: live only on a sign of a load, as for an iPhone. Where downloads can't be
-                        // read (two devices on adb), a live app's count held past `liveAgainAfter` is the guess.
+                        // Never seen before: live only on a sign of a load, as for an iPhone: a start by Niche, a build
+                        // it alone can claim, or, where its downloads can be read, one among its connections.
                         let built = claimsBuild(phone, port: port, previous: previous, connections: connections, builds: builds, now: now)
                             && claims[port]?[platform(of: phone)] == 1
-                        let liveCount = opened ? unlistedAndroidConnections : liveConnections
-                        if let bytes {
-                            first.held = held
-                            if fresh == nil, !built, held.isDisjoint(with: bytes) { first.markOutOfDate(full: false, now: now) }
-                        } else {
-                            first.read(held, restartedUnder: false, now: now, liveCount: liveCount)
-                            if fresh == nil, !built { first.markOutOfDate(full: held.count >= liveCount, now: now) }
-                        }
+                        if bytes != nil || held.count >= (opened ? unlistedAndroidConnections : liveConnections) { first.held = held }
+                        if fresh == nil, !built, bytes.map({ held.isDisjoint(with: $0) }) ?? true { first.markOutOfDate(now: now) }
                     }
                     mine[port] = first
                     continue
@@ -390,8 +350,6 @@ extension PhonesLogic {
                         // What the new app holds: the old app's are all gone.
                         if !apple.isEmpty { seen.held = apple }
                         if !pagesNow.isEmpty { seen.pages = pagesNow }
-                        seen.waitingSince = nil
-                        seen.loadedAt = fresh
                     } else if let opened = connections[phone.id]?[port], opened.count >= liveConnections {
                         // What the new app holds, once it holds a live app's count: the old app's are all gone.
                         seen.held = opened
@@ -399,35 +357,23 @@ extension PhonesLogic {
                 } else if loaded, let counted {
                     seen.needsReload = false
                     seen.shortSince = nil
-                    seen.fullSince = nil
                     seen.held = counted
-                    if apple != nil {
-                        seen.pages = (seen.pages ?? []).union(pagesNow)
-                        seen.waitingSince = nil
-                        seen.loadedAt = now
-                    }
+                    if apple != nil { seen.pages = (seen.pages ?? []).union(pagesNow) }
                 } else if let apple {
                     if seen.needsReload || isNewStay {
                         // Back after it was away (a lock, the app in the background) or under a new server process,
                         // or out of date: its Fast Refresh connection never comes back by itself, whatever it
-                        // reconnects. Live again only on a sign of a load: a page id it never had while live (a
-                        // reload), or a live app's count of connections each open longer than a load's downloads (a
-                        // relaunch the readings missed).
-                        let reloaded = seen.pages.map { !$0.isEmpty && !pagesNow.isSubset(of: $0) } ?? false
-                        let waiting = Dictionary(uniqueKeysWithValues: apple.map { ($0, seen.waitingSince?[$0] ?? now) })
-                        let settled = waiting.values.filter { now.timeIntervalSince($0) >= outlastsDownloads }.count
-                            >= max(liveConnections, seen.liveCount ?? 0)
-                        if reloaded || settled {
+                        // reconnects. Live again only on a sign of a load: a build it alone can claim or a start by
+                        // Niche (above), or a page id it never had while live (a reload). How many connections it
+                        // holds, and for how long, is none: an app reopened stale keeps its requests' connections
+                        // open past a minute while in use, beside the two that reconnect by themselves.
+                        if seen.pages.map({ !$0.isEmpty && !pagesNow.isSubset(of: $0) }) ?? false {
                             seen.needsReload = false
                             seen.shortSince = nil
                             seen.held = apple
                             seen.pages = pagesNow
-                            seen.waitingSince = nil
-                            // Only a reload is a sign to learn from: a count that settled is itself a guess.
-                            seen.loadedAt = reloaded ? now : nil
-                        } else {
-                            if !seen.needsReload { seen.markOutOfDate(full: false, now: now) }
-                            seen.waitingSince = waiting
+                        } else if !seen.needsReload {
+                            seen.markOutOfDate(now: now)
                         }
                     } else {
                         // Just started by Niche: what the new app opens in its first moments is its own, though the
@@ -438,13 +384,7 @@ extension PhonesLogic {
                             if !new.isEmpty { seen.held = (seen.held ?? []).union(new) }
                         }
                         seen.follow(apple, now: now)
-                        if seen.needsReload { seen.waitingSince = Dictionary(uniqueKeysWithValues: apple.map { ($0, now) }) }
-                        else { seen.pages = (seen.pages ?? []).union(pagesNow) }
-                        // Once a load's downloads are done, what it holds is what this app holds while live.
-                        if !seen.needsReload, let loadedAt = seen.loadedAt, now.timeIntervalSince(loadedAt) >= outlastsDownloads {
-                            if !apple.isEmpty { seen.liveCount = apple.count }
-                            seen.loadedAt = nil
-                        }
+                        if !seen.needsReload { seen.pages = (seen.pages ?? []).union(pagesNow) }
                     }
                 } else if phone.kind != .android, counted == nil {
                     // An iPhone or iPad whose connections can't be counted this round: only a page id it never had
@@ -455,7 +395,7 @@ extension PhonesLogic {
                         seen.shortSince = nil
                         seen.pages = pagesNow
                     } else if isNewStay || restartedUnder {
-                        if !seen.needsReload { seen.markOutOfDate(full: false, now: now) }
+                        if !seen.needsReload { seen.markOutOfDate(now: now) }
                     } else if !seen.needsReload {
                         seen.pages = (seen.pages ?? []).union(pagesNow)
                     }
@@ -467,21 +407,29 @@ extension PhonesLogic {
                     if !counted.intersection(bytes).subtracting(seen.held ?? []).isEmpty {
                         seen.needsReload = false
                         seen.shortSince = nil
-                        seen.fullSince = nil
                         seen.held = counted
                     } else if seen.needsReload {
                         // Still waiting for a load.
                     } else if isNewStay || restartedUnder {
                         seen.held = counted
-                        seen.markOutOfDate(full: false, now: now)
+                        seen.markOutOfDate(now: now)
                     } else {
                         seen.follow(counted, now: now)
                     }
                 } else if let held = connections[phone.id]?[port] {
-                    let liveCount = !listed && phone.kind == .android ? unlistedAndroidConnections : liveConnections
-                    seen.read(held, restartedUnder: restartedUnder, now: now, liveCount: liveCount)
+                    // An Android app whose downloads can't be read (two devices on adb): as one whose can, but out of
+                    // date, only a build it alone can claim or a start by Niche (above) makes it live again. How
+                    // many connections it holds is no sign of a load.
+                    if seen.needsReload {
+                        // Still waiting for a load.
+                    } else if isNewStay || restartedUnder {
+                        seen.held = held
+                        seen.markOutOfDate(now: now)
+                    } else {
+                        seen.keep(held, liveCount: !listed && phone.kind == .android ? unlistedAndroidConnections : liveConnections, now: now)
+                    }
                 } else if restartedUnder {
-                    seen.markOutOfDate(full: false, now: now)
+                    seen.markOutOfDate(now: now)
                 }
                 // While it runs stale code, the branch it loaded that code from stays; otherwise it follows the server
                 // (Fast Refresh carries a branch switched under a running server to the app).
@@ -526,6 +474,20 @@ extension PhonesLogic {
               let counted = connections[phone.id]?[port] else { return false }
         let before = previous[phone.id]?[port]?.opened ?? [:]
         return counted.contains { (before[$0] ?? now) >= built }
+    }
+
+    /// The next round's `foreignSeen`: each connection found (`foreign`) keeps when it was first seen, a new one is
+    /// first seen `at`, and one gone is kept until `foreignKeep` after it was first seen.
+    nonisolated static func foreignSeen(
+        _ previous: [Int: [String: Date]], found: [Int: Set<String>], at: Date
+    ) -> [Int: [String: Date]] {
+        var next: [Int: [String: Date]] = [:]
+        for port in Set(previous.keys).union(found.keys) {
+            var seen = (previous[port] ?? [:]).filter { at.timeIntervalSince($0.value) < foreignKeep }
+            for name in found[port] ?? [] { seen[name] = previous[port]?[name] ?? at }
+            if !seen.isEmpty { next[port] = seen }
+        }
+        return next
     }
 
     /// How an Android app's connections are named: "adb" (adb's ends) or "ss" (the phone's own), when all are named

@@ -39,22 +39,22 @@ import Testing
         #expect(stale(round([:], at: 0, [1, 2, 3], big: [3])) == false)
     }
 
-    /// Where downloads can't be read (two devices on adb), first sight is out of date too, and a live app's count held
-    /// past `liveAgainAfter` is the guess that brings it back.
-    @Test func seenFirstUnreadIsOutOfDateUntilACountHolds() {
+    /// Where downloads can't be read (two devices on adb), first sight is out of date too, and a live app's count
+    /// held however long is no sign of a load: a stale app back after a restart holds as many.
+    @Test func seenFirstUnreadStaysOutOfDateThroughACount() {
         var p = round([:], at: 0, [1, 2, 3], read: false)
         #expect(stale(p) == true)
-        p = round(p, at: PhonesLogic.liveAgainAfter, [1, 2, 3], read: false)
-        #expect(stale(p) == false)
+        p = round(p, at: 120, [1, 2, 3], read: false)
+        #expect(stale(p) == true)
     }
 
     /// Metro restarted, the app opened again: two small connections, then a third (for 33 s at 12:26 on the Samsung;
-    /// a live app's lasted 67 s, so here past `liveAgainAfter`). Never a download, so never live.
+    /// a live app's lasted 67 s, so here past a minute). Never a download, so never live.
     @Test func backAfterAServerRestartStaysOutOfDateThroughAThirdConnection() {
         var p = live()
         p = round(p, pid: 200, at: 6, [11, 12])
         #expect(stale(p) == true)
-        for at in stride(from: 9.0, through: 9 + PhonesLogic.liveAgainAfter + 6, by: 3) { p = round(p, pid: 200, at: at, [11, 12, 13]) }
+        for at in stride(from: 9.0, through: 60, by: 3) { p = round(p, pid: 200, at: at, [11, 12, 13]) }
         #expect(stale(p) == true)
         p = round(p, pid: 200, at: 70, [11, 12])
         #expect(stale(p) == true)

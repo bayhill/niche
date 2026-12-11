@@ -80,11 +80,18 @@ struct LogicReadersTests {
     /// Metro's `/events`, shaped as Phoenix's server sent them: a build's platform comes with its start, and its end
     /// says it is built. A failed build, a source map, the app's logs and anything else say nothing.
     @Test func metroEventsSayWhichPlatformWasBuilt() {
-        var started: [String: String] = [:]
-        func read(_ json: String) -> String? { PhonesLogic.builtPlatform(Data(json.utf8), started: &started) }
+        var started: [String: HeardBuild] = [:]
+        let start = Date(timeIntervalSinceReferenceDate: 1000)
+        func read(_ json: String, at: Date = start.addingTimeInterval(5)) -> String? {
+            PhonesLogic.builtPlatform(Data(json.utf8), at: at, started: &started)?.platform
+        }
         let ios = #"{"buildID":"d","bundleDetails":{"bundleType":"bundle","customResolverOptions":{},"customTransformOptions":{},"#
             + #""dev":true,"entryFile":"/w/app/index.js","minify":false,"platform":"ios"},"isPrefetch":false,"type":"bundle_build_started"}"#
-        #expect(read(ios) == nil)
+        #expect(read(ios, at: start) == nil)
+        // When it started is kept to its end: the app that asked for it opens its connections then.
+        #expect(PhonesLogic.builtPlatform(Data(#"{"buildID":"d","type":"bundle_build_done"}"#.utf8), at: start.addingTimeInterval(9), started: &started)
+            == HeardBuild(platform: "ios", startedAt: start, entryFile: "/w/app/index.js"))
+        #expect(read(ios, at: start) == nil)
         #expect(read(#"{"buildID":"d","type":"bundle_build_done"}"#) == "ios")
         #expect(read(#"{"buildID":"d","type":"bundle_build_done"}"#) == nil)
         #expect(read(#"{"buildID":"e","bundleDetails":{"bundleType":"bundle","platform":"android"},"type":"bundle_build_started"}"#) == nil)
@@ -97,6 +104,21 @@ struct LogicReadersTests {
         #expect(read(#"{"buildID":"g","type":"bundle_build_done"}"#) == nil)
         #expect(read(#"{"type":"client_log","level":"log","data":["hello"]}"#) == nil)
         #expect(read("not json") == nil && started.isEmpty)
+    }
+
+    /// A build's file says whether it is an app's main bundle: at the top of the server's folder, or in `node_modules`
+    /// (Expo's entry, hoisted or not). One deeper in the folder is a part loaded later. Outside it, or without the
+    /// folder, it can't be told.
+    @Test func anEntryFileAtTheTopOrInNodeModulesIsTheMainBundle() {
+        #expect(PhonesLogic.isMainEntry("/w/app/index.js", folder: "/w/app"))
+        #expect(PhonesLogic.isMainEntry("/w/app/index.js", folder: "/w/app/"))
+        #expect(PhonesLogic.isMainEntry("./index.ts", folder: "/w/app"))
+        #expect(PhonesLogic.isMainEntry("/w/app/node_modules/expo-router/entry.js", folder: "/w/app"))
+        #expect(PhonesLogic.isMainEntry("/w/node_modules/expo/AppEntry.js", folder: "/w/app"))
+        #expect(!PhonesLogic.isMainEntry("/w/app/src/screens/Settings.tsx", folder: "/w/app"))
+        #expect(!PhonesLogic.isMainEntry("src/screens/Settings.tsx", folder: "/w/app"))
+        #expect(PhonesLogic.isMainEntry("/w/shared/Lazy.tsx", folder: "/w/app"))
+        #expect(PhonesLogic.isMainEntry("/w/app/src/screens/Settings.tsx", folder: nil))
     }
 
     @Test func aRealIPhoneReportsItselfAsIPhoneToTheAppServer() {
