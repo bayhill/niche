@@ -95,6 +95,8 @@ struct PhonesStateSheetTests {
         #expect(staleOnOne?.menuTitle == PhonesCopy.switchTo && staleOnOne?.choices.count == 1 && staleOnOne?.runsAtOnce == false)
         // Run is set where the row is made, not read from the title: only a phone not live offers it.
         #expect(single?.offersRun == true && both?.offersRun == true && staleOnOne?.offersRun == false && onOne?.offersRun == false)
+        // Its menu on the button line, beside Restart; Run's at the end of the name's line.
+        #expect(staleOnOne?.menuOnButtonLine == true && single?.menuOnButtonLine == false && both?.menuOnButtonLine == false)
         // Not allowed to debug yet: nothing can be sent to it, so nothing is offered, though it is in reach.
         var waiting = phone
         waiting.needsApproval = true

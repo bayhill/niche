@@ -240,9 +240,8 @@ private struct StackedPhoneRow: View {
                 }
             }
             Group {
-                // Switch To, for a phone out of date, on a line of its own: beside Restart it would leave the name and
-                // the line a few characters in a narrow column.
-                let switchTo = !row.offersRun && row.liveFrom == nil && !row.choices.isEmpty
+                // Switch To, for a phone out of date, on the button line (`menuOnButtonLine`).
+                let switchTo = row.menuOnButtonLine
                 if !row.buttons.isEmpty || switchTo {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in

@@ -384,6 +384,9 @@ struct PhonesCardModel: Sendable, Equatable {
         var offersRun = false
         /// Run with one project to run: no choice to make, so one click runs it, and its label and tooltip say which.
         var runsAtOnce: Bool { offersRun && choices.count == 1 }
+        /// Its menu goes on the button line, beside Restart, not at the end of the name's: a phone out of date, whose
+        /// menu moves it to another project, which in a narrow column would leave the name a few characters.
+        var menuOnButtonLine: Bool { !offersRun && liveFrom == nil && !choices.isEmpty }
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
