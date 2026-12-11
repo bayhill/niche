@@ -37,7 +37,10 @@ public struct MetroTarget: Sendable, Equatable {
     public var name: String
     /// `reactNative.logicalDeviceId`, stable per phone and app.
     public var id: String
-    public init(name: String, id: String) { self.name = name; self.id = id }
+    /// The ids of the app's pages ("<id>-<n>"). An iPhone app's second page takes a new number on each reload, and a
+    /// relaunched app's start again; an app that only reconnects keeps its own.
+    public var pages: Set<String>
+    public init(name: String, id: String, pages: Set<String> = []) { self.name = name; self.id = id; self.pages = pages }
 }
 
 /// A listening process on 8081–8099.

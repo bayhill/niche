@@ -79,7 +79,8 @@ struct LogicReadersTests {
 
     @Test func aRealIPhoneReportsItselfAsIPhoneToTheAppServer() {
         #expect(PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8)) == [
-            MetroTarget(name: "iPhone Duo", id: "sim"), MetroTarget(name: "iPhone", id: "abc"),
+            MetroTarget(name: "iPhone Duo", id: "sim", pages: ["sim-1", "sim-2"]),
+            MetroTarget(name: "iPhone", id: "abc", pages: ["abc-1", "abc-2"]),
         ])
         #expect(PhonesLogic.targets(metroJSON: Data("not json".utf8)).isEmpty)
         #expect(PhonesLogic.targets(metroJSON: Data(#"{"deviceName":"iPhone"}"#.utf8)).isEmpty)

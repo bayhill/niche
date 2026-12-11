@@ -103,7 +103,8 @@ extension PhonesLogic {
         !timedOut && (status == 0 || (status == 1 && output.isEmpty))
     }
 
-    /// `liveTargets`: one target per name and id, in the order first seen; `[]` for anything but a JSON array.
+    /// `liveTargets`: one target per name and id, in the order first seen, with all its pages; `[]` for anything but
+    /// a JSON array.
     nonisolated static func readTargets(_ json: Data) -> [MetroTarget] {
         guard let list = (try? JSONSerialization.jsonObject(with: json)) as? [Any] else { return [] }
         var found: [MetroTarget] = []
@@ -111,9 +112,14 @@ extension PhonesLogic {
             guard let name = entry["deviceName"] as? String else { continue }
             let logical = (entry["reactNative"] as? [String: Any])?["logicalDeviceId"] as? String
             // A page's id is the app's with "-<n>" after it.
-            let page = (entry["id"] as? String).map { $0.replacingOccurrences(of: #"-[0-9]+$"#, with: "", options: .regularExpression) }
-            let target = MetroTarget(name: name, id: logical ?? page ?? name)
-            if !found.contains(target) { found.append(target) }
+            let pageID = entry["id"] as? String
+            let page = pageID.map { $0.replacingOccurrences(of: #"-[0-9]+$"#, with: "", options: .regularExpression) }
+            let id = logical ?? page ?? name
+            if let index = found.firstIndex(where: { $0.name == name && $0.id == id }) {
+                if let pageID { found[index].pages.insert(pageID) }
+            } else {
+                found.append(MetroTarget(name: name, id: id, pages: pageID.map { [$0] } ?? []))
+            }
         }
         return found
     }
