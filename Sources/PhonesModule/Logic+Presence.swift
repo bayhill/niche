@@ -239,8 +239,15 @@ extension PhonesLogic {
         var next = previous
         // One build is one load: when two phones of its platform could each claim it (one reloaded as the other
         // reconnected, stale), neither may, and the slower signs decide. A phone of it listed there whose connections
-        // can't be counted could be the one that loaded, so it counts as a claim too.
+        // can't be counted could be the one that loaded, so it counts as a claim too, as does an app the server lists
+        // that is no phone's in reach (a Simulator, an emulator, a device that isn't paired).
         var claims: [Int: [String: Int]] = [:]
+        for (port, platforms) in builds {
+            for target in answered[port] ?? [] where !phones.contains(where: { isLive($0, targets: [target], known: known) }) {
+                let platform = TextPattern.matches(#" - [0-9.]+ - API [0-9]+$"#, target.name) ? "android" : "ios"
+                if platforms[platform] != nil { claims[port, default: [:]][platform, default: 0] += 1 }
+            }
+        }
         for phone in phones where phone.link != .off {
             for (port, platforms) in builds where platforms[platform(of: phone)] != nil {
                 let unknown = connections[phone.id]?[port] == nil && isLive(phone, targets: answered[port] ?? [], known: known)

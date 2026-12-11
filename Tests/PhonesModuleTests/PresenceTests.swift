@@ -658,6 +658,28 @@ struct PresenceTests {
         #expect(one["A"]?[8081]?.needsReload == false && one["B"]?[8081]?.needsReload == true)
     }
 
+    /// A build while the server also lists an app that is no phone's in reach (a Simulator, an emulator): it may
+    /// have been that app's load, so a stale iPhone that just reconnected doesn't take it as its own.
+    @Test func aBuildThatMayBeASimulatorsMakesNoIPhoneLive() {
+        func step(_ p: [String: [Int: Presence]], pid: Int32, at seconds: TimeInterval, _ c: [String], simulator: Bool,
+                  built: TimeInterval? = nil) -> [String: [Int: Presence]] {
+            var targets = [MetroTarget(name: "iPhone", id: "abc", pages: ["abc-2"])]
+            if simulator { targets.append(MetroTarget(name: "iPhone 16 Pro", id: "sim", pages: ["sim-1"])) }
+            return PhonesLogic.presence(
+                p, phones: [iPhone], answered: [8081: targets], listeners: [8081: pid], known: [:],
+                freshStarts: p.isEmpty ? ["U1": start.addingTimeInterval(-60)] : [:], now: start.addingTimeInterval(seconds),
+                connections: ["U1": [8081: Set(c)]], builds: built.map { [8081: ["ios": start.addingTimeInterval($0)]] } ?? [:]
+            )
+        }
+        for simulator in [false, true] {
+            var p = step([:], pid: 100, at: 0, ["a1", "a2", "a3"], simulator: simulator)
+            p = step(p, pid: 200, at: 3, ["a4", "a5"], simulator: simulator)
+            #expect(needsReload(p) == true)
+            p = step(p, pid: 200, at: 9, ["a4", "a5", "a6"], simulator: simulator, built: 7)
+            #expect(needsReload(p) == simulator)
+        }
+    }
+
     /// Pages tell a reload only of an app that is surely this phone's: one learned as its own, or one no other phone
     /// in reach could be.
     @Test func anotherIPhonesPagesAreNotItsOwn() {
