@@ -254,8 +254,9 @@ What it reads:
   While another phone or another app is on the same app server, it looks up each iPhone and iPad's name on the
   local network (`dscacheutil`, the name `devicectl` gives, such as `Your-iPhone.local`), at most once a minute, and
   asks an Android phone for its own connections (`adb shell ss`) where adb's can't tell them, to tell their
-  connections apart. It
-  reads the login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
+  connections apart. While an Android phone is on an app server, it reads how much that server sent over each of
+  adb's connections (`nettop`), as an app's download of its code is how its load shows. It reads the login shell's
+  `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
