@@ -179,7 +179,7 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
-    /// Two servers on one branch: a phone's Switch To menu shows each one's port, grey at the item's right edge, so
+    /// Two servers on one branch: a phone's Run menu shows each one's port, grey at the item's right edge, so
     /// the two can be told apart; its line doesn't. On branches of their own, no port.
     @Test func twoServersOnOneBranchAreToldApartByPort() {
         func row(_ second: String) -> PhonesCardModel.Row? {
@@ -202,14 +202,17 @@ struct PhonesCardTests {
     @Test func aLivePhoneWithABuildOnItsWayShowsAnOldBuild() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
         let phone = Phone(name: "Test iPad", kind: .iPad, id: "I1", link: .cable, livePort: 8081)
-        func row(_ build: SessionFile.Build?) -> PhonesCardModel.Row? {
+        func row(_ build: SessionFile.Build?, dismissed: Bool = false) -> PhonesCardModel.Row? {
             let sessions = build.map { [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "login-colours", isAppFolder: true,
                                                     updatedAt: ms(now), build: $0)] } ?? []
+            let keys = dismissed ? Set(sessions.flatMap { s in s.allBuilds.map(s.buildKey) }) : []
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
-                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+                                   connects: [:], dismissed: keys, now: now, rules: .standard).rows.first
         }
         let toIt = SessionFile.Build(platform: .iOS, target: "Test iPad", status: .running, startedAt: ms(now) - 60_000)
         #expect(row(toIt)?.detail == PhonesCopy.oldBuild && row(toIt)?.mark == .dot(.live, pulsing: false))
+        // Dismissed with its ×: no longer shown, nor said.
+        #expect(row(toIt, dismissed: true)?.detail == PhonesCopy.live("login-colours"))
         #expect(row(toIt)?.help == PhonesCopy.Help.oldBuild("login-colours", phone: "Test iPad", via: "cable"))
         var done = toIt
         done.status = .done
@@ -329,10 +332,11 @@ struct PhonesCardTests {
         }
         texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
-                  PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
+                  PhonesCopy.Help.restartWithMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]),
+                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.oldBuild,
+                  PhonesCopy.Help.oldBuild("develop", phone: "Pixel 8", via: "cable"),
                   PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart,
                   PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]

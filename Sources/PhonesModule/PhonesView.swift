@@ -240,17 +240,16 @@ private struct StackedPhoneRow: View {
                 }
             }
             Group {
-                // Switch To, for a phone out of date, on a line of its own: beside Restart it would leave the name and
-                // the line a few characters in a narrow column.
-                let switchTo = !row.offersRun && row.liveFrom == nil && !row.choices.isEmpty
-                if !row.buttons.isEmpty || switchTo {
+                // The Run menu of a phone out of date, on the button line (`menuOnButtonLine`).
+                let restartsWith = row.menuOnButtonLine
+                if !row.buttons.isEmpty || restartsWith {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
-                        if switchTo { RunMenu(row: row, perform: perform) }
+                        if restartsWith { RunMenu(row: row, perform: perform) }
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -348,7 +347,7 @@ private struct BuildStatus: View {
     }
 }
 
-/// A dev server's mark: the ring of the first build running for it (a spinner past its estimate or with none), else
+/// A dev server's mark: the ring of the first build running for it (a spinner only for one whose progress was lost), else
 /// a dot for whether a phone is live on it.
 private struct ServerMark: View {
     let server: PhonesPageModel.Server
@@ -802,8 +801,8 @@ struct PhonesPanel: View {
     }
 }
 
-/// The other projects a phone can run: "Switch To" as a menu, "Run" as a menu with two or more to choose from and a
-/// plain button with one (`runsAtOnce`). Nothing for a row with no choices.
+/// The other projects a phone can run, titled Run: a menu for a live or out-of-date phone, and for one on none a menu
+/// with two or more to choose from and a plain button with one (`runsAtOnce`). Nothing for a row with no choices.
 private struct RunMenu: View {
     let row: PhonesCardModel.Row
     let perform: (CardAction) -> Void

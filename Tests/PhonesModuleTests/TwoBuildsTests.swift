@@ -415,12 +415,13 @@ struct TwoBuildsCardTests {
         #expect(early > 0 && early < half && abs(half - 0.49) < 0.02 && long == 0.95)
     }
 
-    /// A guess is drawn as the curve, not trusted; the plugin's own progress is drawn when further, never less than
-    /// the time says; and the ring never goes back when the estimate grows.
-    @Test func theRingTakesTheFurtherOfThePluginsProgressAndItsOwn() {
-        #expect(PhonesTimers.progress(elapsed: 120, estimate: 150, isGuess: true) == PhonesTimers.progress(elapsed: 120, estimate: 0))
+    /// A guess is drawn as the curve, scaled by the guess; the plugin's own progress, where it sends one, is drawn as
+    /// it is (it never goes back), only capped; and the ring never goes back when the estimate grows.
+    @Test func theRingFollowsThePluginsProgressWhereItSendsOne() {
+        #expect(abs(PhonesTimers.progress(elapsed: 120, estimate: 150, isGuess: true) - (1 - exp(-120.0 / 150))) < 1e-9)
+        #expect(abs(PhonesTimers.progress(elapsed: 120, estimate: 0) - (1 - exp(-120.0 / 180))) < 1e-9)
         #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.8) == 0.8)
-        #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.2) == 0.5)
+        #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.2) == 0.2)
         #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.99) == 0.95)
         // The plugin revised the estimate up (a cold build): its progress holds the ring where it was.
         let before = PhonesTimers.progress(elapsed: 100, estimate: 120, reported: 0.8)
@@ -431,7 +432,8 @@ struct TwoBuildsCardTests {
         #expect(card(snapshot([session(builds: [b])]), at: 0).build?.state == .running(progress: 0.7))
         b.estimateIsGuess = true
         b.progress = nil
-        #expect(card(snapshot([session(builds: [b])]), at: 0).build?.state == .running(progress: PhonesTimers.progress(elapsed: 60, estimate: 0)))
+        #expect(card(snapshot([session(builds: [b])]), at: 0).build?.state
+            == .running(progress: PhonesTimers.progress(elapsed: 60, estimate: 120, isGuess: true)))
     }
 
     /// A build long past its estimate, or one with none that has run twenty minutes, may be stuck (a signing

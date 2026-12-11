@@ -40,18 +40,21 @@ enum PhonesTimers {
         estimate > 0 ? elapsed > max(estimate * 2, estimate + 300) : elapsed > stuckWithoutEstimate
     }
 
-    /// How far a running build's ring is: along its estimate, and with none or only a guess, along a curve that is
-    /// about half way at two minutes; or where the build-watch plugin says it is (`reported`, revised from the build's
-    /// own output and never back), when that is further. Never past 95% before it ends, so a slow build waits almost
-    /// full rather than turning into a spinner or looking done.
+    /// How far a running build's ring is. Where the build-watch plugin says (`reported`): it revises its estimate from
+    /// the build's own output and never goes back, so it is drawn as it is. Otherwise along the estimate; for a guess,
+    /// along a curve that is about 63% of the way at the guess (`1 - e^(-elapsed / estimate)`), the plugin's own,
+    /// and with no estimate at all at `ringWithoutEstimate`. Never past 95% before it ends, so a slow build waits
+    /// almost full rather than turning into a spinner or looking done.
     static func progress(
         elapsed: TimeInterval, estimate: TimeInterval, isGuess: Bool = false, reported: Double? = nil
     ) -> Double {
-        let along = estimate > 0 && !isGuess ? elapsed / estimate : 1 - exp(-max(0, elapsed) / ringWithoutEstimate)
-        return min(0.95, max(0, along, reported ?? 0))
+        if let reported { return min(0.95, max(0, reported)) }
+        let along = estimate > 0 && !isGuess
+            ? elapsed / estimate : 1 - exp(-max(0, elapsed) / (estimate > 0 ? estimate : ringWithoutEstimate))
+        return min(0.95, max(0, along))
     }
 
-    /// With no estimate, the ring is about 63% of the way after this long.
+    /// With no estimate at all, the ring is about 63% of the way after this long.
     static let ringWithoutEstimate: TimeInterval = 180
 }
 
@@ -161,7 +164,7 @@ enum PhonesCopy {
         static func runMenu(on phone: String) -> String {
             "Opens the app on \(phone) with the code from the chosen Claude Code window."
         }
-        static func switchMenu(on phone: String) -> String {
+        static func restartWithMenu(on phone: String) -> String {
             "Restarts the app on \(phone) with another Claude Code window's code."
         }
         static func restart(on phone: String, code: String) -> String {
@@ -452,20 +455,24 @@ struct PhonesCardModel: Sendable, Equatable {
         var restart: Button?
         /// How the Mac reaches the phone ("cable", "Wi‑Fi"), beside its name on the page; `nil` for one out of reach.
         var link: String?
-        /// The other projects the phone can run (each choice's title), as one menu however many there are: under
-        /// "Switch To" for a live phone, under "Run" for a phone on none with two or more to choose from.
+        /// The other projects the phone can run (each choice's title), as one menu however many there are, titled Run:
+        /// a live or out-of-date phone's restarts it with another project; one on none runs it, one click with one.
         var choices: [Button] = []
         /// The menu's title while there are `choices`.
         var menuTitle: String?
-        /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
+        /// A section header over the menu's choices: "Restart With Another Project" for a live or out-of-date phone,
+        /// none for one on none.
         var menuHeader: String?
         var menuHelp: String?
-        /// Its `choices` are Run's, for a phone not live: at the row's end, and one click with one project to run. Not
-        /// Switch To's, which stays a menu on the button line however few there are: beside Restart, one click would
-        /// move the phone without naming where. Set where the row is made, not read from the menu's title.
+        /// Its `choices` run a phone not live: at the row's end, and one click with one project to run. A live or
+        /// out-of-date phone's restart it with another project, a menu however few there are: beside Restart, one
+        /// click would move the phone without naming where. Set where the row is made, not read from the menu's title.
         var offersRun = false
         /// Run with one project to run: no choice to make, so one click runs it, and its label and tooltip say which.
         var runsAtOnce: Bool { offersRun && choices.count == 1 }
+        /// Its menu goes on the button line, beside Restart, not at the end of the name's: a phone out of date, whose
+        /// menu moves it to another project, which in a narrow column would leave the name a few characters.
+        var menuOnButtonLine: Bool { !offersRun && liveFrom == nil && !choices.isEmpty }
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
@@ -724,8 +731,9 @@ struct PhonesReading {
             // Live from whichever server it is, said the same way: a phone has no server it ought to be on. Saved
             // changes no longer reaching it is `.stale`. While a build for it runs, what it shows is the app built
             // before: still live, until the new one installs.
-            let rebuilding = appSessions.contains { s in
-                s.allBuilds.contains { $0.status == .running && !$0.isLost && rules.phone(for: $0, in: snapshot.phones)?.id == phone.id }
+            // A build dismissed with its × is no longer shown, nor said here.
+            let rebuilding = builds.contains {
+                $0.build.status == .running && !$0.build.isLost && rules.phone(for: $0.build, in: snapshot.phones)?.id == phone.id
             }
             return Card.Row(
                 id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
@@ -735,7 +743,7 @@ struct PhonesReading {
                     : PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: false),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.run,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.restartWithMenu(on: phone.name),
                 liveFrom: port == 0 ? nil : code, liveFromBadge: portBadge(of: port)
             )
         case .stale:
@@ -753,7 +761,7 @@ struct PhonesReading {
                 help: help,
                 restart: restartButton(phone, port: port, code: code, flagged: true),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.run,
-                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
+                menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.restartWithMenu(on: phone.name)
             )
         case .connecting:
             return Card.Row(

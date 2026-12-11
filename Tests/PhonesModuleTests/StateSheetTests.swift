@@ -121,7 +121,7 @@ struct PhonesStateSheetTests {
         // Restart App on the project it is on, and no other button.
         #expect(row(live)?.restart?.action == .show(phoneID: "P1", port: 8081) && row(live)?.restart?.prominent == false)
         #expect(row(live)?.buttons.isEmpty == true)
-        // Switch To keeps the other projects, under the header that says choosing one restarts the app.
+        // Its Run menu keeps the other projects, under the header that says choosing one restarts the app.
         #expect(row(live)?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && row(live)?.menuHeader != nil)
         #expect(row(live, [one])?.choices.isEmpty == true)
         // Flagged: saved changes no longer reach it. Restart App stands out, alone.
