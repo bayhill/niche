@@ -81,6 +81,83 @@ struct LogicLinksTests {
 
     /// What a phone's app held in the test with a real iPhone: the two connections that reconnect by themselves and
     /// Fast Refresh's, some on the cable and some on the Wi‑Fi, and loopback (the Mac's own tools) left out.
+    @Test func findsTheDeviceBehindEachCable() {
+        let tree = """
+        +-o Root  <class IORegistryEntry>
+                        +-o iPhone@01100000  <class IOUSBHostDevice, id 0x10010d879, registered, matched, active>
+                          +-o NCM Data@4  <class IOUSBHostInterface>
+                              +-o en14  <class IOEthernetInterface, id 0x100033b42>
+        +-o Root  <class IORegistryEntry>
+                        +-o iPhone@01200000  <class IOUSBHostDevice, id 0x10010e001, registered, matched, active>
+                              +-o en17  <class IOEthernetInterface, id 0x100033a4c>
+        +-o Root  <class IORegistryEntry>
+                        +-o iPad@01300000  <class IOUSBHostDevice, id 0x10010e002, registered, matched, active>
+                              +-o en18  <class IOEthernetInterface, id 0x100033a4d>
+        +-o Root  <class IORegistryEntry>
+                        +-o USB 10/100/1000 LAN@1  <class IOUSBHostDevice, id 0x3>
+                              +-o en8  <class IOEthernetInterface, id 0x4>
+
+        """
+        let usb = """
+          | +-o iPhone@01100000  <class IOUSBHostDevice, id 0x10010d879, registered, matched, active, busy 0 (1374 ms), retain 65>
+          |   {
+          |       "USB Product Name" = "iPhone"
+          |       "USB Serial Number" = "00008120000C6C6A1162601E"
+          |   }
+          | +-o iPhone@01200000  <class IOUSBHostDevice, id 0x10010e001, registered, matched, active, busy 0 (1 ms), retain 60>
+          |   {
+          |       "USB Serial Number" = "00008110001A2B3C4D5E6F70"
+          |   }
+          | +-o iPad@01300000  <class IOUSBHostDevice, id 0x10010e002, registered, matched, active, busy 0 (1 ms), retain 60>
+          |   {
+          |   }
+          | +-o USB 10/100/1000 LAN@1  <class IOUSBHostDevice, id 0x3, registered>
+          |   {
+          |       "USB Serial Number" = "000001"
+          |   }
+
+        """
+        // The iPad's serial isn't given: its cable is told by its kind alone. A LAN adapter is no phone.
+        #expect(PhonesLogic.cableOwners(ioregTree: tree, usb: usb) == [
+            "en14": "00008120000C6C6A1162601E", "en17": "00008110001A2B3C4D5E6F70",
+        ])
+        #expect(PhonesLogic.udidKey("00008120-000c6c6a1162601e") == "00008120000C6C6A1162601E")
+        #expect(PhonesLogic.cableOwners(ioregTree: tree, usb: "").isEmpty)
+    }
+
+    @Test func countsEachIPhoneOnItsOwnCable() {
+        let mine = PhonesLogic.macAddresses(ifconfig: Fixtures.ifconfig + """
+        en17: flags=8863<UP> mtu 1500
+        \tinet6 fe80::1111:2222:3333:4444%en17 prefixlen 64 secured scopeid 0x1e
+
+        """)
+        let first = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "00008120-000C6C6A1162601E", link: .cable)
+        let second = Phone(name: "Test iPhone", kind: .iPhone, id: "00008110-001A2B3C4D5E6F70", link: .cable)
+        let byPort = [8081: [
+            MetroTarget(name: "Åsa's iPhone", id: "a", pages: ["a-1"]), MetroTarget(name: "Test iPhone", id: "b", pages: ["b-1"]),
+        ]]
+        let table = """
+        node 9465 alex 21u IPv6 0x6 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::98:39a2:95fc:785c]:54167 (ESTABLISHED)
+        node 9465 alex 22u IPv6 0x7 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::98:39a2:95fc:785c]:54168 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP [fe80:1e::1111:2222:3333:4444]:8081->[fe80:1e::5:6:7:8]:60001 (ESTABLISHED)
+
+        """
+        let owners = ["en14": "00008120000C6C6A1162601E", "en17": "00008110001A2B3C4D5E6F70"]
+        func held(_ phone: Phone, owners: [String: String] = owners, established: String = table) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: phone, port: 8081, phones: [first, second], targetsByPort: byPort, known: [:], established: established,
+                addresses: mine, cableInterfaces: [.iPhone: ["en14", "en17"]], cableOwners: owners
+            )
+        }
+        #expect(held(first)?.count == 2)
+        #expect(held(second) == ["en17 [fe80:1e::5:6:7:8]:60001"])
+        // Without the devices behind the cables, two iPhones' connections can't be told apart.
+        #expect(held(first, owners: [:]) == nil)
+        // One on Wi‑Fi besides: whose that connection is can't be told, so neither count is known.
+        let wifi = table + "node 9465 alex 24u IPv6 0x9 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)\n"
+        #expect(held(first, established: wifi) == nil)
+    }
+
     @Test func countsAnAppsConnectionsOnEveryRouteItUses() throws {
         let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
         let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]

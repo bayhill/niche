@@ -25,6 +25,8 @@ struct LinkFacts: Sendable, Equatable {
     var addresses = MacAddresses()
     /// The Mac's network interfaces to each kind on the cable, apart: an iPad's cable never vouches for an iPhone.
     var cableInterfaces: [PhoneKind: Set<String>] = [:]
+    /// The iPhone or iPad behind each cable interface, by `udidKey`, where it could be found.
+    var cableOwners: [String: String] = [:]
     var usb: Set<PhoneKind> = []
 }
 
@@ -278,7 +280,9 @@ extension PhonesModule {
             async let established = runner.run(ToolPaths.lsof, arguments: establishedArguments, timeout: timeout)
             async let tree = runner.run(ToolPaths.ioreg, arguments: ["-w0", "-t", "-r", "-c", "IONetworkInterface"], timeout: timeout)
             let (ifconfigText, establishedText, treeText) = await (ifconfig, established, tree)
-            links = linkFacts(established: establishedText, ifconfig: ifconfigText, tree: treeText, usb: usb, rules: rules)
+            links = linkFacts(
+                established: establishedText, ifconfig: ifconfigText, tree: treeText, usb: usb, usbText: usbText.text, rules: rules
+            )
         }
 
         // Who is live where: a Connect's new app id on its port is that phone's.
@@ -298,7 +302,7 @@ extension PhonesModule {
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces,
-                          adbDevices: adbDevices
+                          adbDevices: adbDevices, cableOwners: links.cableOwners
                       ) else { continue }
                 connections[phone.id, default: [:]][port] = held
             }
@@ -408,7 +412,8 @@ extension PhonesModule {
     /// the table says nothing without the addresses: when lsof or ifconfig could not be read, `established` is `nil`
     /// and the servers' lists decide, as they do with no table at all.
     nonisolated static func linkFacts(
-        established: CommandResult, ifconfig: CommandResult, tree: CommandResult, usb: Set<PhoneKind>, rules: PhonesRules
+        established: CommandResult, ifconfig: CommandResult, tree: CommandResult, usb: Set<PhoneKind>, usbText: String = "",
+        rules: PhonesRules
     ) -> LinkFacts {
         let tableRead = PhonesLogic.lsofAnswered(status: established.status, output: established.text, timedOut: established.timedOut)
         let addressesRead = ifconfig.succeeded && !ifconfig.text.isEmpty
@@ -416,6 +421,7 @@ extension PhonesModule {
             established: tableRead && addressesRead ? established.text : nil,
             addresses: addressesRead ? rules.macAddresses(ifconfig.text) : MacAddresses(),
             cableInterfaces: rules.cableInterfaces(tree.text).mapValues { Set($0) },
+            cableOwners: PhonesLogic.cableOwners(ioregTree: tree.text, usb: usbText),
             usb: usb
         )
     }

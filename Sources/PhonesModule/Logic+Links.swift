@@ -71,6 +71,39 @@ extension PhonesLogic {
         return found
     }
 
+    /// `ioreg -w0 -t -r -c IONetworkInterface` and `ioreg -p IOUSB -l -w0` → the iPhone or iPad behind each of the
+    /// Mac's cable interfaces, by its UDID as `udidKey` writes it. The tree names the device above each interface by
+    /// its registry id; the USB listing gives that id's serial number, which is the UDID without its dash. An
+    /// interface whose device can't be found is left out: it is then told by its kind alone, as before.
+    public nonisolated static func cableOwners(ioregTree: String, usb: String) -> [String: String] {
+        var serials: [String: String] = [:]
+        var device: String?
+        for line in TextPattern.lines(usb) {
+            if TextPattern.matches(#"\+-o "#, line) {
+                device = TextPattern.first(#"\+-o (?:iPhone|iPad)@[^<]*<class [^,>]+, id (0x[0-9a-f]+)"#, in: line)?[1]
+            } else if let device, let serial = TextPattern.first(#""USB Serial Number" = "([0-9A-Fa-f]+)""#, in: line)?[1] {
+                serials[device] = udidKey(serial)
+            }
+        }
+        var owners: [String: String] = [:]
+        var owner: String?
+        for line in TextPattern.lines(ioregTree) {
+            if TextPattern.matches(#"\+-o Root\b"#, line) { owner = nil }
+            if let id = TextPattern.first(#"\+-o (?:iPhone|iPad)@[^<]*<class [^,>]+, id (0x[0-9a-f]+)"#, in: line)?[1] {
+                owner = serials[id]
+            }
+            if let iface = TextPattern.first(#"\+-o (en[0-9]+)\s+<class IOEthernetInterface"#, in: line)?[1], let owner {
+                owners[iface] = owner
+            }
+        }
+        return owners
+    }
+
+    /// A UDID as both devicectl ("00008120-000C6C6A1162601E") and USB ("00008120000C6C6A1162601E") write it.
+    public nonisolated static func udidKey(_ udid: String) -> String {
+        udid.replacingOccurrences(of: "-", with: "").uppercased()
+    }
+
     /// `serverLinks`: `lsof -nP -iTCP -sTCP:ESTABLISHED` → whether a live connection to one of `ports` came in on a
     /// cable interface, or on any other (Wi‑Fi). A phone that reaches the Mac by its `.local` name often comes in on
     /// the Wi‑Fi's IPv6 link-local address. A connection on an interface in `ignoring` (another device's cable)
@@ -132,8 +165,9 @@ extension PhonesLogic {
     /// names tell what a count can't: while one the app held when live is still open, changes still reach it.
     ///
     /// An iPhone or iPad: counted on every route it may use (its kind's cable and any other interface but another
-    /// kind's cable), as an app opened on the cable can come back on Wi‑Fi, and only while no other phone in reach is
-    /// listed on that server, as connections carry no name. An Android phone: adb's own connections to the port
+    /// kind's cable), as an app opened on the cable can come back on Wi‑Fi. A connection on a cable whose device is
+    /// known (`cableOwners`) is that device's alone. Any other can't be told by its interface, so while another phone
+    /// in reach is listed on that server too, one such connection makes the count unknown rather than wrong. An Android phone: adb's own connections to the port
     /// (its reverse forwarding, which arrives on loopback), and only while it is the one Android phone in reach, as
     /// adb carries every one's alike; none there means it may reach the server some other way, which can't be told.
     /// A table that could not be read can't be told either. `adbDevices` is how many devices adb has, emulators
@@ -143,7 +177,8 @@ extension PhonesLogic {
     /// arrive like a phone's, and are left out.
     public nonisolated static func appConnections(
         of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
-        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1
+        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1,
+        cableOwners: [String: String] = [:]
     ) -> Set<String>? {
         guard phone.link != .off, let established else { return nil }
         if phone.kind == .android {
@@ -159,13 +194,23 @@ extension PhonesLogic {
             other.id != phone.id && other.link != .off && isLive(other, targets: targets, known: known)
                 && !(other.kind == .android && !adbConnections(established: established, port: port).isEmpty)
         }
-        guard !shared else { return nil }
         let own = cableInterfaces[phone.kind] ?? []
         let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             .subtracting(own)
-        return Set(liveConnections(established: established, addresses: addresses, ports: [port])
-            .filter { !others.contains($0.interface) && !isMacsOwn(peer: $0.peer, addresses: addresses) }
-            .map { "\($0.interface) \($0.peer)" })
+        let me = udidKey(phone.id)
+        var mine = Set<String>()
+        var untold = Set<String>()
+        for connection in liveConnections(established: established, addresses: addresses, ports: [port])
+        where !isMacsOwn(peer: connection.peer, addresses: addresses) {
+            let name = "\(connection.interface) \(connection.peer)"
+            if let owner = cableOwners[connection.interface] {
+                if owner == me { mine.insert(name) }
+            } else if !others.contains(connection.interface) {
+                untold.insert(name)
+            }
+        }
+        guard shared else { return mine.union(untold) }
+        return untold.isEmpty ? mine : nil
     }
 
     /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
