@@ -233,20 +233,24 @@ private struct StackedPhoneRow: View {
                     .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
                 // At the row's end, centred on it, as on the page: Run for a phone not live, and Restart.
-                if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
+                if row.offersRun { RunMenu(row: row, perform: perform) }
                 if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
                 if let dismiss = row.dismiss {
                     GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
                 }
             }
             Group {
-                if !row.buttons.isEmpty {
+                // Switch To, for a phone out of date, on a line of its own: beside Restart it would leave the name and
+                // the line a few characters in a narrow column.
+                let switchTo = !row.offersRun && row.liveFrom == nil && !row.choices.isEmpty
+                if !row.buttons.isEmpty || switchTo {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
+                        if switchTo { RunMenu(row: row, perform: perform) }
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -889,6 +893,8 @@ private struct RunMenu: View {
                 .lineLimit(1)
                 .fixedSize()
                 .help(row.menuHelp ?? "")
+                // The project, which the button's own word doesn't name.
+                .accessibilityLabel("\(title) \(only.title)")
                 .accessibilityHint(row.menuHelp ?? "")
         } else if let title = row.menuTitle, !row.choices.isEmpty {
             GlassMenuButton(title, header: row.menuHeader, choices: row.choices.map { choice in
