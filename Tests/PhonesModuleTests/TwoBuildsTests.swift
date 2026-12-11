@@ -415,6 +415,25 @@ struct TwoBuildsCardTests {
         #expect(early > 0 && early < half && abs(half - 0.49) < 0.02 && long == 0.95)
     }
 
+    /// A guess is drawn as the curve, not trusted; the plugin's own progress is drawn when further, never less than
+    /// the time says; and the ring never goes back when the estimate grows.
+    @Test func theRingTakesTheFurtherOfThePluginsProgressAndItsOwn() {
+        #expect(PhonesTimers.progress(elapsed: 120, estimate: 150, isGuess: true) == PhonesTimers.progress(elapsed: 120, estimate: 0))
+        #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.8) == 0.8)
+        #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.2) == 0.5)
+        #expect(PhonesTimers.progress(elapsed: 60, estimate: 120, reported: 0.99) == 0.95)
+        // The plugin revised the estimate up (a cold build): its progress holds the ring where it was.
+        let before = PhonesTimers.progress(elapsed: 100, estimate: 120, reported: 0.8)
+        let after = PhonesTimers.progress(elapsed: 101, estimate: 480, reported: 0.84)
+        #expect(after >= before)
+        var b = SessionFile.Build(platform: .iOS, target: "Åsa's iPhone", status: .running, startedAt: ms(turnStart) - 60_000,
+                                  estimateMs: 120_000, progress: 0.7, port: 8082)
+        #expect(card(snapshot([session(builds: [b])]), at: 0).build?.state == .running(progress: 0.7))
+        b.estimateIsGuess = true
+        b.progress = nil
+        #expect(card(snapshot([session(builds: [b])]), at: 0).build?.state == .running(progress: PhonesTimers.progress(elapsed: 60, estimate: 0)))
+    }
+
     /// A build long past its estimate, or one with none that has run twenty minutes, may be stuck (a signing
     /// prompt, a shell gone while its session lives on): it can be cleared, though one only a little late cannot.
     @Test func aStuckBuildCanBeCleared() {
