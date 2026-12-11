@@ -117,6 +117,12 @@ struct LogicLinksTests {
         )
         #expect(names?.contains { $0.hasSuffix("[fe80:1d::98:39a2:95fc:785c]:54167") } == true)
         #expect(names?.contains { $0.hasSuffix("10.10.100.97:54176") } == true)
+        // The Mac's own connections over its network address (a Simulator, DevTools on the LAN URL), IPv4 and
+        // link-local IPv6 alike, are not the phone's.
+        let own = table
+            + "node 9465 alex 25u IPv6 0xa 0t0 TCP 10.10.100.98:8081->10.10.100.98:54190 (ESTABLISHED)\n"
+            + "node 9465 alex 26u IPv6 0xb 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::8e31:5d07:a4c2:6b19]:54191 (ESTABLISHED)\n"
+        #expect(count(established: own) == 3)
         // An Android phone with no adb connection there (none in this table) can't be told; nor can an unread table.
         #expect(count(Phone(name: "Pixel 8", kind: .android, id: "p1", link: .cable)) == nil)
         #expect(count(established: nil) == nil)
@@ -149,6 +155,12 @@ struct LogicLinksTests {
         #expect(read([pixel, Phone(name: "Galaxy", kind: .android, id: "p2", link: .wifi)]) == nil)
         // One out of reach doesn't count.
         #expect(read([pixel, Phone(name: "Galaxy", kind: .android, id: "p2", link: .off)]) != nil)
+        // An emulator running too: never listed, but adb carries its connections alike.
+        #expect(PhonesLogic.appConnections(
+            of: pixel, port: 8081, phones: [pixel], targetsByPort: [:], known: [:], established: table, addresses: mine,
+            cableInterfaces: [:], adbDevices: 2
+        ) == nil)
+        #expect(PhonesLogic.adbDeviceCount("List of devices attached\nR5 device usb:1\nemulator-5554 device\nX offline\n\n") == 3)
     }
 
     @Test func liveOnAPortWhileAConnectionToItIsAlive() {
