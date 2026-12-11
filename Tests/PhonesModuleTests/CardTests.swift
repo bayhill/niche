@@ -179,8 +179,8 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
-    /// Two servers on one branch: a phone's line and menu add each one's port, so the two can be told apart; on
-    /// branches of their own, no port.
+    /// Two servers on one branch: a phone's Switch To menu shows each one's port, grey at the item's right edge, so
+    /// the two can be told apart; its line doesn't. On branches of their own, no port.
     @Test func twoServersOnOneBranchAreToldApartByPort() {
         func row(_ second: String) -> PhonesCardModel.Row? {
             let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "scan"),
@@ -190,10 +190,11 @@ struct PhonesCardTests {
                                    connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
         let twins = row("scan")
-        #expect(twins?.detail == "Live from scan, port 8081" && twins?.liveFrom == "scan, port 8081")
-        #expect(twins?.choices.map(\.title) == ["scan, port 8082"])
+        #expect(twins?.detail == "Live from scan" && twins?.liveFrom == "scan" && twins?.liveFromBadge == "8081")
+        #expect(twins?.choices.map(\.title) == ["scan"] && twins?.choices.map(\.badge) == ["8082"])
         let apart = row("main")
-        #expect(apart?.detail == "Live from scan" && apart?.choices.map(\.title) == ["main"])
+        #expect(apart?.detail == "Live from scan" && apart?.liveFromBadge == nil)
+        #expect(apart?.choices.map(\.title) == ["main"] && apart?.choices.map(\.badge) == [nil])
     }
 
     /// Live while a build for it runs: what it shows is the app built before. A build for another device, one to a

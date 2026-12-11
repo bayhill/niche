@@ -819,7 +819,7 @@ private struct RunMenu: View {
                 .accessibilityHint(row.menuHelp ?? "")
         } else if let title = row.menuTitle, !row.choices.isEmpty {
             GlassMenuButton(title, header: row.menuHeader, choices: row.choices.map { choice in
-                GlassMenuButton.Choice(choice.title, id: "\(choice.action)") { perform(choice.action) }
+                GlassMenuButton.Choice(choice.title, id: "\(choice.action)", badge: choice.badge) { perform(choice.action) }
             })
             .help(row.menuHelp ?? "")
             .accessibilityHint(row.menuHelp ?? "")
@@ -1055,8 +1055,11 @@ private struct LiveMenu: View {
                 get: { -1 },
                 set: { index in if row.choices.indices.contains(index) { perform(row.choices[index].action) } }
             )) {
-                Text(row.liveFrom ?? "").tag(-1)
-                ForEach(Array(row.choices.enumerated()), id: \.offset) { index, choice in Text(choice.title).tag(index) }
+                // A port grey at the right edge, where two share a name.
+                Text(row.liveFrom ?? "").badge(row.liveFromBadge.map(Text.init)).tag(-1)
+                ForEach(Array(row.choices.enumerated()), id: \.offset) { index, choice in
+                    Text(choice.title).badge(choice.badge.map(Text.init)).tag(index)
+                }
             }
             .pickerStyle(.inline)
         } label: {

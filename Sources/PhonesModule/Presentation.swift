@@ -396,6 +396,8 @@ struct PhonesCardModel: Sendable, Equatable {
         var title: String
         var action: CardAction
         var prominent = false
+        /// In a menu, grey at the item's right edge: its server's port, where another has the same title.
+        var badge: String?
         /// What the pointer says over it: what pressing it does, in a sentence.
         var help: String?
         var id: CardAction { action }
@@ -454,6 +456,8 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
+        /// Beside `liveFrom` in that menu, as `Button.badge` beside a choice.
+        var liveFromBadge: String?
         /// A device's row: what it is, for its picture on the page; its model code when an Apple device.
         var device: PhoneKind?
         var modelCode: String?
@@ -559,15 +563,15 @@ struct PhonesReading {
     }
 
     func branch(port: Int) -> String {
-        servers.first { $0.port == port }.map(name(of:)) ?? "port \(port)"
+        servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
     }
 
-    /// A server as a phone's line and menu name it: `branch(of:)`, with its port when another server is called the
-    /// same (two servers on one branch), so the two can be told apart.
-    func name(of server: AppServer) -> String {
+    /// A server's port, for a menu to show beside its name, when another server is called the same (two servers on
+    /// one branch), so the two can be told apart. Nil otherwise, and the line never shows it.
+    func portBadge(of port: Int) -> String? {
+        guard let server = servers.first(where: { $0.port == port }) else { return nil }
         let name = branch(of: server)
-        let twin = servers.contains { $0.port != server.port && branch(of: $0) == name }
-        return twin ? "\(name), port \(server.port)" : name
+        return servers.contains { $0.port != port && branch(of: $0) == name } ? "\(port)" : nil
     }
 
     /// The header line for one session's build, and a row when it failed or its phone can't be reached.
@@ -682,7 +686,9 @@ struct PhonesReading {
         let record = connects[phone.id]
         let state = rules.state(phone, record?.port ?? homePort(phone) ?? phone.livePort, record, now)
         let others = servers.filter { $0.port != phone.livePort }
-        let choices = others.map { Card.Button(title: name(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
+        let choices = others.map {
+            Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port), badge: portBadge(of: $0.port))
+        }
         // Not live: Run, at the row's end, a button for the one project, which its tooltip names, a menu for more.
         func notLive() -> Card.Row {
             guard !servers.isEmpty else {
@@ -719,7 +725,7 @@ struct PhonesReading {
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: false),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
-                liveFrom: port == 0 ? nil : code
+                liveFrom: port == 0 ? nil : code, liveFromBadge: portBadge(of: port)
             )
         case .stale:
             // Attached again, but Fast Refresh is gone: Restart App brings it back, and stands out.
@@ -830,8 +836,8 @@ extension PhonesCardModel {
             // for leads, saying so, with working's pulsing dot.
             let building = reading.servers.filter { !reading.building(on: $0).isEmpty }
             let ready = reading.servers.filter { reading.building(on: $0).isEmpty }
-            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.name(of: $0))" }
-                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.name(of:)).joined(separator: " · ")])
+            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
+                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
             self.servers = ServerLine(
                 text: parts.joined(separator: " · "), tone: building.isEmpty ? .live : .working,
                 help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
