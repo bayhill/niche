@@ -203,7 +203,8 @@ enum PhonesCopy {
     static func live(_ code: String) -> String { "Live from \(code)" }
     /// Live, while a build for it runs: what it shows is the app built before, until the new one installs.
     static let oldBuild = "Showing an old build"
-    /// A phone not live: what opens its app on a project, a button for one, a menu for more.
+    /// What opens the app on a project: a phone not live's button for one, a menu for more; a live or out-of-date
+    /// phone's menu of the others, which restarts it with one.
     static let run = "Run"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
@@ -219,9 +220,7 @@ enum PhonesCopy {
 
     /// A phone row's one button: quits and relaunches the app on that phone, on the project it is on.
     static let restart = "Restart App"
-    /// The menu of the other projects a live phone can restart with.
-    static let switchTo = "Switch To"
-    /// The header over the other projects in Switch To.
+    /// The header over the other projects in a live or out-of-date phone's Run menu.
     static let restartWith = "Restart With Another Project"
 
     /// The words written for "the phone" said of the device they are about: a tablet is no phone. Said as "tablet",
@@ -735,7 +734,7 @@ struct PhonesReading {
                     ? PhonesCopy.Help.oldBuild(code, phone: phone.name, via: via)
                     : PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: false),
-                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.run,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),
                 liveFrom: port == 0 ? nil : code, liveFromBadge: portBadge(of: port)
             )
@@ -753,7 +752,7 @@ struct PhonesReading {
                 buttons: [],
                 help: help,
                 restart: restartButton(phone, port: port, code: code, flagged: true),
-                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
+                link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.run,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name)
             )
         case .connecting:

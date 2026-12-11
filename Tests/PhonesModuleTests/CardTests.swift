@@ -333,7 +333,7 @@ struct PhonesCardTests {
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
                   PhonesCopy.Help.ready(["develop on 8081"]),
-                  PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart, PhonesCopy.switchTo,
+                  PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart,
                   PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]
         texts += [PhonesCopy.Failure.locked, .slow, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line)
