@@ -45,9 +45,9 @@ struct PhonesCardTests {
         let card = module.card
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
-        // Live: the line names its project, a menu holds the other ones, no buttons. A build on its way to it is
-        // its server's to say.
-        #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
+        // Live, with a build on its way to it: an old build shows, still live; a menu holds the other projects, no
+        // buttons.
+        #expect(card.rows[0].detail == PhonesCopy.oldBuild && card.rows[0].buttons.isEmpty)
         #expect(card.rows[0].liveFrom == "HB-1204")
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
