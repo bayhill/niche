@@ -154,7 +154,7 @@ enum PhonesCopy {
             "Quits and reopens the app on \(phone), connected to \(code), so the latest changes show. Unlock it first."
         }
         static func inNativeFolder(_ folder: String, port: Int, of app: String) -> String {
-            "Started in \(app)\u{2019}s \(folder) folder, where imports set from the folder it starts in (such as ~/) may not resolve, so an app that loads from it can show an error. If it does, stop it and start it again from \(app)\u{2019}s own folder, on port \(port)."
+            "Started in \(app)/\(folder), where imports set from the folder it starts in (such as ~/) may not resolve, so an app that loads from it can show an error. If it does, stop it and start it again from the \(app) folder, on port \(port)."
         }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
@@ -748,19 +748,25 @@ extension PhonesCardModel {
             // Started in its app's ios or android folder, with no phone live on it: said where, as on the page, rather
             // than ready to run.
             let misplaced = reading.servers.filter { server in
-                reading.building(on: server).isEmpty && server.nativeFolder != nil
-                    && !snapshot.phones.contains { $0.link != .off && $0.livePort == server.port }
+                reading.building(on: server).isEmpty && server.misplacedIn != nil
+                    && PhonesPageModel.livePhones(on: server, in: snapshot).isEmpty
             }
             let ready = reading.servers.filter { reading.building(on: $0).isEmpty && !misplaced.contains($0) }
             let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
-                + misplaced.map { "\(reading.branch(of: $0)) \(PhonesCopy.inNativeFolder($0.nativeFolder ?? "", of: $0.appAbove ?? ""))" }
+                + misplaced.compactMap { server in
+                    server.misplacedIn.map { "\(reading.branch(of: server)) \(PhonesCopy.inNativeFolder($0.folder, of: $0.app))" }
+                }
                 + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
-            let warnings = misplaced.map { PhonesCopy.Help.inNativeFolder($0.nativeFolder ?? "", port: $0.port, of: $0.appAbove ?? "") }
+            // Ready ones only, then each misplaced one's warning: none is listed as ready above its own.
+            let runnable = reading.servers.filter { !misplaced.contains($0) }
+            let warnings = misplaced.compactMap { server in
+                server.misplacedIn.map { PhonesCopy.Help.inNativeFolder($0.folder, port: server.port, of: $0.app) }
+            }
             self.servers = ServerLine(
                 text: parts.joined(separator: " · "),
                 tone: !building.isEmpty ? .working : !misplaced.isEmpty ? .problem : .live,
-                help: ([PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })] + warnings)
-                    .joined(separator: "\n")
+                help: ((runnable.isEmpty ? [] : [PhonesCopy.Help.ready(runnable.map { "\(reading.branch(of: $0)) on \($0.port)" })])
+                    + warnings).joined(separator: "\n")
             )
         } else {
             self.servers = nil
@@ -771,6 +777,12 @@ extension PhonesCardModel {
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
 /// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
+    /// The phones live on `server`, for the page and the widget alike. A phone the server restarted under is on it but
+    /// not live: its row asks for a restart of the app.
+    static func livePhones(on server: AppServer, in snapshot: Snapshot) -> [Phone] {
+        snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }
+    }
+
     /// One dev server: the name its phones' rows call it by, its port and its branch, whether a phone is live on it
     /// (its tone; which one is the phone's row's to say), and the builds running for it, which it shows in its own row rather than on a line of their own.
     struct Server: Sendable, Equatable, Identifiable {
@@ -842,7 +854,7 @@ struct PhonesPageModel: Sendable, Equatable {
         builds = all.filter { $0.port == nil }.map(\.build)
         servers = reading.servers.map { server in
             // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
-            let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
+            let live = Self.livePhones(on: server, in: snapshot).map(\.name)
             // The same name its phones' rows use, and nothing of its branch beyond that.
             let title = reading.branch(of: server)
             // With no session to name it, the app in its folder.
@@ -854,7 +866,7 @@ struct PhonesPageModel: Sendable, Equatable {
             var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
             if !building.isEmpty { building[0] += ", port \(server.port)" }
             // Started in its app's ios or android folder, where its code may not build: said where it is.
-            let misplaced = server.appAbove.flatMap { app in server.nativeFolder.map { PhonesCopy.inNativeFolder($0, of: app) } }
+            let misplaced = server.misplacedIn.map { PhonesCopy.inNativeFolder($0.folder, of: $0.app) }
             let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [misplaced ?? project].compactMap(\.self))
                 .joined(separator: " · ")
             // Working while any build for it runs, a lost one or one with a warning line too, which keep a line of
@@ -864,9 +876,7 @@ struct PhonesPageModel: Sendable, Equatable {
             let tone: PhonesCardModel.Tone = isBuilding ? .working : !live.isEmpty ? .live : misplaced != nil ? .problem : .off
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
                           elapsed: mine.first?.elapsed,
-                          help: server.appAbove.flatMap { app in
-                              server.nativeFolder.map { PhonesCopy.Help.inNativeFolder($0, port: server.port, of: app) }
-                          })
+                          help: server.misplacedIn.map { PhonesCopy.Help.inNativeFolder($0.folder, port: server.port, of: $0.app) })
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

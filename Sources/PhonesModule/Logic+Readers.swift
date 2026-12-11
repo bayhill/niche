@@ -55,8 +55,8 @@ extension PhonesLogic {
         }
     }
 
-    /// The React Native app one folder up, when `folder` is that app's `ios` or `android` folder: where a dev server
-    /// started by mistake finds no app. `nil` for any other folder.
+    /// The React Native app one folder up, when `folder` is that app's `ios` or `android` folder: Metro started there
+    /// finds the app above it, but its code may not build from there. `nil` for any other folder.
     nonisolated static func appAbove(_ folder: String, readProject: (String) -> String?) -> String? {
         let url = URL(filePath: folder, directoryHint: .isDirectory).standardized
         guard ["ios", "android"].contains(url.lastPathComponent) else { return nil }
@@ -199,5 +199,18 @@ extension AppServer {
     var nativeFolder: String? {
         guard appAbove != nil, let folder else { return nil }
         return URL(filePath: folder, directoryHint: .isDirectory).standardized.lastPathComponent
+    }
+
+    /// The name of the app's own folder, the one above `nativeFolder`: what to start the server from again, which
+    /// the app's package name needn't match (`@acme/harbour` in `mobile`).
+    var appFolder: String? {
+        guard appAbove != nil, let folder else { return nil }
+        return URL(filePath: folder, directoryHint: .isDirectory).standardized.deletingLastPathComponent().lastPathComponent
+    }
+
+    /// Started in its app's `ios` or `android` folder: the folder and the app's own folder's name, else `nil`.
+    var misplacedIn: (folder: String, app: String)? {
+        guard let folder = nativeFolder, let app = appFolder else { return nil }
+        return (folder, app)
     }
 }

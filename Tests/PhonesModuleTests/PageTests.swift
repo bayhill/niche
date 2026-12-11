@@ -132,21 +132,23 @@ struct PhonesPageTests {
 
     // MARK: A server in the wrong folder
 
-    /// A dev server started in its app's ios folder serves nothing: its row says where it is, in the problem colour,
-    /// and its tooltip says what to do. One in the app's own folder says nothing of the kind.
+    /// A dev server started in its app's ios folder may not build: its row says where it is, by the folder's name
+    /// rather than the app's package name, in the problem colour, and its tooltip says what to do. One in the app's own
+    /// folder says nothing of the kind.
     @Test func aServerInItsAppsNativeFolderIsFlagged() {
         let servers = [
-            AppServer(port: 8081, pid: 1, folder: "/w/harbour-app/ios", branch: "develop", appAbove: "harbour-app"),
-            AppServer(port: 8082, pid: 2, folder: "/w/harbour-app", branch: "develop", projectName: "harbour-app"),
+            AppServer(port: 8081, pid: 1, folder: "/w/mobile/ios", branch: "develop", appAbove: "@acme/harbour"),
+            AppServer(port: 8082, pid: 2, folder: "/w/mobile", branch: "develop", projectName: "@acme/harbour"),
         ]
         let page = PhonesPageModel(
             snapshot: Snapshot(servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard
         )
-        #expect(page.servers[0].detail == "port 8081 · in harbour-app\u{2019}s ios folder")
+        #expect(page.servers[0].detail == "port 8081 · in mobile\u{2019}s ios folder")
         #expect(page.servers[0].tone == .problem)
-        #expect(page.servers[0].help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "harbour-app"))
-        #expect(page.servers[0].help?.contains("start it again from harbour-app\u{2019}s own folder") == true)
-        #expect(page.servers[1].detail == "port 8082 · harbour-app" && page.servers[1].help == nil)
+        #expect(page.servers[0].help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
+        #expect(page.servers[0].help?.hasPrefix("Started in mobile/ios,") == true)
+        #expect(page.servers[0].help?.contains("start it again from the mobile folder, on port 8081") == true)
+        #expect(page.servers[1].detail == "port 8082 · @acme/harbour" && page.servers[1].help == nil)
 
         // A phone live on it: its code built after all, so live, still said where it runs.
         let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
@@ -161,10 +163,28 @@ struct PhonesPageTests {
             PhonesCardModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
                             dismissed: [], now: now, rules: .standard).servers
         }
-        #expect(card([])?.text == "develop in harbour-app\u{2019}s ios folder · Ready to run: develop")
+        #expect(card([])?.text == "develop in mobile\u{2019}s ios folder · Ready to run: develop")
         #expect(card([])?.tone == .problem)
-        #expect(card([])?.help?.contains(PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "harbour-app")) == true)
+        // Its tooltip lists only the server that is ready, then the warning: not the misplaced one as ready too.
+        #expect(card([])?.help == PhonesCopy.Help.ready(["develop on 8082"]) + "\n"
+            + PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
         #expect(card([phone])?.text == "Ready to run: develop · develop" && card([phone])?.tone == .live)
+
+        // A phone the server restarted under isn't live on it, on the widget as on the page: still said where it runs.
+        var restarted = phone
+        restarted.needsReload = true
+        #expect(card([restarted])?.text == card([])?.text)
+        let underRestart = PhonesPageModel(
+            snapshot: Snapshot(phones: [restarted], servers: servers, checkedAt: now), connects: [:], dismissed: [],
+            now: now, rules: .standard
+        )
+        #expect(underRestart.servers[0].tone == .problem)
+
+        // Alone, the misplaced server's tooltip is its warning only: no empty ready line above it.
+        let alone = PhonesCardModel(snapshot: Snapshot(servers: [servers[0]], checkedAt: now), connects: [:],
+                                    dismissed: [], now: now, rules: .standard).servers
+        #expect(alone?.help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
+        #expect(alone?.text == "develop in mobile\u{2019}s ios folder")
     }
 
     /// Read from the server's folder in a round: an ios folder with no app, under one, is the app above's; an app's own
