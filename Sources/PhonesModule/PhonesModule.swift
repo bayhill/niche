@@ -113,11 +113,33 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var tools: ToolPaths?
     @ObservationIgnored var toolsRetried = false
     @ObservationIgnored var apple: [AppleDevice] = []
+    @ObservationIgnored var hostAddresses: [String: Set<String>] = [:]
+    @ObservationIgnored var lookupTimes: [String: Date] = [:]
     @ObservationIgnored var appleReadAt: Date?
     /// devicectl's last answer said Xcode is not installed.
     @ObservationIgnored var xcodeMissing = false
     @ObservationIgnored var lastUSB: Set<PhoneKind>?
     @ObservationIgnored var serverFacts: [ServerFacts] = []
+    /// Port → the server process its builds are heard from (`hearBuilds`), and the listener.
+    @ObservationIgnored var buildListeners: [Int: (pid: Int32, task: Task<Void, Never>)] = [:]
+    /// Port → when its server's `/events` stream ended, while it is not listened to.
+    @ObservationIgnored var buildsEnded: [Int: Date] = [:]
+    /// Port → platform → when its server last finished building an app bundle for it.
+    @ObservationIgnored var builds: [Int: [String: Date]] = [:]
+    /// Port → the server process whose `/events` stream ended (`buildsEnded`): another one there is asked at once.
+    @ObservationIgnored var buildsEndedPid: [Int: Int32] = [:]
+    /// Port → when its server process was first listened to, and which: a new one whose stream fails is asked again soon.
+    @ObservationIgnored var buildsFirstAsked: [Int: (pid: Int32, at: Date)] = [:]
+    /// Port → the server process whose `/events` failed at once, with nothing heard, and how many times in a row.
+    @ObservationIgnored var buildsRefused: [Int: (pid: Int32, count: Int)] = [:]
+    /// Port → platform → when that build started, where it was heard.
+    @ObservationIgnored var buildStarts: [Int: [String: Date]] = [:]
+    /// Port → the connections to its server no phone held, by name → when each was first seen (`PhonesLogic.foreign`).
+    @ObservationIgnored var foreignSeen: [Int: [String: Date]] = [:]
+    /// The rounds set off by builds, waiting.
+    /// The rounds `readSoon` set off and not yet run, each by its number; one removes itself once it has run.
+    @ObservationIgnored var buildRoundTasks: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored var buildRoundNext = 0
     @ObservationIgnored var folders: [Int32: FolderFacts] = [:]
     @ObservationIgnored var targetsByPort: [Int: [MetroTarget]] = [:]
     /// The last answer from each server, kept through a few missed ones (Metro is slow to answer while it bundles).
@@ -136,10 +158,16 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var isRefreshing = false
     /// What the readings remember of each phone on each server (`PhonesLogic.presence`).
     @ObservationIgnored var presence: [String: [Int: Presence]] = [:] {
-        didSet { if presence != oldValue { savePresence(changedMoreThanSightings: !Presence.sameButSightings(presence, oldValue)) } }
+        didSet {
+            if presence != oldValue {
+                savePresence(changedMoreThanSightings: !Presence.sameButSightings(presence, presenceSaved ?? oldValue))
+            }
+        }
     }
     /// When `presence` was last written: a round that only moved its sightings on writes at most once a minute.
     @ObservationIgnored var presenceSavedAt: Date?
+    /// `presence` as last written, which a change is weighed against.
+    @ObservationIgnored var presenceSaved: [String: [Int: Presence]]?
     /// `presence` was read from disk, once, before the first round.
     @ObservationIgnored var presenceLoaded = false
     /// Which Android devices are tablets, asked once per device: see `androidShapes(of:known:adb:at:runner:)`.
@@ -259,6 +287,11 @@ public final class PhonesModule: NotchModule {
         running = false
         deviceTask?.cancel(); deviceTask = nil
         nap?.cancel(); nap = nil; loopInterval = nil
+        for hearing in buildListeners.values { hearing.task.cancel() }
+        buildListeners = [:]; builds = [:]; buildStarts = [:]; buildsEnded = [:]; buildsEndedPid = [:]; buildsFirstAsked = [:]
+        buildsRefused = [:]; foreignSeen = [:]; hostAddresses = [:]; lookupTimes = [:]
+        for task in buildRoundTasks.values { task.cancel() }
+        buildRoundTasks = [:]
         sessionTask?.cancel(); sessionTask = nil
         heartbeatTask?.cancel(); heartbeatTask = nil
         if !isFixture { try? FileManager.default.removeItem(at: paths.heartbeat) }

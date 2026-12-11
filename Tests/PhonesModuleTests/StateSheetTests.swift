@@ -112,12 +112,10 @@ struct PhonesStateSheetTests {
         // Switch To keeps the other projects, under the header that says choosing one restarts the app.
         #expect(row(live)?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && row(live)?.menuHeader != nil)
         #expect(row(live, [one])?.choices.isEmpty == true)
-        // Flagged: the server restarted under it, or it came back on its own. Restart App stands out, alone.
+        // Flagged: saved changes no longer reach it. Restart App stands out, alone.
         var stale = live
         stale.needsReload = true
-        var back = live
-        back.cameBack = true
-        for flagged in [stale, back] {
+        for flagged in [stale] {
             #expect(row(flagged)?.restart?.prominent == true && row(flagged)?.buttons.isEmpty == true)
             #expect(row(flagged)?.restart?.action == .show(phoneID: "P1", port: 8081))
         }

@@ -1148,7 +1148,7 @@ private struct LiveMenu: View {
 }
 
 /// A live or stale phone's one button, Restart App, as the reload arrow: a quiet plain icon, in the accent while the
-/// phone is flagged (its dev server restarted under it, or it came back on its own), so it reads as the thing to press.
+/// phone is stale (saved changes no longer reach it), so it reads as the thing to press.
 /// Its label is its accessibility label; the project it reconnects to is the hint.
 private struct RestartIcon: View {
     let restart: PhonesCardModel.Button
