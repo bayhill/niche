@@ -152,12 +152,12 @@ extension PhonesLogic {
             return mine.isEmpty ? nil : mine
         }
         let targets = targetsByPort[port] ?? []
-        // Another phone on the server whose app's connections can't be told from this one's: one of its kind, or an
-        // Android phone reaching it over the network rather than through adb (whose connections are loopback, never
-        // counted here).
+        // Another phone on the server whose app's connections can't be told from this one's: any other iPhone or
+        // iPad (on Wi‑Fi they come in on the same interface), or an Android phone reaching it over the network rather
+        // than through adb. Through adb an Android app's connections are loopback, never counted here.
         let shared = phones.contains { other in
             other.id != phone.id && other.link != .off && isLive(other, targets: targets, known: known)
-                && (other.kind == phone.kind || (other.kind == .android && adbConnections(established: established, port: port).isEmpty))
+                && !(other.kind == .android && !adbConnections(established: established, port: port).isEmpty)
         }
         guard !shared else { return nil }
         let own = cableInterfaces[phone.kind] ?? []

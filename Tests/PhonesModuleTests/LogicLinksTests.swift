@@ -117,6 +117,13 @@ struct LogicLinksTests {
         }
         #expect(countBeside(table + "adb 50158 alex 9u IPv4 0xc 0t0 TCP 127.0.0.1:53303->127.0.0.1:8081 (ESTABLISHED)\n") == 3)
         #expect(countBeside(table) == nil)
+        // An iPad on it too: on Wi‑Fi its connections come in where the iPhone's do.
+        let iPad = Phone(name: "Åsa's iPad", kind: .iPad, id: "a1", link: .wifi)
+        let withIPad = [8081: byPort[8081]! + [MetroTarget(name: "iPad", id: "pad", pages: ["pad-1"])]]
+        #expect(PhonesLogic.appConnections(
+            of: iPhone, port: 8081, phones: [iPhone, iPad], targetsByPort: withIPad, known: [:], established: table,
+            addresses: mine, cableInterfaces: [.iPhone: cable]
+        ) == nil)
         // An iPad's cable never counts for an iPhone.
         #expect(PhonesLogic.appConnections(
             of: iPhone, port: 8081, phones: [iPhone], targetsByPort: byPort, known: [:], established: table, addresses: mine,
