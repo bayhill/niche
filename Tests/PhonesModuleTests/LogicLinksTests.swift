@@ -212,8 +212,10 @@ struct LogicLinksTests {
         }
         #expect(held(first)?.count == 2)
         #expect(held(iPad) == ["en0 10.10.100.67:60001"])
-        // An address no name answered with: whose it is can't be told.
-        #expect(held(first, owners: owners.filter { $0.key != "10.10.100.67" }) == nil)
+        // An address no name answered with: not the iPhone's, whose own are known; the iPad's can't be told.
+        let partly = owners.filter { $0.key != "10.10.100.67" }
+        #expect(held(first, owners: partly)?.count == 2)
+        #expect(held(iPad, owners: partly) == nil)
     }
 
     @Test func readsAnAndroidPhonesOwnConnections() {
@@ -289,9 +291,35 @@ struct LogicLinksTests {
         #expect(held(["R5CY534Q0FD": samsungOwn]) == nil)
     }
 
+    /// Another app on the server that is no phone's in reach (a Simulator, a device on the network not paired): a
+    /// lone iPhone's untold connections may be its, so they count only once its own addresses are known, and then
+    /// only those.
+    @Test func anotherAppOnTheServerMakesUntoldConnectionsUnknown() {
+        let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "00008120-000C6C6A1162601E", link: .wifi)
+        let byPort = [8081: [MetroTarget(name: "iPhone", id: "abc", pages: ["abc-2"]), MetroTarget(name: "Pixel 7", id: "x", pages: ["x-1"])]]
+        let table = """
+        node 9465 alex 22u IPv6 0x7 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP 10.10.100.98:8081->10.10.100.31:41000 (ESTABLISHED)
+
+        """
+        func held(_ owners: [String: String], targets: [MetroTarget] = byPort[8081]!) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: iPhone, port: 8081, phones: [iPhone], targetsByPort: [8081: targets], known: [:], established: table,
+                addresses: mine, cableInterfaces: [:], wifiOwners: owners
+            )
+        }
+        #expect(held([:]) == nil)
+        #expect(held(["10.10.100.97": "00008120000C6C6A1162601E"]) == ["en0 10.10.100.97:54176"])
+        // Alone on the server: all of them are its.
+        #expect(held([:], targets: [byPort[8081]![0]])?.count == 2)
+        // Two apps it could be, neither learned: the same.
+        #expect(held([:], targets: [byPort[8081]![0], MetroTarget(name: "iPhone", id: "def", pages: ["def-2"])]) == nil)
+    }
+
     @Test func countsAnAppsConnectionsOnEveryRouteItUses() throws {
         let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
-        let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]
+        // The iPhone's app alone on the server (see `anotherAppOnTheServerMakesUntoldConnectionsUnknown`).
+        let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8)).filter { $0.id != "sim" }]
         let table = """
         node 9465 alex 14u IPv6 0x1 0t0 TCP [::1]:8081->[::1]:61534 (ESTABLISHED)
         node 9465 alex 21u IPv6 0x6 0t0 TCP [fe80:1d::8e31:5d07:a4c2:6b19]:8081->[fe80:1d::98:39a2:95fc:785c]:54167 (ESTABLISHED)

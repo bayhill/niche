@@ -69,6 +69,40 @@ struct PhonesModuleTests {
         #expect(await PhonesModule.androidTables(of: phones, adb: nil, runner: tools.runner).isEmpty)
     }
 
+    /// A lone iPhone beside another app on the server (here a device not paired): its name is looked up to tell its
+    /// connections from that app's, once a minute at most, and devicectl's JSON is asked for once.
+    @Test func aPhonesNameIsLookedUpAtMostOnceAMinute() async throws {
+        let tools = Tools()
+        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        tools.answer(establishedLsof, """
+        node 9465 alex 22u IPv6 0x7 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP 10.10.100.98:8081->10.10.100.31:41000 (ESTABLISHED)
+
+        """)
+        tools.answer("ifconfig", Fixtures.ifconfig)
+        tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
+        tools.answer("xcrun devicectl list devices -q --json-output", """
+        {"result":{"devices":[{"hardwareProperties":{"udid":"\(udid)"},"connectionProperties":{"potentialHostnames":["Asas-iPhone.coredevice.local"]}}]}}
+        """)
+        tools.answer("dscacheutil -q host -a name Asas-iPhone.local", "name: asas-iphone.local\nip_address: 10.10.100.97\n\n")
+        tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
+        let metro = FakeMetro([8081: #"[{"deviceName":"iPhone","id":"abc-1","reactNative":{"logicalDeviceId":"abc"}},{"deviceName":"Pixel 7","id":"x-1"}]"#])
+        let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
+        rig.module.restartedAt[udid] = rig.clock.function().addingTimeInterval(-60)
+        await rig.module.refreshDevices()
+        #expect(tools.lines("dscacheutil").count == 1)
+        #expect(rig.module.presence[udid]?[8081]?.held == ["en0 10.10.100.97:54176"])
+        for _ in 0..<3 {
+            rig.clock.advance(3)
+            await rig.module.refreshDevices()
+        }
+        #expect(tools.lines("dscacheutil").count == 1)
+        rig.clock.advance(PhonesModule.lookupRetry)
+        await rig.module.refreshDevices()
+        #expect(tools.lines("dscacheutil").count == 2)
+        #expect(tools.lines("xcrun devicectl list devices -q --json-output").count == 1)
+    }
+
     @Test func phonesNamesAreLookedUpAllAtOnce() async {
         let tools = Tools()
         tools.answer("dscacheutil -q host -a name Manss-iPhone.local", "name: manss-iphone.local\nip_address: 192.168.1.97\n\n")
@@ -190,7 +224,8 @@ struct PhonesModuleTests {
         tools.answer("ioreg -w0 -t -r -c IONetworkInterface", Fixtures.ioregNetworkTree)
         tools.answer("xcrun devicectl list devices", Fixtures.devicectlList)
         tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
-        let metro = FakeMetro([8081: Fixtures.metroList])
+        // The iPhone's app alone on the server.
+        let metro = FakeMetro([8081: #"[{"deviceName":"iPhone","id":"abc-1","reactNative":{"logicalDeviceId":"abc"}}]"#])
         let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
         // Niche started the app a minute ago: seen first, it is live.
         rig.module.restartedAt[udid] = rig.clock.function().addingTimeInterval(-60)
