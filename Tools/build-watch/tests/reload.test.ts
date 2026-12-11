@@ -39,6 +39,40 @@ test('a build running when the plugin reloads is read on from its output, to its
   expect((state.get('builds') as Record<string, { status: string }>).Android?.status).toBe('done')
 })
 
+test('a build picked up after a reload keeps only its time: what it showed was not watched as it came', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }))
+  on('store.set', (_, e) => {
+    store.set((e as { key: string }).key, (e as { value: unknown }).value)
+    return { value: undefined }
+  })
+  let log = '> Task :app:compileDebugKotlin\n'
+  on('fs.stat', () => ({ value: { kind: 'file', size: log.length, mtimeMs: NOW, isLink: false } }))
+  on('fs.read', (_, e) => {
+    if (!(e as { path: string }).path.endsWith('.output')) throw new Error('not found')
+    return { value: log }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  on('session.start', (_, e) => ({ cwd: (e as { cwd: string }).cwd }))
+  memoryState(on, {
+    builds: {
+      Android: {
+        platform: 'Android', target: '', phase: 'Compiling', status: 'running', startedAt: NOW - 23_000, now: NOW,
+        endedAt: null, estimateMs: 180_000, error: null, explained: null, logPath: '/tmp/b.output', port: null,
+        cold: false, tasksSeen: 1, builtAt: null, progress: 0.1, fromStart: true,
+      },
+    },
+  })
+  await $.session.start({ cwd: '/nowhere', surface: 'terminal', isInteractive: true })
+  log += '> Task :app:installDebug\nBUILD SUCCESSFUL in 2m\n[exited with code 0]\n'
+  await clock.advance(1500)
+  expect(store.get('durations:v3:/nowhere:Android:run:device')).toEqual([{ ms: 24_000, cold: false }])
+})
+
 test('a build refused before it ran leaves no failed build behind', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
@@ -164,7 +198,7 @@ test('a build gone quiet is read every five seconds, not every second, and still
   expect(builds().iOS?.status).toBe('done')
 })
 
-test("a finished build's time is the next one's estimate, in the same folder, and no longer a guess", async ($, on) => {
+test("a finished build's time is the next one's estimate, in the same folder, a guess until there are two", async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
   on('fs.exists', () => ({ value: false }))
@@ -181,10 +215,115 @@ test("a finished build's time is the next one's estimate, in the same folder, an
   const build = { tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' } as const
   await $.tool.call(build)
   await $.tool.call(build)
+  await $.tool.call(build)
   expect(seen[0]).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
-  expect(seen[1]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: false })
+  expect(seen[1]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: true })
+  expect(seen[2]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: false })
   expect((state.get('builds') as Record<string, { outcome?: string }>).iOS?.outcome).toBe('installed')
   await clock.advance(0)
+})
+
+test('a build is kept by its place, with what its start check saw, and the other place borrows it as a guess', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const store = new Map<string, unknown>()
+  on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }))
+  on('store.set', (_, e) => {
+    store.set((e as { key: string }).key, (e as { value: unknown }).value)
+    return { value: undefined }
+  })
+  on('fs.exists', () => ({ value: false }))
+  const checks: string[][] = []
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    // The start check: the Simulator's products are missing, a phone's are there.
+    if (argv[0] === 'sh' && argv[2]?.includes('DerivedData')) {
+      checks.push(argv.slice(4))
+      return { value: { exitCode: 0, stdout: argv[7] === 'iphonesimulator' ? 'cold\n' : 'warm\n', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+    }
+    return { value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  const seen: Array<{ estimateMs: number; estimateIsGuess?: boolean; cold?: boolean | null }> = []
+  on('tool.call', async () => {
+    seen.push((state.get('builds') as Record<string, { estimateMs: number; estimateIsGuess?: boolean; cold?: boolean | null }>).iOS!)
+    await clock.advance(100_000)
+    return { result: { stdout: 'info Building\nsuccess Successfully built the app\n', stderr: '', interrupted: false } }
+  })
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --simulator "iPhone 17"', description: 'Build' })
+  expect(checks[0]).toEqual(['/nowhere', 'iOS', 'Debug', 'iphonesimulator'])
+  expect(seen[0]).toMatchObject({ cold: true, estimateIsGuess: true })
+  expect(store.get('durations:v3:/nowhere:iOS:run:simulator')).toEqual([{ ms: 100_000, cold: true }])
+  expect(store.get('durations:v3:/nowhere:iOS:run:device')).toBeUndefined()
+  // A phone has no history of its own yet: the Simulator's, as a guess.
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' })
+  expect(checks[1]).toEqual(['/nowhere', 'iOS', 'Debug', 'iphoneos'])
+  expect(seen[1]).toMatchObject({ cold: false, estimateMs: 100_000, estimateIsGuess: true })
+  expect(store.get('durations:v3:/nowhere:iOS:run:device')).toEqual([{ ms: 100_000, cold: false }])
+  await clock.advance(0)
+})
+
+test('a watched Gradle build moves its ring by its task lines, keeps its estimate until built, and is kept whole', async ($, on) => {
+  const clock = mock.clock(on, { now: NOW })
+  const store = new Map<string, unknown>([
+    ['durations:v3:/nowhere:Android:run:device', [
+      { ms: 60_000, builtMs: 50_000, cold: false, tasks: 10 },
+      { ms: 62_000, builtMs: 52_000, cold: false, tasks: 10 },
+    ]],
+  ])
+  on('store.get', (_, e) => ({ value: store.get((e as { key: string }).key) }))
+  on('store.set', (_, e) => {
+    store.set((e as { key: string }).key, (e as { value: unknown }).value)
+    return { value: undefined }
+  })
+  const logs: Record<string, string> = { '/tmp/a.output': 'info Building\n' }
+  on('fs.stat', (_, e) => ({ value: { kind: 'file', size: (logs[(e as { path: string }).path] ?? '').length, mtimeMs: NOW, isLink: false } }))
+  on('fs.read', (_, e) => {
+    const text = logs[(e as { path: string }).path]
+    if (text === undefined) throw new Error('not found')
+    return { value: text }
+  })
+  on('fs.exists', () => ({ value: false }))
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    const stdout = argv[0] === 'sh' && argv[2]?.includes('outputs/apk') ? 'warm\n' : ''
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  on('session.cwd', () => ({ value: '/nowhere' }))
+  on('session.id', () => ({ value: 'test-session' }))
+  const state = memoryState(on, {})
+  on('tool.call', () => ({ result: { stdout: '', stderr: '', backgroundOutputPath: '/tmp/a.output' } }))
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-android', description: 'Android', run_in_background: true })
+  type B = { estimateMs: number; estimateIsGuess?: boolean; progress?: number; status: string; cold?: boolean | null }
+  const build = () => (state.get('builds') as Record<string, B>).Android!
+  expect(build()).toMatchObject({ estimateMs: 61_000, estimateIsGuess: false, cold: false })
+  const rings: number[] = []
+  for (let i = 0; i < 5; i++) {
+    logs['/tmp/a.output'] += `> Task :app:step${i}\n`
+    await clock.advance(6_000)
+    rings.push(build().progress ?? -1)
+  }
+  // Half its tasks at 30 s: about half way, by its task lines, and its estimate as it was.
+  expect(rings.every((r, i) => i === 0 || r >= rings[i - 1]!)).toBe(true)
+  expect(rings[4]!).toBeGreaterThan(0.4)
+  expect(build().estimateMs).toBe(61_000)
+  // Its task lines stop coming (a hung build): the estimate stays, so it can be called long and dismissed, and the
+  // ring waits at 95%.
+  await clock.advance(120_000)
+  expect(build()).toMatchObject({ estimateMs: 61_000, estimateIsGuess: false, progress: 0.95 })
+  logs['/tmp/a.output'] += '> Task :app:installDebug\nBUILD SUCCESSFUL in 3m\n'
+  await clock.advance(2_000)
+  // Built: its time to then and this place's own tail of ten seconds.
+  const builtAt = (build() as { builtAt?: number }).builtAt!
+  expect(build().estimateMs).toBe(builtAt - (NOW + 0) + 10_000)
+  logs['/tmp/a.output'] += 'info Starting the app\n[exited with code 0]\n'
+  await clock.advance(2_000)
+  expect(build().status).toBe('done')
+  const kept = store.get('durations:v3:/nowhere:Android:run:device') as Array<{ ms: number; builtMs?: number; tasks?: number; cold?: boolean }>
+  expect(kept).toHaveLength(3)
+  expect(kept[2]).toMatchObject({ cold: false, tasks: 6 })
+  expect(kept[2]!.builtMs! > 0 && kept[2]!.builtMs! <= kept[2]!.ms).toBe(true)
 })
 
 test('a build a locked phone would not open is installed, not opened, and nothing opens it while locked', async ($, on) => {

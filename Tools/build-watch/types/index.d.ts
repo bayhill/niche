@@ -36,6 +36,22 @@ export type Build = {
   outputAt?: number
   /** How long its output was then, in bytes: the next read tells growth from standing still by it. */
   outputBytes?: number
+  /** Whether the target's build products were missing before it (`coldCheckScript`); null: unknown. */
+  cold?: boolean | null
+  /** This project's own past builds here that started cold: their usual time, for one outrunning a warm estimate. */
+  coldMs?: number | null
+  /** This project's own usual time here from "Built" to the end. */
+  tailMs?: number | null
+  /** This project's usual count of Gradle task lines for a build like it, when its past builds agree. */
+  tasksTotal?: number | null
+  /** Gradle task lines seen so far, while the whole output has been read. */
+  tasksSeen?: number | null
+  /** When it reached "Built" or a later phase. */
+  builtAt?: number | null
+  /** How far along it is, 0 to 0.95, never back (`progressOf`). */
+  progress?: number
+  /** Watched from its start: what was seen of it (built time, task lines) is whole, and is kept with its time. */
+  fromStart?: boolean
 }
 
 /** One real phone or tablet the Mac knows. */
