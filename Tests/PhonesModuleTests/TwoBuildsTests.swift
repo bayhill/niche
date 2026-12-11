@@ -399,13 +399,20 @@ struct TwoBuildsCardTests {
     }
 
     /// A running build says where it goes and how long it has run, never its estimate: the ring shows that alone,
-    /// and past it a spinner, not a ring that looks almost done; and no ×, which would read as cancel.
+    /// waiting at 95% past it until the build ends, never a spinner; and no ×, which would read as cancel.
     @Test func aBuildSaysOnlyHowLongItHasRun() {
         let onTime = card(snapshot([session(builds: [running(.iOS, since: 84, estimate: 150)])]), at: 0).build
         #expect(onTime?.text == "iOS for Åsa's iPhone · 1:24" && onTime?.state == .running(progress: 84.0 / 150))
         let late = card(snapshot([session(builds: [running(.iOS, since: 161, estimate: 150)])]), at: 0).build
         #expect(late?.text == "iOS for Åsa's iPhone · 2:41")
-        #expect(late?.state == .running(progress: nil) && late?.canDismiss == false)
+        #expect(late?.state == .running(progress: 0.95) && late?.canDismiss == false)
+        // With no estimate, a ring that fills more slowly as it goes, about half way at two minutes.
+        let none = { (seconds: TimeInterval) in card(snapshot([session(builds: [running(.iOS, since: seconds, estimate: nil)])]), at: 0).build?.state }
+        guard case .running(let early?)? = none(10), case .running(let half?)? = none(120), case .running(let long?)? = none(3_600) else {
+            Issue.record("no ring without an estimate")
+            return
+        }
+        #expect(early > 0 && early < half && abs(half - 0.49) < 0.02 && long == 0.95)
     }
 
     /// A build long past its estimate, or one with none that has run twenty minutes, may be stuck (a signing

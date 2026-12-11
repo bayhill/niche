@@ -39,6 +39,17 @@ enum PhonesTimers {
     static func isStuck(elapsed: TimeInterval, estimate: TimeInterval) -> Bool {
         estimate > 0 ? elapsed > max(estimate * 2, estimate + 300) : elapsed > stuckWithoutEstimate
     }
+
+    /// How far a running build's ring is: along its estimate, and with none, along a curve that is about half way at
+    /// two minutes. Never past 95% before it ends, so a slow build waits almost full rather than turning into a
+    /// spinner or looking done.
+    static func progress(elapsed: TimeInterval, estimate: TimeInterval) -> Double {
+        let along = estimate > 0 ? elapsed / estimate : 1 - exp(-max(0, elapsed) / ringWithoutEstimate)
+        return min(0.95, max(0, along))
+    }
+
+    /// With no estimate, the ring is about 63% of the way after this long.
+    static let ringWithoutEstimate: TimeInterval = 180
 }
 
 extension SessionFile {
@@ -591,10 +602,8 @@ struct PhonesReading {
             ), nil)
         case .running:
             let estimate = (b.estimateMs ?? 0) / 1000
-            let isOver = estimate > 0 && elapsed > estimate
-            // A ring only while the estimate holds: past it, or with none, a spinner, so a slow build never looks
-            // almost done.
-            let progress = estimate > 0 && !isOver ? min(0.95, elapsed / estimate) : nil
+            // A ring always, waiting at 95% past its estimate until the build ends.
+            let progress = PhonesTimers.progress(elapsed: elapsed, estimate: estimate)
             let place = named.map { " for \($0)" } ?? ""
             // No × while it runs as expected: there it reads as cancel, which it is not. A build long overdue may
             // be stuck (a signing prompt, a shell that died while its session lives on), so it can be cleared.
@@ -997,7 +1006,7 @@ enum PhonesActivity {
         if let current = PhonesTurns.current(running, now: now)?.build {
             let elapsed = max(0, now.timeIntervalSince(current.startedDate))
             let estimate = (current.estimateMs ?? 0) / 1000
-            let progress = estimate > 0 ? min(0.95, elapsed / estimate) : 0
+            let progress = PhonesTimers.progress(elapsed: elapsed, estimate: estimate)
             let latest = running.map(\.build.startedDate).max() ?? current.startedDate
             return LiveActivity(
                 id: id, module: .phones, priority: .progress,
