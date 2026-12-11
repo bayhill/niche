@@ -817,7 +817,8 @@ extension PhonesModule {
     // MARK: Builds
 
     /// Listens to each app server's builds (Metro's `/events`), one listener per server process: a new process on a
-    /// port gets a new one, a gone one's ends. A server without them is not asked again until its process changes.
+    /// port gets a new one, a gone one's ends. One whose stream ended (the Mac slept, the server dropped it, or it
+    /// has no `/events`) is opened again after `buildsRetry`, rather than leaving reloads to the slower signs.
     func hearBuilds() {
         guard !isFixture, running else { return }
         let servers = Dictionary(serverFacts.map { ($0.listener.port, $0.listener.pid) }, uniquingKeysWith: { first, _ in first })
@@ -826,17 +827,25 @@ extension PhonesModule {
             buildListeners[port] = nil
             builds[port] = nil
         }
-        for (port, pid) in servers where buildListeners[port] == nil {
+        let at = now()
+        for (port, pid) in servers where buildListeners[port] == nil && (buildsEnded[port].map { at.timeIntervalSince($0) >= Self.buildsRetry } ?? true) {
             let heard = metro.builds(port: port)
             let task = Task { [weak self] in
                 for await platform in heard {
                     guard let self, !Task.isCancelled else { return }
                     self.heardBuild(platform, port: port)
                 }
+                guard let self, !Task.isCancelled, self.buildListeners[port]?.pid == pid else { return }
+                self.buildListeners[port] = nil
+                self.buildsEnded[port] = self.now()
             }
             buildListeners[port] = (pid, task)
+            buildsEnded[port] = nil
         }
     }
+
+    /// How long after a server's `/events` stream ended it is opened again.
+    nonisolated static let buildsRetry: TimeInterval = 30
 
     /// A build for `platform` on `port`'s server: the phone that loaded it opens its connections over the next few
     /// seconds, so a round is read after `buildRounds` each, rather than on the loop's own pace.

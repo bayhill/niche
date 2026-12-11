@@ -122,6 +122,8 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var serverFacts: [ServerFacts] = []
     /// Port → the server process its builds are heard from (`hearBuilds`), and the listener.
     @ObservationIgnored var buildListeners: [Int: (pid: Int32, task: Task<Void, Never>)] = [:]
+    /// Port → when its server's `/events` stream ended, while it is not listened to.
+    @ObservationIgnored var buildsEnded: [Int: Date] = [:]
     /// Port → platform → when its server last finished building an app bundle for it.
     @ObservationIgnored var builds: [Int: [String: Date]] = [:]
     /// The rounds set off by builds, waiting.
@@ -274,7 +276,7 @@ public final class PhonesModule: NotchModule {
         deviceTask?.cancel(); deviceTask = nil
         nap?.cancel(); nap = nil; loopInterval = nil
         for hearing in buildListeners.values { hearing.task.cancel() }
-        buildListeners = [:]; builds = [:]
+        buildListeners = [:]; builds = [:]; buildsEnded = [:]
         for task in buildRoundTasks { task.cancel() }
         buildRoundTasks = []
         sessionTask?.cancel(); sessionTask = nil

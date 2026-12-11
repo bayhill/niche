@@ -800,6 +800,24 @@ struct StaleModuleTests {
         #expect(rig.metro.buildsAsked == [8081, 8081] && rig.module.builds[8081] == nil)
     }
 
+    /// A server's builds stream that ends (the Mac slept) is opened again, after `buildsRetry`.
+    @Test func aServersBuildsAreHeardAgainAfterTheirStreamEnds() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        #expect(rig.metro.buildsAsked == [8081])
+        rig.metro.endBuilds(on: 8081)
+        for _ in 0..<200 where rig.module.buildListeners[8081] != nil { await Task.yield() }
+        #expect(rig.module.buildListeners[8081] == nil)
+        rig.clock.advance(3)
+        await rig.module.refreshDevices()
+        #expect(rig.metro.buildsAsked == [8081])
+        rig.clock.advance(PhonesModule.buildsRetry)
+        await rig.module.refreshDevices()
+        #expect(rig.metro.buildsAsked == [8081, 8081])
+    }
+
     @Test func theRowSaysRestartOnceTheServerRestarts() async throws {
         let rig = try rig(); defer { rig.cleanUp() }
         await rig.module.refreshDevices()
