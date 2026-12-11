@@ -143,7 +143,7 @@ struct PhonesPageTests {
         let page = PhonesPageModel(
             snapshot: Snapshot(servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard
         )
-        #expect(page.servers[0].detail == "port 8081 · in mobile\u{2019}s ios folder")
+        #expect(page.servers[0].detail == "port 8081 · in mobile/ios")
         #expect(page.servers[0].tone == .problem)
         #expect(page.servers[0].help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
         #expect(page.servers[0].help?.hasPrefix("Started in mobile/ios,") == true)
@@ -163,7 +163,7 @@ struct PhonesPageTests {
             PhonesCardModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
                             dismissed: [], now: now, rules: .standard).servers
         }
-        #expect(card([])?.text == "develop in mobile\u{2019}s ios folder · Ready to run: develop")
+        #expect(card([])?.text == "develop in mobile/ios · Ready to run: develop")
         #expect(card([])?.tone == .problem)
         // Its tooltip lists only the server that is ready, then the warning: not the misplaced one as ready too.
         #expect(card([])?.help == PhonesCopy.Help.ready(["develop on 8082"]) + "\n"
@@ -184,7 +184,7 @@ struct PhonesPageTests {
         let alone = PhonesCardModel(snapshot: Snapshot(servers: [servers[0]], checkedAt: now), connects: [:],
                                     dismissed: [], now: now, rules: .standard).servers
         #expect(alone?.help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
-        #expect(alone?.text == "develop in mobile\u{2019}s ios folder")
+        #expect(alone?.text == "develop in mobile/ios")
     }
 
     /// Read from the server's folder in a round: an ios folder with no app, under one, is the app above's; an app's own

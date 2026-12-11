@@ -180,8 +180,8 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
-    /// A server's line when it runs in its app's `ios` or `android` folder.
-    static func inNativeFolder(_ folder: String, of app: String) -> String { "in \(app)\u{2019}s \(folder) folder" }
+    /// A server's line when it runs in its app's `ios` or `android` folder: the place named as its tooltip names it.
+    static func inNativeFolder(_ folder: String, of app: String) -> String { "in \(app)/\(folder)" }
     /// After `live(_:)`: the app left and came back on its own, so Fast Refresh may be gone.
     static let mayNeedRestart = " · may need a restart"
     /// A device's menu: stop listing it until it next comes into reach.
