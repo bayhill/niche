@@ -440,9 +440,12 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
-        /// Run with one project to run: no choice to make, so one click runs it and its tooltip says which. Switch To
-        /// stays a menu however few there are: beside Restart, one click would move the phone without naming where.
-        var runsAtOnce: Bool { menuTitle == PhonesCopy.run && choices.count == 1 }
+        /// Its `choices` are Run's, for a phone not live: at the row's end, and one click with one project to run. Not
+        /// Switch To's, which stays a menu on the button line however few there are: beside Restart, one click would
+        /// move the phone without naming where. Set where the row is made, not read from the menu's title.
+        var offersRun = false
+        /// Run with one project to run: no choice to make, so one click runs it, and its label and tooltip say which.
+        var runsAtOnce: Bool { offersRun && choices.count == 1 }
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
@@ -680,7 +683,7 @@ struct PhonesReading {
             return Card.Row(
                 id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: [],
                 help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: choices,
-                menuTitle: PhonesCopy.run, menuHelp: menuHelp
+                menuTitle: PhonesCopy.run, menuHelp: menuHelp, offersRun: true
             )
         }
         switch state {
