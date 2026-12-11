@@ -31,6 +31,9 @@ struct Presence: Sendable, Equatable, Codable {
     var shortSince: Date?
     /// Since when it has held a live app's count of connections, while read.
     var fullSince: Date?
+    /// The last round that could read its connections: kept by what it held, it is kept through rounds that can't
+    /// for `PhonesLogic.keptUnreadFor` at most.
+    var connectionsReadAt: Date?
     /// The server's branch when the app last loaded its code from it: what it runs while `needsReload` holds.
     var branch: String?
 
@@ -45,18 +48,25 @@ struct Presence: Sendable, Equatable, Codable {
     ///
     /// Out of date: a live app's count held for `liveAgainAfter` (a load's downloads add some for half a minute), or
     /// at once right after a restart under it (opened anew), before it is live and what it holds is followed again.
-    mutating func read(_ connections: Set<String>, restartedUnder: Bool, now: Date) {
-        let full = connections.count >= PhonesLogic.liveConnections
+    ///
+    /// `liveCount` is a live app's count there: `PhonesLogic.liveConnections`, or for an Android app the server does
+    /// not list, `PhonesLogic.unlistedAndroidConnections`. That smaller count is what the app comes back with after a
+    /// restart under it too, so it never says opened anew: only holding for `liveAgainAfter` does.
+    mutating func read(
+        _ connections: Set<String>, restartedUnder: Bool, now: Date, liveCount: Int = PhonesLogic.liveConnections
+    ) {
+        let full = connections.count >= liveCount
+        let saysOpenedAnew = restartedUnder && liveCount >= PhonesLogic.liveConnections
         if full { fullSince = fullSince ?? now } else { fullSince = nil }
         if needsReload {
-            guard full, restartedUnder || now.timeIntervalSince(fullSince ?? now) >= PhonesLogic.liveAgainAfter else { return }
+            guard full, saysOpenedAnew || now.timeIntervalSince(fullSince ?? now) >= PhonesLogic.liveAgainAfter else { return }
             needsReload = false
             shortSince = nil
             held = connections
             return
         }
         let survives = !(held ?? []).isDisjoint(with: connections)
-        if survives || full {
+        if survives || (full && (!restartedUnder || saysOpenedAnew)) {
             shortSince = nil
             if held != nil || full { held = connections }
             return
@@ -64,12 +74,19 @@ struct Presence: Sendable, Equatable, Codable {
         // Never seen holding a live app's count, so nothing to follow: a restart under it is out of date, as without
         // connections.
         guard held != nil else {
-            if restartedUnder { needsReload = true }
+            if restartedUnder { markOutOfDate(full: full, now: now) }
             return
         }
         let since = shortSince ?? now
         shortSince = since
-        if restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { needsReload = true }
+        if restartedUnder || now.timeIntervalSince(since) >= PhonesLogic.outOfDateAfter { markOutOfDate(full: full, now: now) }
+    }
+
+    /// Out of date from now: the wait to be live again counts from here, not from a count held before.
+    mutating func markOutOfDate(full: Bool, now: Date) {
+        needsReload = true
+        shortSince = nil
+        fullSince = full ? now : nil
     }
 
     /// What is worth reading back after a restart of Niche: only what was seen within `PhonesLogic.presenceKeep`,
@@ -82,20 +99,33 @@ struct Presence: Sendable, Equatable, Codable {
         }
     }
 
-    /// Alike but for when each was last seen and the connections it is followed by, which change with every load:
-    /// a round that changed nothing a restart of Niche needs at once.
+    /// Alike but for when each was last seen, its timers, and which connections it holds while one of `b`'s is still
+    /// among them: a round that changed nothing a restart of Niche needs at once. Held connections that have all
+    /// changed since `b` (the copy on disk) do need it, or the app read back is followed by connections it no longer
+    /// has, and taken for out of date.
     static func sameButSightings(_ a: [String: [Int: Presence]], _ b: [String: [Int: Presence]]) -> Bool {
-        func unseen(_ map: [String: [Int: Presence]]) -> [String: [Int: Presence]] {
-            map.mapValues { $0.mapValues { p in
-                var p = p
-                p.seen = .distantPast
-                p.held = p.held.map { _ in [] }
-                p.shortSince = nil
-                p.fullSince = nil
-                return p
-            } }
+        func blank(_ p: Presence) -> Presence {
+            var p = p
+            p.seen = .distantPast
+            p.held = nil
+            p.shortSince = nil
+            p.fullSince = nil
+            p.connectionsReadAt = nil
+            return p
         }
-        return unseen(a) == unseen(b)
+        guard Set(a.keys) == Set(b.keys) else { return false }
+        for (phoneID, ports) in a {
+            guard let other = b[phoneID], Set(ports.keys) == Set(other.keys) else { return false }
+            for (port, p) in ports {
+                guard let q = other[port], blank(p) == blank(q) else { return false }
+                switch (p.held, q.held) {
+                case (nil, nil): continue
+                case let (now?, then?) where now == then || !now.isDisjoint(with: then): continue
+                default: return false
+                }
+            }
+        }
+        return true
     }
 }
 
@@ -124,6 +154,9 @@ extension PhonesLogic {
     /// For this long after Niche restarts the app on a phone, or a build installs to it, the app arriving anywhere is
     /// a fresh start: the launch, and the wait for the app, both fit in it.
     static let freshWindow: TimeInterval = 120
+    /// How long an app kept by the connections it held stays kept while they can't be read (`lsof` timing out in a
+    /// long build): a closed app is not taken for live for longer than this.
+    static let keptUnreadFor: TimeInterval = 60
     /// A phone on a server unseen this long is forgotten there.
     static let presenceKeep: TimeInterval = 6 * 3600
 
@@ -169,27 +202,37 @@ extension PhonesLogic {
                 // live there, listed or not.
                 let listed = isLive(phone, targets: targets, known: known)
                 let mineNow = connections[phone.id]?[port] ?? []
+                // A round that can't read them says nothing, for a while: past `keptUnreadFor` it no longer keeps
+                // the app, nor marks it away, so a round that reads them again can.
+                let unreadTooLong = !connectionsRead && mine[port].map { seen in
+                    now.timeIntervalSince(seen.connectionsReadAt ?? seen.seen) > keptUnreadFor
+                } == true
                 let holds = mine[port].map { seen in
                     !seen.isAway && !seen.needsReload
-                        && (connectionsRead ? !(seen.held ?? []).isDisjoint(with: mineNow) : seen.held != nil)
+                        && (connectionsRead ? !(seen.held ?? []).isDisjoint(with: mineNow) : seen.held != nil && !unreadTooLong)
                 } == true
                 let opened = !listed && phone.kind == .android && mineNow.count >= unlistedAndroidConnections
                 let kept = !listed && (holds || opened)
                 guard listed || kept else {
-                    mine[port]?.isAway = true
+                    if !unreadTooLong || mine[port]?.held == nil { mine[port]?.isAway = true }
                     continue
                 }
                 guard var seen = mine[port] else {
                     var first = Presence(pid: pid, at: now, branch: branches[port])
                     if opened { first.held = mineNow }
-                    if let held = connections[phone.id]?[port] { first.read(held, restartedUnder: false, now: now) }
+                    if connectionsRead { first.connectionsReadAt = now }
+                    if let held = connections[phone.id]?[port] {
+                        first.read(held, restartedUnder: false, now: now, liveCount: opened ? unlistedAndroidConnections : liveConnections)
+                    }
                     mine[port] = first
                     continue
                 }
-                if opened, seen.held == nil || seen.isAway { seen.held = mineNow }
+                let restartedUnder = seen.pid != pid && now.timeIntervalSince(seen.seen) <= reattachWindow
+                // What an unlisted Android app holds is followed from here; not across a restart under it, where what
+                // it comes back with says nothing of a load.
+                if opened, !restartedUnder, seen.held == nil || seen.isAway { seen.held = mineNow }
                 let fresh = freshStarts[phone.id].flatMap { now.timeIntervalSince($0) <= freshWindow ? $0 : nil }
                 let isNewStay = seen.isAway || seen.pid != pid
-                let restartedUnder = seen.pid != pid && now.timeIntervalSince(seen.seen) <= reattachWindow
                 if let fresh {
                     seen.needsReload = false
                     seen.shortSince = nil
@@ -199,14 +242,16 @@ extension PhonesLogic {
                     // What the new app holds, once it holds a live app's count: the old app's are all gone.
                     if let opened = connections[phone.id]?[port], opened.count >= liveConnections { seen.held = opened }
                 } else if let held = connections[phone.id]?[port] {
-                    seen.read(held, restartedUnder: restartedUnder, now: now)
+                    let liveCount = !listed && phone.kind == .android ? unlistedAndroidConnections : liveConnections
+                    seen.read(held, restartedUnder: restartedUnder, now: now, liveCount: liveCount)
                 } else if restartedUnder {
-                    seen.needsReload = true
+                    seen.markOutOfDate(full: false, now: now)
                 }
                 // While it runs stale code, the branch it loaded that code from stays; otherwise it follows the server
                 // (Fast Refresh carries a branch switched under a running server to the app).
                 if !seen.needsReload { seen.branch = branches[port] ?? seen.branch }
                 if isNewStay { seen.since = now }
+                if connectionsRead { seen.connectionsReadAt = now }
                 seen.pid = pid
                 seen.isAway = false
                 seen.seen = now

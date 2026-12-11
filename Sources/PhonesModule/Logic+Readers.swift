@@ -55,6 +55,12 @@ extension PhonesLogic {
         }
     }
 
+    /// How many devices `adb devices -l` lists, in any state, emulators included.
+    nonisolated static func adbDeviceCount(_ list: String) -> Int {
+        let row = #"^(\S+)\s+("# + adbStates.joined(separator: "|") + #")\b"#
+        return TextPattern.lines(list).filter { TextPattern.matches(row, $0) }.count
+    }
+
     /// Whether `getprop ro.build.characteristics` names a tablet: a comma list such as "tablet,nosdcard"; a phone
     /// says "default" or "nosdcard".
     nonisolated static func isTablet(characteristics: String) -> Bool {

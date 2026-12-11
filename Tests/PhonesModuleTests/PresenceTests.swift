@@ -273,6 +273,29 @@ struct PresenceTests {
         #expect(round([:], at: 0, [627])["P1"]?[8081] == nil)
     }
 
+    /// An unlisted Android app whose server restarted under it: the two adb connections it comes back with are new,
+    /// and say nothing of a load, so it is out of date at once, not taken for an app opened anew. Once two have held
+    /// for `liveAgainAfter` (a reload: the messages' and Fast Refresh's), it is live again.
+    @Test func anUnlistedAndroidAppIsOutOfDateAfterARestartAndLiveAgainOnceTwoHold() {
+        let pixel = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
+        func round(_ previous: [String: [Int: Presence]], pid: Int32?, at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
+            PhonesLogic.presence(
+                previous, phones: [pixel], answered: pid == nil ? [:] : [8081: []], listeners: pid.map { [8081: $0] } ?? [:],
+                known: [:], freshStarts: [:], now: start.addingTimeInterval(seconds),
+                connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
+            )
+        }
+        var p = round([:], pid: 100, at: 0, [627, 662])
+        #expect(p["P1"]?[8081]?.needsReload == false && p["P1"]?[8081]?.isAway == false)
+        p = round(p, pid: nil, at: 3, [])
+        p = round(p, pid: 200, at: 6, [701, 702])
+        #expect(p["P1"]?[8081]?.needsReload == true && p["P1"]?[8081]?.isAway == false)
+        p = round(p, pid: 200, at: 6 + PhonesLogic.liveAgainAfter - 1, [701, 702])
+        #expect(p["P1"]?[8081]?.needsReload == true)
+        p = round(p, pid: 200, at: 6 + PhonesLogic.liveAgainAfter, [701, 702])
+        #expect(p["P1"]?[8081]?.needsReload == false)
+    }
+
     /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
     /// On the cable all three stay open, and it stays live.
     @Test func backFromSleepWithoutFastRefreshIsOutOfDate() {
@@ -310,6 +333,9 @@ struct PresenceTests {
         let moved = round(live, pid: 100, at: 3, connections: [1, 2, 3, 6])
         #expect(moved["U1"]?[8081]?.held != live["U1"]?[8081]?.held)
         #expect(Presence.sameButSightings(moved, live))
+        // Every one it held changed since the copy on disk: worth writing at once.
+        let anew = round(live, pid: 100, at: 3, connections: [7, 8, 9])
+        #expect(!Presence.sameButSightings(anew, live))
         #expect(!Presence.sameButSightings(short, round(short, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: [4, 5])))
     }
 
@@ -325,6 +351,20 @@ struct PresenceTests {
         #expect(p["U1"]?[8081]?.isAway == false)
         p = round(p, pid: 100, listed: false, at: 12, connections: [])
         #expect(p["U1"]?[8081]?.isAway == true)
+    }
+
+    /// Kept through rounds that can't read the connections for `keptUnreadFor` at most: then no longer kept, though
+    /// not marked away, so the next round that reads them, one still open, keeps it again.
+    @Test func aKeptAppIsKeptUnreadForAWhileOnly() {
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, pid: 100, listed: false, at: 3, connections: [3])
+        p = round(p, pid: 100, listed: false, at: 3 + PhonesLogic.keptUnreadFor)
+        #expect(p["U1"]?[8081]?.seen == start.addingTimeInterval(3 + PhonesLogic.keptUnreadFor), "kept")
+        p = round(p, pid: 100, listed: false, at: 3 + PhonesLogic.keptUnreadFor + 3)
+        #expect(p["U1"]?[8081]?.seen == start.addingTimeInterval(3 + PhonesLogic.keptUnreadFor), "no longer kept")
+        #expect(p["U1"]?[8081]?.isAway == false)
+        p = round(p, pid: 100, listed: false, at: 3 + PhonesLogic.keptUnreadFor + 6, connections: [3])
+        #expect(p["U1"]?[8081]?.seen == start.addingTimeInterval(3 + PhonesLogic.keptUnreadFor + 6), "kept again")
     }
 
     /// Out of date until a live app's count has held for `liveAgainAfter`: a load's downloads add connections for a

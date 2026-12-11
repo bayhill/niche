@@ -136,10 +136,16 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var isRefreshing = false
     /// What the readings remember of each phone on each server (`PhonesLogic.presence`).
     @ObservationIgnored var presence: [String: [Int: Presence]] = [:] {
-        didSet { if presence != oldValue { savePresence(changedMoreThanSightings: !Presence.sameButSightings(presence, oldValue)) } }
+        didSet {
+            if presence != oldValue {
+                savePresence(changedMoreThanSightings: !Presence.sameButSightings(presence, presenceSaved ?? oldValue))
+            }
+        }
     }
     /// When `presence` was last written: a round that only moved its sightings on writes at most once a minute.
     @ObservationIgnored var presenceSavedAt: Date?
+    /// `presence` as last written, which a change is weighed against.
+    @ObservationIgnored var presenceSaved: [String: [Int: Presence]]?
     /// `presence` was read from disk, once, before the first round.
     @ObservationIgnored var presenceLoaded = false
     /// Which Android devices are tablets, asked once per device: see `androidShapes(of:known:adb:at:runner:)`.

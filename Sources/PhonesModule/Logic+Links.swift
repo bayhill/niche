@@ -136,14 +136,18 @@ extension PhonesLogic {
     /// listed on that server, as connections carry no name. An Android phone: adb's own connections to the port
     /// (its reverse forwarding, which arrives on loopback), and only while it is the one Android phone in reach, as
     /// adb carries every one's alike; none there means it may reach the server some other way, which can't be told.
-    /// A table that could not be read can't be told either.
+    /// A table that could not be read can't be told either. `adbDevices` is how many devices adb has, emulators
+    /// included, which are never listed but whose reverse forwarding adb carries alike.
+    ///
+    /// The Mac's own connections over its network address (a Simulator or a dev client on the LAN URL, DevTools)
+    /// arrive like a phone's, and are left out.
     public nonisolated static func appConnections(
         of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
-        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>]
+        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1
     ) -> Set<String>? {
         guard phone.link != .off, let established else { return nil }
         if phone.kind == .android {
-            guard phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 else { return nil }
+            guard adbDevices <= 1, phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 else { return nil }
             let mine = adbConnections(established: established, port: port)
             return mine.isEmpty ? nil : mine
         }
@@ -154,7 +158,23 @@ extension PhonesLogic {
         let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             .subtracting(own)
         return Set(liveConnections(established: established, addresses: addresses, ports: [port])
-            .filter { !others.contains($0.interface) }.map { "\($0.interface) \($0.peer)" })
+            .filter { !others.contains($0.interface) && !isMacsOwn(peer: $0.peer, addresses: addresses) }
+            .map { "\($0.interface) \($0.peer)" })
+    }
+
+    /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
+    /// addresses.
+    nonisolated static func isMacsOwn(peer: String, addresses: MacAddresses) -> Bool {
+        if peer.hasPrefix("["), let close = peer.firstIndex(of: "]") {
+            let host = String(peer[peer.index(after: peer.startIndex)..<close])
+            // A link-local address as lsof writes it carries its scope: "fe80:1d::…" is the Mac's "fe80::…".
+            if let m = TextPattern.first(#"^fe80:[0-9a-f]+::(.+)$"#, in: host), let rest = m[1] {
+                return addresses.byAddress["fe80::\(rest)"] != nil
+            }
+            return canonicalIPv6(host).map { addresses.byAddress[$0] != nil } ?? false
+        }
+        guard let colon = peer.lastIndex(of: ":") else { return false }
+        return addresses.byAddress[String(peer[..<colon])] != nil
     }
 
     /// adb's connections to the server on `port`, each named by adb's end of it: what an Android phone's app holds

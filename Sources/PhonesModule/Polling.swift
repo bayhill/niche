@@ -284,6 +284,8 @@ extension PhonesModule {
         // The connections each app holds to its server, where they can be read: Fast Refresh's is the one that
         // never comes back.
         var connections: [String: [Int: Set<String>]] = [:]
+        // Every device adb has, emulators included: their adb connections can't be told from a phone's.
+        let adbDevices = adbText.map(PhonesLogic.adbDeviceCount) ?? 0
         for phone in phones {
             for port in targetsByPort.keys {
                 // Where it is listed, where it held connections while live (those may outlast its listing), and for
@@ -292,7 +294,8 @@ extension PhonesModule {
                 guard listed || input.presence[phone.id]?[port]?.held != nil || phone.kind == .android,
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
-                          established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces
+                          established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces,
+                          adbDevices: adbDevices
                       ) else { continue }
                 connections[phone.id, default: [:]][port] = held
             }
@@ -311,10 +314,6 @@ extension PhonesModule {
             var ports = rules.livePorts(
                 phones[index], targetsByPort, known, links.established, links.addresses, links.cableInterfaces, links.usb
             )
-            ports = PhonesLogic.onlyTellable(ports, phone: phones[index], phones: phones, targetsByPort: targetsByPort, known: known)
-            if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
-                ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
-            }
             // Kept on a server that no longer lists it, by a connection it still holds there.
             let kept = (presence[phones[index].id] ?? [:]).filter { port, seen in
                 // Only by a server that answered this round: one that missed it says nothing, and is dropped after three.
@@ -322,6 +321,12 @@ extension PhonesModule {
                     && !PhonesLogic.isLive(phones[index], targets: targetsByPort[port] ?? [], known: known)
             }.keys
             ports += kept.filter { !ports.contains($0) }.sorted()
+            // Kept or listed, the same checks: two of a kind can't be told apart, and an Android app must be running
+            // with adb's reverse in place.
+            ports = PhonesLogic.onlyTellable(ports, phone: phones[index], phones: phones, targetsByPort: targetsByPort, known: known)
+            if phones[index].kind == .android, !phones[index].needsApproval, !ports.isEmpty, let adb = input.tools.adb {
+                ports = await androidLivePorts(ports, phone: phones[index], adb: adb, packages: input.androidPackages, runner: runner)
+            }
             let live = PhonesLogic.freshestPort(ports, presence: presence[phones[index].id] ?? [:])
             phones[index].livePort = live
             let seen = live.flatMap { presence[phones[index].id]?[$0] }
@@ -511,6 +516,7 @@ extension PhonesModule {
         let at = now()
         if !changedMoreThanSightings, let saved = presenceSavedAt, at.timeIntervalSince(saved) < 60 { return }
         presenceSavedAt = at
+        presenceSaved = presence
         guard let data = try? BuildWatchJSON.encode(presence) else { return }
         do { try PrivateFiles.write(data, to: paths.presence) } catch {
             log?.error("could not keep what was seen of the phones: \(error.localizedDescription, privacy: .public)")
