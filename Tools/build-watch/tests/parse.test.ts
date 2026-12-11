@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, buildStep, coldOf, configOf, estimateFor, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, guessFraction, historyKey, historyKeyV3, lastBuildKey, placeKey, placeOf, progressOf, readOutput, recordsOf, settledEstimate, targetOf, taskLines, withBuildTime, withRecord } from '../hooks/register'
+import { buildKind, buildStep, coldOf, configOf, currentEstimate, estimateFor, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, guessFraction, historyKey, historyKeyV3, lastBuildKey, placeKey, placeOf, placeOfCommand, progressOf, readOutput, recordsOf, settledEstimate, targetOf, taskLines, withBuildTime, withRecord } from '../hooks/register'
 import type { Device } from '../types'
 
 describe('detectBuild', () => {
@@ -320,7 +320,18 @@ test('a build\'s history is kept by place: a Simulator\'s never mixes with a pho
   expect(placeKey({ onSimulator: true })).toBe('simulator')
   expect(placeKey({ onSimulator: false })).toBe('device')
   expect(placeKey({})).toBe('device')
+  expect(placeKey({ onSimulator: false, place: 'unknown' })).toBe('unknown')
   expect(historyKeyV3('/w/app', 'iOS', 'run', 'simulator')).toBe('durations:v3:/w/app:iOS:run:simulator')
+})
+
+test("a package script's build goes to a place of its own: it may build for either", () => {
+  expect(placeOfCommand('npm run ios:dev', { onSimulator: false, target: '' })).toBe('unknown')
+  expect(placeOfCommand('npm run android:release', { onSimulator: false, target: '' })).toBe('unknown')
+  expect(placeOfCommand('npm run ios:dev -- --device "X"', { onSimulator: false, target: 'X' })).toBe('device')
+  expect(placeOfCommand('npx react-native run-ios', { onSimulator: true, target: '' })).toBe('simulator')
+  expect(placeOfCommand('npx react-native run-ios --device "X"', { onSimulator: false, target: 'X' })).toBe('device')
+  // A script mentioned in a comment or a quote is no package script.
+  expect(placeOfCommand('npx react-native run-android # not npm run android:x', { onSimulator: false, target: '' })).toBe('device')
 })
 
 test('records keep only what reads right, newest eight', () => {
@@ -330,6 +341,14 @@ test('records keep only what reads right, newest eight', () => {
   expect(recordsOf(undefined)).toEqual([])
   const nine = Array.from({ length: 9 }, (_, i) => ({ ms: i + 1 })).reduce<unknown>((h, r) => withRecord(h, r), [])
   expect((nine as Array<{ ms: number }>).map(r => r.ms)).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
+})
+
+test('the newest eight are kept of each class: warm builds never push out the rare cold ones', () => {
+  const withCold = [{ ms: 500, cold: true }, ...Array.from({ length: 9 }, (_, i) => ({ ms: i + 1, cold: false }))]
+    .reduce<unknown>((h, r) => withRecord(h, r), [])
+  const kept = withCold as Array<{ ms: number; cold?: boolean }>
+  expect(kept.map(r => r.ms)).toEqual([500, 2, 3, 4, 5, 6, 7, 8, 9])
+  expect(estimateFor({ ...base, here: kept, cold: true })).toMatchObject({ estimateMs: 500, coldMs: 500 })
 })
 
 test('the estimate is the median of the newest five here, a guess until there are two', () => {
@@ -344,15 +363,20 @@ test('a build of a known class goes by its own class once it has two of them, el
   expect(estimateFor({ ...base, here, cold: true })).toMatchObject({ estimateMs: 490, estimateIsGuess: false, coldMs: 490 })
   expect(estimateFor({ ...base, here, cold: false })).toMatchObject({ estimateMs: 160, estimateIsGuess: false })
   expect(estimateFor({ ...base, here, cold: null }).estimateMs).toBe(170)
+  // One of its own class goes before many of the other, as a guess: a cold build is never sure on warm times.
   const oneCold = [{ ms: 150, cold: false }, { ms: 170, cold: false }, { ms: 480, cold: true }]
-  expect(estimateFor({ ...base, here: oneCold, cold: true })).toMatchObject({ estimateMs: 170, estimateIsGuess: false, coldMs: 480 })
+  expect(estimateFor({ ...base, here: oneCold, cold: true })).toMatchObject({ estimateMs: 480, estimateIsGuess: true, coldMs: 480 })
+  // None of its class here: all here, as a guess.
+  expect(estimateFor({ ...base, here: oneCold.slice(0, 2), cold: true })).toMatchObject({ estimateMs: 160, estimateIsGuess: true, coldMs: null })
 })
 
-test('with nothing here, the nearest history that has some, always a guess', () => {
+test('with nothing here, the nearest history that has some, a guess but for two of the older times', () => {
   expect(estimateFor({ ...base, here: [], otherPlace: [{ ms: 100, cold: true }, { ms: 300, cold: false }], cold: true }))
     .toMatchObject({ estimateMs: 100, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: [], otherPlace: [{ ms: 100 }, { ms: 300 }] })).toMatchObject({ estimateMs: 200, estimateIsGuess: true })
-  expect(estimateFor({ ...base, here: [], v2: [100, 300] })).toMatchObject({ estimateMs: 200, estimateIsGuess: true })
+  // The older history without places, once it has two: as sure as it was before places were kept.
+  expect(estimateFor({ ...base, here: [], v2: [100, 300] })).toMatchObject({ estimateMs: 200, estimateIsGuess: false })
+  expect(estimateFor({ ...base, here: [], v2: [100] })).toMatchObject({ estimateMs: 100, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: [], lastAnywhere: 90_000 })).toMatchObject({ estimateMs: 90_000, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: 'junk' })).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: [], kind: 'install' })).toMatchObject({ estimateMs: 30_000, estimateIsGuess: true })
@@ -373,9 +397,19 @@ test('progress follows the estimate, waits at 95%, and never goes back', () => {
   expect(progressOf({ ...at, elapsedMs: 100_000, prev: 0.7 })).toBe(0.7)
   expect(progressOf({ ...at, elapsedMs: 199_000 })).toBe(0.95)
   expect(progressOf({ ...at, elapsedMs: 900_000 })).toBe(0.95)
-  // A guess is drawn as the curve, about half at two minutes.
-  expect(progressOf({ ...at, isGuess: true, elapsedMs: 120_000 })).toBe(guessFraction(120_000))
+  // A guess is drawn as a curve along its own estimate: 1 - e^-(elapsed / estimate), about 63% at the estimate.
+  expect(progressOf({ ...at, isGuess: true, elapsedMs: 120_000 })).toBe(guessFraction(120_000, 200_000))
+  expect(Math.abs(guessFraction(200_000, 200_000) - 0.632) < 0.001).toBe(true)
+  expect(Math.abs(guessFraction(28_000, 30_000) - 0.607) < 0.001).toBe(true)
+  // With no estimate at all, along three minutes: about half at two.
   expect(Math.abs(guessFraction(120_000) - 0.487) < 0.005).toBe(true)
+  expect(guessFraction(120_000, 0)).toBe(guessFraction(120_000))
+})
+
+test("a running build's estimate is its revised one once settled, never a guess, else the one it started with", () => {
+  expect(currentEstimate({ estimateMs: 100, estimateIsGuess: true })).toEqual({ estimateMs: 100, isGuess: true })
+  expect(currentEstimate({ estimateMs: 100, estimateIsGuess: true, revisedEstimateMs: 300 })).toEqual({ estimateMs: 300, isGuess: false })
+  expect(currentEstimate({ estimateMs: 100 })).toEqual({ estimateMs: 100, isGuess: false })
 })
 
 test('a build ahead of its usual pace shows it: once built by its own tail, while Gradle compiles by its task lines', () => {
@@ -419,4 +453,20 @@ test('the configuration a build names, as its build folders name it', () => {
   expect(configOf('npx react-native run-android --mode=release', 'Android')).toBe('release')
   expect(configOf('./gradlew installDebug', 'Android')).toBe('debug')
   expect(configOf('npx react-native run-android', 'Android')).toBe('debug')
+})
+
+test("the configuration is read from the build's own step, and not at all when it can't be", () => {
+  // Another step's flag, a comment, a file name: not the build's.
+  expect(configOf('npx webpack --mode production && npx react-native run-ios', 'iOS')).toBe('Debug')
+  expect(configOf("grep -- '--mode Release' docs.md; npx react-native run-ios", 'iOS')).toBe('Debug')
+  expect(configOf('npx react-native run-ios # --mode Release', 'iOS')).toBe('Debug')
+  expect(configOf('cat /tmp/installDebug.log; ./gradlew assembleRelease', 'Android')).toBe('release')
+  // Flavours, as their .apk is named.
+  expect(configOf('npx react-native run-android --mode stagingDebug', 'Android')).toBe('staging-debug')
+  expect(configOf('./gradlew :app:installStagingDebug', 'Android')).toBe('staging-debug')
+  // A quoted value as a whole; a variable or a package script: can't tell.
+  expect(configOf('npx react-native run-ios --mode "Release Staging"', 'iOS')).toBe('Release Staging')
+  expect(configOf('npx react-native run-ios --mode "$MODE"', 'iOS')).toBeNull()
+  expect(configOf('npx react-native run-ios --mode=$MODE', 'iOS')).toBeNull()
+  expect(configOf('npm run android:release', 'Android')).toBeNull()
 })

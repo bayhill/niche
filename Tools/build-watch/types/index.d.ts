@@ -50,6 +50,15 @@ export type Build = {
   builtAt?: number | null
   /** How far along it is, 0 to 0.95, never back (`progressOf`). */
   progress?: number
+  /**
+   * The estimate revised while it runs, on what is settled (built, or past a warm estimate onto the project's own
+   * cold time): never a guess. `estimateMs` stays the one it started with, so a ring drawn from it never goes back.
+   */
+  revisedEstimateMs?: number
+  /** It has printed a line only a compiling build prints: a "Built" or later phase counts only after one. */
+  sawCompiling?: boolean
+  /** Where it builds, for its history (`placeKey`); absent on builds from before it was kept. */
+  place?: 'device' | 'simulator' | 'unknown'
   /** Watched from its start: what was seen of it (built time, task lines) is whole, and is kept with its time. */
   fromStart?: boolean
 }

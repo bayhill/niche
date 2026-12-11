@@ -60,15 +60,23 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   plugin still answers an older Niche that does: a prompt of the plugin's own words, for this window's Claude to
   start one in the background on the first free port, and to ask before `npm install`. The plugin itself starts
   nothing.
-- **Estimates a build.** At a build's start, one command (three seconds at most) looks whether its target was
-  built before: for iOS, in Xcode's DerivedData (`~/Library/Developer/Xcode/DerivedData`), the folder whose
-  `info.plist` names this project's workspace, and whether it holds an app for the configuration and for a phone or
-  the Simulator; for Android, whether `android/app/build/outputs/apk` holds an `.apk` of the variant. Anywhere else
-  (a build folder set elsewhere), it says it can't tell. The estimate is then the median of this project's own
-  recent builds of the same platform, sort, place (a phone or tablet, or a Simulator or emulator) and, when it has two
-  of them, the same start (built before or not); one build alone is a guess. While a build runs, the ring moves on by
-  what it shows when that is further than its time: once built, the project's own time from there to the end; for
-  Gradle, its task lines of the project's usual count. It never goes back, and waits at 95% until the build ends.
+- **Estimates a build.** At a build's start, beside reading its history, one command (three seconds at most) looks
+  whether its target was built before: for iOS, in Xcode's DerivedData (`~/Library/Developer/Xcode/DerivedData`),
+  the folder whose `info.plist` names this project's workspace and that has built products, and whether it holds an
+  app for the configuration and for a phone or the Simulator; for Android, whether `android/app/build/outputs/apk`
+  holds an `.apk` named for the variant (`app-staging-debug.apk` for `stagingDebug`). It says it can't tell, and the
+  build is kept as neither, unless it is sure: no such folder (a build folder set elsewhere), a configuration it can't
+  read from the build's own step (`--mode "$MODE"`), or a package script (`npm run ios:dev`), whose builds are also
+  kept apart from both places, since it may build for either. The estimate is then the median of this project's own
+  recent builds of the same platform, sort, place (a phone or tablet, or a Simulator or emulator) and start (built
+  before or not), sure once there are two; one of its own start goes before many of the other, as a guess. With none
+  here, the nearest history, as a guess (the older history without places is sure once it has two). A guess's ring
+  follows `1 - e^(-elapsed / estimate)`, about 63% at its estimate. While a build runs, the ring moves on by what it
+  shows when that is further than its time: once built (seen compiling first, so an "Installing the app" before
+  Gradle starts is no build done), the project's own time from there to the end; for Gradle, its task lines of the
+  project's usual count. It never goes back, and waits at 95% until the build ends. The estimate it started with
+  stays in Niche's status file; one revised on what is settled (built, or past a warm estimate onto the project's own
+  cold time) goes beside it, so a ring drawn from the first never jumps back.
 - **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Put the Debug Build Back, Dismiss,
   and Ask Claude to Start It from an older Niche) and acts on those that are recent, of a known kind and carry no free text; all but
   Dismiss become a prompt in the session, in the plugin's own words. Ask Claude to Start It is held to the button's
@@ -79,8 +87,8 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
 - Only with the `ipconfig` stand-in turned on (below): `~/.claude/build-watch/bin/ipconfig`.
 - Under `~/Library/Application Support/Niche/build-watch/`: a status file per session. Niche removes what is left
   over: a session's file a day after it was last written.
-- Its own state in Claude Code's plugin store: the last eight builds per project (a worktree counts towards the
-  repository it belongs to), platform, sort of build and place, each with its time, when it was built, whether its
+- Its own state in Claude Code's plugin store: the last eight builds of each start (built before, not, unknown) per project (a worktree counts
+  towards the repository it belongs to), platform, sort of build and place, each with its time, when it was built, whether its
   target was built before and its Gradle task lines (older histories, of times alone, are still read), the last whole build's time per platform (an install of an app already built, `--binary-path`, takes seconds and is not counted), which app ids belong to which
   phone, and per project folder the app a build launched and the port an Android build asked for.
 

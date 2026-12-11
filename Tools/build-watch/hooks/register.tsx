@@ -338,13 +338,26 @@ export function withBuildTime(history: unknown, took: number): number[] {
  * it (null: unknown), and, for Gradle, how many task lines it printed (only when read from its first byte). */
 export type BuildRecord = { ms: number; builtMs?: number; cold?: boolean | null; tasks?: number }
 
-/** Where a build goes, for its history: a phone or tablet, or a Simulator or emulator. */
-export function placeKey(b: Pick<Build, 'onSimulator'>): 'device' | 'simulator' {
+export type Place = 'device' | 'simulator' | 'unknown'
+
+/**
+ * Where a build goes, for its history: a phone or tablet, or a Simulator or emulator; `unknown` for a build whose
+ * command doesn't say (a package script, which picks its own target), kept apart from both.
+ */
+export function placeKey(b: Pick<Build, 'onSimulator' | 'place'>): Place {
+  if (b.place !== undefined) return b.place
   return b.onSimulator === true ? 'simulator' : 'device'
 }
 
+/** Where a build command sends its build: `unknown` for a package script that names no device. */
+export function placeOfCommand(command: string, found: { onSimulator: boolean; target: string }): Place {
+  const step = masked(buildStep(command) ?? command)
+  if (/\bnpm\s+run\s/.test(step) && found.target === '' && !found.onSimulator) return 'unknown'
+  return found.onSimulator ? 'simulator' : 'device'
+}
+
 /** The store key of a project's past builds, version 3: also by place, and records rather than bare times. */
-export function historyKeyV3(folder: string, platform: Build['platform'], kind: string, place: 'device' | 'simulator'): string {
+export function historyKeyV3(folder: string, platform: Build['platform'], kind: string, place: Place): string {
   return `durations:v3:${folder}:${platform}:${kind}:${place}`
 }
 
@@ -363,9 +376,23 @@ export function recordsOf(value: unknown): BuildRecord[] {
   })
 }
 
-/** `history` with `rec` added at the end, keeping the newest `HISTORY_LENGTH`. */
+/**
+ * `history` with `rec` added at the end, keeping the newest `HISTORY_LENGTH` of each class (cold, warm, unknown) apart:
+ * warm builds, the common ones, never push out the rarer cold ones.
+ */
 export function withRecord(history: unknown, rec: BuildRecord): BuildRecord[] {
-  return [...recordsOf(history), rec].slice(-HISTORY_LENGTH)
+  const all = [...recordsOf(history), rec]
+  const counts = new Map<string, number>()
+  const kept: BuildRecord[] = []
+  for (let i = all.length - 1; i >= 0; i--) {
+    const r = all[i]!
+    const cls = String(r.cold ?? null)
+    const n = counts.get(cls) ?? 0
+    if (n >= HISTORY_LENGTH) continue
+    counts.set(cls, n + 1)
+    kept.unshift(r)
+  }
+  return kept
 }
 
 export function median(xs: number[]): number {
@@ -382,9 +409,11 @@ const ESTIMATE_SURE = 2
  * A build's estimate, and what the build can revise it with while it runs, all from this project's own past builds:
  *
  * - The median of the newest builds here (this platform, sort and place) of the same class (target built before or
- *   not), once there are two; else of all here, once there are two. One alone is a guess.
- * - With none here, the nearest that has some, each a guess: the other place, the older history without places
- *   (version 2), the last build of the platform anywhere, a fixed guess.
+ *   not), once there are two; one alone is a guess. With the class known but none of it here, all here as a guess:
+ *   a cold build is never given a warm-built estimate as if it were sure. With the class unknown, all here, once
+ *   there are two.
+ * - With none here, the nearest that has some, each a guess: the other place, then the older history without places
+ *   (version 2: sure once it has two), the last build of the platform anywhere, a fixed guess.
  * - `coldMs`: here, the builds with nothing built before, for a build that outruns a warm estimate.
  * - `tailMs`: here, how long from "Built" to the end (install, open).
  * - `tasksTotal`: here, the Gradle task lines of the same class, when they agree (within a tenth).
@@ -411,25 +440,45 @@ export function estimateFor(x: {
   const extras = { coldMs, tailMs, tasksTotal }
   const of = (rs: BuildRecord[], guess: boolean) => ({ estimateMs: Math.round(median(newest(rs).map(r => r.ms))), estimateIsGuess: guess, ...extras })
   if (sameClass.length >= ESTIMATE_SURE) return of(sameClass, false)
-  if (here.length >= ESTIMATE_SURE) return of(here, false)
   if (sameClass.length > 0) return of(sameClass, true)
+  if (here.length >= ESTIMATE_SURE) return of(here, x.cold !== null)
   if (here.length > 0) return of(here, true)
   const other = recordsOf(x.otherPlace)
   const otherClass = x.cold === null ? [] : other.filter(r => r.cold === x.cold)
   if (otherClass.length > 0) return of(otherClass, true)
   if (other.length > 0) return of(other, true)
   const old = estimateOf(x.v2, x.lastAnywhere, x.platform, x.kind)
-  return { estimateMs: old.estimateMs, estimateIsGuess: true, ...extras }
+  const v2Times = Array.isArray(x.v2) ? x.v2.filter(t => typeof t === 'number' && t > 0).length : 0
+  return { estimateMs: old.estimateMs, estimateIsGuess: v2Times < ESTIMATE_SURE, ...extras }
 }
 
-/** With nothing to go on, a ring about half way at two minutes, and slower as it goes: as Niche draws it. */
-export function guessFraction(elapsedMs: number): number {
-  return 1 - Math.exp(-Math.max(0, elapsedMs) / 180_000)
+// The guess curve's time constant when a build has no estimate at all.
+const GUESS_TAU_MS = 180_000
+
+/**
+ * A guess's ring: `1 - exp(-elapsed / τ)`, τ the guess's own estimate (180 s when it has none). About 63% at the
+ * estimate, and slower after it, since a guess may well be short. Niche draws a guess with the same formula.
+ */
+export function guessFraction(elapsedMs: number, estimateMs?: number | null): number {
+  const tau = typeof estimateMs === 'number' && estimateMs > 0 ? estimateMs : GUESS_TAU_MS
+  return 1 - Math.exp(-Math.max(0, elapsedMs) / tau)
 }
 
 // The phases a build is still compiling in, and those that come once it is built.
 const COMPILING = new Set(['Starting', 'Compiling', 'Packaging'])
 const BUILT = new Set(['Built', 'Installing on the device', 'Opening the app'])
+// A line only a build that is compiling prints (the markers of the Compiling phase).
+const COMPILE_MARKER = /info Building|Build settings from command line|^> Task :/m
+
+/**
+ * A running build's estimate now: once revised on what is settled (`revisedEstimateMs`, never a guess), that, else
+ * the one it started with.
+ */
+export function currentEstimate(b: Pick<Build, 'estimateMs' | 'estimateIsGuess' | 'revisedEstimateMs'>): { estimateMs: number; isGuess: boolean } {
+  return typeof b.revisedEstimateMs === 'number' && b.revisedEstimateMs > 0
+    ? { estimateMs: b.revisedEstimateMs, isGuess: false }
+    : { estimateMs: b.estimateMs, isGuess: b.estimateIsGuess === true }
+}
 
 /**
  * Where a running build is: the further of its time along its estimate (along the curve for a guess) and what it has
@@ -448,7 +497,7 @@ export function progressOf(x: {
   tasksTotal: number | null
   prev: number
 }): number {
-  const byTime = x.isGuess ? guessFraction(x.elapsedMs) : x.elapsedMs / Math.max(1, x.estimateMs)
+  const byTime = x.isGuess ? guessFraction(x.elapsedMs, x.estimateMs) : x.elapsedMs / Math.max(1, x.estimateMs)
   let projected: number | null = null
   if (x.builtElapsedMs !== null && x.tailMs !== null) {
     projected = x.builtElapsedMs + x.tailMs
@@ -486,12 +535,15 @@ export function taskLines(text: string): number {
 
 /**
  * Whether the target's build products were there before a build (false: a first, cold build), from one command
- * with a time limit; null when it can't tell (a build folder set elsewhere, a project laid out otherwise).
+ * with a time limit. It says `unknown` unless it is sure: a build folder set elsewhere, a project laid out otherwise.
+ * Its arguments: the folder, the platform, the configuration as `configOf` gives it, and iOS's sdk.
  *
  * - iOS: in Xcode's DerivedData, the folder whose info.plist names this project's own workspace (App.xcworkspace or
- *   ios/App.xcworkspace, never one in a worktree or a project inside it), with an app built for the configuration and
- *   target (iphoneos or iphonesimulator).
- * - Android: an .apk of the variant under android/app/build/outputs/apk (flavours keep theirs a folder deeper).
+ *   ios/App.xcworkspace, never one in a worktree or a project inside it) and that has built products at all: warm
+ *   with an app built for the configuration and target (iphoneos or iphonesimulator), else cold.
+ * - Android: in android/app/build/outputs/apk, an .apk named for the variant (`app-staging-debug.apk`, flavours a
+ *   folder deeper); with no such folder, unknown. Matched by name only, inside that folder: the project's path is
+ *   never read as a pattern.
  */
 export function coldCheckScript(): string {
   return [
@@ -503,14 +555,17 @@ export function coldCheckScript(): string {
     '    ws=$(sed -n "s|.*<string>\\(.*\\.xcworkspace\\)</string>.*|\\1|p" "$plist" | head -1)',
     '    rel="${ws#"$folder"/}"',
     '    case "$rel" in "$ws" | */*/*) continue ;; esac',
+    '    products="$(dirname "$plist")/Build/Products"',
+    '    [ -d "$products" ] || continue',
     '    found=1',
-    '    for app in "$(dirname "$plist")/Build/Products/$config-$sdk"/*.app; do [ -d "$app" ] && { echo warm; exit 0; }; done',
+    '    for app in "$products/$config-$sdk"/*.app; do [ -d "$app" ] && { echo warm; exit 0; }; done',
     '  done',
     '  [ -n "$found" ] && echo cold || echo unknown',
     'else',
     '  [ -d "$folder/android/app" ] || { echo unknown; exit 0; }',
     '  out="$folder/android/app/build/outputs/apk"',
-    '  apk=$(find "$out" -name "*.apk" -path "$out/*$config*" 2>/dev/null | head -1)',
+    '  cd "$out" 2>/dev/null || { echo unknown; exit 0; }',
+    '  apk=$(find . \\( -name "*-$config.apk" -o -name "*-$config-unsigned.apk" \\) 2>/dev/null | head -1)',
     '  [ -n "$apk" ] && echo warm || echo cold',
     'fi',
   ].join('\n')
@@ -523,13 +578,26 @@ export function coldOf(output: string | null): boolean | null {
 }
 
 /**
- * The build configuration a command names, as Xcode and Gradle name its folders: iOS's as given (`--mode Staging`),
- * Debug by default; Android's variant in lower case, debug by default.
+ * The build configuration a command names, as Xcode and Gradle name what it builds: iOS's as given (`--mode Staging`),
+ * Debug by default; Android's variant as its .apk is named (`stagingDebug`: `staging-debug`), debug by default. Read
+ * from the build's own step, the flag found where nothing is quoted or a comment. `null` when it can't be read: a
+ * value from a variable, or a package script, which picks its own.
  */
-export function configOf(command: string, platform: Build['platform']): string {
-  const named = /--(?:mode|configuration|variant)[=\s]+["']?([\w-]+)/.exec(command)?.[1] ?? /\b(?:assemble|install)([A-Z]\w*)/.exec(command)?.[1]
+export function configOf(command: string, platform: Build['platform']): string | null {
+  const step = buildStep(command) ?? command
+  const plain = masked(step)
+  if (/\b(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?[\w.-]*(?:ios|android)/.test(plain)) return null
+  let named: string | null = null
+  const flag = /--(?:mode|configuration|variant)(?=[=\s])/.exec(plain)
+  if (flag !== null) {
+    const value = /^[=\s]+(?:"([^"]*)"|'([^']*)'|(\S+))/.exec(step.slice(flag.index + flag[0].length))
+    named = value ? (value[1] ?? value[2] ?? value[3] ?? null) : null
+    if (named === null || /[$`]/.test(named) || named === '') return null
+  } else {
+    named = /\b(?:assemble|install)([A-Z]\w*)/.exec(plain)?.[1] ?? null
+  }
   if (platform === 'iOS') return named ?? 'Debug'
-  return (named ?? 'debug').toLowerCase()
+  return (named ?? 'debug').replace(/([a-z0-9])([A-Z])/g, '$1-$2').toLowerCase()
 }
 
 /** The app-server port a build command names with --port, if any. */
@@ -1716,14 +1784,22 @@ function watchBuild($: EngineInterface, platform: Platform, outputPath: string):
       const size = tail?.size ?? x.outputBytes ?? 0
       const grew = size !== (x.outputBytes ?? 0)
       const phase = reading.phase ?? x.phase
-      const builtAt = x.builtAt ?? (BUILT.has(phase) ? now : null)
+      // Built only once it was seen compiling, and only while its latest phase says so: an "Installing the app"
+      // before Gradle starts, or a chained step's "BUILD SUCCESSFUL" (`./gradlew clean && …`), is no build done.
+      const sawCompiling = x.sawCompiling === true || (tail !== null && COMPILE_MARKER.test(tail.text))
+      const builtAt = COMPILING.has(phase) && phase !== 'Starting' ? null
+        : BUILT.has(phase) && sawCompiling ? (x.builtAt ?? now)
+        : (x.builtAt ?? null)
       // Task lines counted while the whole output fits what is read; past it, no longer whole.
       const tasksSeen = x.tasksSeen === null || x.tasksSeen === undefined || tail === null ? (x.tasksSeen ?? null)
         : tail.size <= TAIL_BYTES ? taskLines(tail.text) : null
+      // The estimate it started with stays `estimateMs`, which a Niche that reads no `progress` draws its ring by:
+      // revised, it is kept beside it, so that ring never jumps back.
+      const current = currentEstimate(x)
       const revised = progressOf({
         elapsedMs: now - x.startedAt,
-        estimateMs: x.estimateMs,
-        isGuess: x.estimateIsGuess === true,
+        estimateMs: current.estimateMs,
+        isGuess: current.isGuess,
         phase,
         builtElapsedMs: builtAt === null ? null : builtAt - x.startedAt,
         tailMs: x.tailMs ?? null,
@@ -1736,7 +1812,7 @@ function watchBuild($: EngineInterface, platform: Platform, outputPath: string):
       // rest (Gradle's projection, a guess past its estimate) moves the ring alone.
       const settled = settledEstimate({
         elapsedMs: now - x.startedAt,
-        estimateMs: x.estimateMs,
+        estimateMs: current.estimateMs,
         phase,
         builtElapsedMs: builtAt === null ? null : builtAt - x.startedAt,
         tailMs: x.tailMs ?? null,
@@ -1747,9 +1823,10 @@ function watchBuild($: EngineInterface, platform: Platform, outputPath: string):
         now,
         phase,
         builtAt,
+        sawCompiling,
         tasksSeen,
         progress: revised,
-        ...(settled === null ? {} : { estimateMs: settled, estimateIsGuess: false }),
+        ...(settled === null ? {} : { revisedEstimateMs: settled }),
         ...(grew ? { outputAt: now, outputBytes: size } : {}),
       }
     })
@@ -1971,6 +2048,7 @@ export function sessionFile(x: {
     endedAt: b.endedAt,
     estimateMs: b.estimateMs,
     estimateIsGuess: b.estimateIsGuess ?? false,
+    revisedEstimateMs: typeof b.revisedEstimateMs === 'number' ? b.revisedEstimateMs : null,
     progress: typeof b.progress === 'number' ? b.progress : null,
     error: b.error,
     errorKind: b.status === 'failed' ? (b.errorKind ?? 'unknown') : null,
@@ -2203,26 +2281,34 @@ export const register: Register = (on, options) => {
     const kind = buildKind(e.command)
     const folder = appFolder?.cwd ?? (await $.session.cwd())
     const project = await projectOf($, folder)
-    const place = placeKey(found)
-    // Whether the target was built before: one command, three seconds at most, unknown if it can't tell.
-    let cold: boolean | null = null
-    if (kind !== 'install') {
+    const place = placeOfCommand(e.command, found)
+    // Whether the target was built before: one command, three seconds at most, unknown if it can't tell. Skipped for
+    // an install only, a configuration it can't read, or a build whose place it doesn't know. Run beside the store
+    // reads, so it holds the build back as little as it can.
+    const config = configOf(e.command, found.platform)
+    const coldCheck = async (): Promise<boolean | null> => {
+      if (kind === 'install' || config === null || place === 'unknown') return null
       try {
         const sdk = found.onSimulator ? 'iphonesimulator' : 'iphoneos'
-        const ran = await $.process.run(
-          ['sh', '-c', coldCheckScript(), 'sh', folder, found.platform, configOf(e.command, found.platform), sdk],
-          { timeoutMs: 3_000 },
-        )
-        cold = coldOf(ran.stdout)
+        const ran = await $.process.run(['sh', '-c', coldCheckScript(), 'sh', folder, found.platform, config, sdk], { timeoutMs: 3_000 })
+        return coldOf(ran.stdout)
       } catch {
-        cold = null
+        return null
       }
     }
+    const otherPlace = place === 'device' ? 'simulator' : place === 'simulator' ? 'device' : null
+    const [cold, here, other, v2, lastAnywhere] = await Promise.all([
+      coldCheck(),
+      $.store.get(historyKeyV3(project, found.platform, kind, place)),
+      otherPlace === null ? Promise.resolve(undefined) : $.store.get(historyKeyV3(project, found.platform, kind, otherPlace)),
+      $.store.get(historyKey(project, found.platform, kind)),
+      $.store.get(lastBuildKey(found.platform)),
+    ])
     const { estimateMs, estimateIsGuess, coldMs, tailMs, tasksTotal } = estimateFor({
-      here: await $.store.get(historyKeyV3(project, found.platform, kind, place)),
-      otherPlace: await $.store.get(historyKeyV3(project, found.platform, kind, place === 'device' ? 'simulator' : 'device')),
-      v2: await $.store.get(historyKey(project, found.platform, kind)),
-      lastAnywhere: await $.store.get(lastBuildKey(found.platform)),
+      here,
+      otherPlace: other,
+      v2,
+      lastAnywhere,
       platform: found.platform,
       kind,
       cold,
@@ -2242,6 +2328,7 @@ export const register: Register = (on, options) => {
       error: null,
       explained: null,
       logPath: null,
+      place,
       cold,
       coldMs,
       tailMs,
@@ -2501,10 +2588,10 @@ export const register: Register = (on, options) => {
         )
       } else if (b.status === 'running') {
         // Where the build says it is, or from its time if further: never back, never past 95% before it ends.
-        const byTime = b.estimateIsGuess === true ? guessFraction(elapsed) : elapsed / b.estimateMs
+        const { estimateMs, isGuess } = currentEstimate(b)
+        const byTime = isGuess ? guessFraction(elapsed, estimateMs) : elapsed / estimateMs
         const fraction = Math.min(0.95, Math.max(b.progress ?? 0, byTime))
-        const isLong = elapsed > b.estimateMs
-        const isGuess = b.estimateIsGuess === true
+        const isLong = elapsed > estimateMs
         rows.push(
           row({
             key: 'build',
@@ -2517,7 +2604,7 @@ export const register: Register = (on, options) => {
               ? isGuess
                 ? clock(elapsed)
                 : `${clock(elapsed)} · taking longer than usual`
-              : `${clock(elapsed)} of ${isGuess ? 'about ' : ''}${clock(b.estimateMs)}`,
+              : `${clock(elapsed)} of ${isGuess ? 'about ' : ''}${clock(estimateMs)}`,
             // A build stopped without a last line would otherwise read as running for good.
             actions: isLong ? [dismiss] : undefined,
             why: cantReach ? `${b.target} isn't connected to the Mac, so the build can't reach it. Unlock it and join the Mac's Wi‑Fi.` : null,
