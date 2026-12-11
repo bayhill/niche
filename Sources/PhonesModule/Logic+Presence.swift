@@ -222,6 +222,18 @@ extension PhonesLogic {
         connections: [String: [Int: Set<String>]] = [:], connectionsRead: Bool = true, builds: [Int: [String: Date]] = [:]
     ) -> [String: [Int: Presence]] {
         var next = previous
+        // One build is one load: when two phones of its platform could each claim it (one reloaded as the other
+        // reconnected, stale), neither may, and the slower signs decide. A phone of it listed there whose connections
+        // can't be counted could be the one that loaded, so it counts as a claim too.
+        var claims: [Int: [String: Int]] = [:]
+        for phone in phones where phone.link != .off {
+            for (port, platforms) in builds where platforms[platform(of: phone)] != nil {
+                let unknown = connections[phone.id]?[port] == nil && isLive(phone, targets: answered[port] ?? [], known: known)
+                if unknown || claimsBuild(phone, port: port, previous: previous, connections: connections, builds: builds, now: now) {
+                    claims[port, default: [:]][platform(of: phone), default: 0] += 1
+                }
+            }
+        }
         for phone in phones where phone.link == .off {
             // Out of reach: a list without it says it left; a list with an app like it says nothing, as that may be
             // another phone's.
@@ -262,7 +274,7 @@ extension PhonesLogic {
                 // An iPhone or iPad whose connections are counted this round: a sign of a load, not a count of
                 // connections, makes it live again (`follow`).
                 let apple = phone.kind != .android ? connections[phone.id]?[port] : nil
-                let pagesNow = pages(of: phone, in: targets, known: known)
+                let pagesNow = pages(of: phone, in: targets, known: known, phones: phones)
                 guard var seen = mine[port] else {
                     var first = Presence(pid: pid, at: now, branch: branches[port])
                     if opened { first.held = mineNow }
@@ -290,9 +302,8 @@ extension PhonesLogic {
                 let counted = connections[phone.id]?[port]
                 let openedBefore = seen.opened ?? [:]
                 if let counted { seen.opened = Dictionary(uniqueKeysWithValues: counted.map { ($0, openedBefore[$0] ?? now) }) }
-                let builtAt = builds[port]?[phone.kind == .android ? "android" : "ios"]
-                    .flatMap { now.timeIntervalSince($0) <= loadWindow ? $0 : nil }
-                let loaded = builtAt.map { built in counted?.contains { (seen.opened?[$0] ?? now) >= built } == true } == true
+                let loaded = claimsBuild(phone, port: port, previous: previous, connections: connections, builds: builds, now: now)
+                    && claims[port]?[platform(of: phone)] == 1
                 if let fresh {
                     seen.needsReload = false
                     seen.shortSince = nil
@@ -367,10 +378,32 @@ extension PhonesLogic {
         return next
     }
 
-    /// The page ids of `phone`'s app among `targets`.
-    nonisolated static func pages(of phone: Phone, in targets: [MetroTarget], known: [String: String]) -> Set<String> {
-        targets.filter { isLive(phone, targets: [$0], known: known) }.reduce(into: []) { $0.formUnion($1.pages) }
+    /// The page ids of `phone`'s app among `targets`: of an app learned as its own, or one only it of the phones in
+    /// reach could be (another phone's reload must not count as its own).
+    nonisolated static func pages(
+        of phone: Phone, in targets: [MetroTarget], known: [String: String], phones: [Phone] = []
+    ) -> Set<String> {
+        targets.filter { target in
+            if let owner = known[target.id] { return owner == phone.id }
+            return isLive(phone, targets: [target], known: known)
+                && !phones.contains { $0.id != phone.id && $0.link != .off && isLive($0, targets: [target], known: known) }
+        }.reduce(into: []) { $0.formUnion($1.pages) }
     }
+
+    /// Whether a build for `phone`'s platform on `port`, within `loadWindow`, came with a connection of its first
+    /// seen since: its load, if no other phone of that platform could claim the same build.
+    nonisolated static func claimsBuild(
+        _ phone: Phone, port: Int, previous: [String: [Int: Presence]], connections: [String: [Int: Set<String>]],
+        builds: [Int: [String: Date]], now: Date
+    ) -> Bool {
+        guard let built = builds[port]?[platform(of: phone)], now.timeIntervalSince(built) <= loadWindow,
+              let counted = connections[phone.id]?[port] else { return false }
+        let before = previous[phone.id]?[port]?.opened ?? [:]
+        return counted.contains { (before[$0] ?? now) >= built }
+    }
+
+    /// The platform Metro builds an app for on this phone.
+    nonisolated static func platform(of phone: Phone) -> String { phone.kind == .android ? "android" : "ios" }
 
     /// Of the ports a phone is live on, the one it most recently arrived on: an app listed by two servers has moved to
     /// the newer one, and the older one has not dropped it yet. A port it was never seen arriving on counts as

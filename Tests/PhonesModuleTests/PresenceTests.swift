@@ -529,6 +529,49 @@ struct PresenceTests {
         #expect(needsReload(loaded) == false && loaded["U1"]?[8081]?.held == ["c4", "c5", "c6"])
     }
 
+    /// Two iPhones on one server after it restarted under both: one reloads as the other reconnects, stale. The one
+    /// build can't say whose load it was, so neither is live by it; the slower signs decide.
+    @Test func oneBuildDoesNotMakeTwoIPhonesLive() {
+        let a = Phone(name: "A", kind: .iPhone, id: "A", link: .cable)
+        let b = Phone(name: "B", kind: .iPhone, id: "B", link: .cable)
+        let targets = [MetroTarget(name: "A", id: "a", pages: ["a-2"]), MetroTarget(name: "B", id: "b", pages: ["b-2"])]
+        func step(_ p: [String: [Int: Presence]], pid: Int32, at seconds: TimeInterval, a ca: [String], b cb: [String]?,
+                  built: TimeInterval? = nil) -> [String: [Int: Presence]] {
+            var connections: [String: [Int: Set<String>]] = ["A": [8081: Set(ca)]]
+            if let cb { connections["B"] = [8081: Set(cb)] }
+            return PhonesLogic.presence(
+                p, phones: [a, b], answered: [8081: targets], listeners: [8081: pid], known: [:], freshStarts: [:],
+                now: start.addingTimeInterval(seconds), connections: connections,
+                builds: built.map { [8081: ["ios": start.addingTimeInterval($0)]] } ?? [:]
+            )
+        }
+        var p = step([:], pid: 100, at: 0, a: ["a1", "a2", "a3"], b: ["b1", "b2", "b3"])
+        p = step(p, pid: 200, at: 3, a: ["a4", "a5"], b: ["b4", "b5"])
+        #expect(p["A"]?[8081]?.needsReload == true && p["B"]?[8081]?.needsReload == true)
+        // Both opened a connection since the build: neither is live by it.
+        let both = step(p, pid: 200, at: 10, a: ["a4", "a5", "a6"], b: ["b4", "b5", "b6"], built: 8)
+        #expect(both["A"]?[8081]?.needsReload == true && both["B"]?[8081]?.needsReload == true)
+        // B's connections can't be counted: it may be the one that loaded.
+        let unknown = step(p, pid: 200, at: 10, a: ["a4", "a5", "a6"], b: nil, built: 8)
+        #expect(unknown["A"]?[8081]?.needsReload == true)
+        // Only A opened one since: its load.
+        let one = step(p, pid: 200, at: 10, a: ["a4", "a5", "a6"], b: ["b4", "b5"], built: 8)
+        #expect(one["A"]?[8081]?.needsReload == false && one["B"]?[8081]?.needsReload == true)
+    }
+
+    /// Pages tell a reload only of an app that is surely this phone's: one learned as its own, or one no other phone
+    /// in reach could be.
+    @Test func anotherIPhonesPagesAreNotItsOwn() {
+        let a = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "A", link: .cable)
+        let b = Phone(name: "Test iPhone", kind: .iPhone, id: "B", link: .wifi)
+        let byKind = [MetroTarget(name: "iPhone", id: "x", pages: ["x-2"]), MetroTarget(name: "iPhone", id: "y", pages: ["y-3"])]
+        #expect(PhonesLogic.pages(of: a, in: byKind, known: [:], phones: [a, b]).isEmpty)
+        #expect(PhonesLogic.pages(of: a, in: byKind, known: ["x": "A"], phones: [a, b]) == ["x-2"])
+        #expect(PhonesLogic.pages(of: a, in: byKind, known: [:], phones: [a]) == ["x-2", "y-3"])
+        let byName = [MetroTarget(name: "Åsa's iPhone", id: "x", pages: ["x-2"]), MetroTarget(name: "Test iPhone", id: "y", pages: ["y-3"])]
+        #expect(PhonesLogic.pages(of: a, in: byName, known: [:], phones: [a, b]) == ["x-2"])
+    }
+
     /// An Android app reloaded after the server restarted under it: its build and what it opens after it make it live
     /// at once, rather than after `liveAgainAfter`.
     @Test func anAndroidAppReloadedIsLiveOnItsBuild() {
