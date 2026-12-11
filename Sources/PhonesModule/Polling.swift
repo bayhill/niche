@@ -81,6 +81,8 @@ struct RoundInput: Sendable {
     /// Port → the Android packages its project's app may be, for asking a phone whether that app runs.
     var androidPackages: [Int: [String]]
     var androidShapes: [String: AndroidShape]
+    /// Port → platform → when its server last finished building an app bundle for it (`PhonesModule.builds`).
+    var builds: [Int: [String: Date]] = [:]
 }
 
 /// One round's reading, parsed.
@@ -139,7 +141,7 @@ extension PhonesModule {
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
-            androidPackages: androidPackages(), androidShapes: androidShapes
+            androidPackages: androidPackages(), androidShapes: androidShapes, builds: builds
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
         // A restart that landed while the round ran is newer than what the round read.
@@ -150,6 +152,7 @@ extension PhonesModule {
 
         folders = round.folders
         serverFacts = round.servers
+        hearBuilds()
         targetsByPort = round.targetsByPort
         metroMemory = round.memory
         links = round.links
@@ -308,7 +311,7 @@ extension PhonesModule {
             branches: Dictionary(
                 listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
             ),
-            connections: connections, connectionsRead: links.established != nil
+            connections: connections, connectionsRead: links.established != nil, builds: input.builds
         )
         for index in phones.indices {
             var ports = rules.livePorts(
@@ -678,6 +681,49 @@ extension PhonesModule {
             self.updateActivity()  // Waits for the next change while the wing still moves with time.
         }
     }
+
+    // MARK: Builds
+
+    /// Listens to each app server's builds (Metro's `/events`), one listener per server process: a new process on a
+    /// port gets a new one, a gone one's ends. A server without them is not asked again until its process changes.
+    func hearBuilds() {
+        guard !isFixture, running else { return }
+        let servers = Dictionary(serverFacts.map { ($0.listener.port, $0.listener.pid) }, uniquingKeysWith: { first, _ in first })
+        for (port, hearing) in buildListeners where servers[port] != hearing.pid {
+            hearing.task.cancel()
+            buildListeners[port] = nil
+            builds[port] = nil
+        }
+        for (port, pid) in servers where buildListeners[port] == nil {
+            let heard = metro.builds(port: port)
+            let task = Task { [weak self] in
+                for await platform in heard {
+                    guard let self, !Task.isCancelled else { return }
+                    self.heardBuild(platform, port: port)
+                }
+            }
+            buildListeners[port] = (pid, task)
+        }
+    }
+
+    /// A build for `platform` on `port`'s server: the phone that loaded it opens its connections over the next few
+    /// seconds, so a round is read after `buildRounds` each, rather than on the loop's own pace.
+    func heardBuild(_ platform: String, port: Int) {
+        builds[port, default: [:]][platform] = now()
+        let sleep = sleep
+        for wait in Self.buildRounds {
+            buildRoundTasks.append(Task { [weak self] in
+                do { try await RealClock.sleep(wait, using: sleep) } catch { return }
+                guard let self, !Task.isCancelled, self.running else { return }
+                self.nap?.cancel()  // ends the loop's wait: it reads at once
+            })
+        }
+        if buildRoundTasks.count > 8 { buildRoundTasks.removeFirst(buildRoundTasks.count - 8) }  // long since run
+    }
+
+    /// After a build, when to read: the app's connections open a few seconds after it, and the second covers a round
+    /// that was already running at the first.
+    nonisolated static let buildRounds: [Duration] = [.seconds(4), .seconds(10)]
 
     // MARK: Heartbeat
 

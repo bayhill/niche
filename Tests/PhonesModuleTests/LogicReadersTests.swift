@@ -77,9 +77,29 @@ struct LogicReadersTests {
         #expect(PhonesLogic.listeners(lsof: twice) == [Listener(port: 8083, pid: 1)])
     }
 
+    /// Metro's `/events`, shaped as Phoenix's server sent them: a build's platform comes with its start, and its end
+    /// says it is built. A failed build, a source map, the app's logs and anything else say nothing.
+    @Test func metroEventsSayWhichPlatformWasBuilt() {
+        var started: [String: String] = [:]
+        func read(_ json: String) -> String? { PhonesLogic.builtPlatform(Data(json.utf8), started: &started) }
+        let ios = #"{"buildID":"d","bundleDetails":{"bundleType":"bundle","customResolverOptions":{},"customTransformOptions":{},"#
+            + #""dev":true,"entryFile":"/w/app/index.js","minify":false,"platform":"ios"},"isPrefetch":false,"type":"bundle_build_started"}"#
+        #expect(read(ios) == nil)
+        #expect(read(#"{"buildID":"d","type":"bundle_build_done"}"#) == "ios")
+        #expect(read(#"{"buildID":"d","type":"bundle_build_done"}"#) == nil)
+        #expect(read(#"{"buildID":"e","bundleDetails":{"bundleType":"bundle","platform":"android"},"type":"bundle_build_started"}"#) == nil)
+        #expect(read(#"{"buildID":"e","type":"bundle_build_failed"}"#) == nil)
+        #expect(read(#"{"buildID":"e","type":"bundle_build_done"}"#) == nil)
+        #expect(read(#"{"buildID":"f","bundleDetails":{"bundleType":"map","platform":"ios"},"type":"bundle_build_started"}"#) == nil)
+        #expect(read(#"{"buildID":"f","type":"bundle_build_done"}"#) == nil)
+        #expect(read(#"{"type":"client_log","level":"log","data":["hello"]}"#) == nil)
+        #expect(read("not json") == nil && started.isEmpty)
+    }
+
     @Test func aRealIPhoneReportsItselfAsIPhoneToTheAppServer() {
         #expect(PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8)) == [
-            MetroTarget(name: "iPhone Duo", id: "sim"), MetroTarget(name: "iPhone", id: "abc"),
+            MetroTarget(name: "iPhone Duo", id: "sim", pages: ["sim-1", "sim-2"]),
+            MetroTarget(name: "iPhone", id: "abc", pages: ["abc-1", "abc-2"]),
         ])
         #expect(PhonesLogic.targets(metroJSON: Data("not json".utf8)).isEmpty)
         #expect(PhonesLogic.targets(metroJSON: Data(#"{"deviceName":"iPhone"}"#.utf8)).isEmpty)
