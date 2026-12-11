@@ -179,6 +179,23 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
+    /// Two servers on one branch: a phone's line and menu add each one's port, so the two can be told apart; on
+    /// branches of their own, no port.
+    @Test func twoServersOnOneBranchAreToldApartByPort() {
+        func row(_ second: String) -> PhonesCardModel.Row? {
+            let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "scan"),
+                           AppServer(port: 8082, pid: 2, folder: "/w/b", branch: second)]
+            let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        let twins = row("scan")
+        #expect(twins?.detail == "Live from scan, port 8081" && twins?.liveFrom == "scan, port 8081")
+        #expect(twins?.choices.map(\.title) == ["scan, port 8082"])
+        let apart = row("main")
+        #expect(apart?.detail == "Live from scan" && apart?.choices.map(\.title) == ["main"])
+    }
+
     /// Live while a build for it runs: what it shows is the app built before. A build for another device, one to a
     /// Simulator, or one lost, changes nothing.
     @Test func aLivePhoneWithABuildOnItsWayShowsAnOldBuild() {

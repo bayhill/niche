@@ -559,7 +559,15 @@ struct PhonesReading {
     }
 
     func branch(port: Int) -> String {
-        servers.first { $0.port == port }.map(branch(of:)) ?? "port \(port)"
+        servers.first { $0.port == port }.map(name(of:)) ?? "port \(port)"
+    }
+
+    /// A server as a phone's line and menu name it: `branch(of:)`, with its port when another server is called the
+    /// same (two servers on one branch), so the two can be told apart.
+    func name(of server: AppServer) -> String {
+        let name = branch(of: server)
+        let twin = servers.contains { $0.port != server.port && branch(of: $0) == name }
+        return twin ? "\(name), port \(server.port)" : name
     }
 
     /// The header line for one session's build, and a row when it failed or its phone can't be reached.
@@ -674,7 +682,7 @@ struct PhonesReading {
         let record = connects[phone.id]
         let state = rules.state(phone, record?.port ?? homePort(phone) ?? phone.livePort, record, now)
         let others = servers.filter { $0.port != phone.livePort }
-        let choices = others.map { Card.Button(title: branch(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
+        let choices = others.map { Card.Button(title: name(of: $0), action: .show(phoneID: phone.id, port: $0.port)) }
         // Not live: Run, at the row's end, a button for the one project, which its tooltip names, a menu for more.
         func notLive() -> Card.Row {
             guard !servers.isEmpty else {
@@ -822,8 +830,8 @@ extension PhonesCardModel {
             // for leads, saying so, with working's pulsing dot.
             let building = reading.servers.filter { !reading.building(on: $0).isEmpty }
             let ready = reading.servers.filter { reading.building(on: $0).isEmpty }
-            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
-                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
+            let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.name(of: $0))" }
+                + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.name(of:)).joined(separator: " · ")])
             self.servers = ServerLine(
                 text: parts.joined(separator: " · "), tone: building.isEmpty ? .live : .working,
                 help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
