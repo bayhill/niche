@@ -285,8 +285,17 @@ extension PhonesLogic {
                 untold.insert(name)
             }
         }
-        guard shared else { return mine.union(untold) }
-        return untold.isEmpty ? mine : nil
+        // Another app the server lists that is no phone's in reach (a device on the network that isn't paired, or a
+        // Simulator), or two this phone could be: an untold connection may be another device's, so it is this one's
+        // only while nothing else could hold it.
+        let foreign = targets.contains { target in !phones.contains { isLive($0, targets: [target], known: known) } }
+        let twice = targets.filter { known[$0.id] == nil && isLive(phone, targets: [$0], known: known) }.count > 1
+        guard shared || foreign || twice else { return mine.union(untold) }
+        if untold.isEmpty { return mine }
+        // Its own addresses known: an untold connection comes from another's (a stale answer can only lose it some,
+        // which reads as out of date, never as live). Not known, or none of them seen while some can't be told
+        // (an answer that lists only some of its addresses): can't be told.
+        return wifiOwners.values.contains(me) && !mine.isEmpty ? mine : nil
     }
 
     /// An Android phone's `ss -tnH state established` → its connections to the Mac's server on `port`, through adb's

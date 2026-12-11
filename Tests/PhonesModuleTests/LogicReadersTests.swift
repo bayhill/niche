@@ -92,6 +92,9 @@ struct LogicReadersTests {
         #expect(read(#"{"buildID":"e","type":"bundle_build_done"}"#) == nil)
         #expect(read(#"{"buildID":"f","bundleDetails":{"bundleType":"map","platform":"ios"},"type":"bundle_build_started"}"#) == nil)
         #expect(read(#"{"buildID":"f","type":"bundle_build_done"}"#) == nil)
+        // Metro warming up a bundle no app asked for: not a load.
+        #expect(read(#"{"buildID":"g","bundleDetails":{"bundleType":"bundle","platform":"ios"},"isPrefetch":true,"type":"bundle_build_started"}"#) == nil)
+        #expect(read(#"{"buildID":"g","type":"bundle_build_done"}"#) == nil)
         #expect(read(#"{"type":"client_log","level":"log","data":["hello"]}"#) == nil)
         #expect(read("not json") == nil && started.isEmpty)
     }

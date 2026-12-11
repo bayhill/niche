@@ -112,7 +112,9 @@ extension PhonesLogic {
         else { return nil }
         switch type {
         case "bundle_build_started":
-            guard let details = event["bundleDetails"] as? [String: Any], details["bundleType"] as? String == "bundle",
+            // A prefetch is Metro warming up, not an app loading.
+            guard event["isPrefetch"] as? Bool != true,
+                  let details = event["bundleDetails"] as? [String: Any], details["bundleType"] as? String == "bundle",
                   let platform = details["platform"] as? String, ["ios", "android"].contains(platform)
             else { return nil }
             if started.count >= 64 { started.removeAll() }

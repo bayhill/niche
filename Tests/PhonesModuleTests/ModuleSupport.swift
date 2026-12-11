@@ -79,6 +79,8 @@ final class FakeMetro: MetroReading {
     }
     /// A build for `platform` heard on `port`, by its latest listener.
     func build(_ platform: String, on port: Int) { _ = listening.withLock { $0.heard[port] }?.yield(platform) }
+    /// The server's `/events` stream ends, as when the Mac sleeps.
+    func endBuilds(on port: Int) { listening.withLock { $0.heard[port] }?.finish() }
 }
 
 /// Every wait the module's loops asked for, in order; each then sleeps for an hour, so a loop runs once per start.

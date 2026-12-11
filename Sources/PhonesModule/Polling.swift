@@ -87,8 +87,9 @@ struct RoundInput: Sendable {
     var builds: [Int: [String: Date]] = [:]
     /// An iPhone or iPad's `udidKey` → the addresses its local network name last answered with.
     var hostAddresses: [String: Set<String>] = [:]
-    /// "name <udidKey>" or "ss <serial>" → when that lookup last went unanswered.
-    var lookupMisses: [String: Date] = [:]
+    /// "name <udidKey>" → when that phone's name was last looked up; "ss <serial>" → when that phone's own table
+    /// last went unanswered; "names" → when devicectl's JSON was last asked for.
+    var lookupTimes: [String: Date] = [:]
 }
 
 /// One round's reading, parsed.
@@ -113,7 +114,7 @@ struct RoundResult: Sendable {
     /// Only of the Android devices adb lists now.
     var androidShapes: [String: AndroidShape]
     var hostAddresses: [String: Set<String>] = [:]
-    var lookupMisses: [String: Date] = [:]
+    var lookupTimes: [String: Date] = [:]
 }
 
 extension PhonesModule {
@@ -126,6 +127,8 @@ extension PhonesModule {
     nonisolated static let shapeRetry: TimeInterval = 60
     /// How long a phone's name, or its own table, that went unanswered waits before it is asked again.
     nonisolated static let lookupRetry: TimeInterval = 60
+    /// How long before devicectl's JSON is asked again for a device it gave no name.
+    nonisolated static let namesRetry: TimeInterval = 600
     /// A server that misses this many answers in a row is gone.
     nonisolated static let missesToDrop = 3
     nonisolated static let listenArguments = ["-nP", "-iTCP:8081-8099", "-sTCP:LISTEN"]
@@ -152,7 +155,7 @@ extension PhonesModule {
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
             androidPackages: androidPackages(), androidShapes: androidShapes, builds: builds, hostAddresses: hostAddresses,
-            lookupMisses: lookupMisses
+            lookupTimes: lookupTimes
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
         // A restart that landed while the round ran is newer than what the round read.
@@ -169,7 +172,7 @@ extension PhonesModule {
         links = round.links
         apple = round.apple
         hostAddresses = round.hostAddresses
-        lookupMisses = round.lookupMisses
+        lookupTimes = round.lookupTimes
         presence = round.presence
         androidShapes = round.androidShapes
         if let missing = round.xcodeMissing { xcodeMissing = missing }
@@ -255,6 +258,7 @@ extension PhonesModule {
         let wasSlow = usb != input.lastUSB || input.appleDue
         var apple = input.apple
         var xcodeMissing: Bool?
+        var namesAskedAt: Date?
         if wasSlow {
             let list = await runner.run(ToolPaths.xcrun, arguments: ["devicectl", "list", "devices"], timeout: timeout)
             if list.succeeded {
@@ -263,17 +267,21 @@ extension PhonesModule {
                     device.hostname = input.apple.first { PhonesLogic.udidKey($0.udid) == PhonesLogic.udidKey(device.udid) }?.hostname
                     return device
                 }
-                // Each device's name on the local network, for telling two phones' connections apart: asked only with
-                // two in reach, and once.
+                // Each device's name on the local network, for telling its connections from another's: asked only with
+                // two phones in reach or another app on a server (a Simulator, a device not paired), once, and for a
+                // device it gave none, again after `namesRetry`.
                 let inReach = apple.count + (adbText.map(PhonesLogic.adbDeviceCount) ?? 0)
-                if inReach > 1, apple.contains(where: { $0.hostname == nil }) {
+                let crowded = targetsByPort.values.contains { $0.count > 1 }
+                let retry = input.lookupTimes["names"].map { input.at.timeIntervalSince($0) >= Self.namesRetry } ?? true
+                if inReach > 1 || crowded, apple.contains(where: { $0.hostname == nil || ($0.hostname == "" && retry) }) {
+                    namesAskedAt = input.at
                     let json = await runner.run(
                         ToolPaths.xcrun, arguments: ["devicectl", "list", "devices", "-q", "--json-output", "/dev/stdout"],
                         timeout: timeout
                     )
                     let names = json.succeeded ? PhonesLogic.appleHostnames(devicectlJSON: json.stdout) : [:]
-                    for index in apple.indices where apple[index].hostname == nil {
-                        // "" for asked, with no name given: not asked again.
+                    for index in apple.indices where apple[index].hostname?.isEmpty != false {
+                        // "" for asked, with no name given: asked again only after `namesRetry`.
                         apple[index].hostname = names[PhonesLogic.udidKey(apple[index].udid)] ?? ""
                     }
                 }
@@ -336,6 +344,8 @@ extension PhonesModule {
                     let listed = PhonesLogic.isLive(phone, targets: targetsByPort[port] ?? [], known: known)
                     let held = input.presence[phone.id]?[port]?.held != nil
                     guard listed || held || phone.kind == .android else { continue }
+                    // Held there while it was last seen, and not gone since: a phone whose app has left is not asked.
+                    let holding = held && input.presence[phone.id]?[port]?.isAway != true
                     if let mine = PhonesLogic.appConnections(
                         of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                         established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces,
@@ -343,7 +353,7 @@ extension PhonesModule {
                         androidTable: androidTables[phone.id]
                     ) {
                         found[phone.id, default: [:]][port] = mine
-                    } else if links.established != nil, phone.link != .off, listed || held {
+                    } else if links.established != nil, phone.link != .off, listed || holding {
                         unknown = true
                     }
                 }
@@ -352,24 +362,32 @@ extension PhonesModule {
         }
         let appleIDs = Set(phones.filter { $0.kind != .android }.map { PhonesLogic.udidKey($0.id) })
         var hostAddresses = input.hostAddresses.filter { appleIDs.contains($0.key) }
-        var lookupMisses = input.lookupMisses.filter { input.at.timeIntervalSince($0.value) < Self.lookupRetry }
+        var lookupTimes = input.lookupTimes.filter { key, at in
+            input.at.timeIntervalSince(at) < (key == "names" ? Self.namesRetry : Self.lookupRetry)
+        }
+        if let namesAskedAt { lookupTimes["names"] = namesAskedAt }
         var counted = count(wifiOwners: PhonesLogic.wifiOwners(hostAddresses), androidTables: [:])
-        if counted.unknown {
+        // The names are looked up again now and then while another app shares a server (an answer may have gone
+        // stale), and at most once a `lookupRetry`, answered or not.
+        let crowded = targetsByPort.values.contains { $0.count > 1 }
+        if counted.unknown || crowded {
             let names: [(String, String)] = phones.filter { $0.kind != .android && $0.link != .off }.compactMap { phone in
                 let key = PhonesLogic.udidKey(phone.id)
-                guard lookupMisses["name \(key)"] == nil else { return nil }
+                guard lookupTimes["name \(key)"] == nil else { return nil }
                 return apple.first { PhonesLogic.udidKey($0.udid) == key }?.hostname.flatMap { $0.isEmpty ? nil : (key, $0) }
             }
-            let androids = phones.filter {
-                $0.kind == .android && $0.link != .off && !$0.needsApproval && lookupMisses["ss \($0.id)"] == nil
-            }
+            // A phone's own table is what counts its connections, so it is read every round it is needed.
+            let androids = counted.unknown ? phones.filter {
+                $0.kind == .android && $0.link != .off && !$0.needsApproval && lookupTimes["ss \($0.id)"] == nil
+            } : []
             async let looked = lookUp(names, runner: runner)
             async let asked = androidTables(of: androids, adb: input.tools.adb, runner: runner)
             let (answers, tables) = await (looked, asked)
             for (key, _) in names {
-                if let found = answers[key] { hostAddresses[key] = found } else { lookupMisses["name \(key)"] = input.at }
+                if let found = answers[key] { hostAddresses[key] = found }
+                lookupTimes["name \(key)"] = input.at
             }
-            for phone in androids where tables[phone.id] == nil { lookupMisses["ss \(phone.id)"] = input.at }
+            for phone in androids where tables[phone.id] == nil { lookupTimes["ss \(phone.id)"] = input.at }
             var owned = hostAddresses
             for (id, table) in tables {
                 owned[PhonesLogic.udidKey(id)] = PhonesLogic.androidConnections(ss: table, port: 0, addresses: links.addresses).own
@@ -423,7 +441,7 @@ extension PhonesModule {
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
             presence: presence, phones: phones, androidShapes: androidShapes, hostAddresses: hostAddresses,
-            lookupMisses: lookupMisses
+            lookupTimes: lookupTimes
         )
     }
 
@@ -799,7 +817,8 @@ extension PhonesModule {
     // MARK: Builds
 
     /// Listens to each app server's builds (Metro's `/events`), one listener per server process: a new process on a
-    /// port gets a new one, a gone one's ends. A server without them is not asked again until its process changes.
+    /// port gets a new one, a gone one's ends. One whose stream ended (the Mac slept, the server dropped it, or it
+    /// has no `/events`) is opened again after `buildsRetry`, rather than leaving reloads to the slower signs.
     func hearBuilds() {
         guard !isFixture, running else { return }
         let servers = Dictionary(serverFacts.map { ($0.listener.port, $0.listener.pid) }, uniquingKeysWith: { first, _ in first })
@@ -808,17 +827,25 @@ extension PhonesModule {
             buildListeners[port] = nil
             builds[port] = nil
         }
-        for (port, pid) in servers where buildListeners[port] == nil {
+        let at = now()
+        for (port, pid) in servers where buildListeners[port] == nil && (buildsEnded[port].map { at.timeIntervalSince($0) >= Self.buildsRetry } ?? true) {
             let heard = metro.builds(port: port)
             let task = Task { [weak self] in
                 for await platform in heard {
                     guard let self, !Task.isCancelled else { return }
                     self.heardBuild(platform, port: port)
                 }
+                guard let self, !Task.isCancelled, self.buildListeners[port]?.pid == pid else { return }
+                self.buildListeners[port] = nil
+                self.buildsEnded[port] = self.now()
             }
             buildListeners[port] = (pid, task)
+            buildsEnded[port] = nil
         }
     }
+
+    /// How long after a server's `/events` stream ended it is opened again.
+    nonisolated static let buildsRetry: TimeInterval = 30
 
     /// A build for `platform` on `port`'s server: the phone that loaded it opens its connections over the next few
     /// seconds, so a round is read after `buildRounds` each, rather than on the loop's own pace.
