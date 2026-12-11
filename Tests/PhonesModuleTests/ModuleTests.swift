@@ -70,8 +70,9 @@ struct PhonesModuleTests {
     }
 
     /// A lone iPhone beside another app on the server (here a device not paired): its name is looked up to tell its
-    /// connections from that app's, once a minute at most, and devicectl's JSON is asked for once.
-    @Test func aPhonesNameIsLookedUpAtMostOnceAMinute() async throws {
+    /// connections from that app's. Once answered, it is looked up again only after `namesRetry`, though that app's
+    /// connection stays no phone's; devicectl's JSON is asked for once.
+    @Test func aPhonesNameIsLookedUpAgainOnlyNowAndThen() async throws {
         let tools = Tools()
         tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
         tools.answer(establishedLsof, """
@@ -99,8 +100,12 @@ struct PhonesModuleTests {
         #expect(tools.lines("dscacheutil").count == 1)
         rig.clock.advance(PhonesModule.lookupRetry)
         await rig.module.refreshDevices()
+        #expect(tools.lines("dscacheutil").count == 1)
+        rig.clock.advance(PhonesModule.namesRetry)
+        await rig.module.refreshDevices()
         #expect(tools.lines("dscacheutil").count == 2)
-        #expect(tools.lines("xcrun devicectl list devices -q --json-output").count == 1)
+        // devicectl's JSON is asked for again only after `namesRetry` too.
+        #expect(tools.lines("xcrun devicectl list devices -q --json-output").count == 2)
     }
 
     @Test func phonesNamesAreLookedUpAllAtOnce() async {
@@ -306,6 +311,32 @@ struct PhonesModuleTests {
         #expect(try await reload(nettop: head + "tcp4 127.0.0.1:8081<->127.0.0.1:61829,409,24379521,\n") == false)
         #expect(try await reload(nettop: head + "tcp4 127.0.0.1:8081<->127.0.0.1:61829,409,3610,\n") == true)
         #expect(try await reload(nettop: nil) == true)
+    }
+
+    /// Beside an emulator, adb's connections can't be told apart, so the Android phone is asked for its own table,
+    /// whose connections are then its own.
+    @Test func anAndroidPhoneBesideAnEmulatorIsCountedByItsOwnTable() async throws {
+        let adbLine = { (port: Int) in "adb 50158 alex 12u IPv4 0x4 0t0 TCP 127.0.0.1:\(port)->127.0.0.1:8081 (ESTABLISHED)\n" }
+        let tools = Tools()
+        tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+        tools.answer(establishedLsof, adbLine(62287) + adbLine(61829) + adbLine(61830))
+        tools.answer("ifconfig", Fixtures.ifconfig)
+        tools.answer("ioreg -w0 -t -r -c IONetworkInterface", Fixtures.ioregNetworkTree)
+        tools.answer(
+            "adb devices -l",
+            "List of devices attached\nRF8T1 device usb:1-1 product:x model:SM_S911B device:y\nemulator-5554 device product:sdk model:sdk device:emu\n\n"
+        )
+        tools.answer("adb -s RF8T1 reverse --list", "UsbFfs tcp:8081 tcp:8081\n")
+        tools.answer("adb -s RF8T1 shell ss", "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n")
+        let rig = try Rig(tools: tools, metro: FakeMetro([8081: "[]"])); defer { rig.cleanUp() }
+        // Its app was live there a round ago, by adb's connections.
+        var was = Presence(pid: 9465, at: rig.clock.function().addingTimeInterval(-3))
+        was.held = ["adb 62287"]
+        rig.module.presence = ["RF8T1": [8081: was]]
+        rig.module.presenceLoaded = true
+        await rig.module.refreshDevices()
+        #expect(tools.lines("adb -s RF8T1 shell ss").count == 1)
+        #expect(rig.module.presence["RF8T1"]?[8081]?.opened.map { Set($0.keys) } == ["ss 59482"])
     }
 
     @Test func sessionFilesAreFreshAliveOrGone() async throws {

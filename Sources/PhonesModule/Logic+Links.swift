@@ -349,8 +349,6 @@ extension PhonesLogic {
         return (hostKey(host), port)
     }
 
-    /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
-    /// addresses.
     /// The connections to each server on `ports` that no phone holds (`owned`, by port) and Niche didn't open (`ownPid`):
     /// another app's (a Simulator's, an emulator's, a device's that isn't paired, a browser's). One from a program on
     /// the Mac (a Simulator's app, an emulator reaching the Mac) is named by that program and its own end, once, not
@@ -383,6 +381,8 @@ extension PhonesLogic {
         return found
     }
 
+    /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
+    /// addresses.
     nonisolated static func isMacsOwn(peer: String, addresses: MacAddresses) -> Bool {
         if peer.hasPrefix("["), let close = peer.firstIndex(of: "]") {
             let host = String(peer[peer.index(after: peer.startIndex)..<close])

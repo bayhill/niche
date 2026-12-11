@@ -28,6 +28,9 @@ struct LinkFacts: Sendable, Equatable {
     /// The iPhone or iPad behind each cable interface, by `udidKey`, where it could be found.
     var cableOwners: [String: String] = [:]
     var usb: Set<PhoneKind> = []
+    /// When `established` was read: a connection in it is first seen then, not when the round began, so one opened
+    /// by a build that ended while the round ran isn't taken as older than that build.
+    var readAt: Date?
 }
 
 /// What one device round learned about a listener on 8081–8099.
@@ -76,6 +79,8 @@ struct RoundInput: Sendable {
     var readProject: @Sendable (String) -> String?
     /// When the round runs.
     var at: Date
+    /// The clock, for when a reading was taken within the round.
+    var clock: @Sendable () -> Date = { Date() }
     /// What the last rounds saw of each phone on each server.
     var presence: [String: [Int: Presence]]
     /// Phone id → when Niche last restarted its app, or a build last installed to it.
@@ -158,7 +163,7 @@ extension PhonesModule {
             tools: tools, lastListeners: serverFacts.map(\.listener), folders: folders, memory: metroMemory, lastUSB: lastUSB,
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
-            readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
+            readProject: readProject, at: at, clock: now, presence: presence, freshStarts: freshStarts(),
             androidPackages: androidPackages(), androidShapes: androidShapes, builds: builds, buildStarts: buildStarts,
             foreignSeen: foreignSeen, hostAddresses: hostAddresses, lookupTimes: lookupTimes
         )
@@ -328,6 +333,7 @@ extension PhonesModule {
             links = linkFacts(
                 established: establishedText, ifconfig: ifconfigText, tree: treeText, usb: usb, usbText: usbText.text, rules: rules
             )
+            links.readAt = input.clock()
         }
 
         // Who is live where: a Connect's new app id on its port is that phone's.
@@ -340,9 +346,11 @@ extension PhonesModule {
         // Each app's connections, first by what is known without asking (the cables, the devices' last answers to
         // their names). Where that leaves one unknown, the phones are asked: each iPhone and iPad's name on the local
         // network, each Android phone's own table. One that doesn't answer isn't asked again for `lookupRetry`.
-        func count(wifiOwners: [String: String], androidTables: [String: String]) -> (found: [String: [Int: Set<String>]], unknown: Bool) {
+        func count(wifiOwners: [String: String], androidTables: [String: String])
+            -> (found: [String: [Int: Set<String>]], unknown: Bool, unknownIDs: Set<String>) {
             var found: [String: [Int: Set<String>]] = [:]
             var unknown = false
+            var unknownIDs: Set<String> = []
             for phone in phones {
                 for port in targetsByPort.keys {
                     // Where it is listed, where it held connections while live (those may outlast its listing), and for
@@ -361,15 +369,16 @@ extension PhonesModule {
                         found[phone.id, default: [:]][port] = mine
                     } else if links.established != nil, phone.link != .off, listed || holding {
                         unknown = true
+                        unknownIDs.insert(phone.id)
                     }
                 }
             }
-            return (found, unknown)
+            return (found, unknown, unknownIDs)
         }
         let appleIDs = Set(phones.filter { $0.kind != .android }.map { PhonesLogic.udidKey($0.id) })
         var hostAddresses = input.hostAddresses.filter { appleIDs.contains($0.key) }
         var lookupTimes = input.lookupTimes.filter { key, at in
-            input.at.timeIntervalSince(at) < (key == "names" ? Self.namesRetry : Self.lookupRetry)
+            input.at.timeIntervalSince(at) < (key == "names" || key.hasPrefix("again ") ? Self.namesRetry : Self.lookupRetry)
         }
         if let namesAskedAt { lookupTimes["names"] = namesAskedAt }
         var counted = count(wifiOwners: PhonesLogic.wifiOwners(hostAddresses), androidTables: [:])
@@ -388,25 +397,31 @@ extension PhonesModule {
             }
         }
         // The names are looked up again now and then while a connection from the network is no phone's (another
-        // device's, or a phone's whose name answered with only some of its addresses), and at most once a
-        // `lookupRetry`, answered or not. A Simulator, on the Mac itself, needs none.
+        // device's, or a phone's whose name answered with only some of its addresses): at most once a `lookupRetry`,
+        // answered or not, and a name already answered only once a `namesRetry`, so a device that never answers to
+        // a phone's name (an Android phone on Wi-Fi, another computer) doesn't keep them asked. A Simulator, on the
+        // Mac itself, needs none.
         let unowned = foreign(counted.found)?.values.contains { $0.contains { !$0.hasPrefix("local ") } } ?? false
         if counted.unknown || unowned {
             let names: [(String, String)] = phones.filter { $0.kind != .android && $0.link != .off }.compactMap { phone in
                 let key = PhonesLogic.udidKey(phone.id)
                 guard lookupTimes["name \(key)"] == nil else { return nil }
+                if !counted.unknown, hostAddresses[key] != nil, lookupTimes["again \(key)"] != nil { return nil }
                 return apple.first { PhonesLogic.udidKey($0.udid) == key }?.hostname.flatMap { $0.isEmpty ? nil : (key, $0) }
             }
-            // A phone's own table is what counts its connections, so it is read every round it is needed.
-            let androids = counted.unknown ? phones.filter {
-                $0.kind == .android && $0.link != .off && !$0.needsApproval && lookupTimes["ss \($0.id)"] == nil
-            } : []
+            // A phone's own table is what counts its connections, so it is read every round it is needed: only for a
+            // phone whose own count is unknown.
+            let androids = phones.filter {
+                $0.kind == .android && counted.unknownIDs.contains($0.id) && $0.link != .off && !$0.needsApproval
+                    && lookupTimes["ss \($0.id)"] == nil
+            }
             async let looked = lookUp(names, runner: runner)
             async let asked = androidTables(of: androids, adb: input.tools.adb, runner: runner)
             let (answers, tables) = await (looked, asked)
             for (key, _) in names {
                 if let found = answers[key] { hostAddresses[key] = found }
                 lookupTimes["name \(key)"] = input.at
+                lookupTimes["again \(key)"] = input.at
             }
             for phone in androids where tables[phone.id] == nil { lookupTimes["ss \(phone.id)"] = input.at }
             var owned = hostAddresses
@@ -417,13 +432,13 @@ extension PhonesModule {
         }
         let connections = counted.found
         let foundForeign = foreign(connections)
-        let foreignSeen = foundForeign.map { PhonesLogic.foreignSeen(input.foreignSeen, found: $0, at: input.at) } ?? input.foreignSeen
+        let foreignSeen = foundForeign.map { PhonesLogic.foreignSeen(input.foreignSeen, found: $0, at: links.readAt ?? input.at) } ?? input.foreignSeen
         // What each server sent over adb's connections, where an Android phone's are adb's: a load's download is how
         // its load shows (`PhonesLogic.downloads`). About 10 ms a server.
         let byPid = Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first })
         let bytePorts = Set(phones.filter { $0.kind == .android && $0.link != .off }.flatMap { phone in
             (connections[phone.id] ?? [:]).filter { _, held in held.allSatisfy { $0.hasPrefix("adb ") } }.keys
-        }).filter { byPid[$0] != nil }
+        }).filter { byPid[$0] != nil && lookupTimes["nettop \($0)"] == nil }
         var downloads: [Int: Set<String>] = [:]
         await withTaskGroup(of: (Int, Set<String>?).self) { group in
             for port in bytePorts {
@@ -431,12 +446,15 @@ extension PhonesModule {
                 group.addTask {
                     let text = await runner.run(
                         ToolPaths.nettop, arguments: ["-p", "\(pid)", "-L", "1", "-m", "tcp", "-J", "bytes_in,bytes_out", "-n", "-x"],
-                        timeout: timeout
+                        timeout: shapeTimeout
                     )
                     return (port, text.succeeded ? PhonesLogic.downloads(nettop: text.text, port: port) : nil)
                 }
             }
-            for await (port, found) in group { if let found { downloads[port] = found } }
+            // One that fails waits `lookupRetry`, so a hung nettop holds up no round for long, nor every round.
+            for await (port, found) in group {
+                if let found { downloads[port] = found } else { lookupTimes["nettop \(port)"] = input.at }
+            }
         }
         // Only this round's answers are sightings; a server that missed one keeps what it said for the card alone.
         let presence = PhonesLogic.presence(
@@ -447,7 +465,8 @@ extension PhonesModule {
                 listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
             ),
             connections: connections, connectionsRead: links.established != nil, builds: input.builds,
-            downloads: downloads, buildStarts: input.buildStarts, foreignSeen: foundForeign == nil ? nil : foreignSeen
+            downloads: downloads, buildStarts: input.buildStarts, foreignSeen: foundForeign == nil ? nil : foreignSeen,
+            readAt: links.readAt
         )
         for index in phones.indices {
             var ports = rules.livePorts(
@@ -582,7 +601,7 @@ extension PhonesModule {
     /// the table says nothing without the addresses: when lsof or ifconfig could not be read, `established` is `nil`
     /// and the servers' lists decide, as they do with no table at all.
     nonisolated static func linkFacts(
-        established: CommandResult, ifconfig: CommandResult, tree: CommandResult, usb: Set<PhoneKind>, usbText: String = "",
+        established: CommandResult, ifconfig: CommandResult, tree: CommandResult, usb: Set<PhoneKind>, usbText: String,
         rules: PhonesRules
     ) -> LinkFacts {
         let tableRead = PhonesLogic.lsofAnswered(status: established.status, output: established.text, timedOut: established.timedOut)
@@ -865,6 +884,8 @@ extension PhonesModule {
     /// or it has no `/events`) is opened again after `buildsRetry`, or `buildsRetrySoon` while the server is new (it
     /// may not have been ready). A stream that ran a while and ended sets off rounds soon, so a server restarted is
     /// found, and listened to, within seconds: the builds right after a restart tell a stale app from a loaded one.
+    /// A server process whose stream failed at once, with nothing heard, `buildsRefusedLimit` times in a row has no
+    /// `/events` (another dev server): it isn't asked again, and its failures set off no rounds.
     func hearBuilds() {
         guard !isFixture, running else { return }
         let servers = Dictionary(serverFacts.map { ($0.listener.port, $0.listener.pid) }, uniquingKeysWith: { first, _ in first })
@@ -880,11 +901,14 @@ extension PhonesModule {
             let isNew = buildsFirstAsked[port].map { at.timeIntervalSince($0.at) < Self.newServer } ?? true
             let retry = isNew ? Self.buildsRetrySoon : Self.buildsRetry
             guard buildsEndedPid[port] != pid || (buildsEnded[port].map { at.timeIntervalSince($0) >= retry } ?? true) else { continue }
+            if let refused = buildsRefused[port], refused.pid == pid, refused.count >= Self.buildsRefusedLimit { continue }
             let heard = metro.builds(port: port)
             let opened = at
             let task = Task { [weak self] in
+                var heardAny = false
                 for await built in heard {
                     guard let self, !Task.isCancelled else { return }
+                    heardAny = true
                     self.heardBuild(built, port: port)
                 }
                 guard let self, !Task.isCancelled, self.buildListeners[port]?.pid == pid else { return }
@@ -892,9 +916,17 @@ extension PhonesModule {
                 let ended = self.now()
                 self.buildsEnded[port] = ended
                 self.buildsEndedPid[port] = pid
+                let ranAWhile = ended.timeIntervalSince(opened) >= Self.buildsRetrySoon
+                if ranAWhile || heardAny {
+                    self.buildsRefused[port] = nil
+                } else {
+                    let count = self.buildsRefused[port].flatMap { $0.pid == pid ? $0.count : nil } ?? 0
+                    self.buildsRefused[port] = (pid, count + 1)
+                    if count + 1 >= Self.buildsRefusedLimit { return }
+                }
                 // Ran a while: the server may have restarted, and one started again by hand takes a while to listen.
                 // Not reached while new: it may be getting ready.
-                if ended.timeIntervalSince(opened) >= Self.buildsRetrySoon { self.readSoon(Self.restartRounds) }
+                if ranAWhile { self.readSoon(Self.restartRounds) }
                 else if isNew { self.readSoon([.seconds(Int(Self.buildsRetrySoon))]) }
             }
             buildListeners[port] = (pid, task)
@@ -911,6 +943,9 @@ extension PhonesModule {
     nonisolated static let buildsRetrySoon: TimeInterval = 3
     /// A server process listened to first this recently is new.
     nonisolated static let newServer: TimeInterval = 60
+    /// How many times in a row a server process's `/events` may fail at once, with nothing heard, before it is taken
+    /// to have none.
+    nonisolated static let buildsRefusedLimit = 3
 
     /// A build on `port`'s server: the phone that loaded it opens its connections over the next few seconds, so a
     /// round is read after `buildRounds` each, rather than on the loop's own pace. Only of the app's main bundle: a
@@ -930,13 +965,15 @@ extension PhonesModule {
     func readSoon(_ waits: [Duration]) {
         let sleep = sleep
         for wait in waits {
-            buildRoundTasks.append(Task { [weak self] in
+            let number = buildRoundNext
+            buildRoundNext += 1
+            buildRoundTasks[number] = Task { [weak self] in
+                defer { self?.buildRoundTasks[number] = nil }
                 do { try await RealClock.sleep(wait, using: sleep) } catch { return }
                 guard let self, !Task.isCancelled, self.running else { return }
                 self.nap?.cancel()  // ends the loop's wait: it reads at once
-            })
+            }
         }
-        if buildRoundTasks.count > 8 { buildRoundTasks.removeFirst(buildRoundTasks.count - 8) }  // long since run
     }
 
     /// After a build, when to read: the app's connections open a few seconds after it, and the second covers a round

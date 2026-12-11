@@ -22,7 +22,7 @@ struct PresenceTests {
     private func round(
         _ previous: [String: [Int: Presence]], phone: Phone = iPhone, pid: Int32?, listed: Bool = true, answered: Bool = true,
         at seconds: TimeInterval, fresh: [String: Date] = [:], connections: [Int]? = nil, pages: Set<String> = [],
-        built: (platform: String, at: TimeInterval)? = nil, sawStart: Bool = true
+        built: (platform: String, at: TimeInterval)? = nil, sawStart: Bool = true, readAt: TimeInterval? = nil
     ) -> [String: [Int: Presence]] {
         // A first round is of an app Niche saw start a minute before (else an iPhone's is out of date until a sign of
         // a load), unless the test says otherwise.
@@ -36,7 +36,8 @@ struct PresenceTests {
             previous, phones: [phone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh,
             now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: Set($0.map { "c\($0)" })]] } ?? [:],
             connectionsRead: connections != nil,
-            builds: built.map { [8081: [$0.platform: start.addingTimeInterval($0.at)]] } ?? [:]
+            builds: built.map { [8081: [$0.platform: start.addingTimeInterval($0.at)]] } ?? [:],
+            readAt: readAt.map { start.addingTimeInterval($0) }
         )
     }
 
@@ -204,6 +205,35 @@ struct PresenceTests {
     /// Seen for the first time (Niche started after the app, or it was forgotten after `presenceKeep`), with no
     /// sign of a load: a stale app comes back like a live one, so it is out of date until a sign shows. No count of
     /// connections is one, however long it holds: the two that reconnect by themselves beside a request's.
+    /// A build that ended while a round ran, with the app's new connection in that round's reading: the connection is
+    /// first seen when it was read, after the build, so the next round takes the build as its load.
+    @Test func aConnectionIsFirstSeenWhenItWasRead() {
+        var p = round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false)
+        p = round(p, pid: 100, at: 3, connections: [1, 2])
+        #expect(needsReload(p) == true)
+        // The round began at 10; the build ended at 11; its reading, at 12, has the reloaded app's new connection.
+        p = round(p, pid: 100, at: 10, connections: [1, 2, 4], readAt: 12)
+        #expect(p["U1"]?[8081]?.opened?["c4"] == start.addingTimeInterval(12))
+        #expect(needsReload(round(p, pid: 100, at: 15, connections: [1, 2, 4], built: ("ios", 11), readAt: 16)) == false)
+    }
+
+    /// Each reload adds a page id: only the newest `pagesKept` are kept, those listed now always.
+    @Test func pageIdsKeptAreBounded() {
+        let many = Set((1...100).map { "abc-\($0)" })
+        let kept = PhonesLogic.keptPages(many, ["abc-101", "ui-3"])
+        #expect(kept.count == PhonesLogic.pagesKept)
+        #expect(kept.isSuperset(of: ["abc-101", "ui-3", "abc-100", "abc-39"]) && !kept.contains("abc-38"))
+        #expect(PhonesLogic.keptPages(["abc-1"], ["abc-2"]) == ["abc-1", "abc-2"])
+    }
+
+    /// An Android app seen for the first time whose connections can't be counted: nothing can show a load but a start
+    /// by Niche, so out of date, as an iPhone is.
+    @Test func anAndroidAppSeenFirstUncountedIsOutOfDate() {
+        let droid = Phone(name: "Pixel 8", kind: .android, id: "U1", link: .cable)
+        #expect(needsReload(round([:], phone: droid, pid: 100, at: 0, sawStart: false)) == true)
+        #expect(needsReload(round([:], phone: droid, pid: 100, at: 0)) == false)
+    }
+
     @Test func anIPhoneSeenFirstWithoutALoadIsOutOfDate() {
         let stale = round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false)
         #expect(needsReload(stale) == true)
@@ -838,9 +868,9 @@ struct StaleModuleTests {
         return rig
     }
 
-    private func restartServer(_ rig: Rig) async {
+    private func restartServer(_ rig: Rig, after seconds: TimeInterval = 3) async {
         rig.tools.answer(listenLsof, "node 200 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        rig.clock.advance(3)
+        rig.clock.advance(seconds)
         await rig.module.refreshDevices()
     }
 
@@ -854,9 +884,50 @@ struct StaleModuleTests {
         defer { rig.module.stop() }
         await rig.module.refreshDevices()
         rig.metro.endBuilds(on: 8081)
-        for _ in 0..<200 where rig.module.buildListeners[8081] != nil { await Task.yield() }
-        await restartServer(rig)
+        await waitUntil { rig.module.buildListeners[8081] == nil }
+        // Sooner than any retry: only the new process is why it is asked.
+        await restartServer(rig, after: 1)
         #expect(rig.metro.buildsAsked == [8081, 8081])
+    }
+
+    /// A server process whose `/events` fails at once, with nothing heard (another dev server), is asked
+    /// `buildsRefusedLimit` times, then no more, and its last failure sets off no rounds.
+    @Test func aServerWithoutEventsIsAskedOnlyAFewTimes() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        for asked in 1...PhonesModule.buildsRefusedLimit {
+            #expect(rig.metro.buildsAsked.count == asked)
+            let rounds = rig.module.buildRoundTasks.count
+            rig.metro.endBuilds(on: 8081)
+            await waitUntil { rig.module.buildListeners[8081] == nil }
+            await settle()
+            #expect(rig.module.buildRoundTasks.count == rounds + (asked < PhonesModule.buildsRefusedLimit ? 1 : 0))
+            rig.clock.advance(PhonesModule.buildsRetrySoon)
+            await rig.module.refreshDevices()
+        }
+        rig.clock.advance(PhonesModule.buildsRetry * 4)
+        await rig.module.refreshDevices()
+        #expect(rig.metro.buildsAsked.count == PhonesModule.buildsRefusedLimit)
+        // A new process on the port is asked again.
+        await restartServer(rig)
+        #expect(rig.metro.buildsAsked.count == PhonesModule.buildsRefusedLimit + 1)
+    }
+
+    /// A stream that ran a while and ended (a server restarted) sets off `restartRounds`, so the new process is found
+    /// within seconds.
+    @Test func aStreamThatRanAWhileAndEndedReadsSoon() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        let rounds = rig.module.buildRoundTasks.count
+        rig.clock.advance(PhonesModule.buildsRetrySoon)
+        rig.metro.endBuilds(on: 8081)
+        await waitUntil { rig.module.buildListeners[8081] == nil }
+        await settle()
+        #expect(rig.module.buildRoundTasks.count == rounds + PhonesModule.restartRounds.count)
     }
 
     /// Only a build of the app's main bundle is a load: a part of it loaded later (`import()` on a screen), from a file
@@ -870,10 +941,10 @@ struct StaleModuleTests {
         await restartServer(rig)
         rig.metro.build("ios", on: 8081, entryFile: "/w/a/src/screens/Settings.tsx")
         rig.metro.build("android", on: 8081, entryFile: "/w/a/index.js")
-        for _ in 0..<200 where rig.module.builds[8081]?["android"] == nil { await Task.yield() }
+        await waitUntil { rig.module.builds[8081]?["android"] != nil }
         #expect(rig.module.builds[8081]?["ios"] == nil && rig.module.builds[8081]?["android"] != nil)
         rig.metro.build("ios", on: 8081, entryFile: "/w/a/index.js")
-        for _ in 0..<200 where rig.module.builds[8081]?["ios"] == nil { await Task.yield() }
+        await waitUntil { rig.module.builds[8081]?["ios"] != nil }
         #expect(rig.module.builds[8081]?["ios"] != nil)
     }
 
@@ -886,7 +957,7 @@ struct StaleModuleTests {
         await rig.module.refreshDevices()
         #expect(rig.metro.buildsAsked == [8081])
         rig.metro.build("ios", on: 8081)
-        for _ in 0..<200 where rig.module.builds[8081]?["ios"] == nil { await Task.yield() }
+        await waitUntil { rig.module.builds[8081]?["ios"] != nil }
         #expect(rig.module.builds[8081]?["ios"] != nil && rig.module.buildRoundTasks.count == PhonesModule.buildRounds.count)
         await restartServer(rig)
         #expect(rig.metro.buildsAsked == [8081, 8081] && rig.module.builds[8081] == nil)
@@ -900,7 +971,7 @@ struct StaleModuleTests {
         defer { fresh.module.stop() }
         await fresh.module.refreshDevices()
         fresh.metro.endBuilds(on: 8081)
-        for _ in 0..<200 where fresh.module.buildListeners[8081] != nil { await Task.yield() }
+        await waitUntil { fresh.module.buildListeners[8081] == nil }
         fresh.clock.advance(1)
         await fresh.module.refreshDevices()
         #expect(fresh.metro.buildsAsked == [8081])
@@ -916,7 +987,7 @@ struct StaleModuleTests {
         rig.clock.advance(PhonesModule.newServer)
         await rig.module.refreshDevices()
         rig.metro.endBuilds(on: 8081)
-        for _ in 0..<200 where rig.module.buildListeners[8081] != nil { await Task.yield() }
+        await waitUntil { rig.module.buildListeners[8081] == nil }
         #expect(rig.module.buildListeners[8081] == nil)
         rig.clock.advance(3)
         await rig.module.refreshDevices()

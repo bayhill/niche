@@ -150,6 +150,8 @@ struct URLSessionMetro: MetroReading {
             configuration.timeoutIntervalForResource = .infinity
             let session = URLSession(configuration: configuration)
             let socket = session.webSocketTask(with: url)
+            // The stream carries the app's logs too: one large log message must not end it (the default is 1 MiB).
+            socket.maximumMessageSize = 64 << 20
             socket.resume()
             let reader = Task {
                 var started: [String: HeardBuild] = [:]
