@@ -309,14 +309,24 @@ extension PhonesModule {
         var connections: [String: [Int: Set<String>]] = [:]
         // Every device adb has, emulators included: their adb connections can't be told from a phone's.
         let adbDevices = adbText.map(PhonesLogic.adbDeviceCount) ?? 0
-        let hostAddresses = await hostAddresses(
-            of: phones, apple: apple, known: input.hostAddresses, shared: links.established != nil
-                && targetsByPort.values.contains { targets in
-                    phones.filter { $0.link != .off && PhonesLogic.isLive($0, targets: targets, known: known) }.count > 1
-                },
-            runner: runner
-        )
-        let wifiOwners = PhonesLogic.wifiOwners(hostAddresses)
+        let shared = links.established != nil && targetsByPort.values.contains { targets in
+            phones.filter { $0.link != .off && PhonesLogic.isLive($0, targets: targets, known: known) }.count > 1
+        }
+        let hostAddresses = await hostAddresses(of: phones, apple: apple, known: input.hostAddresses, shared: shared, runner: runner)
+        // Each Android phone's own table, where adb's connections can't tell its own: beside another Android device,
+        // with none through adb (it may be on Wi‑Fi), or beside another phone whose connections over Wi‑Fi its own
+        // must be told from.
+        let androids = phones.filter { $0.kind == .android && $0.link != .off && !$0.needsApproval }
+        let throughAdb = links.established.map { table in
+            targetsByPort.keys.contains { !PhonesLogic.adbConnections(established: table, port: $0).isEmpty }
+        } ?? false
+        let androidTables = links.established != nil && (adbDevices > 1 || androids.count > 1 || !throughAdb || shared)
+            ? await androidTables(of: androids, adb: input.tools.adb, runner: runner) : [:]
+        var owned = hostAddresses
+        for (id, table) in androidTables {
+            owned[PhonesLogic.udidKey(id)] = PhonesLogic.androidConnections(ss: table, port: 0, addresses: links.addresses).own
+        }
+        let wifiOwners = PhonesLogic.wifiOwners(owned)
         for phone in phones {
             for port in targetsByPort.keys {
                 // Where it is listed, where it held connections while live (those may outlast its listing), and for
@@ -326,7 +336,8 @@ extension PhonesModule {
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces,
-                          adbDevices: adbDevices, cableOwners: links.cableOwners, wifiOwners: wifiOwners
+                          adbDevices: adbDevices, cableOwners: links.cableOwners, wifiOwners: wifiOwners,
+                          androidTable: androidTables[phone.id]
                       ) else { continue }
                 connections[phone.id, default: [:]][port] = held
             }
@@ -378,6 +389,25 @@ extension PhonesModule {
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
             presence: presence, phones: phones, androidShapes: androidShapes, hostAddresses: hostAddresses
         )
+    }
+
+    /// Each Android phone's `ss -tnH state established`, by its serial, all at once and briefly; one that does not
+    /// answer is left out.
+    nonisolated static func androidTables(of phones: [Phone], adb: URL?, runner: any CommandRunning) async -> [String: String] {
+        guard let adb, !phones.isEmpty else { return [:] }
+        return await withTaskGroup(of: (String, String?).self) { group in
+            for phone in phones {
+                group.addTask {
+                    let answer = await runner.run(
+                        adb, arguments: ["-s", phone.id, "shell", "ss", "-tnH", "state", "established"], timeout: shapeTimeout
+                    )
+                    return (phone.id, answer.succeeded ? answer.text : nil)
+                }
+            }
+            var tables: [String: String] = [:]
+            for await (id, table) in group { if let table { tables[id] = table } }
+            return tables
+        }
     }
 
     /// Each iPhone and iPad's addresses on the local network, by its `udidKey`, for telling apart the connections of

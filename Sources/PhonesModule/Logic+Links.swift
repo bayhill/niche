@@ -234,10 +234,13 @@ extension PhonesLogic {
     /// kind's cable), as an app opened on the cable can come back on Wi‑Fi. A connection on a cable whose device is
     /// known (`cableOwners`) is that device's alone, as is one from an address a device answered to by its name on
     /// the local network (`wifiOwners`). Any other can't be told, so while another phone in reach is listed on that
-    /// server too, one such connection makes the count unknown rather than wrong. An Android phone: adb's own connections to the port
-    /// (its reverse forwarding, which arrives on loopback), and only while it is the one Android phone in reach, as
-    /// adb carries every one's alike; none there means it may reach the server some other way, which can't be told.
-    /// A table that could not be read can't be told either. `adbDevices` is how many devices adb has, emulators
+    /// server too, one such connection makes the count unknown rather than wrong.
+    ///
+    /// An Android phone: adb's own connections to the port (its reverse forwarding, which arrives on loopback), while
+    /// it is the one Android device adb has, as adb carries every one's alike. Else, or with none there (it may reach
+    /// the server over Wi‑Fi), the phone's own table (`androidTable`, its `ss`), which names its connections by its
+    /// own ends whichever way they go; without that it can't be told. A table that could not be read can't be told
+    /// either. `adbDevices` is how many devices adb has, emulators
     /// included, which are never listed but whose reverse forwarding adb carries alike.
     ///
     /// The Mac's own connections over its network address (a Simulator or a dev client on the LAN URL, DevTools)
@@ -245,13 +248,15 @@ extension PhonesLogic {
     public nonisolated static func appConnections(
         of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
         established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1,
-        cableOwners: [String: String] = [:], wifiOwners: [String: String] = [:]
+        cableOwners: [String: String] = [:], wifiOwners: [String: String] = [:], androidTable: String? = nil
     ) -> Set<String>? {
         guard phone.link != .off, let established else { return nil }
         if phone.kind == .android {
-            guard adbDevices <= 1, phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 else { return nil }
-            let mine = adbConnections(established: established, port: port)
-            return mine.isEmpty ? nil : mine
+            if adbDevices <= 1, phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 {
+                let mine = adbConnections(established: established, port: port)
+                if !mine.isEmpty { return mine }
+            }
+            return androidTable.map { androidConnections(ss: $0, port: port, addresses: addresses).held }
         }
         let targets = targetsByPort[port] ?? []
         // Another phone on the server whose app's connections can't be told from this one's: any other iPhone or
@@ -278,6 +283,37 @@ extension PhonesLogic {
         }
         guard shared else { return mine.union(untold) }
         return untold.isEmpty ? mine : nil
+    }
+
+    /// An Android phone's `ss -tnH state established` → its connections to the Mac's server on `port`, through adb's
+    /// reverse forwarding (to its own loopback) or over the network (to one of the Mac's addresses), each named by
+    /// the phone's end; and every address the phone holds a connection from, which is how its connections over
+    /// Wi‑Fi look from the Mac.
+    nonisolated static func androidConnections(
+        ss: String, port: Int, addresses: MacAddresses
+    ) -> (held: Set<String>, own: Set<String>) {
+        var held = Set<String>()
+        var own = Set<String>()
+        let loopback: (String) -> Bool = { $0 == "127.0.0.1" || $0 == "::1" }
+        for line in TextPattern.lines(ss) {
+            let columns = line.split(whereSeparator: \.isWhitespace)
+            guard columns.count >= 4, let local = endpoint(String(columns[2])), let peer = endpoint(String(columns[3])) else { continue }
+            if !loopback(local.host) { own.insert(local.host) }
+            if peer.port == port, loopback(peer.host) || addresses.byAddress[peer.host] != nil {
+                held.insert(loopback(local.host) ? "ss \(local.port)" : "ss \(local.host) \(local.port)")
+            }
+        }
+        return (held, own)
+    }
+
+    /// "[::ffff:127.0.0.1]:8081", "10.0.0.5:8081", "[fe80::1%wlan0]:8081" → its address, as `hostKey` writes it (an
+    /// IPv4 one inside IPv6 as plain IPv4), and port.
+    nonisolated static func endpoint(_ text: String) -> (host: String, port: Int)? {
+        guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]) else { return nil }
+        var host = String(text[..<colon])
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.lowercased().hasPrefix("::ffff:"), !host.dropFirst(7).contains(":") { host = String(host.dropFirst(7)) }
+        return (hostKey(host), port)
     }
 
     /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own

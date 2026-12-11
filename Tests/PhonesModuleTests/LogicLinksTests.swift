@@ -216,6 +216,77 @@ struct LogicLinksTests {
         #expect(held(first, owners: owners.filter { $0.key != "10.10.100.67" }) == nil)
     }
 
+    @Test func readsAnAndroidPhonesOwnConnections() {
+        // A Samsung through adb reverse (three to its own loopback), one over Wi‑Fi to the Mac (10.10.100.98), the
+        // reverse's own listener on the phone, and connections to elsewhere.
+        let ss = """
+        0      0         [::ffff:192.168.1.220]:57508              [::ffff:3.164.230.88]:443
+        0      0         [::ffff:127.0.0.1]:59482                 [::ffff:127.0.0.1]:8081
+        0      0         [::ffff:127.0.0.1]:34698                 [::ffff:127.0.0.1]:8081
+        0      0         [::ffff:127.0.0.1]:38840                 [::ffff:127.0.0.1]:8081
+        0      0         [::ffff:127.0.0.1]:8081                  [::ffff:127.0.0.1]:34698
+        0      0         [::ffff:10.10.100.20]:41000              [::ffff:10.10.100.98]:8081
+        0      0         10.10.100.20:41001                       10.10.100.99:8081
+
+        """
+        let read = PhonesLogic.androidConnections(ss: ss, port: 8081, addresses: mine)
+        #expect(read.held == ["ss 59482", "ss 34698", "ss 38840", "ss 10.10.100.20 41000"])
+        #expect(read.own == ["192.168.1.220", "10.10.100.20"])
+        #expect(PhonesLogic.androidConnections(ss: ss, port: 8082, addresses: mine).held.isEmpty)
+    }
+
+    @Test func countsEachAndroidPhoneByItsOwnTable() {
+        let samsung = Phone(name: "SM-A556B", kind: .android, id: "R5CY534Q0FD", link: .cable)
+        let pixel = Phone(name: "Pixel 8", kind: .android, id: "39021FDH", link: .cable)
+        let byPort = [8081: [
+            MetroTarget(name: "SM-A556B - 17 - API 37", id: "s", pages: ["s-1"]), MetroTarget(name: "Pixel 8 - 16 - API 36", id: "p", pages: ["p-1"]),
+        ]]
+        let adb = """
+        adb 50158 alex 9u IPv4 0xc 0t0 TCP 127.0.0.1:53303->127.0.0.1:8081 (ESTABLISHED)
+        adb 50158 alex 10u IPv4 0xd 0t0 TCP 127.0.0.1:53304->127.0.0.1:8081 (ESTABLISHED)
+
+        """
+        let samsungTable = "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n"
+        func held(_ phone: Phone, phones: [Phone], adbDevices: Int, table: String?) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: phone, port: 8081, phones: phones, targetsByPort: byPort, known: [:], established: adb, addresses: mine,
+                cableInterfaces: [:], adbDevices: adbDevices, androidTable: table
+            )
+        }
+        // Alone on adb: adb's own connections, as before.
+        #expect(held(samsung, phones: [samsung], adbDevices: 1, table: samsungTable) == ["adb 53303", "adb 53304"])
+        // Beside another Android device adb carries both alike: the phone's own table tells its own.
+        #expect(held(samsung, phones: [samsung, pixel], adbDevices: 2, table: samsungTable) == ["ss 59482"])
+        #expect(held(samsung, phones: [samsung], adbDevices: 2, table: samsungTable) == ["ss 59482"])
+        #expect(held(samsung, phones: [samsung, pixel], adbDevices: 2, table: nil) == nil)
+        // An app that holds none, by its own table, holds none.
+        #expect(held(pixel, phones: [samsung, pixel], adbDevices: 2, table: "") == [])
+    }
+
+    @Test func countsAnIPhoneBesideAnAndroidPhoneOnWiFi() {
+        let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "00008120-000C6C6A1162601E", link: .wifi)
+        let samsung = Phone(name: "SM-A556B", kind: .android, id: "R5CY534Q0FD", link: .wifi)
+        let byPort = [8081: [
+            MetroTarget(name: "Åsa's iPhone", id: "a", pages: ["a-1"]), MetroTarget(name: "SM-A556B - 17 - API 37", id: "s", pages: ["s-1"]),
+        ]]
+        let table = """
+        node 9465 alex 22u IPv6 0x7 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP 10.10.100.98:8081->10.10.100.20:41000 (ESTABLISHED)
+
+        """
+        let samsungTable = "0 0 [::ffff:10.10.100.20]:41000 [::ffff:10.10.100.98]:8081\n"
+        func held(_ owners: [String: Set<String>]) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: iPhone, port: 8081, phones: [iPhone, samsung], targetsByPort: byPort, known: [:], established: table,
+                addresses: mine, cableInterfaces: [:], wifiOwners: PhonesLogic.wifiOwners(owners)
+            )
+        }
+        let samsungOwn = PhonesLogic.androidConnections(ss: samsungTable, port: 0, addresses: mine).own
+        // The Samsung's own table says which address is its: the rest is the iPhone's once its name answers.
+        #expect(held(["R5CY534Q0FD": samsungOwn, "00008120000C6C6A1162601E": ["10.10.100.97"]]) == ["en0 10.10.100.97:54176"])
+        #expect(held(["R5CY534Q0FD": samsungOwn]) == nil)
+    }
+
     @Test func countsAnAppsConnectionsOnEveryRouteItUses() throws {
         let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
         let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]

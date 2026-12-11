@@ -56,6 +56,19 @@ struct PhonesModuleTests {
 
     // MARK: Polling
 
+    @Test func eachAndroidPhoneIsAskedForItsOwnConnections() async {
+        let tools = Tools()
+        tools.answer("adb -s R5 shell ss", "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n")
+        tools.fail("adb -s P8 shell ss")
+        let phones = [
+            Phone(name: "SM-A556B", kind: .android, id: "R5", link: .cable), Phone(name: "Pixel 8", kind: .android, id: "P8", link: .cable),
+        ]
+        let tables = await PhonesModule.androidTables(of: phones, adb: URL(filePath: "/fake/bin/adb"), runner: tools.runner)
+        // One that doesn't answer is left out: its connections can't be told.
+        #expect(tables == ["R5": "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n"])
+        #expect(await PhonesModule.androidTables(of: phones, adb: nil, runner: tools.runner).isEmpty)
+    }
+
     @Test func twoPhonesOnOneServerAreLookedUpByTheirNames() async {
         let tools = Tools()
         tools.answer("dscacheutil -q host -a name Manss-iPhone.local", "name: manss-iphone.local\nip_address: 192.168.1.97\n\n")
