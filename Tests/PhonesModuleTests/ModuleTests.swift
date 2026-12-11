@@ -69,26 +69,15 @@ struct PhonesModuleTests {
         #expect(await PhonesModule.androidTables(of: phones, adb: nil, runner: tools.runner).isEmpty)
     }
 
-    @Test func twoPhonesOnOneServerAreLookedUpByTheirNames() async {
+    @Test func phonesNamesAreLookedUpAllAtOnce() async {
         let tools = Tools()
         tools.answer("dscacheutil -q host -a name Manss-iPhone.local", "name: manss-iphone.local\nip_address: 192.168.1.97\n\n")
         tools.answer("dscacheutil -q host -a name Manss-iPad.local", "")
-        let iPhone = Phone(name: "Månss iPhone", kind: .iPhone, id: "00008120-000C6C6A1162601E", link: .wifi)
-        let iPad = Phone(name: "Måns’s iPad", kind: .iPad, id: "00008112-001179A11E81A01E", link: .wifi)
-        let apple = [
-            AppleDevice(name: iPhone.name, udid: iPhone.id, kind: .iPhone, state: "connected", hostname: "Manss-iPhone.local"),
-            AppleDevice(name: iPad.name, udid: iPad.id, kind: .iPad, state: "connected", hostname: "Manss-iPad.local"),
-        ]
-        let known = ["00008112001179A11E81A01E": Set(["192.168.1.67"]), "GONE": Set(["192.168.1.5"])]
-        func look(shared: Bool) async -> [String: Set<String>] {
-            await PhonesModule.hostAddresses(of: [iPhone, iPad], apple: apple, known: known, shared: shared, runner: tools.runner)
-        }
-        // Only while two share a server; a name that gave no answer keeps its last, a device gone drops it.
-        #expect(await look(shared: false) == ["00008112001179A11E81A01E": ["192.168.1.67"]])
-        #expect(tools.lines("dscacheutil").isEmpty)
-        #expect(await look(shared: true) == [
-            "00008120000C6C6A1162601E": ["192.168.1.97"], "00008112001179A11E81A01E": ["192.168.1.67"],
-        ])
+        let found = await PhonesModule.lookUp(
+            [("A", "Manss-iPhone.local"), ("B", "Manss-iPad.local")], runner: tools.runner
+        )
+        // A name that gives no address is left out.
+        #expect(found == ["A": ["192.168.1.97"]])
         #expect(tools.lines("dscacheutil").count == 2)
     }
 
@@ -132,12 +121,14 @@ struct PhonesModuleTests {
         // The login shell is asked once; devicectl waits for the slow round.
         await rig.module.refreshDevices()
         #expect(tools.lines("zsh").count == 1)
-        // Its table, and its JSON for each device's name on the local network.
-        #expect(tools.lines("xcrun devicectl list").count == 2)
+        let tables = { tools.lines("xcrun devicectl list").filter { !$0.contains("--json-output") }.count }
+        #expect(tables() == 1)
         rig.clock.advance(11)
         await rig.module.refreshDevices()
-        #expect(tools.lines("xcrun devicectl list").count == 4)
-        // No two phones on one server: no name is looked up.
+        #expect(tables() == 2)
+        // Phones in reach besides the iPhone: its name on the local network is asked for once, and with no app's
+        // count unknown, never looked up.
+        #expect(tools.lines("xcrun devicectl list devices -q --json-output").count == 1)
         #expect(tools.lines("dscacheutil").isEmpty)
     }
 

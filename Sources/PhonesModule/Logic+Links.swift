@@ -256,7 +256,11 @@ extension PhonesLogic {
                 let mine = adbConnections(established: established, port: port)
                 if !mine.isEmpty { return mine }
             }
-            return androidTable.map { androidConnections(ss: $0, port: port, addresses: addresses).held }
+            // A table with no row at all says nothing (a device whose ss prints nothing, or an error): unknown.
+            return androidTable.flatMap { table in
+                let read = androidConnections(ss: table, port: port, addresses: addresses)
+                return read.rows > 0 ? read.held : nil
+            }
         }
         let targets = targetsByPort[port] ?? []
         // Another phone on the server whose app's connections can't be told from this one's: any other iPhone or
@@ -291,19 +295,21 @@ extension PhonesLogic {
     /// Wi‑Fi look from the Mac.
     nonisolated static func androidConnections(
         ss: String, port: Int, addresses: MacAddresses
-    ) -> (held: Set<String>, own: Set<String>) {
+    ) -> (held: Set<String>, own: Set<String>, rows: Int) {
         var held = Set<String>()
         var own = Set<String>()
+        var rows = 0
         let loopback: (String) -> Bool = { $0 == "127.0.0.1" || $0 == "::1" }
         for line in TextPattern.lines(ss) {
             let columns = line.split(whereSeparator: \.isWhitespace)
             guard columns.count >= 4, let local = endpoint(String(columns[2])), let peer = endpoint(String(columns[3])) else { continue }
+            rows += 1
             if !loopback(local.host) { own.insert(local.host) }
             if peer.port == port, loopback(peer.host) || addresses.byAddress[peer.host] != nil {
                 held.insert(loopback(local.host) ? "ss \(local.port)" : "ss \(local.host) \(local.port)")
             }
         }
-        return (held, own)
+        return (held, own, rows)
     }
 
     /// "[::ffff:127.0.0.1]:8081", "10.0.0.5:8081", "[fe80::1%wlan0]:8081" → its address, as `hostKey` writes it (an

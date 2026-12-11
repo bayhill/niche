@@ -555,6 +555,25 @@ struct PresenceTests {
         #expect(needsReload(few) == true)
     }
 
+    /// An Android app's connections named by adb's ends one round and by the phone's own the next (a second device
+    /// came or went, or adb had none for a moment): the same app, still live.
+    @Test func anAndroidAppNamedAnotherWayStaysLive() {
+        func step(_ p: [String: [Int: Presence]], at seconds: TimeInterval, _ names: [String]) -> [String: [Int: Presence]] {
+            PhonesLogic.presence(
+                p, phones: [droid], answered: [8081: [MetroTarget(name: "Pixel 8 - 14 - API 34", id: "px")]],
+                listeners: [8081: 100], known: [:], freshStarts: [:], now: start.addingTimeInterval(seconds),
+                connections: ["U1": [8081: Set(names)]]
+            )
+        }
+        for adb in [["adb 1", "adb 2", "adb 3"], ["adb 1", "adb 2"]] {
+            var p = step([:], at: 0, adb)
+            p = step(p, at: 3, ["ss 41", "ss 42", "ss 43"])
+            p = step(p, at: 6, adb)
+            p = step(p, at: 30, adb)
+            #expect(needsReload(p) == false)
+        }
+    }
+
     /// Two iPhones on one server after it restarted under both: one reloads as the other reconnects, stale. The one
     /// build can't say whose load it was, so neither is live by it; the slower signs decide.
     @Test func oneBuildDoesNotMakeTwoIPhonesLive() {
@@ -594,6 +613,11 @@ struct PresenceTests {
         #expect(PhonesLogic.pages(of: a, in: byKind, known: [:], phones: [a, b]).isEmpty)
         #expect(PhonesLogic.pages(of: a, in: byKind, known: ["x": "A"], phones: [a, b]) == ["x-2"])
         #expect(PhonesLogic.pages(of: a, in: byKind, known: [:], phones: [a]) == ["x-2", "y-3"])
+        // One learned as its own: only those, though another listed by its kind belongs to a phone now out of reach.
+        var gone = b
+        gone.link = .off
+        #expect(PhonesLogic.pages(of: a, in: byKind, known: ["x": "A"], phones: [a, gone]) == ["x-2"])
+        #expect(PhonesLogic.pages(of: a, in: byKind, known: [:], phones: [a, gone]).isEmpty)
         let byName = [MetroTarget(name: "Åsa's iPhone", id: "x", pages: ["x-2"]), MetroTarget(name: "Test iPhone", id: "y", pages: ["y-3"])]
         #expect(PhonesLogic.pages(of: a, in: byName, known: [:], phones: [a, b]) == ["x-2"])
     }

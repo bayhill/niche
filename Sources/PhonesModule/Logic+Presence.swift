@@ -267,6 +267,12 @@ extension PhonesLogic {
                 // live there, listed or not.
                 let listed = isLive(phone, targets: targets, known: known)
                 let mineNow = connections[phone.id]?[port] ?? []
+                // An Android app's connections named another way this round (adb's ends while it is the one device
+                // adb has, its own ends else): the same connections, so what it held is what it holds now.
+                if let held = mine[port]?.held, let was = nameForm(held), let now = nameForm(mineNow), was != now {
+                    mine[port]?.held = mineNow
+                    mine[port]?.opened = nil
+                }
                 // A round that can't read them says nothing, for a while: past `keptUnreadFor` it no longer keeps
                 // the app, nor marks it away, so a round that reads them again can.
                 let unreadTooLong = !connectionsRead && mine[port].map { seen in
@@ -399,16 +405,18 @@ extension PhonesLogic {
         return next
     }
 
-    /// The page ids of `phone`'s app among `targets`: of an app learned as its own, or one only it of the phones in
-    /// reach could be (another phone's reload must not count as its own).
+    /// The page ids of `phone`'s app among `targets`: of the apps learned as its own when there are any, else of one
+    /// only it of the phones read could be, out of reach or not (another phone's reload, or a list that still names a
+    /// phone gone, must not count as its own).
     nonisolated static func pages(
         of phone: Phone, in targets: [MetroTarget], known: [String: String], phones: [Phone] = []
     ) -> Set<String> {
-        targets.filter { target in
-            if let owner = known[target.id] { return owner == phone.id }
-            return isLive(phone, targets: [target], known: known)
-                && !phones.contains { $0.id != phone.id && $0.link != .off && isLive($0, targets: [target], known: known) }
-        }.reduce(into: []) { $0.formUnion($1.pages) }
+        let owned = targets.filter { known[$0.id] == phone.id }
+        let mine = !owned.isEmpty ? owned : targets.filter { target in
+            known[target.id] == nil && isLive(phone, targets: [target], known: known)
+                && !phones.contains { $0.id != phone.id && isLive($0, targets: [target], known: known) }
+        }
+        return mine.reduce(into: []) { $0.formUnion($1.pages) }
     }
 
     /// Whether a build for `phone`'s platform on `port`, within `loadWindow`, came with a connection of its first
@@ -421,6 +429,14 @@ extension PhonesLogic {
               let counted = connections[phone.id]?[port] else { return false }
         let before = previous[phone.id]?[port]?.opened ?? [:]
         return counted.contains { (before[$0] ?? now) >= built }
+    }
+
+    /// How an Android app's connections are named: "adb" (adb's ends) or "ss" (the phone's own), when all are named
+    /// one way.
+    nonisolated static func nameForm(_ names: Set<String>) -> String? {
+        guard let first = names.first?.split(separator: " ").first.map(String.init), first == "adb" || first == "ss",
+              names.allSatisfy({ $0.hasPrefix(first + " ") }) else { return nil }
+        return first
     }
 
     /// The platform Metro builds an app for on this phone.

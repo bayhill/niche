@@ -259,8 +259,10 @@ struct LogicLinksTests {
         #expect(held(samsung, phones: [samsung, pixel], adbDevices: 2, table: samsungTable) == ["ss 59482"])
         #expect(held(samsung, phones: [samsung], adbDevices: 2, table: samsungTable) == ["ss 59482"])
         #expect(held(samsung, phones: [samsung, pixel], adbDevices: 2, table: nil) == nil)
-        // An app that holds none, by its own table, holds none.
-        #expect(held(pixel, phones: [samsung, pixel], adbDevices: 2, table: "") == [])
+        // An app that holds none, by its own table, holds none; a table with no row at all says nothing.
+        #expect(held(pixel, phones: [samsung, pixel], adbDevices: 2, table: "0 0 10.0.0.2:4100 3.1.2.3:443\n") == [])
+        #expect(held(pixel, phones: [samsung, pixel], adbDevices: 2, table: "") == nil)
+        #expect(held(pixel, phones: [samsung, pixel], adbDevices: 2, table: "ss: not found\n") == nil)
     }
 
     @Test func countsAnIPhoneBesideAnAndroidPhoneOnWiFi() {
