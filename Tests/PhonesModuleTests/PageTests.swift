@@ -130,6 +130,82 @@ struct PhonesPageTests {
         #expect(empty.phoneCount == nil && empty.serverCount == nil)
     }
 
+    // MARK: A server in the wrong folder
+
+    /// A dev server started in its app's ios folder may not build: its row says where it is, by the folder's name
+    /// rather than the app's package name, in the problem colour, and its tooltip says what to do. One in the app's own
+    /// folder says nothing of the kind.
+    @Test func aServerInItsAppsNativeFolderIsFlagged() {
+        let servers = [
+            AppServer(port: 8081, pid: 1, folder: "/w/mobile/ios", branch: "develop", appAbove: "@acme/harbour"),
+            AppServer(port: 8082, pid: 2, folder: "/w/mobile", branch: "develop", projectName: "@acme/harbour"),
+        ]
+        let page = PhonesPageModel(
+            snapshot: Snapshot(servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now, rules: .standard
+        )
+        #expect(page.servers[0].detail == "port 8081 · in mobile/ios")
+        #expect(page.servers[0].tone == .problem)
+        #expect(page.servers[0].help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
+        #expect(page.servers[0].help?.hasPrefix("Started in mobile/ios,") == true)
+        #expect(page.servers[0].help?.contains("start it again from the mobile folder, on port 8081") == true)
+        #expect(page.servers[1].detail == "port 8082 · @acme/harbour" && page.servers[1].help == nil)
+
+        // A phone live on it: its code built after all, so live, still said where it runs.
+        let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable, livePort: 8081)
+        let live = PhonesPageModel(
+            snapshot: Snapshot(phones: [phone], servers: servers, checkedAt: now), connects: [:], dismissed: [], now: now,
+            rules: .standard
+        )
+        #expect(live.servers[0].tone == .live && live.servers[0].detail == page.servers[0].detail)
+
+        // The widget: said there too, in the problem colour, not among the ready; live again once a phone is on it.
+        func card(_ phones: [Phone]) -> PhonesCardModel.ServerLine? {
+            PhonesCardModel(snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: [:],
+                            dismissed: [], now: now, rules: .standard).servers
+        }
+        #expect(card([])?.text == "develop in mobile/ios · Ready to run: develop")
+        #expect(card([])?.tone == .problem)
+        // Its tooltip lists only the server that is ready, then the warning: not the misplaced one as ready too.
+        #expect(card([])?.help == PhonesCopy.Help.ready(["develop on 8082"]) + "\n"
+            + PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
+        #expect(card([phone])?.text == "Ready to run: develop · develop" && card([phone])?.tone == .live)
+
+        // A phone the server restarted under isn't live on it, on the widget as on the page: still said where it runs.
+        var restarted = phone
+        restarted.needsReload = true
+        #expect(card([restarted])?.text == card([])?.text)
+        let underRestart = PhonesPageModel(
+            snapshot: Snapshot(phones: [restarted], servers: servers, checkedAt: now), connects: [:], dismissed: [],
+            now: now, rules: .standard
+        )
+        #expect(underRestart.servers[0].tone == .problem)
+
+        // Alone, the misplaced server's tooltip is its warning only: no empty ready line above it.
+        let alone = PhonesCardModel(snapshot: Snapshot(servers: [servers[0]], checkedAt: now), connects: [:],
+                                    dismissed: [], now: now, rules: .standard).servers
+        #expect(alone?.help == PhonesCopy.Help.inNativeFolder("ios", port: 8081, of: "mobile"))
+        #expect(alone?.text == "develop in mobile/ios")
+    }
+
+    /// Read from the server's folder in a round: an ios folder with no app, under one, is the app above's; an app's own
+    /// folder is not.
+    @Test func aServerInANativeFolderIsFoundByTheRound() async throws {
+        func appAbove(_ folder: String, apps: [String: String]) async throws -> String? {
+            let tools = Tools()
+            tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+            let rig = try Rig(
+                tools: tools, metro: FakeMetro([8081: "[]"]), processes: FakeProcesses(folders: [9465: folder], alive: []),
+                readProject: { apps[$0] }
+            )
+            defer { rig.cleanUp() }
+            await rig.module.refreshDevices()
+            return rig.module.snapshot.servers.first?.appAbove
+        }
+        #expect(try await appAbove("/w/harbour-app/ios", apps: ["/w/harbour-app": "harbour-app"]) == "harbour-app")
+        #expect(try await appAbove("/w/harbour-app/ios", apps: ["/w/harbour-app": "harbour-app", "/w/harbour-app/ios": "ios-app"]) == nil)
+        #expect(try await appAbove("/w/harbour-app", apps: ["/w/harbour-app": "harbour-app"]) == nil)
+    }
+
     // MARK: In reach only
 
     private func page(_ phones: [Phone]) -> PhonesPageModel {

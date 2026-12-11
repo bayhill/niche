@@ -614,10 +614,13 @@ struct PhonesPageContent: View {
                         Text(server.detail).notchStyle(.caption).lineLimit(1).truncationMode(.tail)
                     }
                 }
+                // The warning is read with the lines it explains: a hint on the containing row isn't read at all.
                 .accessibilityElement(children: .combine)
+                .accessibilityHint(server.help ?? "")
                 Spacer(minLength: 0)
             }
             .frame(minHeight: 30)
+            .help(server.help ?? "")
             .accessibilityElement(children: .contain)
         }
         // Nothing at all: centered, as the devices column's empty state. Under builds: one line.

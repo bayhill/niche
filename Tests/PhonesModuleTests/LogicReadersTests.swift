@@ -7,6 +7,16 @@ import Testing
 
 @Suite("Phones logic: reading the tools")
 struct LogicReadersTests {
+    /// The app one folder up, only from an ios or android folder: what a dev server started there misses.
+    @Test func appAboveANativeFolder() {
+        let apps = ["/w/harbour-app": "harbour-app"]
+        let read: (String) -> String? = { apps[$0] }
+        #expect(PhonesLogic.appAbove("/w/harbour-app/ios", readProject: read) == "harbour-app")
+        #expect(PhonesLogic.appAbove("/w/harbour-app/android/", readProject: read) == "harbour-app")
+        #expect(PhonesLogic.appAbove("/w/harbour-app/src", readProject: read) == nil)
+        #expect(PhonesLogic.appAbove("/w/other/ios", readProject: read) == nil)
+    }
+
     @Test func readsTheRealPhonesAndTabletsFromDevicectlNotTheSimulators() {
         let devices = PhonesLogic.appleDevices(devicectlTable: Fixtures.devicectlList)
         #expect(devices == [
