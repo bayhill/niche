@@ -156,6 +156,9 @@ enum PhonesCopy {
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
         }
+        static func oldBuild(_ code: String, phone: String, via: String) -> String {
+            "A new build is on its way to \(phone). Until it installs, the app there is the one built before, and it still shows changes saved in \(code). Connected by \(via)."
+        }
         static func notLive(phone: String, via: String) -> String {
             "\(phone) is connected to the Mac by \(via), but its app follows no project now. Run opens it on one."
         }
@@ -184,6 +187,8 @@ enum PhonesCopy {
     static let opening = "Opening the app…"
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
+    /// Live, while a build for it runs: what it shows is the app built before, until the new one installs.
+    static let oldBuild = "Showing an old build"
     /// A phone not live: what opens its app on a project, a button for one, a menu for more.
     static let run = "Run"
     /// A device's menu: stop listing it until it next comes into reach.
@@ -691,12 +696,18 @@ struct PhonesReading {
         case .live, .other:
             let port = phone.livePort ?? record?.port ?? 0
             let code = branch(port: port)
-            // Live from whichever server it is, said the same way: a phone has no server it ought to be on, and a
-            // build on its way to it is its server's row's to say. Saved changes no longer reaching it is `.stale`.
+            // Live from whichever server it is, said the same way: a phone has no server it ought to be on. Saved
+            // changes no longer reaching it is `.stale`. While a build for it runs, what it shows is the app built
+            // before: still live, until the new one installs.
+            let rebuilding = appSessions.contains { s in
+                s.allBuilds.contains { $0.status == .running && !$0.isLost && rules.phone(for: $0, in: snapshot.phones)?.id == phone.id }
+            }
             return Card.Row(
                 id: phone.id, mark: .dot(.live, pulsing: false), title: phone.name,
-                detail: PhonesCopy.live(code), buttons: [],
-                help: PhonesCopy.Help.live(code, phone: phone.name, via: via),
+                detail: rebuilding ? PhonesCopy.oldBuild : PhonesCopy.live(code), buttons: [],
+                help: rebuilding
+                    ? PhonesCopy.Help.oldBuild(code, phone: phone.name, via: via)
+                    : PhonesCopy.Help.live(code, phone: phone.name, via: via),
                 restart: port == 0 ? nil : restartButton(phone, port: port, code: code, flagged: false),
                 link: via, choices: choices, menuTitle: choices.isEmpty ? nil : PhonesCopy.switchTo,
                 menuHeader: PhonesCopy.restartWith, menuHelp: PhonesCopy.Help.switchMenu(on: phone.name),

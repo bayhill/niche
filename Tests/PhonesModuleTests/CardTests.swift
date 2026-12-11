@@ -179,6 +179,34 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
+    /// Live while a build for it runs: what it shows is the app built before. A build for another device, one to a
+    /// Simulator, or one lost, changes nothing.
+    @Test func aLivePhoneWithABuildOnItsWayShowsAnOldBuild() {
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
+        let phone = Phone(name: "Test iPad", kind: .iPad, id: "I1", link: .cable, livePort: 8081)
+        func row(_ build: SessionFile.Build?) -> PhonesCardModel.Row? {
+            let sessions = build.map { [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "login-colours", isAppFolder: true,
+                                                    updatedAt: ms(now), build: $0)] } ?? []
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        let toIt = SessionFile.Build(platform: .iOS, target: "Test iPad", status: .running, startedAt: ms(now) - 60_000)
+        #expect(row(toIt)?.detail == PhonesCopy.oldBuild && row(toIt)?.mark == .dot(.live, pulsing: false))
+        #expect(row(toIt)?.help == PhonesCopy.Help.oldBuild("login-colours", phone: "Test iPad", via: "cable"))
+        var done = toIt
+        done.status = .done
+        done.endedAt = ms(now) - 1_000
+        var elsewhere = toIt
+        elsewhere.target = "Other iPhone"
+        var simulator = toIt
+        simulator.onSimulator = true
+        var lost = toIt
+        lost.isLost = true
+        for build in [nil, done, elsewhere, simulator, lost] {
+            #expect(row(build)?.detail == "Live from login-colours")
+        }
+    }
+
     /// Stale: one short line whichever branch the app last loaded; the branches go to the tooltip.
     @Test func aStaleRowLeadsWithTheRestart() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
