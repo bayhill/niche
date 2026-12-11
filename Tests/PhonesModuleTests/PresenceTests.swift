@@ -336,7 +336,8 @@ struct PresenceTests {
         let pixel = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         func round(_ previous: [String: [Int: Presence]], at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
             PhonesLogic.presence(
-                previous, phones: [pixel], answered: [8081: []], listeners: [8081: 100], known: [:], freshStarts: [:],
+                previous, phones: [pixel], answered: [8081: []], listeners: [8081: 100], known: [:],
+                freshStarts: previous.isEmpty ? ["P1": start.addingTimeInterval(-60)] : [:],
                 now: start.addingTimeInterval(seconds), connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
             )
         }
@@ -357,8 +358,8 @@ struct PresenceTests {
         func round(_ previous: [String: [Int: Presence]], pid: Int32?, at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
             PhonesLogic.presence(
                 previous, phones: [pixel], answered: pid == nil ? [:] : [8081: []], listeners: pid.map { [8081: $0] } ?? [:],
-                known: [:], freshStarts: [:], now: start.addingTimeInterval(seconds),
-                connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
+                known: [:], freshStarts: previous.isEmpty ? ["P1": start.addingTimeInterval(-60)] : [:],
+                now: start.addingTimeInterval(seconds), connections: ["P1": [8081: Set(ids.map { "adb \($0)" })]]
             )
         }
         var p = round([:], pid: 100, at: 0, [627, 662])
@@ -627,8 +628,8 @@ struct PresenceTests {
         func step(_ p: [String: [Int: Presence]], at seconds: TimeInterval, _ names: [String]) -> [String: [Int: Presence]] {
             PhonesLogic.presence(
                 p, phones: [droid], answered: [8081: [MetroTarget(name: "Pixel 8 - 14 - API 34", id: "px")]],
-                listeners: [8081: 100], known: [:], freshStarts: [:], now: start.addingTimeInterval(seconds),
-                connections: ["U1": [8081: Set(names)]]
+                listeners: [8081: 100], known: [:], freshStarts: p.isEmpty ? ["U1": start.addingTimeInterval(-60)] : [:],
+                now: start.addingTimeInterval(seconds), connections: ["U1": [8081: Set(names)]]
             )
         }
         for adb in [["adb 1", "adb 2", "adb 3"], ["adb 1", "adb 2"]] {

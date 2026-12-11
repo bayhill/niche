@@ -321,6 +321,24 @@ extension PhonesLogic {
         return (held, own, rows)
     }
 
+    /// A server's connections over adb's reverse forwarding that it has sent a load's worth of code over, named as
+    /// `appConnections` names adb's ("adb 49251"), from `nettop -p <server> -L 1 -m tcp -J bytes_in,bytes_out -n -x`:
+    /// "tcp4 127.0.0.1:8081<->127.0.0.1:49251,78993,24379521,". An Android app's reconnects never download; its load
+    /// does, over a connection open for half a minute. Nil when nothing was read (no row of the server's at all).
+    nonisolated static func downloads(nettop: String, port: Int) -> Set<String>? {
+        var found = Set<String>()
+        var read = false
+        let me = "127.0.0.1:\(port)<->127.0.0.1:"
+        for line in TextPattern.lines(nettop) where line.hasPrefix("tcp") {
+            read = true
+            guard let start = line.range(of: me) else { continue }
+            let fields = line[start.upperBound...].split(separator: ",", omittingEmptySubsequences: false)
+            guard fields.count >= 3, let peer = Int(fields[0]), let sent = Int(fields[2]), sent >= downloadBytes else { continue }
+            found.insert("adb \(peer)")
+        }
+        return read ? found : nil
+    }
+
     /// "[::ffff:127.0.0.1]:8081", "10.0.0.5:8081", "[fe80::1%wlan0]:8081" → its address, as `hostKey` writes it (an
     /// IPv4 one inside IPv6 as plain IPv4), and port.
     nonisolated static func endpoint(_ text: String) -> (host: String, port: Int)? {

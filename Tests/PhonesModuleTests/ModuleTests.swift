@@ -284,6 +284,30 @@ struct PhonesModuleTests {
         #expect(unreversed.module.snapshot.phones.first { $0.id == "RF8T1" }?.livePort == nil)
     }
 
+    /// An Android app first seen: live only if the server sent it a load's code over one of adb's connections (read
+    /// with nettop), else out of date; unread, the count is the guess, and out of date at first too.
+    @Test func anAndroidAppFirstSeenIsLiveOnlyByItsDownload() async throws {
+        let adbLine = { (port: Int) in "adb 50158 alex 12u IPv4 0x4 0t0 TCP 127.0.0.1:\(port)->127.0.0.1:8081 (ESTABLISHED)\n" }
+        func reload(nettop: String?) async throws -> Bool? {
+            let tools = Tools()
+            tools.answer(listenLsof, "node 9465 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
+            tools.answer(establishedLsof, adbLine(62287) + adbLine(61829) + adbLine(61830))
+            tools.answer("ifconfig", Fixtures.ifconfig)
+            tools.answer("ioreg -w0 -t -r -c IONetworkInterface", Fixtures.ioregNetworkTree)
+            tools.answer("adb devices -l", "List of devices attached\nRF8T1 device usb:1-1 product:x model:SM_S911B device:y\n\n")
+            tools.answer("adb -s RF8T1 reverse --list", "UsbFfs tcp:8081 tcp:8081\n")
+            if let nettop { tools.answer("nettop -p 9465", nettop) } else { tools.fail("nettop -p 9465") }
+            let rig = try Rig(tools: tools, metro: FakeMetro([8081: "[]"]))
+            defer { rig.cleanUp() }
+            await rig.module.refreshDevices()
+            return rig.module.snapshot.phones.first { $0.id == "RF8T1" }?.needsReload
+        }
+        let head = ",bytes_in,bytes_out,\nnode.9465,1,2,\n"
+        #expect(try await reload(nettop: head + "tcp4 127.0.0.1:8081<->127.0.0.1:61829,409,24379521,\n") == false)
+        #expect(try await reload(nettop: head + "tcp4 127.0.0.1:8081<->127.0.0.1:61829,409,3610,\n") == true)
+        #expect(try await reload(nettop: nil) == true)
+    }
+
     @Test func sessionFilesAreFreshAliveOrGone() async throws {
         let rig0 = try Rig(processes: FakeProcesses(alive: [100, 200]))
         defer { rig0.cleanUp() }

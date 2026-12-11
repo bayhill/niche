@@ -395,6 +395,26 @@ extension PhonesModule {
             counted = count(wifiOwners: PhonesLogic.wifiOwners(owned), androidTables: tables)
         }
         let connections = counted.found
+        // What each server sent over adb's connections, where an Android phone's are adb's: a load's download is how
+        // its load shows (`PhonesLogic.downloads`). About 10 ms a server.
+        let byPid = Dictionary(listeners.map { ($0.port, $0.pid) }, uniquingKeysWith: { first, _ in first })
+        let bytePorts = Set(phones.filter { $0.kind == .android && $0.link != .off }.flatMap { phone in
+            (connections[phone.id] ?? [:]).filter { _, held in held.allSatisfy { $0.hasPrefix("adb ") } }.keys
+        }).filter { byPid[$0] != nil }
+        var downloads: [Int: Set<String>] = [:]
+        await withTaskGroup(of: (Int, Set<String>?).self) { group in
+            for port in bytePorts {
+                let pid = byPid[port] ?? 0
+                group.addTask {
+                    let text = await runner.run(
+                        ToolPaths.nettop, arguments: ["-p", "\(pid)", "-L", "1", "-m", "tcp", "-J", "bytes_in,bytes_out", "-n", "-x"],
+                        timeout: timeout
+                    )
+                    return (port, text.succeeded ? PhonesLogic.downloads(nettop: text.text, port: port) : nil)
+                }
+            }
+            for await (port, found) in group { if let found { downloads[port] = found } }
+        }
         // Only this round's answers are sightings; a server that missed one keeps what it said for the card alone.
         let presence = PhonesLogic.presence(
             input.presence, phones: phones, answered: answered,
@@ -403,7 +423,8 @@ extension PhonesModule {
             branches: Dictionary(
                 listeners.compactMap { l in folders[l.pid]?.branch.map { (l.port, $0) } }, uniquingKeysWith: { first, _ in first }
             ),
-            connections: connections, connectionsRead: links.established != nil, builds: input.builds
+            connections: connections, connectionsRead: links.established != nil, builds: input.builds,
+            downloads: downloads
         )
         for index in phones.indices {
             var ports = rules.livePorts(
