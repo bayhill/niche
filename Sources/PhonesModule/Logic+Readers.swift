@@ -103,10 +103,10 @@ extension PhonesLogic {
         !timedOut && (status == 0 || (status == 1 && output.isEmpty))
     }
 
-    /// One message of Metro's `/events` → the platform ("ios" or "android") an app bundle was just built for, or `nil`.
-    /// The platform is only on the build's start, so `started` keeps build id → platform until its end; a failed build
-    /// is dropped. Any other message (the app's logs among them) is ignored.
-    nonisolated static func builtPlatform(_ message: Data, started: inout [String: String]) -> String? {
+    /// One message of Metro's `/events` → the app bundle just built, or `nil`: its platform ("ios" or "android") and when
+    /// it started (`at` of its start's message). The platform is only on the build's start, so `started` keeps build id
+    /// → that until its end; a failed build is dropped. Any other message (the app's logs among them) is ignored.
+    nonisolated static func builtPlatform(_ message: Data, at: Date = Date(), started: inout [String: HeardBuild]) -> HeardBuild? {
         guard let event = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any],
               let type = event["type"] as? String, let id = event["buildID"] as? String
         else { return nil }
@@ -118,7 +118,7 @@ extension PhonesLogic {
                   let platform = details["platform"] as? String, ["ios", "android"].contains(platform)
             else { return nil }
             if started.count >= 64 { started.removeAll() }
-            started[id] = platform
+            started[id] = HeardBuild(platform: platform, startedAt: at, entryFile: details["entryFile"] as? String)
             return nil
         case "bundle_build_done":
             return started.removeValue(forKey: id)
@@ -128,6 +128,24 @@ extension PhonesLogic {
         default:
             return nil
         }
+    }
+
+    /// Whether a build from `entryFile` is of an app's main bundle rather than a part of it loaded later (`import()`),
+    /// which Metro reports alike: a file at the top of the server's `folder` (an app asks for `index` unless it was
+    /// changed), or one in `node_modules` (Expo's entry). One elsewhere in the folder is a part: an app whose main file
+    /// is there too isn't live by its builds, only by its other signs. Without the folder, or outside it, it can't be
+    /// told: taken as main.
+    nonisolated static func isMainEntry(_ entryFile: String, folder: String?) -> Bool {
+        if entryFile.hasPrefix("node_modules/") || entryFile.contains("/node_modules/") { return true }
+        var path = entryFile
+        if path.hasPrefix("/") {
+            guard let folder else { return true }
+            let root = folder.hasSuffix("/") ? folder : folder + "/"
+            guard path.hasPrefix(root) else { return true }
+            path.removeFirst(root.count)
+        }
+        while path.hasPrefix("./") { path.removeFirst(2) }
+        return !path.contains("/")
     }
 
     /// `liveTargets`: one target per name and id, in the order first seen, with all its pages; `[]` for anything but

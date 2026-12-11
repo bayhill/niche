@@ -126,6 +126,14 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var buildsEnded: [Int: Date] = [:]
     /// Port → platform → when its server last finished building an app bundle for it.
     @ObservationIgnored var builds: [Int: [String: Date]] = [:]
+    /// Port → the server process whose `/events` stream ended (`buildsEnded`): another one there is asked at once.
+    @ObservationIgnored var buildsEndedPid: [Int: Int32] = [:]
+    /// Port → when its server process was first listened to, and which: a new one whose stream fails is asked again soon.
+    @ObservationIgnored var buildsFirstAsked: [Int: (pid: Int32, at: Date)] = [:]
+    /// Port → platform → when that build started, where it was heard.
+    @ObservationIgnored var buildStarts: [Int: [String: Date]] = [:]
+    /// Port → the connections to its server no phone held, by name → when each was first seen (`PhonesLogic.foreign`).
+    @ObservationIgnored var foreignSeen: [Int: [String: Date]] = [:]
     /// The rounds set off by builds, waiting.
     @ObservationIgnored var buildRoundTasks: [Task<Void, Never>] = []
     @ObservationIgnored var folders: [Int32: FolderFacts] = [:]
@@ -276,7 +284,7 @@ public final class PhonesModule: NotchModule {
         deviceTask?.cancel(); deviceTask = nil
         nap?.cancel(); nap = nil; loopInterval = nil
         for hearing in buildListeners.values { hearing.task.cancel() }
-        buildListeners = [:]; builds = [:]; buildsEnded = [:]
+        buildListeners = [:]; builds = [:]; buildStarts = [:]; buildsEnded = [:]; buildsEndedPid = [:]; buildsFirstAsked = [:]
         for task in buildRoundTasks { task.cancel() }
         buildRoundTasks = []
         sessionTask?.cancel(); sessionTask = nil

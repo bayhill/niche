@@ -202,17 +202,18 @@ struct PresenceTests {
     }
 
     /// Seen for the first time (Niche started after the app, or it was forgotten after `presenceKeep`), with no
-    /// sign of a load: a stale app comes back like a live one, so it is out of date until a sign shows. A live
-    /// app's count held past the downloads is one; the two that reconnect by themselves are not.
+    /// sign of a load: a stale app comes back like a live one, so it is out of date until a sign shows. No count of
+    /// connections is one, however long it holds: the two that reconnect by themselves beside a request's.
     @Test func anIPhoneSeenFirstWithoutALoadIsOutOfDate() {
         let stale = round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false)
         #expect(needsReload(stale) == true)
-        let after = PhonesLogic.outlastsDownloads + 1
-        #expect(needsReload(round(stale, pid: 100, at: after, connections: [1, 2])) == true)
-        var live = round([:], pid: 100, at: 0, connections: [1, 2, 3], sawStart: false)
-        #expect(needsReload(live) == true)
-        live = round(live, pid: 100, at: after, connections: [1, 2, 3])
-        #expect(needsReload(live) == false)
+        #expect(needsReload(round(stale, pid: 100, at: 120, connections: [1, 2])) == true)
+        var three = round([:], pid: 100, at: 0, connections: [1, 2, 3], sawStart: false)
+        #expect(needsReload(three) == true)
+        three = round(three, pid: 100, at: 120, connections: [1, 2, 3])
+        #expect(needsReload(three) == true)
+        // A build it alone can claim is.
+        #expect(needsReload(round(three, pid: 100, at: 126, connections: [1, 2, 3, 4], built: ("ios", 123))) == false)
         // Pages seen for the first time are no reload.
         let firstPages = round(round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false), pid: 100, at: 3, connections: [1, 2], pages: ["abc-2"])
         #expect(needsReload(firstPages) == true)
@@ -351,9 +352,9 @@ struct PresenceTests {
     }
 
     /// An unlisted Android app whose server restarted under it: the two adb connections it comes back with are new,
-    /// and say nothing of a load, so it is out of date at once, not taken for an app opened anew. Once two have held
-    /// for `liveAgainAfter` (a reload: the messages' and Fast Refresh's), it is live again.
-    @Test func anUnlistedAndroidAppIsOutOfDateAfterARestartAndLiveAgainOnceTwoHold() {
+    /// and say nothing of a load, so it is out of date at once, not taken for an app opened anew, and stays so however
+    /// long they hold.
+    @Test func anUnlistedAndroidAppIsOutOfDateAfterARestartUntilALoad() {
         let pixel = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
         func round(_ previous: [String: [Int: Presence]], pid: Int32?, at seconds: TimeInterval, _ ids: [Int]) -> [String: [Int: Presence]] {
             PhonesLogic.presence(
@@ -367,10 +368,8 @@ struct PresenceTests {
         p = round(p, pid: nil, at: 3, [])
         p = round(p, pid: 200, at: 6, [701, 702])
         #expect(p["P1"]?[8081]?.needsReload == true && p["P1"]?[8081]?.isAway == false)
-        p = round(p, pid: 200, at: 6 + PhonesLogic.liveAgainAfter - 1, [701, 702])
+        p = round(p, pid: 200, at: 120, [701, 702])
         #expect(p["P1"]?[8081]?.needsReload == true)
-        p = round(p, pid: 200, at: 6 + PhonesLogic.liveAgainAfter, [701, 702])
-        #expect(p["P1"]?[8081]?.needsReload == false)
     }
 
     /// A phone on Wi‑Fi, locked: it left the list, and came back with only the two that reconnect, new: out of date.
@@ -387,12 +386,12 @@ struct PresenceTests {
         #expect(needsReload(cable) == false)
     }
 
-    /// A server restarted under the app: too few at once is out of date at once; a live app's count means it was
-    /// opened anew.
+    /// A server restarted under the app: out of date at once, whatever it reconnects with; a live app's count is no
+    /// sign it was opened anew (a stale app back after a restart holds as many).
     @Test func aRestartUnderTheAppIsToldByItsConnections() {
         let p = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
         #expect(needsReload(round(p, phone: droid, pid: 200, at: 3, connections: [4, 5])) == true)
-        #expect(needsReload(round(p, phone: droid, pid: 200, at: 3, connections: [4, 5, 6])) == false)
+        #expect(needsReload(round(p, phone: droid, pid: 200, at: 3, connections: [4, 5, 6])) == true)
         // An iPhone app opened again after the restart reconnects as many: only a sign of a load says it loaded.
         let iPhoneApp = round([:], pid: 100, at: 0, connections: [1, 2, 3])
         #expect(needsReload(round(iPhoneApp, pid: 200, at: 3, connections: [4, 5, 6])) == true)
@@ -414,16 +413,16 @@ struct PresenceTests {
         #expect(moved["U1"]?[8081]?.held != live["U1"]?[8081]?.held)
         #expect(Presence.sameButSightings(moved, live))
         // Every one it held changed since the copy on disk: worth writing at once.
-        let anew = round(live, phone: droid, pid: 100, at: 3, connections: [7, 8, 9])
+        let anew = round(round(live, phone: droid, pid: 100, at: 3, connections: [3, 7]), phone: droid, pid: 100, at: 6, connections: [7, 8])
+        #expect(anew["U1"]?[8081]?.held == ["c7", "c8"])
         #expect(!Presence.sameButSightings(anew, live))
         #expect(!Presence.sameButSightings(
             short, round(short, phone: droid, pid: 100, at: 3 + PhonesLogic.outOfDateAfter, connections: [4, 5])
         ))
-        // An iPhone's waiting times are timers too; the page ids it had while live are not.
+        // The page ids an iPhone had while live are no timers.
         var waiting = round(round([:], pid: 100, at: 0, connections: [1, 2, 3], pages: ["abc-2"]), pid: nil, at: 3)
         waiting = round(waiting, pid: 200, at: 6, connections: [4, 5], pages: ["abc-2"])
         #expect(Presence.sameButSightings(waiting, round(waiting, pid: 200, at: 9, connections: [4, 5, 6], pages: ["abc-2"])))
-        #expect(Presence.kept(waiting, now: start.addingTimeInterval(60))["U1"]?[8081]?.waitingSince == nil)
     }
 
     /// Kept on a server that stopped listing it by a connection it held: a round that could not read the connections
@@ -454,9 +453,9 @@ struct PresenceTests {
         #expect(p["U1"]?[8081]?.seen == start.addingTimeInterval(3 + PhonesLogic.keptUnreadFor + 6), "kept again")
     }
 
-    /// An Android app: out of date until a live app's count has held for `liveAgainAfter`: a load's downloads add connections for a
-    /// while, so one of them beside the two that reconnected is not a live app.
-    @Test func liveAgainOnlyOnceAllConnectionsHold() {
+    /// An Android app whose downloads can't be read: out of date until a sign of a load (a build it alone can claim),
+    /// not a count of connections however long it holds, nor a live app's count right after a restart under it.
+    @Test func anAndroidAppIsLiveAgainOnlyOnALoad() {
         var p = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
         p = round(p, phone: droid, pid: 200, at: 3, connections: [4, 5])
         #expect(needsReload(p) == true)
@@ -465,16 +464,16 @@ struct PresenceTests {
         #expect(needsReload(p) == true)
         // A reload: the two stay, Fast Refresh's and the downloads' open.
         p = round(p, phone: droid, pid: 200, at: 50, connections: [4, 5, 8, 9, 10])
-        p = round(p, phone: droid, pid: 200, at: 50 + PhonesLogic.liveAgainAfter - 1, connections: [4, 5, 9])
+        p = round(p, phone: droid, pid: 200, at: 120, connections: [4, 5, 9])
         #expect(needsReload(p) == true)
-        p = round(p, phone: droid, pid: 200, at: 50 + PhonesLogic.liveAgainAfter, connections: [4, 5, 9])
+        p = round(p, phone: droid, pid: 200, at: 126, connections: [4, 5, 9, 11], built: ("android", 123))
         #expect(needsReload(p) == false)
-        // Out of date, then restarted under it again and opened anew with a live app's count: live at once.
+        // Out of date, then restarted under it again and back with a live app's count: still out of date.
         var again = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
         again = round(again, phone: droid, pid: 200, at: 3, connections: [4, 5])
         #expect(needsReload(again) == true)
         again = round(again, phone: droid, pid: 300, at: 6, connections: [11, 12, 13])
-        #expect(needsReload(again) == false)
+        #expect(needsReload(again) == true)
         // A round that could not read them says nothing.
         var gap = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
         gap = round(gap, phone: droid, pid: 100, at: 3, connections: [4, 5])
@@ -554,20 +553,16 @@ struct PresenceTests {
         #expect(needsReload(p) == true)
     }
 
-    /// Relaunched by hand, its pages start again at the numbers it had, so they say nothing. A live app's count of
-    /// connections each open longer than a load's downloads does, later; the two that reconnect after a lock never
-    /// make it.
-    @Test func anIPhoneRelaunchedByHandIsLiveOnceItsConnectionsOutlastTheDownloads() {
+    /// Relaunched by hand, its pages start again at the numbers it had, so they say nothing, and nor does a count of
+    /// connections: without a build heard, it stays out of date (a stale app back after a restart holds as many).
+    @Test func anIPhoneRelaunchedByHandWithoutABuildStaysOutOfDate() {
         let pages: Set<String> = ["abc-1", "abc-2"]
         var p = round([:], pid: 100, at: 0, connections: [1, 2, 3], pages: pages)
         p = round(p, pid: 100, listed: false, at: 30, connections: [])
         p = round(p, pid: 100, at: 40, connections: [4, 5, 6, 7, 8], pages: pages)
         p = round(p, pid: 100, at: 72, connections: [4, 5, 6], pages: pages)
-        p = round(p, pid: 100, at: 40 + PhonesLogic.outlastsDownloads - 1, connections: [4, 5, 6], pages: pages)
+        p = round(p, pid: 100, at: 120, connections: [4, 5, 6], pages: pages)
         #expect(needsReload(p) == true)
-        p = round(p, pid: 100, at: 40 + PhonesLogic.outlastsDownloads, connections: [4, 5, 6], pages: pages)
-        #expect(needsReload(p) == false)
-        #expect(p["U1"]?[8081]?.held == ["c4", "c5", "c6"])
         // Reopened after a lock: two that stay, and a download for 30 s, never three that outlast it.
         var locked = round([:], pid: 100, at: 0, connections: [1, 2, 3], pages: pages)
         locked = round(locked, pid: 100, listed: false, at: 30, connections: [])
@@ -596,30 +591,18 @@ struct PresenceTests {
         #expect(needsReload(loaded) == false && loaded["U1"]?[8081]?.held == ["c4", "c5", "c6"])
     }
 
-    /// An app whose live count is more than three: learned from a load, it keeps a stale app that reconnects with
-    /// three from passing for a relaunch. One that holds fewer is not taken at its word: three still count.
-    @Test func aRelaunchShowsByTheCountTheAppHeldOnceLoaded() {
-        let restart = start.addingTimeInterval(1)
-        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3, 4])
-        p = round(p, pid: 100, at: 3, fresh: ["U1": restart], connections: [5, 6, 7, 8, 9, 10])
-        p = round(p, pid: 100, at: 30, connections: [5, 6, 7, 8, 9])
-        p = round(p, pid: 100, at: 60, connections: [5, 6, 7, 8])
-        #expect(p["U1"]?[8081]?.liveCount == 4)
-        // Restarted under it; it reconnects with three that outlast any download: still not live.
-        p = round(p, pid: 200, at: 63, connections: [11, 12, 13])
-        p = round(p, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 1, connections: [11, 12, 13])
+    /// Reopened stale after a restart, as recorded with a real iPhone: the two that reconnect by themselves, and two
+    /// of its requests' connections that Metro kept open 78 s while it was in use. However long they hold, no load;
+    /// a reload's new page id is one.
+    @Test func aStaleAppsRequestsHeldLongAreNoLoad() {
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3], pages: ["abc-2"])
+        p = round(p, pid: 200, at: 3, connections: [], pages: ["abc-2"])
+        for at in stride(from: 6.0, through: 84, by: 3) { p = round(p, pid: 200, at: at, connections: [4, 5, 6, 7], pages: ["abc-2"]) }
         #expect(needsReload(p) == true)
-        p = round(p, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 4, connections: [11, 12, 13, 14])
-        p = round(p, pid: 200, at: 63 + 2 * PhonesLogic.outlastsDownloads + 5, connections: [11, 12, 13, 14])
+        p = round(p, pid: 200, at: 90, connections: [4, 5], pages: ["abc-2"])
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 200, at: 93, connections: [4, 5, 8], pages: ["abc-3"])
         #expect(needsReload(p) == false)
-
-        var few = round([:], pid: 100, at: 0, connections: [1, 2])
-        few = round(few, pid: 100, at: 3, fresh: ["U1": restart], connections: [5, 6])
-        few = round(few, pid: 100, at: 60, connections: [5, 6])
-        #expect(few["U1"]?[8081]?.liveCount == 2)
-        few = round(few, pid: 200, at: 63, connections: [11, 12])
-        few = round(few, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 1, connections: [11, 12])
-        #expect(needsReload(few) == true)
     }
 
     /// An Android app's connections named by adb's ends one round and by the phone's own the next (a second device
@@ -693,6 +676,71 @@ struct PresenceTests {
         }
     }
 
+    /// A Simulator listed beside the phone holds a build back only when it opened a connection as that build started
+    /// (an app asking for a build opens its connections then): idle, it lets a relaunch be live at once; reloading as
+    /// a stale phone reconnects, it holds it back, in the round it reloads and in later ones within the build's window,
+    /// its connections gone or not, and from a cold build's start, before it is built. Unread, it may have reloaded.
+    @Test func aSimulatorHoldsABuildBackOnlyWhenItLoaded() {
+        let simulator = MetroTarget(name: "iPhone 17", id: "sim", pages: ["sim-1"])
+        func step(_ p: [String: [Int: Presence]], pid: Int32, at seconds: TimeInterval, _ c: [String],
+                  built: (start: TimeInterval, done: TimeInterval)? = nil,
+                  foreign: [String: TimeInterval]?) -> [String: [Int: Presence]] {
+            PhonesLogic.presence(
+                p, phones: [iPhone], answered: [8081: [MetroTarget(name: "iPhone", id: "abc", pages: ["abc-2"]), simulator]],
+                listeners: [8081: pid], known: [:], freshStarts: p.isEmpty ? ["U1": start.addingTimeInterval(-60)] : [:],
+                now: start.addingTimeInterval(seconds), connections: ["U1": [8081: Set(c)]],
+                builds: built.map { [8081: ["ios": start.addingTimeInterval($0.done)]] } ?? [:],
+                buildStarts: built.map { [8081: ["ios": start.addingTimeInterval($0.start)]] } ?? [:],
+                foreignSeen: foreign.map { [8081: $0.mapValues { start.addingTimeInterval($0) }] }
+            )
+        }
+        // The Simulator's connections, open since before any of this.
+        let idle = ["local PhoenixPr [::1]:62531": -600.0, "local PhoenixPr [::1]:62532": -600]
+        var p = step([:], pid: 100, at: 0, ["a1", "a2", "a3"], foreign: idle)
+        p = step(p, pid: 200, at: 3, ["a4", "a5"], foreign: idle)
+        #expect(needsReload(p) == true)
+
+        // Idle: the phone relaunched (a new connection since the build) is live at once.
+        #expect(needsReload(step(p, pid: 200, at: 9, ["a4", "a5", "a6"], built: (6.9, 7), foreign: idle)) == false)
+        // Reconnected after a server restart, seen a round before the phone's relaunch asked for its build: no load.
+        var reconnected = idle
+        reconnected["local PhoenixPr [::1]:64738"] = 6
+        #expect(needsReload(step(p, pid: 200, at: 9, ["a4", "a5", "a6"], built: (6.9, 7), foreign: reconnected)) == false)
+
+        // It reloaded at that build: the stale phone that reconnected isn't live by it.
+        var loaded = idle
+        loaded["local PhoenixPr [::1]:62888"] = 9
+        let same = step(p, pid: 200, at: 9, ["a4", "a5", "a6"], built: (6.9, 7), foreign: loaded)
+        #expect(needsReload(same) == true)
+        // A round later, its new connection closed but remembered, the phone's new one too: still not.
+        let rolled = PhonesLogic.foreignSeen(
+            [8081: loaded.mapValues { start.addingTimeInterval($0) }], found: [8081: Set(idle.keys)], at: start.addingTimeInterval(15)
+        )
+        #expect(rolled[8081]?["local PhoenixPr [::1]:62888"] == start.addingTimeInterval(9))
+        let later = step(same, pid: 200, at: 15, ["a4", "a5", "a6", "a7"], built: (6.9, 7),
+                         foreign: rolled[8081]?.mapValues { $0.timeIntervalSince(start) })
+        #expect(needsReload(later) == true)
+
+        // A cold build: the Simulator's connection was seen as it started, well before it was built.
+        var cold = idle
+        cold["local PhoenixPr [::1]:62888"] = 4
+        #expect(needsReload(step(p, pid: 200, at: 32, ["a4", "a5", "a6"], built: (2, 30), foreign: cold)) == true)
+
+        // Not read: it may have loaded.
+        #expect(needsReload(step(p, pid: 200, at: 9, ["a4", "a5", "a6"], built: (6.9, 7), foreign: nil)) == true)
+    }
+
+    /// What is gone from the servers' connections is kept for `foreignKeep` after it was first seen; what stays keeps
+    /// when it was first seen.
+    @Test func foreignConnectionsAreRememberedAWhile() {
+        let first = PhonesLogic.foreignSeen([:], found: [8081: ["x", "y"]], at: start)
+        let next = PhonesLogic.foreignSeen(first, found: [8081: ["x", "z"]], at: start.addingTimeInterval(10))
+        #expect(next[8081] == ["x": start, "y": start, "z": start.addingTimeInterval(10)])
+        let past = PhonesLogic.foreignSeen(next, found: [8081: ["x"]], at: start.addingTimeInterval(PhonesLogic.foreignKeep + 11))
+        #expect(past[8081] == ["x": start])
+        #expect(PhonesLogic.foreignSeen(past, found: [:], at: start.addingTimeInterval(2 * PhonesLogic.foreignKeep)).isEmpty)
+    }
+
     /// Pages tell a reload only of an app that is surely this phone's: one learned as its own, or one no other phone
     /// in reach could be.
     @Test func anotherIPhonesPagesAreNotItsOwn() {
@@ -712,7 +760,7 @@ struct PresenceTests {
     }
 
     /// An Android app reloaded after the server restarted under it: its build and what it opens after it make it live
-    /// at once, rather than after `liveAgainAfter`.
+    /// at once.
     @Test func anAndroidAppReloadedIsLiveOnItsBuild() {
         var p = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
         p = round(p, phone: droid, pid: 200, at: 3, connections: [4, 5])
@@ -798,6 +846,37 @@ struct StaleModuleTests {
 
     private var phone: (Rig) -> Phone? { { $0.module.snapshot.phones.first { $0.id == udid } } }
 
+    /// A server that restarted is listened to at once, though the last one's stream ended moments before: its builds
+    /// right after are what tell a stale app from a loaded one.
+    @Test func aRestartedServersBuildsAreHeardAtOnce() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        rig.metro.endBuilds(on: 8081)
+        for _ in 0..<200 where rig.module.buildListeners[8081] != nil { await Task.yield() }
+        await restartServer(rig)
+        #expect(rig.metro.buildsAsked == [8081, 8081])
+    }
+
+    /// Only a build of the app's main bundle is a load: a part of it loaded later (`import()` on a screen), from a file
+    /// deeper in the project, is heard and let go, the first build heard from a server just restarted too (a stale
+    /// app opening such a screen sends it before any load).
+    @Test func aBuildOfAPartLoadedLaterIsNoLoad() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        await restartServer(rig)
+        rig.metro.build("ios", on: 8081, entryFile: "/w/a/src/screens/Settings.tsx")
+        rig.metro.build("android", on: 8081, entryFile: "/w/a/index.js")
+        for _ in 0..<200 where rig.module.builds[8081]?["android"] == nil { await Task.yield() }
+        #expect(rig.module.builds[8081]?["ios"] == nil && rig.module.builds[8081]?["android"] != nil)
+        rig.metro.build("ios", on: 8081, entryFile: "/w/a/index.js")
+        for _ in 0..<200 where rig.module.builds[8081]?["ios"] == nil { await Task.yield() }
+        #expect(rig.module.builds[8081]?["ios"] != nil)
+    }
+
     /// Each server process's builds are heard: a build is kept by its platform, and a new process on the port is
     /// listened to anew, the old one's builds let go.
     @Test func aServersBuildsAreHeardPerProcess() async throws {
@@ -813,13 +892,29 @@ struct StaleModuleTests {
         #expect(rig.metro.buildsAsked == [8081, 8081] && rig.module.builds[8081] == nil)
     }
 
-    /// A server's builds stream that ends (the Mac slept) is opened again, after `buildsRetry`.
+    /// A server's builds stream that ends (the Mac slept) is opened again, after `buildsRetry`; while the server is new
+    /// (it may not have been ready), after `buildsRetrySoon`.
     @Test func aServersBuildsAreHeardAgainAfterTheirStreamEnds() async throws {
+        let fresh = try rig(); defer { fresh.cleanUp() }
+        fresh.module.running = true
+        defer { fresh.module.stop() }
+        await fresh.module.refreshDevices()
+        fresh.metro.endBuilds(on: 8081)
+        for _ in 0..<200 where fresh.module.buildListeners[8081] != nil { await Task.yield() }
+        fresh.clock.advance(1)
+        await fresh.module.refreshDevices()
+        #expect(fresh.metro.buildsAsked == [8081])
+        fresh.clock.advance(PhonesModule.buildsRetrySoon)
+        await fresh.module.refreshDevices()
+        #expect(fresh.metro.buildsAsked == [8081, 8081])
+
         let rig = try rig(); defer { rig.cleanUp() }
         rig.module.running = true
         defer { rig.module.stop() }
         await rig.module.refreshDevices()
         #expect(rig.metro.buildsAsked == [8081])
+        rig.clock.advance(PhonesModule.newServer)
+        await rig.module.refreshDevices()
         rig.metro.endBuilds(on: 8081)
         for _ in 0..<200 where rig.module.buildListeners[8081] != nil { await Task.yield() }
         #expect(rig.module.buildListeners[8081] == nil)
