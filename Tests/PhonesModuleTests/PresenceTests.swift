@@ -529,6 +529,32 @@ struct PresenceTests {
         #expect(needsReload(loaded) == false && loaded["U1"]?[8081]?.held == ["c4", "c5", "c6"])
     }
 
+    /// An app whose live count is more than three: learned from a load, it keeps a stale app that reconnects with
+    /// three from passing for a relaunch. One that holds fewer is not taken at its word: three still count.
+    @Test func aRelaunchShowsByTheCountTheAppHeldOnceLoaded() {
+        let restart = start.addingTimeInterval(1)
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3, 4])
+        p = round(p, pid: 100, at: 3, fresh: ["U1": restart], connections: [5, 6, 7, 8, 9, 10])
+        p = round(p, pid: 100, at: 30, connections: [5, 6, 7, 8, 9])
+        p = round(p, pid: 100, at: 60, connections: [5, 6, 7, 8])
+        #expect(p["U1"]?[8081]?.liveCount == 4)
+        // Restarted under it; it reconnects with three that outlast any download: still not live.
+        p = round(p, pid: 200, at: 63, connections: [11, 12, 13])
+        p = round(p, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 1, connections: [11, 12, 13])
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 4, connections: [11, 12, 13, 14])
+        p = round(p, pid: 200, at: 63 + 2 * PhonesLogic.outlastsDownloads + 5, connections: [11, 12, 13, 14])
+        #expect(needsReload(p) == false)
+
+        var few = round([:], pid: 100, at: 0, connections: [1, 2])
+        few = round(few, pid: 100, at: 3, fresh: ["U1": restart], connections: [5, 6])
+        few = round(few, pid: 100, at: 60, connections: [5, 6])
+        #expect(few["U1"]?[8081]?.liveCount == 2)
+        few = round(few, pid: 200, at: 63, connections: [11, 12])
+        few = round(few, pid: 200, at: 63 + PhonesLogic.outlastsDownloads + 1, connections: [11, 12])
+        #expect(needsReload(few) == true)
+    }
+
     /// Two iPhones on one server after it restarted under both: one reloads as the other reconnects, stale. The one
     /// build can't say whose load it was, so neither is live by it; the slower signs decide.
     @Test func oneBuildDoesNotMakeTwoIPhonesLive() {

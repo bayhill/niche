@@ -46,6 +46,12 @@ struct Presence: Sendable, Equatable, Codable {
     /// The round each connection it holds now was first seen in: one first seen after a build for its platform is
     /// the load's.
     var opened: [String: Date]?
+    /// An iPhone or iPad app: when a load was last seen (a build, a reload, Niche's restart), until its count of
+    /// connections once loaded is learned.
+    var loadedAt: Date?
+    /// An iPhone or iPad app: how many connections it held `outlastsDownloads` after a load, while live. A relaunch the
+    /// readings missed shows by at least this many (and never fewer than `liveConnections`).
+    var liveCount: Int?
 
     init(pid: Int32, at date: Date, branch: String? = nil) { self.pid = pid; since = date; seen = date; self.branch = branch }
 
@@ -125,7 +131,11 @@ struct Presence: Sendable, Equatable, Codable {
     static func kept(_ map: [String: [Int: Presence]], now: Date) -> [String: [Int: Presence]] {
         map.compactMapValues { ports in
             let kept = ports.filter { now.timeIntervalSince($0.value.seen) <= PhonesLogic.presenceKeep }
-                .mapValues { var p = $0; p.shortSince = nil; p.fullSince = nil; p.waitingSince = nil; p.opened = nil; return p }
+                .mapValues { p in
+                    var p = p
+                    p.shortSince = nil; p.fullSince = nil; p.waitingSince = nil; p.opened = nil; p.loadedAt = nil
+                    return p
+                }
             return kept.isEmpty ? nil : kept
         }
     }
@@ -144,6 +154,7 @@ struct Presence: Sendable, Equatable, Codable {
             p.connectionsReadAt = nil
             p.waitingSince = nil
             p.opened = nil
+            p.loadedAt = nil
             return p
         }
         guard Set(a.keys) == Set(b.keys) else { return false }
@@ -315,6 +326,7 @@ extension PhonesLogic {
                         if !apple.isEmpty { seen.held = apple }
                         if !pagesNow.isEmpty { seen.pages = pagesNow }
                         seen.waitingSince = nil
+                        seen.loadedAt = fresh
                     } else if let opened = connections[phone.id]?[port], opened.count >= liveConnections {
                         // What the new app holds, once it holds a live app's count: the old app's are all gone.
                         seen.held = opened
@@ -327,6 +339,7 @@ extension PhonesLogic {
                     if apple != nil {
                         seen.pages = (seen.pages ?? []).union(pagesNow)
                         seen.waitingSince = nil
+                        seen.loadedAt = now
                     }
                 } else if let apple {
                     if seen.needsReload || isNewStay {
@@ -337,13 +350,16 @@ extension PhonesLogic {
                         // relaunch the readings missed).
                         let reloaded = seen.pages.map { !pagesNow.isSubset(of: $0) } ?? false
                         let waiting = Dictionary(uniqueKeysWithValues: apple.map { ($0, seen.waitingSince?[$0] ?? now) })
-                        let settled = waiting.values.filter { now.timeIntervalSince($0) >= outlastsDownloads }.count >= liveConnections
+                        let settled = waiting.values.filter { now.timeIntervalSince($0) >= outlastsDownloads }.count
+                            >= max(liveConnections, seen.liveCount ?? 0)
                         if reloaded || settled {
                             seen.needsReload = false
                             seen.shortSince = nil
                             seen.held = apple
                             seen.pages = pagesNow
                             seen.waitingSince = nil
+                            // Only a reload is a sign to learn from: a count that settled is itself a guess.
+                            seen.loadedAt = reloaded ? now : nil
                         } else {
                             if !seen.needsReload { seen.markOutOfDate(full: false, now: now) }
                             seen.waitingSince = waiting
@@ -352,6 +368,11 @@ extension PhonesLogic {
                         seen.follow(apple, now: now)
                         if seen.needsReload { seen.waitingSince = Dictionary(uniqueKeysWithValues: apple.map { ($0, now) }) }
                         else { seen.pages = (seen.pages ?? []).union(pagesNow) }
+                        // Once a load's downloads are done, what it holds is what this app holds while live.
+                        if !seen.needsReload, let loadedAt = seen.loadedAt, now.timeIntervalSince(loadedAt) >= outlastsDownloads {
+                            if !apple.isEmpty { seen.liveCount = apple.count }
+                            seen.loadedAt = nil
+                        }
                     }
                 } else if let held = connections[phone.id]?[port] {
                     let liveCount = !listed && phone.kind == .android ? unlistedAndroidConnections : liveConnections
