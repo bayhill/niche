@@ -130,12 +130,16 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var buildsEndedPid: [Int: Int32] = [:]
     /// Port → when its server process was first listened to, and which: a new one whose stream fails is asked again soon.
     @ObservationIgnored var buildsFirstAsked: [Int: (pid: Int32, at: Date)] = [:]
+    /// Port → the server process whose `/events` failed at once, with nothing heard, and how many times in a row.
+    @ObservationIgnored var buildsRefused: [Int: (pid: Int32, count: Int)] = [:]
     /// Port → platform → when that build started, where it was heard.
     @ObservationIgnored var buildStarts: [Int: [String: Date]] = [:]
     /// Port → the connections to its server no phone held, by name → when each was first seen (`PhonesLogic.foreign`).
     @ObservationIgnored var foreignSeen: [Int: [String: Date]] = [:]
     /// The rounds set off by builds, waiting.
-    @ObservationIgnored var buildRoundTasks: [Task<Void, Never>] = []
+    /// The rounds `readSoon` set off and not yet run, each by its number; one removes itself once it has run.
+    @ObservationIgnored var buildRoundTasks: [Int: Task<Void, Never>] = [:]
+    @ObservationIgnored var buildRoundNext = 0
     @ObservationIgnored var folders: [Int32: FolderFacts] = [:]
     @ObservationIgnored var targetsByPort: [Int: [MetroTarget]] = [:]
     /// The last answer from each server, kept through a few missed ones (Metro is slow to answer while it bundles).
@@ -285,8 +289,9 @@ public final class PhonesModule: NotchModule {
         nap?.cancel(); nap = nil; loopInterval = nil
         for hearing in buildListeners.values { hearing.task.cancel() }
         buildListeners = [:]; builds = [:]; buildStarts = [:]; buildsEnded = [:]; buildsEndedPid = [:]; buildsFirstAsked = [:]
-        for task in buildRoundTasks { task.cancel() }
-        buildRoundTasks = []
+        buildsRefused = [:]; foreignSeen = [:]; hostAddresses = [:]; lookupTimes = [:]
+        for task in buildRoundTasks.values { task.cancel() }
+        buildRoundTasks = [:]
         sessionTask?.cancel(); sessionTask = nil
         heartbeatTask?.cancel(); heartbeatTask = nil
         if !isFixture { try? FileManager.default.removeItem(at: paths.heartbeat) }

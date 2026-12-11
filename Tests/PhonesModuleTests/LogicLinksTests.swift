@@ -123,6 +123,13 @@ struct LogicLinksTests {
         ])
         #expect(PhonesLogic.udidKey("00008120-000c6c6a1162601e") == "00008120000C6C6A1162601E")
         #expect(PhonesLogic.cableOwners(ioregTree: tree, usb: "").isEmpty)
+        // A round's link facts carry them, from the same two listings.
+        let facts = PhonesModule.linkFacts(
+            established: CommandResult(status: 0, stdout: Data(Fixtures.lsofEstablishedOldCable.utf8)),
+            ifconfig: CommandResult(status: 0, stdout: Data(Fixtures.ifconfig.utf8)),
+            tree: CommandResult(status: 0, stdout: Data(tree.utf8)), usb: [.iPhone], usbText: usb, rules: .standard
+        )
+        #expect(facts.cableOwners == ["en14": "00008120000C6C6A1162601E", "en17": "00008110001A2B3C4D5E6F70"])
     }
 
     @Test func countsEachIPhoneOnItsOwnCable() {
@@ -467,7 +474,7 @@ struct LogicLinksTests {
         let addresses = CommandResult(status: 0, stdout: Data(Fixtures.ifconfig.utf8))
         let tree = CommandResult(status: 0, stdout: Data(Fixtures.ioregNetworkTree.utf8))
         func facts(_ established: CommandResult, _ ifconfig: CommandResult) -> LinkFacts {
-            PhonesModule.linkFacts(established: established, ifconfig: ifconfig, tree: tree, usb: [.iPhone], rules: .standard)
+            PhonesModule.linkFacts(established: established, ifconfig: ifconfig, tree: tree, usb: [.iPhone], usbText: "", rules: .standard)
         }
         #expect(facts(table, addresses).established != nil)
         #expect(facts(table, addresses).cableInterfaces == [.iPhone: ["en9", "en14"], .iPad: ["en17"]])
