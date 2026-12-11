@@ -21,7 +21,8 @@ struct PresenceTests {
     /// `pages`; `pid` nil means nothing listens there.
     private func round(
         _ previous: [String: [Int: Presence]], phone: Phone = iPhone, pid: Int32?, listed: Bool = true, answered: Bool = true,
-        at seconds: TimeInterval, fresh: [String: Date] = [:], connections: [Int]? = nil, pages: Set<String> = []
+        at seconds: TimeInterval, fresh: [String: Date] = [:], connections: [Int]? = nil, pages: Set<String> = [],
+        built: (platform: String, at: TimeInterval)? = nil
     ) -> [String: [Int: Presence]] {
         let listeners = pid.map { [8081: $0] } ?? [:]
         let app = phone.kind == .android
@@ -30,7 +31,8 @@ struct PresenceTests {
         return PhonesLogic.presence(
             previous, phones: [phone], answered: answers, listeners: listeners, known: [:], freshStarts: fresh,
             now: start.addingTimeInterval(seconds), connections: connections.map { ["U1": [8081: Set($0.map { "c\($0)" })]] } ?? [:],
-            connectionsRead: connections != nil
+            connectionsRead: connections != nil,
+            builds: built.map { [8081: [$0.platform: start.addingTimeInterval($0.at)]] } ?? [:]
         )
     }
 
@@ -508,6 +510,35 @@ struct PresenceTests {
         #expect(needsReload(locked) == true)
     }
 
+    // MARK: A build heard from the server
+
+    /// A build for its platform, and a connection of its first seen after it: the app loaded it, live at once,
+    /// whatever its pages say. Android's build, an old one, or one with no connection of the app's new since (the two
+    /// that reconnected were seen before it), say nothing of it.
+    @Test func aBuildForAnIPhoneWithAConnectionNewSinceIsItsLoad() {
+        let pages: Set<String> = ["abc-1", "abc-2"]
+        var p = round([:], pid: 100, at: 0, connections: [1, 2, 3], pages: pages)
+        p = round(p, pid: 100, listed: false, at: 30, connections: [])
+        p = round(p, pid: 100, at: 40, connections: [4, 5], pages: pages)
+        #expect(needsReload(p) == true)
+        #expect(needsReload(round(p, pid: 100, at: 46, connections: [4, 5, 6], pages: pages, built: ("android", 42))) == true)
+        #expect(needsReload(round(p, pid: 100, at: 46, connections: [4, 5], pages: pages, built: ("ios", 42))) == true)
+        let late = 42 + PhonesLogic.loadWindow + 1
+        #expect(needsReload(round(p, pid: 100, at: late, connections: [4, 5, 6], pages: pages, built: ("ios", 42))) == true)
+        let loaded = round(p, pid: 100, at: 46, connections: [4, 5, 6], pages: pages, built: ("ios", 42))
+        #expect(needsReload(loaded) == false && loaded["U1"]?[8081]?.held == ["c4", "c5", "c6"])
+    }
+
+    /// An Android app reloaded after the server restarted under it: its build and what it opens after it make it live
+    /// at once, rather than after `liveAgainAfter`.
+    @Test func anAndroidAppReloadedIsLiveOnItsBuild() {
+        var p = round([:], phone: droid, pid: 100, at: 0, connections: [1, 2, 3])
+        p = round(p, phone: droid, pid: 200, at: 3, connections: [4, 5])
+        #expect(needsReload(p) == true)
+        p = round(p, phone: droid, pid: 200, at: 10, connections: [4, 5, 6, 7, 8], built: ("android", 8))
+        #expect(needsReload(p) == false)
+    }
+
     /// Niche starting the app anew clears it, read or not, and what the new app holds is followed.
     @Test func aFreshStartClearsACountedOutOfDate() {
         var p = round([:], pid: 100, at: 0, connections: [1, 2, 3])
@@ -581,6 +612,21 @@ struct StaleModuleTests {
     }
 
     private var phone: (Rig) -> Phone? { { $0.module.snapshot.phones.first { $0.id == udid } } }
+
+    /// Each server process's builds are heard: a build is kept by its platform, and a new process on the port is
+    /// listened to anew, the old one's builds let go.
+    @Test func aServersBuildsAreHeardPerProcess() async throws {
+        let rig = try rig(); defer { rig.cleanUp() }
+        rig.module.running = true
+        defer { rig.module.stop() }
+        await rig.module.refreshDevices()
+        #expect(rig.metro.buildsAsked == [8081])
+        rig.metro.build("ios", on: 8081)
+        for _ in 0..<200 where rig.module.builds[8081]?["ios"] == nil { await Task.yield() }
+        #expect(rig.module.builds[8081]?["ios"] != nil && rig.module.buildRoundTasks.count == PhonesModule.buildRounds.count)
+        await restartServer(rig)
+        #expect(rig.metro.buildsAsked == [8081, 8081] && rig.module.builds[8081] == nil)
+    }
 
     @Test func theRowSaysRestartOnceTheServerRestarts() async throws {
         let rig = try rig(); defer { rig.cleanUp() }

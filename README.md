@@ -248,8 +248,10 @@ What it reads:
 - **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
   connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
   `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
-  name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It reads the
-  login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
+  name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It keeps a
+  connection open to each app server's `ws://localhost:<port>/events` to hear when it builds the app for iOS or
+  Android; that stream also carries the app's logs, which are dropped unread, and Niche never sends anything on it. It
+  reads the login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
@@ -272,8 +274,9 @@ What it changes on the Mac:
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
   Application Support folder for the build-watch plugin (Ask Claude to fix it, Put the debug build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
   over there once a day old, and keeps under `phones/` the app ids it has learned per phone, which dev server
-  process and branch each phone's app last loaded from, and the connections that app held to it (the Mac's network
-  interface and the phone's address and port), so a restart of Niche still tells a stale app. Set Up Build Tracking
+  process and branch each phone's app last loaded from, the connections that app held to it (the Mac's network
+  interface and the phone's address and port) and, for an iPhone or iPad, its page ids on that server, so a restart
+  of Niche still tells a stale app. Set Up Build Tracking
   in its settings installs the build-watch plugin into Claude Code from Niche's copy, after a backup of
   `~/.claude/settings.json`; from then on Niche replaces `build-watch-plugin/` there with the copy it carries at start,
   when the two differ. Nothing is installed on

@@ -68,6 +68,17 @@ final class FakeMetro: MetroReading {
     func list(port: Int) async -> Data? { bodies.withLock { $0[port] } }
     /// Changes what a port answers; `nil` stops it answering.
     func set(_ port: Int, _ body: String?) { bodies.withLock { $0[port] = body.map { Data($0.utf8) } } }
+
+    private let listening = Mutex<(asked: [Int], heard: [Int: AsyncStream<String>.Continuation])>(([], [:]))
+    /// Each port whose builds were listened to, in order, once per listener.
+    var buildsAsked: [Int] { listening.withLock { $0.asked } }
+    func builds(port: Int) -> AsyncStream<String> {
+        AsyncStream { continuation in
+            listening.withLock { $0.asked.append(port); $0.heard[port] = continuation }
+        }
+    }
+    /// A build for `platform` heard on `port`, by its latest listener.
+    func build(_ platform: String, on port: Int) { _ = listening.withLock { $0.heard[port] }?.yield(platform) }
 }
 
 /// Every wait the module's loops asked for, in order; each then sleeps for an hour, so a loop runs once per start.

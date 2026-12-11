@@ -118,6 +118,12 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var xcodeMissing = false
     @ObservationIgnored var lastUSB: Set<PhoneKind>?
     @ObservationIgnored var serverFacts: [ServerFacts] = []
+    /// Port → the server process its builds are heard from (`hearBuilds`), and the listener.
+    @ObservationIgnored var buildListeners: [Int: (pid: Int32, task: Task<Void, Never>)] = [:]
+    /// Port → platform → when its server last finished building an app bundle for it.
+    @ObservationIgnored var builds: [Int: [String: Date]] = [:]
+    /// The rounds set off by builds, waiting.
+    @ObservationIgnored var buildRoundTasks: [Task<Void, Never>] = []
     @ObservationIgnored var folders: [Int32: FolderFacts] = [:]
     @ObservationIgnored var targetsByPort: [Int: [MetroTarget]] = [:]
     /// The last answer from each server, kept through a few missed ones (Metro is slow to answer while it bundles).
@@ -265,6 +271,10 @@ public final class PhonesModule: NotchModule {
         running = false
         deviceTask?.cancel(); deviceTask = nil
         nap?.cancel(); nap = nil; loopInterval = nil
+        for hearing in buildListeners.values { hearing.task.cancel() }
+        buildListeners = [:]; builds = [:]
+        for task in buildRoundTasks { task.cancel() }
+        buildRoundTasks = []
         sessionTask?.cancel(); sessionTask = nil
         heartbeatTask?.cancel(); heartbeatTask = nil
         if !isFixture { try? FileManager.default.removeItem(at: paths.heartbeat) }

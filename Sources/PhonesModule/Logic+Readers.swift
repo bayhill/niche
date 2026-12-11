@@ -103,6 +103,31 @@ extension PhonesLogic {
         !timedOut && (status == 0 || (status == 1 && output.isEmpty))
     }
 
+    /// One message of Metro's `/events` → the platform ("ios" or "android") an app bundle was just built for, or `nil`.
+    /// The platform is only on the build's start, so `started` keeps build id → platform until its end; a failed build
+    /// is dropped. Any other message (the app's logs among them) is ignored.
+    nonisolated static func builtPlatform(_ message: Data, started: inout [String: String]) -> String? {
+        guard let event = (try? JSONSerialization.jsonObject(with: message)) as? [String: Any],
+              let type = event["type"] as? String, let id = event["buildID"] as? String
+        else { return nil }
+        switch type {
+        case "bundle_build_started":
+            guard let details = event["bundleDetails"] as? [String: Any], details["bundleType"] as? String == "bundle",
+                  let platform = details["platform"] as? String, ["ios", "android"].contains(platform)
+            else { return nil }
+            if started.count >= 64 { started.removeAll() }
+            started[id] = platform
+            return nil
+        case "bundle_build_done":
+            return started.removeValue(forKey: id)
+        case "bundle_build_failed":
+            started[id] = nil
+            return nil
+        default:
+            return nil
+        }
+    }
+
     /// `liveTargets`: one target per name and id, in the order first seen, with all its pages; `[]` for anything but
     /// a JSON array.
     nonisolated static func readTargets(_ json: Data) -> [MetroTarget] {
