@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'claude-code/testing'
 
-import { buildKind, buildStep, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, historyKey, lastBuildKey, placeOf, readOutput, targetOf, withBuildTime } from '../hooks/register'
+import { buildKind, buildStep, coldOf, configOf, currentEstimate, estimateFor, mainCheckout, buildPort, detectBuild, estimateOf, explainBuildError, guessFraction, historyKey, historyKeyV3, lastBuildKey, placeKey, placeOf, placeOfCommand, progressOf, readOutput, recordsOf, settledEstimate, targetOf, taskLines, withBuildTime, withRecord } from '../hooks/register'
 import type { Device } from '../types'
 
 describe('detectBuild', () => {
@@ -188,6 +188,29 @@ error export GCC_WARN_PEDANTIC\\=YES
 error Failed to build ios project. "xcodebuild" exited with error code '65'. To debug build logs further, consider building your app with Xcode.app, by opening 'NotesApp.xcworkspace'.
 `
 
+// The React Native CLI's end when the phone was locked: built and installed, then iOS would not open the app.
+const LOCKED_AT_OPENING = `success Successfully built the app
+info Installing and launching your app on Test iPhone
+success Installed the app on the device.
+info Launching "notesApp"
+error Failed to launch the app on simulator, ERROR: The application failed to launch. (com.apple.dt.CoreDeviceError error 10002 (0x2712))
+           The request to open "notesApp" failed. (FBSOpenApplicationServiceErrorDomain error 1 (0x01))
+           BSErrorCodeDescription = RequestDenied
+           NSLocalizedFailureReason = The request was denied by service delegate (SBMainWorkspace) for reason: Locked ("Unable to launch notesApp because the device was not, or could not be, unlocked").
+               BSErrorCodeDescription = Locked
+
+[exited with code 0]`
+
+test('ios: a locked phone that would not open the app is no failed build', () => {
+  const r = readOutput(LOCKED_AT_OPENING)
+  expect(r.hasFailed).toBe(false)
+  expect(r.lockedAtOpening).toBe(true)
+  // Locked before it installed: a failure, as before.
+  const notInstalled = LOCKED_AT_OPENING.replace('success Installed the app on the device.\n', '')
+  expect(readOutput(notInstalled).hasFailed).toBe(true)
+  expect(readOutput(notInstalled).explained).toContain('locked')
+})
+
 describe('a failed build, in plain words', () => {
   test('the real ones', async () => {
     expect(readOutput(NO_DEVICE).explained).toContain("couldn't find the phone")
@@ -287,4 +310,163 @@ test("a worktree's builds count towards the project it belongs to", () => {
   expect(mainCheckout('gitdir: /w/app/.git/worktrees/PH-1\n', '/w/app-worktrees/PH-1')).toBe('/w/app')
   expect(mainCheckout('gitdir: ../app/.git/worktrees/wt', '/w/rel')).toBe('/w/app')
   expect(mainCheckout('gitdir: /w/sub/.git/modules/x', '/w/sub/x')).toBeNull()
+})
+
+// ─── Estimates, v3 ─────────────────────────────────────────────────────────
+
+const base = { otherPlace: undefined, v2: undefined, lastAnywhere: undefined, platform: 'iOS' as const, kind: 'run', cold: null }
+
+test('a build\'s history is kept by place: a Simulator\'s never mixes with a phone\'s', () => {
+  expect(placeKey({ onSimulator: true })).toBe('simulator')
+  expect(placeKey({ onSimulator: false })).toBe('device')
+  expect(placeKey({})).toBe('device')
+  expect(placeKey({ onSimulator: false, place: 'unknown' })).toBe('unknown')
+  expect(historyKeyV3('/w/app', 'iOS', 'run', 'simulator')).toBe('durations:v3:/w/app:iOS:run:simulator')
+})
+
+test("a package script's build goes to a place of its own: it may build for either", () => {
+  expect(placeOfCommand('npm run ios:dev', { onSimulator: false, target: '' })).toBe('unknown')
+  expect(placeOfCommand('npm run android:release', { onSimulator: false, target: '' })).toBe('unknown')
+  expect(placeOfCommand('npm run ios:dev -- --device "X"', { onSimulator: false, target: 'X' })).toBe('device')
+  expect(placeOfCommand('npx react-native run-ios', { onSimulator: true, target: '' })).toBe('simulator')
+  expect(placeOfCommand('npx react-native run-ios --device "X"', { onSimulator: false, target: 'X' })).toBe('device')
+  // A script mentioned in a comment or a quote is no package script.
+  expect(placeOfCommand('npx react-native run-android # not npm run android:x', { onSimulator: false, target: '' })).toBe('device')
+})
+
+test('records keep only what reads right, newest eight', () => {
+  expect(recordsOf([{ ms: 5 }, { ms: -1 }, 'x', null, { ms: 9, builtMs: 20, cold: 'yes', tasks: 0 }, { ms: 9, builtMs: 4, cold: true, tasks: 3 }]))
+    .toEqual([{ ms: 5 }, { ms: 9 }, { ms: 9, builtMs: 4, cold: true, tasks: 3 }])
+  expect(recordsOf([60_000, 70_000])).toEqual([])
+  expect(recordsOf(undefined)).toEqual([])
+  const nine = Array.from({ length: 9 }, (_, i) => ({ ms: i + 1 })).reduce<unknown>((h, r) => withRecord(h, r), [])
+  expect((nine as Array<{ ms: number }>).map(r => r.ms)).toEqual([2, 3, 4, 5, 6, 7, 8, 9])
+})
+
+test('the newest eight are kept of each class: warm builds never push out the rare cold ones', () => {
+  const withCold = [{ ms: 500, cold: true }, ...Array.from({ length: 9 }, (_, i) => ({ ms: i + 1, cold: false }))]
+    .reduce<unknown>((h, r) => withRecord(h, r), [])
+  const kept = withCold as Array<{ ms: number; cold?: boolean }>
+  expect(kept.map(r => r.ms)).toEqual([500, 2, 3, 4, 5, 6, 7, 8, 9])
+  expect(estimateFor({ ...base, here: kept, cold: true })).toMatchObject({ estimateMs: 500, coldMs: 500 })
+})
+
+test('the estimate is the median of the newest five here, a guess until there are two', () => {
+  expect(estimateFor({ ...base, here: [{ ms: 100 }] })).toMatchObject({ estimateMs: 100, estimateIsGuess: true })
+  expect(estimateFor({ ...base, here: [{ ms: 100 }, { ms: 300 }] })).toMatchObject({ estimateMs: 200, estimateIsGuess: false })
+  const seven = [900, 900, 100, 200, 300, 400, 500].map(ms => ({ ms }))
+  expect(estimateFor({ ...base, here: seven }).estimateMs).toBe(300)
+})
+
+test('a build of a known class goes by its own class once it has two of them, else by all here', () => {
+  const here = [{ ms: 150, cold: false }, { ms: 170, cold: false }, { ms: 480, cold: true }, { ms: 500, cold: true }, { ms: 160, cold: null }]
+  expect(estimateFor({ ...base, here, cold: true })).toMatchObject({ estimateMs: 490, estimateIsGuess: false, coldMs: 490 })
+  expect(estimateFor({ ...base, here, cold: false })).toMatchObject({ estimateMs: 160, estimateIsGuess: false })
+  expect(estimateFor({ ...base, here, cold: null }).estimateMs).toBe(170)
+  // One of its own class goes before many of the other, as a guess: a cold build is never sure on warm times.
+  const oneCold = [{ ms: 150, cold: false }, { ms: 170, cold: false }, { ms: 480, cold: true }]
+  expect(estimateFor({ ...base, here: oneCold, cold: true })).toMatchObject({ estimateMs: 480, estimateIsGuess: true, coldMs: 480 })
+  // None of its class here: all here, as a guess.
+  expect(estimateFor({ ...base, here: oneCold.slice(0, 2), cold: true })).toMatchObject({ estimateMs: 160, estimateIsGuess: true, coldMs: null })
+})
+
+test('with nothing here, the nearest history that has some, a guess but for two of the older times', () => {
+  expect(estimateFor({ ...base, here: [], otherPlace: [{ ms: 100, cold: true }, { ms: 300, cold: false }], cold: true }))
+    .toMatchObject({ estimateMs: 100, estimateIsGuess: true })
+  expect(estimateFor({ ...base, here: [], otherPlace: [{ ms: 100 }, { ms: 300 }] })).toMatchObject({ estimateMs: 200, estimateIsGuess: true })
+  // The older history without places, once it has two: as sure as it was before places were kept.
+  expect(estimateFor({ ...base, here: [], v2: [100, 300] })).toMatchObject({ estimateMs: 200, estimateIsGuess: false })
+  expect(estimateFor({ ...base, here: [], v2: [100] })).toMatchObject({ estimateMs: 100, estimateIsGuess: true })
+  expect(estimateFor({ ...base, here: [], lastAnywhere: 90_000 })).toMatchObject({ estimateMs: 90_000, estimateIsGuess: true })
+  expect(estimateFor({ ...base, here: 'junk' })).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
+  expect(estimateFor({ ...base, here: [], kind: 'install' })).toMatchObject({ estimateMs: 30_000, estimateIsGuess: true })
+})
+
+test('what a build is revised by comes from here: the tail after Built, and Gradle task counts only when they agree', () => {
+  const here = [{ ms: 200, builtMs: 150, tasks: 1000 }, { ms: 220, builtMs: 160, tasks: 1050 }]
+  expect(estimateFor({ ...base, here })).toMatchObject({ tailMs: 55, tasksTotal: 1025 })
+  expect(estimateFor({ ...base, here: [{ ms: 200, tasks: 1000 }, { ms: 220, tasks: 1500 }] }).tasksTotal).toBeNull()
+  expect(estimateFor({ ...base, here: [{ ms: 200, tasks: 1000 }] }).tasksTotal).toBeNull()
+  expect(estimateFor({ ...base, here: [{ ms: 200 }] })).toMatchObject({ tailMs: null, coldMs: null })
+})
+
+const at = { estimateMs: 200_000, isGuess: false, phase: 'Compiling', builtElapsedMs: null, tailMs: null, tasksSeen: null, tasksTotal: null, prev: 0 }
+
+test('progress follows the estimate, waits at 95%, and never goes back', () => {
+  expect(progressOf({ ...at, elapsedMs: 100_000 })).toBe(0.5)
+  expect(progressOf({ ...at, elapsedMs: 100_000, prev: 0.7 })).toBe(0.7)
+  expect(progressOf({ ...at, elapsedMs: 199_000 })).toBe(0.95)
+  expect(progressOf({ ...at, elapsedMs: 900_000 })).toBe(0.95)
+  // A guess is drawn as a curve along its own estimate: 1 - e^-(elapsed / estimate), about 63% at the estimate.
+  expect(progressOf({ ...at, isGuess: true, elapsedMs: 120_000 })).toBe(guessFraction(120_000, 200_000))
+  expect(Math.abs(guessFraction(200_000, 200_000) - 0.632) < 0.001).toBe(true)
+  expect(Math.abs(guessFraction(28_000, 30_000) - 0.607) < 0.001).toBe(true)
+  // With no estimate at all, along three minutes: about half at two.
+  expect(Math.abs(guessFraction(120_000) - 0.487) < 0.005).toBe(true)
+  expect(guessFraction(120_000, 0)).toBe(guessFraction(120_000))
+})
+
+test("a running build's estimate is its revised one once settled, never a guess, else the one it started with", () => {
+  expect(currentEstimate({ estimateMs: 100, estimateIsGuess: true })).toEqual({ estimateMs: 100, isGuess: true })
+  expect(currentEstimate({ estimateMs: 100, estimateIsGuess: true, revisedEstimateMs: 300 })).toEqual({ estimateMs: 300, isGuess: false })
+  expect(currentEstimate({ estimateMs: 100 })).toEqual({ estimateMs: 100, isGuess: false })
+})
+
+test('a build ahead of its usual pace shows it: once built by its own tail, while Gradle compiles by its task lines', () => {
+  // Built at a minute, with half a minute of tail usual here: two thirds, though the time says less.
+  expect(progressOf({ ...at, elapsedMs: 60_000, phase: 'Built', builtElapsedMs: 60_000, tailMs: 30_000 })).toBe(60_000 / 90_000)
+  expect(progressOf({ ...at, elapsedMs: 60_000, tasksSeen: 900, tasksTotal: 1000, tailMs: 20_000 })).toBe(60_000 / (60_000 / 0.9 + 20_000))
+  // Behind its pace (half its tasks, later than the estimate's half), the time decides.
+  expect(progressOf({ ...at, elapsedMs: 150_000, tasksSeen: 500, tasksTotal: 1000, tailMs: 20_000 })).toBe(0.75)
+  // Too few lines yet to go by, or no tail to add: the time alone.
+  expect(progressOf({ ...at, elapsedMs: 5_000, tasksSeen: 10, tasksTotal: 1000, tailMs: 20_000 })).toBe(5_000 / 200_000)
+  expect(progressOf({ ...at, elapsedMs: 60_000, tasksSeen: 900, tasksTotal: 1000 })).toBe(60_000 / 200_000)
+})
+
+test('the estimate moves only on what is settled: built, or the project\'s own cold time past a warm one', () => {
+  const st = { estimateMs: 200_000, phase: 'Compiling', builtElapsedMs: null, tailMs: null, coldMs: null }
+  expect(settledEstimate({ ...st, elapsedMs: 100_000 })).toBeNull()
+  expect(settledEstimate({ ...st, elapsedMs: 250_000, coldMs: 500_000 })).toBe(500_000)
+  expect(settledEstimate({ ...st, elapsedMs: 250_000 })).toBeNull()
+  expect(settledEstimate({ ...st, elapsedMs: 250_000, coldMs: 240_000 })).toBeNull()
+  expect(settledEstimate({ ...st, elapsedMs: 250_000, phase: 'Installing on the device', coldMs: 500_000 })).toBeNull()
+  expect(settledEstimate({ ...st, elapsedMs: 130_000, phase: 'Built', builtElapsedMs: 120_000, tailMs: 30_000 })).toBe(150_000)
+  expect(settledEstimate({ ...st, estimateMs: 150_000, elapsedMs: 130_000, phase: 'Built', builtElapsedMs: 120_000, tailMs: 30_000 })).toBeNull()
+})
+
+test('Gradle task lines are counted at the start of a line only', () => {
+  expect(taskLines('> Task :app:preBuild UP-TO-DATE\n> Task :app:compileDebugKotlin\nsaid > Task :x\n')).toBe(2)
+  expect(taskLines('- Building the app\n')).toBe(0)
+})
+
+test('the start check reads cold, warm, or nothing it can tell', () => {
+  expect(coldOf('cold\n')).toBe(true)
+  expect(coldOf('warm')).toBe(false)
+  expect(coldOf('unknown')).toBeNull()
+  expect(coldOf('')).toBeNull()
+  expect(coldOf(null)).toBeNull()
+})
+
+test('the configuration a build names, as its build folders name it', () => {
+  expect(configOf('npx react-native run-ios --device "X"', 'iOS')).toBe('Debug')
+  expect(configOf('npx react-native run-ios --mode Staging', 'iOS')).toBe('Staging')
+  expect(configOf('npx react-native run-android --mode=release', 'Android')).toBe('release')
+  expect(configOf('./gradlew installDebug', 'Android')).toBe('debug')
+  expect(configOf('npx react-native run-android', 'Android')).toBe('debug')
+})
+
+test("the configuration is read from the build's own step, and not at all when it can't be", () => {
+  // Another step's flag, a comment, a file name: not the build's.
+  expect(configOf('npx webpack --mode production && npx react-native run-ios', 'iOS')).toBe('Debug')
+  expect(configOf("grep -- '--mode Release' docs.md; npx react-native run-ios", 'iOS')).toBe('Debug')
+  expect(configOf('npx react-native run-ios # --mode Release', 'iOS')).toBe('Debug')
+  expect(configOf('cat /tmp/installDebug.log; ./gradlew assembleRelease', 'Android')).toBe('release')
+  // Flavours, as their .apk is named.
+  expect(configOf('npx react-native run-android --mode stagingDebug', 'Android')).toBe('staging-debug')
+  expect(configOf('./gradlew :app:installStagingDebug', 'Android')).toBe('staging-debug')
+  // A quoted value as a whole; a variable or a package script: can't tell.
+  expect(configOf('npx react-native run-ios --mode "Release Staging"', 'iOS')).toBe('Release Staging')
+  expect(configOf('npx react-native run-ios --mode "$MODE"', 'iOS')).toBeNull()
+  expect(configOf('npx react-native run-ios --mode=$MODE', 'iOS')).toBeNull()
+  expect(configOf('npm run android:release', 'Android')).toBeNull()
 })

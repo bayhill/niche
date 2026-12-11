@@ -49,6 +49,8 @@ test('the session file carries the build with a short error code, never the log 
   expect(f.isAppFolder).toBe(true)
   expect(f.projectName).toBe('notesApp')
   expect(f.build.errorKind).toBe('old-copy')
+  expect(f.build.progress).toBeNull()
+  expect(f.build.revisedEstimateMs).toBeNull()
   expect(text).not.toContain('/secret/log')
   expect(text).not.toContain('Your phone')
 })
@@ -65,6 +67,19 @@ test('two builds at once: both in the list, the newest also as the single build'
   }))
   expect(f.builds.map((b: { platform: string }) => b.platform)).toEqual(['Android', 'iOS'])
   expect(f.build.platform).toBe('Android')
+})
+
+test('a running build carries its progress and its revised estimate beside the one it started with', () => {
+  const f = JSON.parse(sessionFile({
+    sessionId: 's1', cwd: '/w', branch: null, pid: 7, now: NOW, app: null,
+    builds: [{
+      platform: 'iOS', target: '', phase: 'Built', status: 'running', startedAt: NOW - 60_000, now: NOW, endedAt: null,
+      estimateMs: 120_000, estimateIsGuess: true, revisedEstimateMs: 90_000, progress: 0.62, error: null, explained: null,
+      logPath: null, port: 8081,
+    }],
+    apps: { ios: null, android: null, androidPort: null },
+  }))
+  expect(f.build).toMatchObject({ estimateMs: 120_000, estimateIsGuess: true, revisedEstimateMs: 90_000, progress: 0.62 })
 })
 
 test('build errors get a short code', () => {
