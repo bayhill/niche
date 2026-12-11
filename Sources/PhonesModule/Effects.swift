@@ -16,6 +16,7 @@ struct ToolPaths: Sendable, Equatable {
     static let ioreg = URL(filePath: "/usr/sbin/ioreg")
     static let ifconfig = URL(filePath: "/sbin/ifconfig")
     static let scutil = URL(filePath: "/usr/sbin/scutil")
+    static let dscacheutil = URL(filePath: "/usr/bin/dscacheutil")
     static let zsh = URL(filePath: "/bin/zsh")
     static let systemGit = URL(filePath: "/usr/bin/git")
     /// What PATH is when the login shell does not answer.

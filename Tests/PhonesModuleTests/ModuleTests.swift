@@ -56,6 +56,31 @@ struct PhonesModuleTests {
 
     // MARK: Polling
 
+    @Test func eachAndroidPhoneIsAskedForItsOwnConnections() async {
+        let tools = Tools()
+        tools.answer("adb -s R5 shell ss", "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n")
+        tools.fail("adb -s P8 shell ss")
+        let phones = [
+            Phone(name: "SM-A556B", kind: .android, id: "R5", link: .cable), Phone(name: "Pixel 8", kind: .android, id: "P8", link: .cable),
+        ]
+        let tables = await PhonesModule.androidTables(of: phones, adb: URL(filePath: "/fake/bin/adb"), runner: tools.runner)
+        // One that doesn't answer is left out: its connections can't be told.
+        #expect(tables == ["R5": "0 0 [::ffff:127.0.0.1]:59482 [::ffff:127.0.0.1]:8081\n"])
+        #expect(await PhonesModule.androidTables(of: phones, adb: nil, runner: tools.runner).isEmpty)
+    }
+
+    @Test func phonesNamesAreLookedUpAllAtOnce() async {
+        let tools = Tools()
+        tools.answer("dscacheutil -q host -a name Manss-iPhone.local", "name: manss-iphone.local\nip_address: 192.168.1.97\n\n")
+        tools.answer("dscacheutil -q host -a name Manss-iPad.local", "")
+        let found = await PhonesModule.lookUp(
+            [("A", "Manss-iPhone.local"), ("B", "Manss-iPad.local")], runner: tools.runner
+        )
+        // A name that gives no address is left out.
+        #expect(found == ["A": ["192.168.1.97"]])
+        #expect(tools.lines("dscacheutil").count == 2)
+    }
+
     @Test func aReadingBuildsTheSnapshot() async throws {
         let tools = Tools()
         tools.answer(listenLsof, Fixtures.lsofListen.replacingOccurrences(of: "node 7001", with: "node 40618"))
@@ -96,10 +121,15 @@ struct PhonesModuleTests {
         // The login shell is asked once; devicectl waits for the slow round.
         await rig.module.refreshDevices()
         #expect(tools.lines("zsh").count == 1)
-        #expect(tools.lines("xcrun devicectl list").count == 1)
+        let tables = { tools.lines("xcrun devicectl list").filter { !$0.contains("--json-output") }.count }
+        #expect(tables() == 1)
         rig.clock.advance(11)
         await rig.module.refreshDevices()
-        #expect(tools.lines("xcrun devicectl list").count == 2)
+        #expect(tables() == 2)
+        // Phones in reach besides the iPhone: its name on the local network is asked for once, and with no app's
+        // count unknown, never looked up.
+        #expect(tools.lines("xcrun devicectl list devices -q --json-output").count == 1)
+        #expect(tools.lines("dscacheutil").isEmpty)
     }
 
     @Test func aReadingNotesTheToolsTheMacLacks() async throws {

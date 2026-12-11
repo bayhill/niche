@@ -71,6 +71,105 @@ extension PhonesLogic {
         return found
     }
 
+    /// `ioreg -w0 -t -r -c IONetworkInterface` and `ioreg -p IOUSB -l -w0` → the iPhone or iPad behind each of the
+    /// Mac's cable interfaces, by its UDID as `udidKey` writes it. The tree names the device above each interface by
+    /// its registry id; the USB listing gives that id's serial number, which is the UDID without its dash. An
+    /// interface whose device can't be found is left out: it is then told by its kind alone, as before.
+    public nonisolated static func cableOwners(ioregTree: String, usb: String) -> [String: String] {
+        var serials: [String: String] = [:]
+        var device: String?
+        for line in TextPattern.lines(usb) {
+            if TextPattern.matches(#"\+-o "#, line) {
+                device = TextPattern.first(#"\+-o (?:iPhone|iPad)@[^<]*<class [^,>]+, id (0x[0-9a-f]+)"#, in: line)?[1]
+            } else if let device, let serial = TextPattern.first(#""USB Serial Number" = "([0-9A-Fa-f]+)""#, in: line)?[1] {
+                serials[device] = udidKey(serial)
+            }
+        }
+        var owners: [String: String] = [:]
+        var owner: String?
+        for line in TextPattern.lines(ioregTree) {
+            if TextPattern.matches(#"\+-o Root\b"#, line) { owner = nil }
+            if let id = TextPattern.first(#"\+-o (?:iPhone|iPad)@[^<]*<class [^,>]+, id (0x[0-9a-f]+)"#, in: line)?[1] {
+                owner = serials[id]
+            }
+            if let iface = TextPattern.first(#"\+-o (en[0-9]+)\s+<class IOEthernetInterface"#, in: line)?[1], let owner {
+                owners[iface] = owner
+            }
+        }
+        return owners
+    }
+
+    /// `devicectl list devices -q --json-output /dev/stdout` → each device's name on the local network, by `udidKey`:
+    /// the first of its `potentialHostnames` that is not just its UDID or a UUID, without devicectl's ".coredevice".
+    public nonisolated static func appleHostnames(devicectlJSON: Data) -> [String: String] {
+        struct List: Decodable {
+            struct Result: Decodable { var devices: [Device] }
+            struct Device: Decodable {
+                struct Hardware: Decodable { var udid: String? }
+                struct Connection: Decodable { var potentialHostnames: [String]? }
+                var hardwareProperties: Hardware?
+                var connectionProperties: Connection?
+            }
+            var result: Result
+        }
+        guard let list = try? JSONDecoder().decode(List.self, from: devicectlJSON) else { return [:] }
+        var names: [String: String] = [:]
+        for device in list.result.devices {
+            guard let udid = device.hardwareProperties?.udid else { continue }
+            let name = (device.connectionProperties?.potentialHostnames ?? []).lazy.compactMap { host -> String? in
+                guard host.hasSuffix(".coredevice.local") else { return nil }
+                let label = String(host.dropLast(".coredevice.local".count))
+                guard udidKey(label) != udidKey(udid), !TextPattern.matches(#"^[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}$"#, label),
+                      TextPattern.matches(#"^[A-Za-z0-9-]+$"#, label) else { return nil }
+                return "\(label).local"
+            }.first
+            if let name { names[udidKey(udid)] = name }
+        }
+        return names
+    }
+
+    /// `dscacheutil -q host -a name <host>` → the addresses it answered with, as `hostKey` writes them.
+    public nonisolated static func hostAddresses(dscacheutil: String) -> Set<String> {
+        Set(TextPattern.all(#"(?m)^ip(?:v6)?_address: (\S+)$"#, in: dscacheutil).compactMap { $0[1].map(hostKey) })
+    }
+
+    /// A connection's far end ("10.10.100.97:54176", "[fe80:1d::98:39a2:95fc:785c]:54167") → its address, as
+    /// `hostKey` writes it.
+    nonisolated static func peerHost(_ peer: String) -> String {
+        if peer.hasPrefix("["), let close = peer.firstIndex(of: "]") {
+            return hostKey(String(peer[peer.index(after: peer.startIndex)..<close]))
+        }
+        return hostKey(peer.lastIndex(of: ":").map { String(peer[..<$0]) } ?? peer)
+    }
+
+    /// One way of writing an address, whoever wrote it: lowercase, a link-local one without its scope (lsof and
+    /// dscacheutil write "fe80:1d::…", others "fe80::…%en0"), an IPv6 one in its shortest form.
+    nonisolated static func hostKey(_ address: String) -> String {
+        var host = address.lowercased()
+        if let percent = host.firstIndex(of: "%") { host = String(host[..<percent]) }
+        if let m = TextPattern.first(#"^fe80:[0-9a-f]+::(.+)$"#, in: host), let rest = m[1] { host = "fe80::\(rest)" }
+        if host.contains(":") { return canonicalIPv6(host) ?? host }
+        return host
+    }
+
+    /// Each address the phones answered to on the local network → the phone's `udidKey`. An address two phones
+    /// answered to is left out: it can't tell them apart.
+    public nonisolated static func wifiOwners(_ addresses: [String: Set<String>]) -> [String: String] {
+        var owners: [String: String] = [:]
+        var both = Set<String>()
+        for (udid, hosts) in addresses {
+            for host in hosts {
+                if let other = owners[host], other != udid { both.insert(host) } else { owners[host] = udid }
+            }
+        }
+        return owners.filter { !both.contains($0.key) }
+    }
+
+    /// A UDID as both devicectl ("00008120-000C6C6A1162601E") and USB ("00008120000C6C6A1162601E") write it.
+    public nonisolated static func udidKey(_ udid: String) -> String {
+        udid.replacingOccurrences(of: "-", with: "").uppercased()
+    }
+
     /// `serverLinks`: `lsof -nP -iTCP -sTCP:ESTABLISHED` → whether a live connection to one of `ports` came in on a
     /// cable interface, or on any other (Wi‑Fi). A phone that reaches the Mac by its `.local` name often comes in on
     /// the Wi‑Fi's IPv6 link-local address. A connection on an interface in `ignoring` (another device's cable)
@@ -132,40 +231,95 @@ extension PhonesLogic {
     /// names tell what a count can't: while one the app held when live is still open, changes still reach it.
     ///
     /// An iPhone or iPad: counted on every route it may use (its kind's cable and any other interface but another
-    /// kind's cable), as an app opened on the cable can come back on Wi‑Fi, and only while no other phone in reach is
-    /// listed on that server, as connections carry no name. An Android phone: adb's own connections to the port
-    /// (its reverse forwarding, which arrives on loopback), and only while it is the one Android phone in reach, as
-    /// adb carries every one's alike; none there means it may reach the server some other way, which can't be told.
-    /// A table that could not be read can't be told either. `adbDevices` is how many devices adb has, emulators
+    /// kind's cable), as an app opened on the cable can come back on Wi‑Fi. A connection on a cable whose device is
+    /// known (`cableOwners`) is that device's alone, as is one from an address a device answered to by its name on
+    /// the local network (`wifiOwners`). Any other can't be told, so while another phone in reach is listed on that
+    /// server too, one such connection makes the count unknown rather than wrong.
+    ///
+    /// An Android phone: adb's own connections to the port (its reverse forwarding, which arrives on loopback), while
+    /// it is the one Android device adb has, as adb carries every one's alike. Else, or with none there (it may reach
+    /// the server over Wi‑Fi), the phone's own table (`androidTable`, its `ss`), which names its connections by its
+    /// own ends whichever way they go; without that it can't be told. A table that could not be read can't be told
+    /// either. `adbDevices` is how many devices adb has, emulators
     /// included, which are never listed but whose reverse forwarding adb carries alike.
     ///
     /// The Mac's own connections over its network address (a Simulator or a dev client on the LAN URL, DevTools)
     /// arrive like a phone's, and are left out.
     public nonisolated static func appConnections(
         of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
-        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1
+        established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1,
+        cableOwners: [String: String] = [:], wifiOwners: [String: String] = [:], androidTable: String? = nil
     ) -> Set<String>? {
         guard phone.link != .off, let established else { return nil }
         if phone.kind == .android {
-            guard adbDevices <= 1, phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 else { return nil }
-            let mine = adbConnections(established: established, port: port)
-            return mine.isEmpty ? nil : mine
+            if adbDevices <= 1, phones.filter({ $0.kind == .android && $0.link != .off }).count == 1 {
+                let mine = adbConnections(established: established, port: port)
+                if !mine.isEmpty { return mine }
+            }
+            // A table with no row at all says nothing (a device whose ss prints nothing, or an error): unknown.
+            return androidTable.flatMap { table in
+                let read = androidConnections(ss: table, port: port, addresses: addresses)
+                return read.rows > 0 ? read.held : nil
+            }
         }
         let targets = targetsByPort[port] ?? []
-        // Another phone on the server whose app's connections can't be told from this one's: one of its kind, or an
-        // Android phone reaching it over the network rather than through adb (whose connections are loopback, never
-        // counted here).
+        // Another phone on the server whose app's connections can't be told from this one's: any other iPhone or
+        // iPad (on Wi‑Fi they come in on the same interface), or an Android phone reaching it over the network rather
+        // than through adb. Through adb an Android app's connections are loopback, never counted here.
         let shared = phones.contains { other in
             other.id != phone.id && other.link != .off && isLive(other, targets: targets, known: known)
-                && (other.kind == phone.kind || (other.kind == .android && adbConnections(established: established, port: port).isEmpty))
+                && !(other.kind == .android && !adbConnections(established: established, port: port).isEmpty)
         }
-        guard !shared else { return nil }
         let own = cableInterfaces[phone.kind] ?? []
         let others = cableInterfaces.filter { $0.key != phone.kind }.values.reduce(into: Set<String>()) { $0.formUnion($1) }
             .subtracting(own)
-        return Set(liveConnections(established: established, addresses: addresses, ports: [port])
-            .filter { !others.contains($0.interface) && !isMacsOwn(peer: $0.peer, addresses: addresses) }
-            .map { "\($0.interface) \($0.peer)" })
+        let me = udidKey(phone.id)
+        var mine = Set<String>()
+        var untold = Set<String>()
+        for connection in liveConnections(established: established, addresses: addresses, ports: [port])
+        where !isMacsOwn(peer: connection.peer, addresses: addresses) {
+            let name = "\(connection.interface) \(connection.peer)"
+            if let owner = cableOwners[connection.interface] ?? wifiOwners[peerHost(connection.peer)] {
+                if owner == me { mine.insert(name) }
+            } else if !others.contains(connection.interface) {
+                untold.insert(name)
+            }
+        }
+        guard shared else { return mine.union(untold) }
+        return untold.isEmpty ? mine : nil
+    }
+
+    /// An Android phone's `ss -tnH state established` → its connections to the Mac's server on `port`, through adb's
+    /// reverse forwarding (to its own loopback) or over the network (to one of the Mac's addresses), each named by
+    /// the phone's end; and every address the phone holds a connection from, which is how its connections over
+    /// Wi‑Fi look from the Mac.
+    nonisolated static func androidConnections(
+        ss: String, port: Int, addresses: MacAddresses
+    ) -> (held: Set<String>, own: Set<String>, rows: Int) {
+        var held = Set<String>()
+        var own = Set<String>()
+        var rows = 0
+        let loopback: (String) -> Bool = { $0 == "127.0.0.1" || $0 == "::1" }
+        for line in TextPattern.lines(ss) {
+            let columns = line.split(whereSeparator: \.isWhitespace)
+            guard columns.count >= 4, let local = endpoint(String(columns[2])), let peer = endpoint(String(columns[3])) else { continue }
+            rows += 1
+            if !loopback(local.host) { own.insert(local.host) }
+            if peer.port == port, loopback(peer.host) || addresses.byAddress[peer.host] != nil {
+                held.insert(loopback(local.host) ? "ss \(local.port)" : "ss \(local.host) \(local.port)")
+            }
+        }
+        return (held, own, rows)
+    }
+
+    /// "[::ffff:127.0.0.1]:8081", "10.0.0.5:8081", "[fe80::1%wlan0]:8081" → its address, as `hostKey` writes it (an
+    /// IPv4 one inside IPv6 as plain IPv4), and port.
+    nonisolated static func endpoint(_ text: String) -> (host: String, port: Int)? {
+        guard let colon = text.lastIndex(of: ":"), let port = Int(text[text.index(after: colon)...]) else { return nil }
+        var host = String(text[..<colon])
+        if host.hasPrefix("["), host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.lowercased().hasPrefix("::ffff:"), !host.dropFirst(7).contains(":") { host = String(host.dropFirst(7)) }
+        return (hostKey(host), port)
     }
 
     /// Whether a connection's far end ("10.10.100.98:54176", "[fe80:1d::8e31:…]:54167") is one of the Mac's own
