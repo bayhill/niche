@@ -250,7 +250,9 @@ What it reads:
   `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
   name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It keeps a
   connection open to each app server's `ws://localhost:<port>/events` to hear when it builds the app for iOS or
-  Android; that stream also carries the app's logs, which are dropped unread, and Niche never sends anything on it. It
+  Android; that stream also carries the app's logs, which are dropped unread, and Niche never sends anything on it.
+  While two phones are on one app server, it looks up each iPhone and iPad's name on the local network
+  (`dscacheutil`, the name `devicectl` gives, such as `Your-iPhone.local`), to tell their connections apart. It
   reads the login shell's `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
 

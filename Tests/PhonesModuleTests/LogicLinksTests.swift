@@ -158,6 +158,64 @@ struct LogicLinksTests {
         #expect(held(first, established: wifi) == nil)
     }
 
+    @Test func readsEachDevicesNameOnTheLocalNetwork() {
+        let json = """
+        {"info":{"outcome":"success"},"result":{"devices":[
+        {"hardwareProperties":{"udid":"9B487E06-5FF4-4034-813A-7BF164685FD7"},"connectionProperties":{"potentialHostnames":[]}},
+        {"hardwareProperties":{"udid":"00008120-000C6C6A1162601E"},"connectionProperties":{"potentialHostnames":[
+        "Manss-iPhone.coredevice.local","D5FB8DE6-7302-5C16-9BDF-47CB1856AAD2.coredevice.local","00008120-000C6C6A1162601E.coredevice.local"]}},
+        {"hardwareProperties":{"udid":"00008112-001179A11E81A01E"},"connectionProperties":{"potentialHostnames":[
+        "C2D83427-72E8-55A6-8745-8B411EE9490B.coredevice.local","00008112-001179A11E81A01E.coredevice.local"]}}
+        ]}}
+        """
+        #expect(PhonesLogic.appleHostnames(devicectlJSON: Data(json.utf8)) == ["00008120000C6C6A1162601E": "Manss-iPhone.local"])
+        #expect(PhonesLogic.appleHostnames(devicectlJSON: Data("not json".utf8)).isEmpty)
+        let answer = """
+        name: manss-iphone.local
+        ipv6_address: fe80:e::18b2:be2d:cd11:cccf
+
+        name: manss-iphone.local
+        ip_address: 192.168.1.97
+
+        """
+        #expect(PhonesLogic.hostAddresses(dscacheutil: answer) == ["fe80::18b2:be2d:cd11:cccf", "192.168.1.97"])
+        // lsof's far end and dscacheutil's answer meet however each writes the address.
+        #expect(PhonesLogic.peerHost("[fe80:e::18b2:be2d:cd11:cccf]:54176") == "fe80::18b2:be2d:cd11:cccf")
+        #expect(PhonesLogic.peerHost("192.168.1.97:54176") == "192.168.1.97")
+        #expect(PhonesLogic.hostKey("FE80::18B2:BE2D:CD11:CCCF%en0") == "fe80::18b2:be2d:cd11:cccf")
+        // An address two phones answered to tells neither.
+        #expect(PhonesLogic.wifiOwners(["A": ["10.0.0.1", "10.0.0.9"], "B": ["10.0.0.2", "10.0.0.9"]]) == [
+            "10.0.0.1": "A", "10.0.0.2": "B",
+        ])
+    }
+
+    @Test func countsEachIPhoneOnWiFiByTheAddressItAnswersTo() {
+        let first = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "00008120-000C6C6A1162601E", link: .wifi)
+        let iPad = Phone(name: "Åsa's iPad", kind: .iPad, id: "00008112-001179A11E81A01E", link: .wifi)
+        let byPort = [8081: [
+            MetroTarget(name: "Åsa's iPhone", id: "a", pages: ["a-1"]), MetroTarget(name: "Åsa's iPad", id: "b", pages: ["b-1"]),
+        ]]
+        let table = """
+        node 9465 alex 21u IPv6 0x6 0t0 TCP [fe80:e::4a2:61f0:b3e7:12c5]:8081->[fe80:e::18b2:be2d:cd11:cccf]:54167 (ESTABLISHED)
+        node 9465 alex 22u IPv6 0x7 0t0 TCP 10.10.100.98:8081->10.10.100.97:54176 (ESTABLISHED)
+        node 9465 alex 23u IPv6 0x8 0t0 TCP 10.10.100.98:8081->10.10.100.67:60001 (ESTABLISHED)
+
+        """
+        let owners = PhonesLogic.wifiOwners([
+            "00008120000C6C6A1162601E": ["fe80::18b2:be2d:cd11:cccf", "10.10.100.97"], "00008112001179A11E81A01E": ["10.10.100.67"],
+        ])
+        func held(_ phone: Phone, owners: [String: String] = owners) -> Set<String>? {
+            PhonesLogic.appConnections(
+                of: phone, port: 8081, phones: [first, iPad], targetsByPort: byPort, known: [:], established: table,
+                addresses: mine, cableInterfaces: [:], wifiOwners: owners
+            )
+        }
+        #expect(held(first)?.count == 2)
+        #expect(held(iPad) == ["en0 10.10.100.67:60001"])
+        // An address no name answered with: whose it is can't be told.
+        #expect(held(first, owners: owners.filter { $0.key != "10.10.100.67" }) == nil)
+    }
+
     @Test func countsAnAppsConnectionsOnEveryRouteItUses() throws {
         let iPhone = Phone(name: "Åsa's iPhone", kind: .iPhone, id: "u1", link: .cable)
         let byPort = [8081: PhonesLogic.targets(metroJSON: Data(Fixtures.metroList.utf8))]

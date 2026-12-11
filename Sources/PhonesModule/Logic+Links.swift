@@ -99,6 +99,72 @@ extension PhonesLogic {
         return owners
     }
 
+    /// `devicectl list devices -q --json-output /dev/stdout` → each device's name on the local network, by `udidKey`:
+    /// the first of its `potentialHostnames` that is not just its UDID or a UUID, without devicectl's ".coredevice".
+    public nonisolated static func appleHostnames(devicectlJSON: Data) -> [String: String] {
+        struct List: Decodable {
+            struct Result: Decodable { var devices: [Device] }
+            struct Device: Decodable {
+                struct Hardware: Decodable { var udid: String? }
+                struct Connection: Decodable { var potentialHostnames: [String]? }
+                var hardwareProperties: Hardware?
+                var connectionProperties: Connection?
+            }
+            var result: Result
+        }
+        guard let list = try? JSONDecoder().decode(List.self, from: devicectlJSON) else { return [:] }
+        var names: [String: String] = [:]
+        for device in list.result.devices {
+            guard let udid = device.hardwareProperties?.udid else { continue }
+            let name = (device.connectionProperties?.potentialHostnames ?? []).lazy.compactMap { host -> String? in
+                guard host.hasSuffix(".coredevice.local") else { return nil }
+                let label = String(host.dropLast(".coredevice.local".count))
+                guard udidKey(label) != udidKey(udid), !TextPattern.matches(#"^[0-9A-Fa-f]{8}-[0-9A-Fa-f-]{27}$"#, label),
+                      TextPattern.matches(#"^[A-Za-z0-9-]+$"#, label) else { return nil }
+                return "\(label).local"
+            }.first
+            if let name { names[udidKey(udid)] = name }
+        }
+        return names
+    }
+
+    /// `dscacheutil -q host -a name <host>` → the addresses it answered with, as `hostKey` writes them.
+    public nonisolated static func hostAddresses(dscacheutil: String) -> Set<String> {
+        Set(TextPattern.all(#"(?m)^ip(?:v6)?_address: (\S+)$"#, in: dscacheutil).compactMap { $0[1].map(hostKey) })
+    }
+
+    /// A connection's far end ("10.10.100.97:54176", "[fe80:1d::98:39a2:95fc:785c]:54167") → its address, as
+    /// `hostKey` writes it.
+    nonisolated static func peerHost(_ peer: String) -> String {
+        if peer.hasPrefix("["), let close = peer.firstIndex(of: "]") {
+            return hostKey(String(peer[peer.index(after: peer.startIndex)..<close]))
+        }
+        return hostKey(peer.lastIndex(of: ":").map { String(peer[..<$0]) } ?? peer)
+    }
+
+    /// One way of writing an address, whoever wrote it: lowercase, a link-local one without its scope (lsof and
+    /// dscacheutil write "fe80:1d::…", others "fe80::…%en0"), an IPv6 one in its shortest form.
+    nonisolated static func hostKey(_ address: String) -> String {
+        var host = address.lowercased()
+        if let percent = host.firstIndex(of: "%") { host = String(host[..<percent]) }
+        if let m = TextPattern.first(#"^fe80:[0-9a-f]+::(.+)$"#, in: host), let rest = m[1] { host = "fe80::\(rest)" }
+        if host.contains(":") { return canonicalIPv6(host) ?? host }
+        return host
+    }
+
+    /// Each address the phones answered to on the local network → the phone's `udidKey`. An address two phones
+    /// answered to is left out: it can't tell them apart.
+    public nonisolated static func wifiOwners(_ addresses: [String: Set<String>]) -> [String: String] {
+        var owners: [String: String] = [:]
+        var both = Set<String>()
+        for (udid, hosts) in addresses {
+            for host in hosts {
+                if let other = owners[host], other != udid { both.insert(host) } else { owners[host] = udid }
+            }
+        }
+        return owners.filter { !both.contains($0.key) }
+    }
+
     /// A UDID as both devicectl ("00008120-000C6C6A1162601E") and USB ("00008120000C6C6A1162601E") write it.
     public nonisolated static func udidKey(_ udid: String) -> String {
         udid.replacingOccurrences(of: "-", with: "").uppercased()
@@ -166,8 +232,9 @@ extension PhonesLogic {
     ///
     /// An iPhone or iPad: counted on every route it may use (its kind's cable and any other interface but another
     /// kind's cable), as an app opened on the cable can come back on Wi‑Fi. A connection on a cable whose device is
-    /// known (`cableOwners`) is that device's alone. Any other can't be told by its interface, so while another phone
-    /// in reach is listed on that server too, one such connection makes the count unknown rather than wrong. An Android phone: adb's own connections to the port
+    /// known (`cableOwners`) is that device's alone, as is one from an address a device answered to by its name on
+    /// the local network (`wifiOwners`). Any other can't be told, so while another phone in reach is listed on that
+    /// server too, one such connection makes the count unknown rather than wrong. An Android phone: adb's own connections to the port
     /// (its reverse forwarding, which arrives on loopback), and only while it is the one Android phone in reach, as
     /// adb carries every one's alike; none there means it may reach the server some other way, which can't be told.
     /// A table that could not be read can't be told either. `adbDevices` is how many devices adb has, emulators
@@ -178,7 +245,7 @@ extension PhonesLogic {
     public nonisolated static func appConnections(
         of phone: Phone, port: Int, phones: [Phone], targetsByPort: [Int: [MetroTarget]], known: [String: String],
         established: String?, addresses: MacAddresses, cableInterfaces: [PhoneKind: Set<String>], adbDevices: Int = 1,
-        cableOwners: [String: String] = [:]
+        cableOwners: [String: String] = [:], wifiOwners: [String: String] = [:]
     ) -> Set<String>? {
         guard phone.link != .off, let established else { return nil }
         if phone.kind == .android {
@@ -203,7 +270,7 @@ extension PhonesLogic {
         for connection in liveConnections(established: established, addresses: addresses, ports: [port])
         where !isMacsOwn(peer: connection.peer, addresses: addresses) {
             let name = "\(connection.interface) \(connection.peer)"
-            if let owner = cableOwners[connection.interface] {
+            if let owner = cableOwners[connection.interface] ?? wifiOwners[peerHost(connection.peer)] {
                 if owner == me { mine.insert(name) }
             } else if !others.contains(connection.interface) {
                 untold.insert(name)

@@ -85,6 +85,8 @@ struct RoundInput: Sendable {
     var androidShapes: [String: AndroidShape]
     /// Port → platform → when its server last finished building an app bundle for it (`PhonesModule.builds`).
     var builds: [Int: [String: Date]] = [:]
+    /// An iPhone or iPad's `udidKey` → the addresses its local network name last answered with.
+    var hostAddresses: [String: Set<String>] = [:]
 }
 
 /// One round's reading, parsed.
@@ -108,6 +110,7 @@ struct RoundResult: Sendable {
     var phones: [Phone]
     /// Only of the Android devices adb lists now.
     var androidShapes: [String: AndroidShape]
+    var hostAddresses: [String: Set<String>] = [:]
 }
 
 extension PhonesModule {
@@ -143,7 +146,7 @@ extension PhonesModule {
             appleDue: appleReadAt.map { at.timeIntervalSince($0) >= Self.slowInterval } ?? true, apple: apple,
             needsMacName: snapshot.macName == nil, learned: learned ?? [:], pending: pendingConnects(at: at), paths: paths,
             readProject: readProject, at: at, presence: presence, freshStarts: freshStarts(),
-            androidPackages: androidPackages(), androidShapes: androidShapes, builds: builds
+            androidPackages: androidPackages(), androidShapes: androidShapes, builds: builds, hostAddresses: hostAddresses
         )
         var round = await Self.readRound(input, runner: runner, metro: metro, processes: processes, rules: rules)
         // A restart that landed while the round ran is newer than what the round read.
@@ -159,6 +162,7 @@ extension PhonesModule {
         metroMemory = round.memory
         links = round.links
         apple = round.apple
+        hostAddresses = round.hostAddresses
         presence = round.presence
         androidShapes = round.androidShapes
         if let missing = round.xcodeMissing { xcodeMissing = missing }
@@ -245,8 +249,20 @@ extension PhonesModule {
         var apple = input.apple
         var xcodeMissing: Bool?
         if wasSlow {
-            let list = await runner.run(ToolPaths.xcrun, arguments: ["devicectl", "list", "devices"], timeout: timeout)
-            if list.succeeded { apple = rules.appleDevices(list.text) }
+            async let table = runner.run(ToolPaths.xcrun, arguments: ["devicectl", "list", "devices"], timeout: timeout)
+            async let json = runner.run(
+                ToolPaths.xcrun, arguments: ["devicectl", "list", "devices", "-q", "--json-output", "/dev/stdout"], timeout: timeout
+            )
+            let (list, listJSON) = await (table, json)
+            if list.succeeded {
+                let names = listJSON.succeeded ? PhonesLogic.appleHostnames(devicectlJSON: listJSON.stdout) : [:]
+                apple = rules.appleDevices(list.text).map { device in
+                    var device = device
+                    let key = PhonesLogic.udidKey(device.udid)
+                    device.hostname = names[key] ?? input.apple.first { PhonesLogic.udidKey($0.udid) == key }?.hostname
+                    return device
+                }
+            }
             xcodeMissing = PhonesLogic.xcodeIsMissing(
                 status: list.status, stderr: String(decoding: list.stderr, as: UTF8.self), timedOut: list.timedOut
             )
@@ -293,6 +309,14 @@ extension PhonesModule {
         var connections: [String: [Int: Set<String>]] = [:]
         // Every device adb has, emulators included: their adb connections can't be told from a phone's.
         let adbDevices = adbText.map(PhonesLogic.adbDeviceCount) ?? 0
+        let hostAddresses = await hostAddresses(
+            of: phones, apple: apple, known: input.hostAddresses, shared: links.established != nil
+                && targetsByPort.values.contains { targets in
+                    phones.filter { $0.link != .off && PhonesLogic.isLive($0, targets: targets, known: known) }.count > 1
+                },
+            runner: runner
+        )
+        let wifiOwners = PhonesLogic.wifiOwners(hostAddresses)
         for phone in phones {
             for port in targetsByPort.keys {
                 // Where it is listed, where it held connections while live (those may outlast its listing), and for
@@ -302,7 +326,7 @@ extension PhonesModule {
                       let held = PhonesLogic.appConnections(
                           of: phone, port: port, phones: phones, targetsByPort: targetsByPort, known: known,
                           established: links.established, addresses: links.addresses, cableInterfaces: links.cableInterfaces,
-                          adbDevices: adbDevices, cableOwners: links.cableOwners
+                          adbDevices: adbDevices, cableOwners: links.cableOwners, wifiOwners: wifiOwners
                       ) else { continue }
                 connections[phone.id, default: [:]][port] = held
             }
@@ -352,8 +376,36 @@ extension PhonesModule {
         return RoundResult(
             folders: folders, servers: servers, targetsByPort: targetsByPort, memory: memory,
             usb: usb, wasSlow: wasSlow, apple: apple, xcodeMissing: xcodeMissing, links: links, macName: macName, learned: learned,
-            presence: presence, phones: phones, androidShapes: androidShapes
+            presence: presence, phones: phones, androidShapes: androidShapes, hostAddresses: hostAddresses
         )
+    }
+
+    /// Each iPhone and iPad's addresses on the local network, by its `udidKey`, for telling apart the connections of
+    /// two phones on one server: asked only while two are listed on one (`shared`), of every Apple device in reach
+    /// whose name devicectl gave, all at once and briefly. A name that doesn't answer keeps its last answer; a device
+    /// no longer listed drops it.
+    nonisolated static func hostAddresses(
+        of phones: [Phone], apple: [AppleDevice], known: [String: Set<String>], shared: Bool, runner: any CommandRunning
+    ) async -> [String: Set<String>] {
+        let listed = Set(phones.filter { $0.kind != .android }.map { PhonesLogic.udidKey($0.id) })
+        var addresses = known.filter { listed.contains($0.key) }
+        guard shared else { return addresses }
+        let names: [(String, String)] = phones.filter { $0.kind != .android && $0.link != .off }.compactMap { phone in
+            let key = PhonesLogic.udidKey(phone.id)
+            return apple.first { PhonesLogic.udidKey($0.udid) == key }?.hostname.map { (key, $0) }
+        }
+        await withTaskGroup(of: (String, Set<String>).self) { group in
+            for (key, name) in names {
+                group.addTask {
+                    let answer = await runner.run(
+                        ToolPaths.dscacheutil, arguments: ["-q", "host", "-a", "name", name], timeout: shapeTimeout
+                    )
+                    return (key, answer.succeeded ? PhonesLogic.hostAddresses(dscacheutil: answer.text) : [])
+                }
+            }
+            for await (key, found) in group where !found.isEmpty { addresses[key] = found }
+        }
+        return addresses
     }
 
     /// Each listed Android device's shape, by its `ro.build.characteristics`. A device's answer never changes, so it is

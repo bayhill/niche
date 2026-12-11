@@ -13,8 +13,11 @@ public struct AppleDevice: Sendable, Equatable {
     public var state: String
     /// The model code at the end of devicectl's model column ("iPhone15,4"), for the device's picture.
     public var model: String?
-    public init(name: String, udid: String, kind: PhoneKind, state: String, model: String? = nil) {
-        self.name = name; self.udid = udid; self.kind = kind; self.state = state; self.model = model
+    /// The name it answers to on the local network ("Manss-iPhone.local"), from devicectl's JSON, for telling its
+    /// connections over Wi‑Fi from another phone's.
+    public var hostname: String?
+    public init(name: String, udid: String, kind: PhoneKind, state: String, model: String? = nil, hostname: String? = nil) {
+        self.name = name; self.udid = udid; self.kind = kind; self.state = state; self.model = model; self.hostname = hostname
     }
 }
 

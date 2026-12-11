@@ -113,6 +113,7 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var tools: ToolPaths?
     @ObservationIgnored var toolsRetried = false
     @ObservationIgnored var apple: [AppleDevice] = []
+    @ObservationIgnored var hostAddresses: [String: Set<String>] = [:]
     @ObservationIgnored var appleReadAt: Date?
     /// devicectl's last answer said Xcode is not installed.
     @ObservationIgnored var xcodeMissing = false
