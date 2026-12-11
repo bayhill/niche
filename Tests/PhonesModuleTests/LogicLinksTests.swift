@@ -105,6 +105,18 @@ struct LogicLinksTests {
         // Another iPhone in reach listed there too: connections carry no name, so it can't be told.
         let second = Phone(name: "Test iPhone", kind: .iPhone, id: "u2", link: .wifi)
         #expect(count(phones: [iPhone, second]) == nil)
+        // An Android phone on it too: through adb its connections are loopback and its own, so the iPhone's are still
+        // told; over the network, without adb's, they can't be.
+        let samsung = Phone(name: "SM-A556B", kind: .android, id: "R5", link: .cable)
+        let withSamsung = [8081: byPort[8081]! + [MetroTarget(name: "SM-A556B - 17 - API 37", id: "6a29", pages: ["6a29-1"])]]
+        func countBeside(_ established: String) -> Int? {
+            PhonesLogic.appConnections(
+                of: iPhone, port: 8081, phones: [iPhone, samsung], targetsByPort: withSamsung, known: [:], established: established,
+                addresses: mine, cableInterfaces: [.iPhone: cable]
+            )?.count
+        }
+        #expect(countBeside(table + "adb 50158 alex 9u IPv4 0xc 0t0 TCP 127.0.0.1:53303->127.0.0.1:8081 (ESTABLISHED)\n") == 3)
+        #expect(countBeside(table) == nil)
         // An iPad's cable never counts for an iPhone.
         #expect(PhonesLogic.appConnections(
             of: iPhone, port: 8081, phones: [iPhone], targetsByPort: byPort, known: [:], established: table, addresses: mine,
