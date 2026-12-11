@@ -22,8 +22,12 @@ struct PresenceTests {
     private func round(
         _ previous: [String: [Int: Presence]], phone: Phone = iPhone, pid: Int32?, listed: Bool = true, answered: Bool = true,
         at seconds: TimeInterval, fresh: [String: Date] = [:], connections: [Int]? = nil, pages: Set<String> = [],
-        built: (platform: String, at: TimeInterval)? = nil
+        built: (platform: String, at: TimeInterval)? = nil, sawStart: Bool = true
     ) -> [String: [Int: Presence]] {
+        // A first round is of an app Niche saw start a minute before (else an iPhone's is out of date until a sign of
+        // a load), unless the test says otherwise.
+        var fresh = fresh
+        if previous.isEmpty, sawStart, fresh.isEmpty { fresh = ["U1": start.addingTimeInterval(-60)] }
         let listeners = pid.map { [8081: $0] } ?? [:]
         let app = phone.kind == .android
             ? MetroTarget(name: "Pixel 8 - 14 - API 34", id: "px", pages: pages) : MetroTarget(name: "iPhone", id: "abc", pages: pages)
@@ -43,7 +47,8 @@ struct PresenceTests {
         -> [String: [Int: Presence]] {
         PhonesLogic.presence(
             previous, phones: [iPhone], answered: [8081: listed ? onIt : []], listeners: [8081: pid], known: [:],
-            freshStarts: [:], now: start.addingTimeInterval(seconds), branches: [8081: branch]
+            freshStarts: previous.isEmpty ? ["U1": start.addingTimeInterval(-60)] : [:], now: start.addingTimeInterval(seconds),
+            branches: [8081: branch]
         )
     }
 
@@ -152,10 +157,11 @@ struct PresenceTests {
         #expect(needsReload(p) == false && p["U1"]?[8081]?.since == start)
     }
 
+    /// Uncounted, an Android app back long after its server restarted is not held to that restart.
     @Test func anAppBackLongAfterTheRestartIsNotHeldToIt() {
-        var p = round([:], pid: 100, at: 0)
-        p = round(p, pid: nil, at: 3)
-        p = round(p, pid: 200, at: PhonesLogic.reattachWindow + 10)
+        var p = round([:], phone: droid, pid: 100, at: 0)
+        p = round(p, phone: droid, pid: nil, at: 3)
+        p = round(p, phone: droid, pid: 200, at: PhonesLogic.reattachWindow + 10)
         #expect(needsReload(p) == false)
     }
 
@@ -195,16 +201,64 @@ struct PresenceTests {
         #expect(later.isEmpty)
     }
 
-    /// Uncounted, an app that left and came back on its own says nothing: it is as live as it was.
-    @Test func anAppThatLeftAndCameBackUncountedIsLive() {
-        var p = round([:], pid: 100, at: 0)
-        p = round(p, pid: 100, listed: false, at: 3)
+    /// Seen for the first time (Niche started after the app, or it was forgotten after `presenceKeep`), with no
+    /// sign of a load: a stale app comes back like a live one, so it is out of date until a sign shows. A live
+    /// app's count held past the downloads is one; the two that reconnect by themselves are not.
+    @Test func anIPhoneSeenFirstWithoutALoadIsOutOfDate() {
+        let stale = round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false)
+        #expect(needsReload(stale) == true)
+        let after = PhonesLogic.outlastsDownloads + 1
+        #expect(needsReload(round(stale, pid: 100, at: after, connections: [1, 2])) == true)
+        var live = round([:], pid: 100, at: 0, connections: [1, 2, 3], sawStart: false)
+        #expect(needsReload(live) == true)
+        live = round(live, pid: 100, at: after, connections: [1, 2, 3])
+        #expect(needsReload(live) == false)
+        // Uncounted: only a reload's page id.
+        let uncounted = round([:], pid: 100, at: 0, pages: ["abc-2"], sawStart: false)
+        #expect(needsReload(uncounted) == true)
+        #expect(needsReload(round(uncounted, pid: 100, at: 3, pages: ["abc-3"])) == false)
+        // A build with a connection of its, seen first: loaded.
+        #expect(needsReload(round([:], pid: 100, at: 5, connections: [1, 2, 3], built: ("ios", 4), sawStart: false)) == false)
+    }
+
+    /// Niche's Restart, or an install, clears the app once. A lock or a server restart later in `freshWindow` brings
+    /// back connections that say nothing of a load: out of date, as at any other time.
+    @Test func aStartByNicheCountsOnce() {
+        let started = ["U1": start.addingTimeInterval(1)]
+        var p = round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false)
+        p = round(p, pid: 100, at: 3, fresh: started, connections: [1, 2])
+        // The new app's connections open after the round that took the start in: they are its own.
+        p = round(p, pid: 100, at: 6, fresh: started, connections: [3, 4, 5])
+        p = round(p, pid: 100, at: 25, fresh: started, connections: [3, 4, 5])
+        #expect(needsReload(p) == false)
+        // Locked a minute after: away, then back with the two that reconnect.
+        p = round(p, pid: 100, listed: false, at: 60, fresh: started, connections: [])
+        p = round(p, pid: 100, at: 70, fresh: started, connections: [6, 7])
+        #expect(needsReload(p) == true)
+        p = round(p, pid: 100, at: 100, fresh: started, connections: [6, 7])
+        #expect(needsReload(p) == true)
+        // Its server restarted under it within the window: no less out of date.
+        var q = round([:], pid: 100, at: 0, fresh: started, connections: [1, 2, 3])
+        q = round(q, pid: 200, at: 30, fresh: started, connections: [8, 9])
+        q = round(q, pid: 200, at: 50, fresh: started, connections: [8, 9])
+        #expect(needsReload(q) == true)
+    }
+
+    /// Uncounted, an iPhone app back from away (a lock, the background) may have lost Fast Refresh, as an iPhone's
+    /// does: out of date until a page id it never had says it reloaded. Live while it never left.
+    @Test func anIPhoneBackUncountedIsOutOfDateUntilItReloads() {
+        var p = round([:], pid: 100, at: 0, pages: ["abc-2"])
+        p = round(p, pid: 100, at: 3, pages: ["abc-2"])
+        #expect(needsReload(p) == false)
+        p = round(p, pid: 100, listed: false, at: 6)
         #expect(p["U1"]?[8081]?.isAway == true)
-        let back = round(p, pid: 100, at: 6)
-        #expect(needsReload(back) == false && back["U1"]?[8081]?.since == start.addingTimeInterval(6))
-        // A restart too long ago to be certain of is not held against it.
-        let late = round(round(p, pid: nil, at: 4), pid: 200, at: PhonesLogic.reattachWindow + 10)
-        #expect(needsReload(late) == false)
+        let back = round(p, pid: 100, at: 9, pages: ["abc-2"])
+        #expect(needsReload(back) == true && back["U1"]?[8081]?.since == start.addingTimeInterval(9))
+        #expect(needsReload(round(back, pid: 100, at: 12, pages: ["abc-2"])) == true)
+        #expect(needsReload(round(back, pid: 100, at: 12, pages: ["abc-3"])) == false)
+        // Back under a server process long after the restart: no less out of date.
+        let late = round(round(p, pid: nil, at: 7), pid: 200, at: PhonesLogic.reattachWindow + 10, pages: ["abc-2"])
+        #expect(needsReload(late) == true)
     }
 
     // The connections below are named by number: the same number is the same connection, still open.
@@ -692,10 +746,13 @@ struct StaleModuleTests {
         tools.answer("scutil --get LocalHostName", "Test-Mac\n")
         tools.fail(establishedLsof, status: 2)
         tools.answer(listenLsof, "node 100 alex 15u IPv6 0x1 0t0 TCP *:8081 (LISTEN)\n")
-        return try Rig(
+        let rig = try Rig(
             tools: tools, metro: FakeMetro([8081: iPhoneLive]), processes: FakeProcesses(folders: [100: "/w/a", 200: "/w/a"]),
             runner: runner?(tools), readProject: { _ in "harbour-app" }
         )
+        // Niche started the app a minute ago: seen first, it is live.
+        rig.module.restartedAt[udid] = rig.clock.function().addingTimeInterval(-60)
+        return rig
     }
 
     private func restartServer(_ rig: Rig) async {
@@ -746,20 +803,21 @@ struct StaleModuleTests {
         #expect(phone(rig)?.livePort == 8082)
     }
 
-    @Test func anAppThatCameBackOnItsOwnKeepsItsRow() async throws {
+    /// An iPhone whose connections aren't read, back on its own after the server stopped listing it: it may have
+    /// lost Fast Refresh, so the row asks for a restart.
+    @Test func anIPhoneThatCameBackOnItsOwnAsksForARestart() async throws {
         let rig = try rig(); defer { rig.cleanUp() }
         await rig.module.refreshDevices()
-        let before = try #require(rig.module.card.rows.first)
+        #expect(phone(rig)?.needsReload == false)
         rig.metro.set(8081, "[]")
         rig.clock.advance(3)
         await rig.module.refreshDevices()
         rig.metro.set(8081, iPhoneLive)
         rig.clock.advance(3)
         await rig.module.refreshDevices()
-        #expect(phone(rig)?.needsReload == false)
+        #expect(phone(rig)?.livePort == 8081 && phone(rig)?.needsReload == true)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.mark == before.mark && row.detail == before.detail && row.buttons.isEmpty)
-        #expect(row.restart?.action == before.restart?.action && row.restart?.prominent == false)
+        #expect(row.restart?.action == .show(phoneID: udid, port: 8081) && row.restart?.prominent == true)
     }
 
     @Test func restartingTheAppOnThePhoneSettlesIt() async throws {

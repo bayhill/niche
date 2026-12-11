@@ -192,6 +192,8 @@ struct PhonesModuleTests {
         tools.answer("ioreg -p IOUSB", Fixtures.ioregUSB)
         let metro = FakeMetro([8081: Fixtures.metroList])
         let rig = try Rig(tools: tools, metro: metro); defer { rig.cleanUp() }
+        // Niche started the app a minute ago: seen first, it is live.
+        rig.module.restartedAt[udid] = rig.clock.function().addingTimeInterval(-60)
         func live() -> Int? { rig.module.snapshot.phones.first { $0.id == udid }?.livePort }
         await rig.module.refreshDevices()
         #expect(live() == 8081)
