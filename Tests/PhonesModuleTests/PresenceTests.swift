@@ -213,6 +213,9 @@ struct PresenceTests {
         #expect(needsReload(live) == true)
         live = round(live, pid: 100, at: after, connections: [1, 2, 3])
         #expect(needsReload(live) == false)
+        // Pages seen for the first time are no reload.
+        let firstPages = round(round([:], pid: 100, at: 0, connections: [1, 2], sawStart: false), pid: 100, at: 3, connections: [1, 2], pages: ["abc-2"])
+        #expect(needsReload(firstPages) == true)
         // Uncounted: only a reload's page id.
         let uncounted = round([:], pid: 100, at: 0, pages: ["abc-2"], sawStart: false)
         #expect(needsReload(uncounted) == true)
@@ -237,6 +240,15 @@ struct PresenceTests {
         #expect(needsReload(p) == true)
         p = round(p, pid: 100, at: 100, fresh: started, connections: [6, 7])
         #expect(needsReload(p) == true)
+        // The old app seen gone between the start and the new one's arrival, with no build to claim: still the start.
+        var r = round([:], pid: 100, at: 0, connections: [1, 2, 3])
+        let restart = ["U1": start.addingTimeInterval(10)]
+        r = round(r, pid: 100, at: 12, fresh: restart, connections: [1, 2, 3])
+        r = round(r, pid: 100, listed: false, at: 15, fresh: restart, connections: [])
+        r = round(r, pid: 100, at: 18, fresh: restart, connections: [4, 5, 6])
+        #expect(needsReload(r) == false)
+        r = round(r, pid: 100, at: 40, fresh: restart, connections: [4, 5, 6])
+        #expect(needsReload(r) == false)
         // Its server restarted under it within the window: no less out of date.
         var q = round([:], pid: 100, at: 0, fresh: started, connections: [1, 2, 3])
         q = round(q, pid: 200, at: 30, fresh: started, connections: [8, 9])

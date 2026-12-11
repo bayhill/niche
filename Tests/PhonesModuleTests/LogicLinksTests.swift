@@ -310,6 +310,8 @@ struct LogicLinksTests {
         }
         #expect(held([:]) == nil)
         #expect(held(["10.10.100.97": "00008120000C6C6A1162601E"]) == ["en0 10.10.100.97:54176"])
+        // Its known addresses none of those seen: its answer may list only some of them, so it can't be told.
+        #expect(held(["10.10.100.50": "00008120000C6C6A1162601E"]) == nil)
         // Alone on the server: all of them are its.
         #expect(held([:], targets: [byPort[8081]![0]])?.count == 2)
         // Two apps it could be, neither learned: the same.

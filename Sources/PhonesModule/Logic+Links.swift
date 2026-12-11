@@ -293,8 +293,9 @@ extension PhonesLogic {
         guard shared || foreign || twice else { return mine.union(untold) }
         if untold.isEmpty { return mine }
         // Its own addresses known: an untold connection comes from another's (a stale answer can only lose it some,
-        // which reads as out of date, never as live). Not known: can't be told.
-        return wifiOwners.values.contains(me) ? mine : nil
+        // which reads as out of date, never as live). Not known, or none of them seen while some can't be told
+        // (an answer that lists only some of its addresses): can't be told.
+        return wifiOwners.values.contains(me) && !mine.isEmpty ? mine : nil
     }
 
     /// An Android phone's `ss -tnH state established` → its connections to the Mac's server on `port`, through adb's
