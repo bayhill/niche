@@ -16,6 +16,8 @@ struct ToolPaths: Sendable, Equatable {
     static let ioreg = URL(filePath: "/usr/sbin/ioreg")
     static let ifconfig = URL(filePath: "/sbin/ifconfig")
     static let scutil = URL(filePath: "/usr/sbin/scutil")
+    static let dscacheutil = URL(filePath: "/usr/bin/dscacheutil")
+    static let nettop = URL(filePath: "/usr/bin/nettop")
     static let zsh = URL(filePath: "/bin/zsh")
     static let systemGit = URL(filePath: "/usr/bin/git")
     /// What PATH is when the login shell does not answer.
@@ -84,10 +86,26 @@ struct ToolPaths: Sendable, Equatable {
 
 // MARK: - Metro
 
-/// Reads an app server's `/json/list`. Injected so tests serve their own.
+/// Reads an app server's `/json/list`, and hears its builds. Injected so tests serve their own.
 protocol MetroReading: Sendable {
     /// The body, or `nil` when the server does not answer with 200 within its time.
     func list(port: Int) async -> Data?
+    /// Each app bundle the server builds from now on, as it finishes building (`PhonesLogic.builtPlatform`). Ends when
+    /// the server closes it or has none (`/events`).
+    func builds(port: Int) -> AsyncStream<HeardBuild>
+}
+
+/// An app bundle a server built: for which platform ("ios", "android"), when it started, where that was heard, and
+/// from which file (Metro's `entryFile`).
+struct HeardBuild: Sendable, Equatable {
+    var platform: String
+    var startedAt: Date?
+    var entryFile: String? = nil
+}
+
+extension MetroReading {
+    /// Hears nothing.
+    func builds(port: Int) -> AsyncStream<HeardBuild> { AsyncStream { $0.finish() } }
 }
 
 /// `URLSession`, 1.5 s for the whole exchange: a server that hangs counts as not answering, and so does one whose
@@ -118,6 +136,41 @@ struct URLSessionMetro: MetroReading {
             return try await Self.collect(bytes, limit: Self.maxBody)
         } catch {
             return nil
+        }
+    }
+
+    /// Metro's `/events` WebSocket (the React Native CLI's), open until the server closes it or the stream's reader
+    /// stops. It also carries the app's logs, and takes commands for the apps: only the build events are read from it
+    /// (`PhonesLogic.builtPlatform`), everything else is dropped unread, and nothing is ever sent on it.
+    func builds(port: Int) -> AsyncStream<HeardBuild> {
+        AsyncStream { continuation in
+            guard let url = URL(string: "ws://localhost:\(port)/events") else { continuation.finish(); return }
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.timeoutIntervalForRequest = 24 * 3600
+            configuration.timeoutIntervalForResource = .infinity
+            let session = URLSession(configuration: configuration)
+            let socket = session.webSocketTask(with: url)
+            // The stream carries the app's logs too: one large log message must not end it (the default is 1 MiB).
+            socket.maximumMessageSize = 64 << 20
+            socket.resume()
+            let reader = Task {
+                var started: [String: HeardBuild] = [:]
+                while !Task.isCancelled, let message = try? await socket.receive() {
+                    let data: Data
+                    switch message {
+                    case .data(let bytes): data = bytes
+                    case .string(let text): data = Data(text.utf8)
+                    @unknown default: continue
+                    }
+                    if let built = PhonesLogic.builtPlatform(data, started: &started) { continuation.yield(built) }
+                }
+                continuation.finish()
+            }
+            continuation.onTermination = { _ in
+                reader.cancel()
+                socket.cancel(with: .goingAway, reason: nil)
+                session.invalidateAndCancel()
+            }
         }
     }
 

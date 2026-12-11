@@ -172,16 +172,17 @@ struct PollingTests {
         try await Task.sleep(for: .milliseconds(50))
         // While the launch runs, past the 30 s wait, the row still says it is connecting.
         rig.clock.advance(40)
-        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
         gated.open()
         await waitFor { rig.module.connects[udid].map { $0.at == rig.clock.now } ?? false }
         try await Task.sleep(for: .milliseconds(50))
         #expect(tools.lines("xcrun devicectl device process launch").count == 1)
         // The wait starts when the launch returns.
         rig.clock.advance(20)
-        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
         rig.clock.advance(11)
-        #expect(rig.module.card.rows.first?.detail == PhonesLogic.connectTimedOut)
+        #expect(rig.module.card.rows.first?.detail == "Didn't reach the dev server")
+        #expect(rig.module.card.rows.first?.help?.hasPrefix(PhonesLogic.connectTimedOut) == true)
         #expect(rig.module.sentTo[udid] == SentRecord(port: 8082, at: rig.clock.now.addingTimeInterval(-31)))
         // Settled: a press works again.
         rig.module.perform(.tryAgain(phoneID: udid, port: 8082))
@@ -190,17 +191,6 @@ struct PollingTests {
     }
 
     // MARK: C6: requests and what a Connect learns
-
-    @Test func putTheDebugBuildBackKeepsTheRowWhenNoSessionCanBeAsked() throws {
-        let rig = try Rig(); defer { rig.cleanUp() }
-        let now = rig.clock.now
-        let record = ConnectRecord(phoneID: "R5", status: .failed, port: 8083, at: now, error: PhonesCopy.releaseCopy, isRelease: true)
-        rig.module.snapshot = Snapshot(phones: [Phone(name: "SM", kind: .android, id: "R5", link: .cable)],
-                                       servers: [AppServer(port: 8083, pid: 1, folder: "/elsewhere")], checkedAt: now)
-        rig.module.connects["R5"] = record
-        rig.module.perform(.debugBack(phoneID: "R5", port: 8083))
-        #expect(rig.module.connects["R5"] == record)
-    }
 
     @Test func askClaudeToFixItHidesTheBuildOnlyOnceTheRequestIsWritten() async throws {
         let rig = try Rig(); defer { rig.cleanUp() }
