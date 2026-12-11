@@ -187,14 +187,38 @@ test("a finished build's time is the next one's estimate, in the same folder, an
   await clock.advance(0)
 })
 
-test('a build a locked phone would not open is installed, not opened', async ($, on) => {
+test('a build a locked phone would not open is installed, not opened, and nothing opens it while locked', async ($, on) => {
   const clock = mock.clock(on, { now: NOW })
   mock.store(on)
   on('fs.exists', () => ({ value: false }))
-  on('process.run', () => ({ value: { exitCode: 0, stdout: '', stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }))
+  const ran: string[] = []
+  on('process.run', (_, e) => {
+    const argv = (e as { argv: string[] }).argv
+    ran.push(argv.join(' '))
+    // The phone stays in reach while the plugin polls.
+    const stdout = argv.join(' ') === 'xcrun devicectl list devices'
+      ? 'Name          Hostname   Identifier                                    State         Model                    Reality\n' +
+        'Test iPhone              00008120-000A00000000001E (UDID)              connected     iPhone 15 (iPhone15,4)   physical\n'
+      : ''
+    return { value: { exitCode: 0, stdout, stderr: '', isStdoutTruncated: false, isStderrTruncated: false } }
+  })
+  const toasts: string[] = []
+  on('ui.toast', (_, e) => {
+    toasts.push((e as { text?: string; message?: string }).text ?? (e as { message?: string }).message ?? JSON.stringify(e))
+    return { value: undefined }
+  })
   on('session.cwd', () => ({ value: '/nowhere' }))
   on('session.id', () => ({ value: 'test-session' }))
-  const state = memoryState(on, {})
+  // The phone and this branch's server known, so an install would connect it straight after.
+  const state = memoryState(on, {
+    devices: {
+      list: [{ name: 'Test iPhone', kind: 'iPhone', udid: 'u1', link: 'cable', isLive: false, port: null }],
+      servers: [{ port: 8081, branch: 'main', isMine: true }],
+      macName: 'example-mac.local',
+      myBranch: 'main',
+      checkedAt: NOW,
+    },
+  })
   on('tool.call', async () => {
     await clock.advance(90_000)
     return {
@@ -208,11 +232,14 @@ test('a build a locked phone would not open is installed, not opened', async ($,
       },
     }
   })
-  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone"', description: 'Build' } as const)
+  await $.tool.call({ tool: 'Bash', command: 'npx react-native run-ios --device "Test iPhone" --port 8081', description: 'Build' } as const)
   const ios = (state.get('builds') as Record<string, { status?: string; outcome?: string }>).iOS
   expect(ios?.status).toBe('done')
   expect(ios?.outcome).toBe('installed')
   await clock.advance(0)
+  expect(toasts.some(t => t.includes('Unlock the phone, then open the app.'))).toBe(true)
+  expect(ran.filter(r => r.includes('process launch'))).toEqual([])
+  expect(state.get('connects')).toBeUndefined()
 })
 
 test("an install of an app already built is no guess for the next whole build", async ($, on) => {

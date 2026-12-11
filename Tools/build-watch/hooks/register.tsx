@@ -1573,7 +1573,7 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
       ? `${b.platform} build failed after ${took}. ${reading.explained ?? explainBuildError('')}`
       : outcome === 'built'
         ? `${b.platform} app built in ${took}`
-        : `${b.platform} build installed${where} in ${took}${reading.lockedAtOpening ? '. Unlock the phone to open it.' : ''}`
+        : `${b.platform} build installed${where} in ${took}${reading.lockedAtOpening ? '. Unlock the phone, then open the app.' : ''}`
   const folder = appFolder?.cwd ?? (await $.session.cwd())
   // A build picked up after a reload is timed from its start all the same. Only a whole build teaches its time.
   // An install of an app already built took seconds: it is no guess for the next whole build.
@@ -1595,8 +1595,9 @@ async function finishBuild($: EngineInterface, platform: Platform, reading: Read
       await run($, [adbPath, ...serial, 'shell', 'monkey', '-p', reading.launchedAndroid, '-c', 'android.intent.category.LAUNCHER', '1'])
     }
   }
-  // Straight after an iOS install, connect the app to this branch's server by the Mac's name.
-  if (!failed && b.platform === 'iOS' && !isNicheUp) {
+  // Straight after an iOS install, connect the app to this branch's server by the Mac's name. Not on a phone that
+  // was locked: opening the app could only fail again until it is unlocked.
+  if (!failed && b.platform === 'iOS' && !isNicheUp && !reading.lockedAtOpening) {
     const ds = await read($, devices)
     const target = ds === null ? null : targetOf(b, ds.list)
     const port = ds?.servers.find(s => s.isMine)?.port ?? b.port ?? null
