@@ -13,8 +13,11 @@ public struct AppleDevice: Sendable, Equatable {
     public var state: String
     /// The model code at the end of devicectl's model column ("iPhone15,4"), for the device's picture.
     public var model: String?
-    public init(name: String, udid: String, kind: PhoneKind, state: String, model: String? = nil) {
-        self.name = name; self.udid = udid; self.kind = kind; self.state = state; self.model = model
+    /// The name it answers to on the local network ("Manss-iPhone.local"), from devicectl's JSON, for telling its
+    /// connections over Wi‑Fi from another phone's.
+    public var hostname: String?
+    public init(name: String, udid: String, kind: PhoneKind, state: String, model: String? = nil, hostname: String? = nil) {
+        self.name = name; self.udid = udid; self.kind = kind; self.state = state; self.model = model; self.hostname = hostname
     }
 }
 
@@ -37,7 +40,10 @@ public struct MetroTarget: Sendable, Equatable {
     public var name: String
     /// `reactNative.logicalDeviceId`, stable per phone and app.
     public var id: String
-    public init(name: String, id: String) { self.name = name; self.id = id }
+    /// The ids of the app's pages ("<id>-<n>"). An iPhone app's second page takes a new number on each reload, and a
+    /// relaunched app's start again; an app that only reconnects keeps its own.
+    public var pages: Set<String>
+    public init(name: String, id: String, pages: Set<String> = []) { self.name = name; self.id = id; self.pages = pages }
 }
 
 /// A listening process on 8081–8099.
