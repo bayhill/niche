@@ -370,6 +370,13 @@ test('a build of a known class goes by its own class once it has two of them, el
   expect(estimateFor({ ...base, here: oneCold.slice(0, 2), cold: true })).toMatchObject({ estimateMs: 160, estimateIsGuess: true, coldMs: null })
 })
 
+test("a start that can't be told is a guess where the history tells cold from warm, as a first build in a new worktree", () => {
+  const warm = [200_000, 205_000, 210_000, 212_000, 215_000].map(ms => ({ ms, cold: false }))
+  expect(estimateFor({ ...base, here: warm, cold: null })).toMatchObject({ estimateMs: 210_000, estimateIsGuess: true })
+  // Nothing here told apart (package scripts, installs): sure, as before.
+  expect(estimateFor({ ...base, here: [{ ms: 100 }, { ms: 300 }], cold: null })).toMatchObject({ estimateIsGuess: false })
+})
+
 test('with nothing here, the nearest history that has some, a guess but for two of the older times', () => {
   expect(estimateFor({ ...base, here: [], otherPlace: [{ ms: 100, cold: true }, { ms: 300, cold: false }], cold: true }))
     .toMatchObject({ estimateMs: 100, estimateIsGuess: true })
@@ -377,6 +384,8 @@ test('with nothing here, the nearest history that has some, a guess but for two 
   // The older history without places, once it has two: as sure as it was before places were kept.
   expect(estimateFor({ ...base, here: [], v2: [100, 300] })).toMatchObject({ estimateMs: 200, estimateIsGuess: false })
   expect(estimateFor({ ...base, here: [], v2: [100] })).toMatchObject({ estimateMs: 100, estimateIsGuess: true })
+  // Those times mix cold and warm: a cold build is a guess on them.
+  expect(estimateFor({ ...base, here: [], v2: [200_000, 213_000], cold: true })).toMatchObject({ estimateMs: 206_500, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: [], lastAnywhere: 90_000 })).toMatchObject({ estimateMs: 90_000, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: 'junk' })).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
   expect(estimateFor({ ...base, here: [], kind: 'install' })).toMatchObject({ estimateMs: 30_000, estimateIsGuess: true })

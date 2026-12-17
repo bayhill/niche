@@ -217,6 +217,8 @@ test("a finished build's time is the next one's estimate, in the same folder, a 
   await $.tool.call(build)
   await $.tool.call(build)
   expect(seen[0]).toMatchObject({ estimateMs: 4 * 60_000, estimateIsGuess: true })
+  // A build in the foreground has no progress of its own: Niche goes by the estimate.
+  expect((seen[0] as { progress?: number }).progress).toBeUndefined()
   expect(seen[1]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: true })
   expect(seen[2]).toMatchObject({ estimateMs: 90_000, estimateIsGuess: false })
   expect((state.get('builds') as Record<string, { outcome?: string }>).iOS?.outcome).toBe('installed')

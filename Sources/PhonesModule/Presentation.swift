@@ -521,7 +521,9 @@ struct PhonesReading {
                 // Where it goes and how long it has run, "Android for Pixel 8 · 2:26": no phase, no estimate, which
                 // the ring alone shows.
                 text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))",
-                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: estimate), target: named,
+                // Stuck by the best estimate there is: a cold build the plugin knows to be slow is not stuck yet.
+                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: (b.revisedEstimateMs ?? b.estimateMs ?? 0) / 1000),
+                target: named,
                 elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }

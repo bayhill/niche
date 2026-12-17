@@ -441,7 +441,9 @@ export function estimateFor(x: {
   const of = (rs: BuildRecord[], guess: boolean) => ({ estimateMs: Math.round(median(newest(rs).map(r => r.ms))), estimateIsGuess: guess, ...extras })
   if (sameClass.length >= ESTIMATE_SURE) return of(sameClass, false)
   if (sameClass.length > 0) return of(sameClass, true)
-  if (here.length >= ESTIMATE_SURE) return of(here, x.cold !== null)
+  // A start that can't be told goes by all here, sure only where nothing here was told apart either (package scripts,
+  // installs): where some were, it may be the cold one, as a first build in a new clone or worktree is.
+  if (here.length >= ESTIMATE_SURE) return of(here, x.cold !== null || here.some(r => typeof r.cold === 'boolean'))
   if (here.length > 0) return of(here, true)
   const other = recordsOf(x.otherPlace)
   const otherClass = x.cold === null ? [] : other.filter(r => r.cold === x.cold)
@@ -449,7 +451,8 @@ export function estimateFor(x: {
   if (other.length > 0) return of(other, true)
   const old = estimateOf(x.v2, x.lastAnywhere, x.platform, x.kind)
   const v2Times = Array.isArray(x.v2) ? x.v2.filter(t => typeof t === 'number' && t > 0).length : 0
-  return { estimateMs: old.estimateMs, estimateIsGuess: v2Times < ESTIMATE_SURE, ...extras }
+  // The older times mix cold and warm builds: a build known to be cold is never sure on them.
+  return { estimateMs: old.estimateMs, estimateIsGuess: v2Times < ESTIMATE_SURE || x.cold === true, ...extras }
 }
 
 // The guess curve's time constant when a build has no estimate at all.
@@ -566,7 +569,9 @@ export function coldCheckScript(): string {
     '  out="$folder/android/app/build/outputs/apk"',
     '  cd "$out" 2>/dev/null || { echo unknown; exit 0; }',
     '  apk=$(find . \\( -name "*-$config.apk" -o -name "*-$config-unsigned.apk" \\) 2>/dev/null | head -1)',
-    '  [ -n "$apk" ] && echo warm || echo cold',
+    '  [ -n "$apk" ] && { echo warm; exit 0; }',
+    '  other=$(find . -name "*.apk" 2>/dev/null | head -1)',
+    '  [ -n "$other" ] && echo unknown || echo cold',
     'fi',
   ].join('\n')
 }
@@ -2335,7 +2340,6 @@ export const register: Register = (on, options) => {
       tasksTotal,
       tasksSeen: 0,
       builtAt: null,
-      progress: 0,
       fromStart: true,
     }))
     startPolling($)
