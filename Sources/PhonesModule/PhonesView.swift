@@ -192,7 +192,8 @@ struct PhonesStripContent: View {
 }
 
 /// One phone in a narrow column: the mark, its name, and Restart App (or dismiss) at the right; the state line under
-/// it, which is the menu of its projects while it is live; then any buttons, and Run while it runs nothing.
+/// it, which is the menu of its projects while it is live; then any buttons. Run (while it runs nothing) sits at the
+/// right beside Restart App.
 private struct StackedPhoneRow: View {
     let row: PhonesCardModel.Row
     let isHero: Bool
@@ -219,10 +220,6 @@ private struct StackedPhoneRow: View {
                         }
                         Text(row.title).notchStyle(.body).lineLimit(1).truncationMode(.tail)
                         Spacer(minLength: Tokens.Spacing.xs)
-                        if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
-                        if let dismiss = row.dismiss {
-                            GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
-                        }
                     }
                     // Live with other projects to run: the state line is the menu of them, as on the page.
                     Group {
@@ -235,16 +232,24 @@ private struct StackedPhoneRow: View {
                     }
                     .padding(.leading, row.device == nil ? markWidth + Tokens.Spacing.s : 0)
                 }
+                // At the row's end, centred on it, as on the page: Run for a phone not live, and Restart.
+                if row.offersRun { RunMenu(row: row, perform: perform) }
+                if let restart = row.restart { RestartIcon(restart: restart, size: 22, perform: perform) }
+                if let dismiss = row.dismiss {
+                    GlassIconButton("xmark", label: "Dismiss", kind: .plain, size: 22) { perform(dismiss) }
+                }
             }
             Group {
-                if !row.buttons.isEmpty || (!row.choices.isEmpty && row.liveFrom == nil) {
+                // Switch To, for a phone out of date, on the button line (`menuOnButtonLine`).
+                let switchTo = row.menuOnButtonLine
+                if !row.buttons.isEmpty || switchTo {
                     HStack(spacing: Tokens.Spacing.xs) {
                         ForEach(row.buttons) { button in
                             GlassButton(button.title, prominence: button.prominent ? .accent : .standard) { perform(button.action) }
                                 .lineLimit(1)
                                 .help(button.help ?? "")
                         }
-                        if row.liveFrom == nil { RunMenu(row: row, perform: perform) }
+                        if switchTo { RunMenu(row: row, perform: perform) }
                     }
                     .padding(.top, Tokens.Spacing.xs)
                 }
@@ -875,14 +880,22 @@ struct PhonesPanel: View {
     }
 }
 
-/// The other projects a phone can run, as a menu: "Switch To" for a phone live on one, "Run" for a phone on none
-/// with two or more to choose from. Nothing for a row with no choices.
+/// The other projects a phone can run: "Switch To" as a menu, "Run" as a menu with two or more to choose from and a
+/// plain button with one (`runsAtOnce`). Nothing for a row with no choices.
 private struct RunMenu: View {
     let row: PhonesCardModel.Row
     let perform: (CardAction) -> Void
 
     var body: some View {
-        if let title = row.menuTitle, !row.choices.isEmpty {
+        if row.runsAtOnce, let title = row.menuTitle, let only = row.choices.first {
+            GlassButton(title) { perform(only.action) }
+                .lineLimit(1)
+                .fixedSize()
+                .help(row.menuHelp ?? "")
+                // The project, which the button's own word doesn't name.
+                .accessibilityLabel("\(title) \(only.title)")
+                .accessibilityHint(row.menuHelp ?? "")
+        } else if let title = row.menuTitle, !row.choices.isEmpty {
             GlassMenuButton(title, header: row.menuHeader, choices: row.choices.map { choice in
                 GlassMenuButton.Choice(choice.title, id: "\(choice.action)") { perform(choice.action) }
             })
