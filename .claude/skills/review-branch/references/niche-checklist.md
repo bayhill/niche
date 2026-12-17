@@ -42,7 +42,9 @@ Start from the list of changed files (`--name-status`), untracked ones included.
    then removes a short list of paths (the `rm -rf` line under its BuildWatchPlugin block; read it at head, and at
    the base tip if the head was cut before that block existed; do not trust a list written elsewhere). Some of those
    paths are generated and not in git. Everything else ships to users and feeds the hash in the plugin's version. A file
-   that is for developers only (a `CLAUDE.md`, notes, fixtures) belongs on that `rm -rf` line. (#33)
+   that is for developers only (notes, fixtures) belongs on that `rm -rf` line. A `CLAUDE.md` never goes in that
+   folder at all: its guidance belongs in `.claude/rules/build-watch.md` ("Guidance for Claude Code" in `CLAUDE.md`).
+   (#33)
 3. **A new file the app reads at runtime** (`Resources/`, `Support/`, `Vendor/`). `bundle.sh` copies files by name:
    look for the `cp` line that takes this one. No SwiftPM `resources:` and no `Bundle.module` anywhere (rule 7).
 4. **Pairs that change together** (the list in `CLAUDE.md`, "Things that change together", and two more that

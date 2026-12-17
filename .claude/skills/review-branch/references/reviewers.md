@@ -80,14 +80,15 @@ or a pulse is on screen. Find work the change puts on the main actor, in `body`,
 does not need to be there; subprocesses awaited in a row; polling that never stops; races between operations on
 the same files; process-wide state. For each, say how often it runs, what it costs, and how you know.
 
-**`plugin`**, lens file `lens-plugin.md`. The rules for the plugin are in `<absolute path>/Tools/build-watch/CLAUDE.md`:
+**`plugin`**, lens file `lens-plugin.md`. The rules for the plugin are in `<absolute path>/.claude/rules/build-watch.md`:
 read that too. For a change to how a command is classified, do not judge by reading alone: write the table of probe
 commands the lens file describes, at least fifteen, with what each should give, and mark every one whose result
 you could not settle by reading as `unverified`. The session will run them.
 
 **`niche-ui-review`** is an agent the repo already has (`.claude/agents/niche-ui-review.md`); start it by that
-name. Left to itself it fetches and diffs `origin/main...HEAD`, which prompts in the background, misses
-uncommitted work and is the wrong base for a stacked branch. It takes a target when given one, so always give it:
+name. Left to itself it fetches and diffs the checkout it runs in against `git merge-base origin/main HEAD`,
+uncommitted work included: the wrong base for a stacked branch, and the wrong tree for a pull request read in a
+worktree of its own. It takes a target when given one, so always give it:
 
 > Target: `git diff <base sha>` <for a pull request: `git diff <base sha> <head sha>`>, run as written. Do not
 > fetch, and do not diff against `origin/main`. The files as changed are on disk at `<absolute path>`.

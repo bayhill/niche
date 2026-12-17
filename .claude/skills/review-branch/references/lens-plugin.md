@@ -1,6 +1,6 @@
 # Reading the build-watch plugin for a review
 
-Read `Tools/build-watch/CLAUDE.md` at head first. CI does not run the plugin's tests, so the review does:
+Read `.claude/rules/build-watch.md` at head first. CI does not run the plugin's tests, so the review does:
 `claude plugin test Tools/build-watch`, from the repo root. It needs Claude Code 2.1.335 or later
 (`claude --version`); on an older one, report the tests as not run, not as failing.
 
