@@ -114,6 +114,24 @@ import Testing
         #expect(stale(p) == true)
     }
 
+    /// Back from away, a load read while its connection is still carrying the code counts once it has.
+    @Test func aLoadReadMidDownloadCountsOnceDone() {
+        var p = live()
+        p = round(p, listed: false, at: 10, [])
+        p = round(p, at: 13, [21, 22])
+        #expect(stale(p) == true)
+        p = round(p, at: 16, [21, 22], big: [21])
+        #expect(stale(p) == false)
+    }
+
+    /// Seen first while its load's connection is still carrying the code: live once it has.
+    @Test func seenFirstMidDownloadIsLiveOnceDone() {
+        var p = round([:], at: 0, [1, 2])
+        #expect(stale(p) == true)
+        p = round(p, at: 3, [1, 2, 3], big: [2])
+        #expect(stale(p) == false)
+    }
+
     /// A download it already held (its own load's, still open) brings nothing back once it went stale.
     @Test func aDownloadItAlreadyHeldIsNoNewLoad() {
         var p = round([:], at: 0, [1, 2, 3], big: [3])

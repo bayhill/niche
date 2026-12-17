@@ -320,8 +320,13 @@ extension PhonesLogic {
                         // it alone can claim, or, where its downloads can be read, one among its connections.
                         let built = claimsBuild(phone, port: port, previous: previous, connections: connections, builds: builds, now: now, seenAt: seenAt)
                             && claims[port]?[platform(of: phone)] == 1
-                        if bytes != nil || held.count >= (opened ? unlistedAndroidConnections : liveConnections) { first.held = held }
-                        if fresh == nil, !built, bytes.map({ held.isDisjoint(with: $0) }) ?? true { first.markOutOfDate() }
+                        let stale = fresh == nil && !built && (bytes.map { held.isDisjoint(with: $0) } ?? true)
+                        // Out of date where downloads are read: nothing held yet, so a connection still carrying its
+                        // code when this round read the table counts once it has.
+                        if (bytes != nil && !stale) || (bytes == nil && held.count >= (opened ? unlistedAndroidConnections : liveConnections)) {
+                            first.held = held
+                        }
+                        if stale { first.markOutOfDate() }
                     } else if fresh == nil {
                         // Never seen before, its connections not countable: nothing can show a load but a start by
                         // Niche, so out of date, as an iPhone is.
@@ -418,7 +423,8 @@ extension PhonesLogic {
                     } else if seen.needsReload {
                         // Still waiting for a load.
                     } else if isNewStay || restartedUnder {
-                        seen.held = counted
+                        // What it held while live stays: a connection it came back with that is still carrying its
+                        // code counts as a load once it has.
                         seen.markOutOfDate()
                     } else {
                         seen.follow(counted, now: now)

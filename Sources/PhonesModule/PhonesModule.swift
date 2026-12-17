@@ -136,7 +136,6 @@ public final class PhonesModule: NotchModule {
     @ObservationIgnored var buildStarts: [Int: [String: Date]] = [:]
     /// Port → the connections to its server no phone held, by name → when each was first seen (`PhonesLogic.foreign`).
     @ObservationIgnored var foreignSeen: [Int: [String: Date]] = [:]
-    /// The rounds set off by builds, waiting.
     /// The rounds `readSoon` set off and not yet run, each by its number; one removes itself once it has run.
     @ObservationIgnored var buildRoundTasks: [Int: Task<Void, Never>] = [:]
     @ObservationIgnored var buildRoundNext = 0
