@@ -15,11 +15,12 @@ the person using it; `CONTRIBUTING.md`, below, has the rules the code follows. R
 | Something two modules both need | `Sources/NotchCore` (a service protocol, a type, a kit component), never a module-to-module import | `Tests/NotchCoreTests` |
 | A colour, font, spacing, motion or reusable control | `Sources/NotchCore/Design` (`Tokens`, `Motion`, a component) | Never a literal in module code |
 | Finding and running `gh`, GitHub dates | `Sources/GitHubSupport` | |
-| The notch window, its states, Home's grid | `Sources/NotchUI` | `Tests/NotchUITests` |
+| The notch window, its states, arranging Home | `Sources/NotchUI` | `Tests/NotchUITests` |
+| Home's grid and how a widget fits it (`HomeGrid`, `HomeFit`, `PanelLayout`) | `Sources/NotchCore` | `Tests/NotchCoreTests` |
 | Wiring, Settings window, launch at login | `Sources/NicheApp` | |
 | A fake, a test root, off-screen rendering | `Sources/NotchCoreTesting` | |
-| A file the app reads at runtime | `Resources/`, `Support/` or `Vendor/`, copied in by `scripts/bundle.sh` | Never SwiftPM `resources:` |
-| The build-watch plugin | `Tools/build-watch` (has its own `CLAUDE.md`) | `Sources/PhonesModule/Contract.swift` when the file format changes |
+| A file the app reads at runtime | `Resources/`, `Support/` or `Vendor/` | `scripts/bundle.sh`, which copies files by name, so a new one needs its own line; never SwiftPM `resources:` |
+| The build-watch plugin | `Tools/build-watch` (its guide is `.claude/rules/build-watch.md`) | `Sources/PhonesModule/Contract.swift` when the file format changes |
 | How Niche ships and sets up build-watch | `Sources/PhonesModule/BuildWatchPlugin.swift`; its marketplace manifest in `Support/BuildWatchPlugin` | `scripts/bundle.sh`, which copies the plugin in and stamps its version |
 | The session-events (bridge) plugin | `Support/ClaudePlugin` | `Sources/ClaudeAgentsModule` (`HookEvents`, `BridgePlugin.swift`) |
 | Installing a Claude Code plugin from Niche | `Sources/NotchCore/ClaudePluginInstaller.swift`, shared by both plugins | Its tests for both plugins: `Tests/ClaudeAgentsModuleTests/InstallerTests.swift` and `Tests/PhonesModuleTests/BuildWatchPluginTests.swift` |
@@ -84,11 +85,20 @@ lists the changes in bold-led bullets with their reasons.
 Branch from `main`, or from the branch of the pull request yours builds on (a stacked pull request, which then targets
 that branch). Never commit to `main` directly.
 
+## Guidance for Claude Code
+
+This file is loaded in every session. Guidance for one part of the code goes in `.claude/rules/<name>.md`, with a
+`paths:` list at the top, and loads when Claude reads or edits a matching file (`.claude/rules/notchcore.md`,
+`.claude/rules/build-watch.md`). Never put a `CLAUDE.md` inside `Sources/`, `Tests/` or `Tools/`: SwiftPM warns about
+any file in a target it does not know, and `scripts/bundle.sh` ships everything in `Tools/build-watch`. A task
+someone repeats goes in `.claude/skills/`, a reviewer with its own brief in `.claude/agents/`.
+
 ## Personal settings
 
-`CLAUDE.md`, `.claude/settings.json`, `.claude/skills/` and `.claude/agents/` are shared. Everything else under
-`.claude/` stays on your Mac (`.gitignore` lets only those through). Put your own permissions in
+`CLAUDE.md`, `.claude/settings.json`, `.claude/rules/`, `.claude/skills/` and `.claude/agents/` are shared. Everything
+else in a `.claude/` folder, at the root or below it, stays on your Mac (`.gitignore` lets only those through). Put your own permissions in
 `.claude/settings.local.json` and your own notes in `CLAUDE.local.md`.
 
-The permission rules in `.claude/settings.json` save prompts and catch the common way of running a script; they are
+The permission rules in `.claude/settings.json` save prompts and catch the usual ways of running a script
+(`scripts/…`, `./scripts/…`, a full path, `bash` or `sh`), but not every way (`cd scripts && ./bundle.sh`); they are
 not a boundary. Whatever the rules say, the "Ask before running" list above still holds.
