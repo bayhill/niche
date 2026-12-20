@@ -139,7 +139,8 @@ those permissions once more. The app is signed with the hardened runtime either 
   A device's right-click menu on the tab hides it until it next comes into reach (Settings › Test devices shows
   them all again), and ends adb's connection to an Android device over Wi‑Fi. Without the build-watch plugin for
   Claude Code, each server's app is found from the `package.json` in its folder; with it, builds and Ask Claude to
-  fix it appear too.
+  fix it appear too. A server started in an app's `ios` or `android` folder, where the app's code may not build (an
+  import alias such as `~/` is set from the folder it starts in), says so on its row and on the widget.
 - **Launch at login** is off until it is turned on in Settings › General.
 - **Updates** are described under the version in Settings › General, with Check Now beside them, or Update when
   there is one to install. The menu bar icon's menu has "Check for Updates…", which checks and opens them, and reads
@@ -247,16 +248,17 @@ What it reads:
   clicked twice.
 - **Test devices** is off by default. While on, it reads the processes listening on ports 8081–8099 and the live
   connections to them (`lsof`), each server's folder, parent processes and branch (the process table, `git`), the
-  `package.json` in that folder, the phones (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and
-  name (`ifconfig`, `scutil`), and which apps each app server has (`http://localhost:<port>/json/list`). It keeps a
-  connection open to each app server's `ws://localhost:<port>/events` to hear when it builds the app for iOS or
-  Android; that stream also carries the app's logs, which are dropped unread, and Niche never sends anything on it.
-  While another phone or another app is on the same app server, it looks up each iPhone and iPad's name on the
-  local network (`dscacheutil`, the name `devicectl` gives, such as `Your-iPhone.local`), at most once a minute, and
-  asks an Android phone for its own connections (`adb shell ss`) where adb's can't tell them, to tell their
-  connections apart. While an Android phone is on an app server, it reads how much that server sent over each of
-  adb's connections (`nettop`), as an app's download of its code is how its load shows. It reads the login shell's
-  `PATH` once to find `adb` and `git`. With the build-watch plugin, it also reads the status files
+  `package.json` in that folder (or, for a server in an `ios` or `android` folder, the one above it), the phones
+  (`xcrun devicectl`, `adb`, `ioreg`), the Mac's network addresses and name (`ifconfig`, `scutil`), and which apps
+  each app server has (`http://localhost:<port>/json/list`). It keeps a connection open to each app server's
+  `ws://localhost:<port>/events` to hear when it builds the app for iOS or Android; that stream also carries the
+  app's logs, which are dropped unread, and Niche never sends anything on it. While another phone or another app is
+  on the same app server, it looks up each iPhone and iPad's name on the local network (`dscacheutil`, the name
+  `devicectl` gives, such as `Your-iPhone.local`), at most once a minute, and asks an Android phone for its own
+  connections (`adb shell ss`) where adb's can't tell them, to tell their connections apart. While an Android phone
+  is on an app server, it reads how much that server sent over each of adb's connections (`nettop`), as an app's
+  download of its code is how its load shows. It reads the login shell's `PATH` once to find `adb` and `git`. With
+  the build-watch plugin, it also reads the status files
   the plugin writes for each Claude Code session.
 
 What it changes on the Mac:
