@@ -1043,8 +1043,7 @@ extension PhonesCardModel.Row {
 /// from chosen, the others to restart the app with. The whole line opens it.
 private struct LiveMenu: View {
     let row: PhonesCardModel.Row
-    /// As the plain status line it stands in for: the card's `detailLines`, and whether it keeps them all. The page
-    /// has room for two.
+    /// As the plain status line it stands in for: the row's `detailLines`, and whether it keeps them all.
     var lines = 2
     var keepsLines = true
     let perform: (CardAction) -> Void
@@ -1066,8 +1065,8 @@ private struct LiveMenu: View {
             .pickerStyle(.inline)
         } label: {
             HStack(spacing: Tokens.Spacing.xs) {
-                // As many lines as the plain status line gets: on the page a long project name wraps, not cut; a card
-                // short of room keeps its rows in the box instead.
+                // As many lines as the plain status line gets, a long project name cut at their end; a card short of
+                // room keeps its rows in the box instead.
                 Text(row.detail).notchStyle(.caption).lineLimit(lines).truncationMode(.tail)
                     .fixedSize(horizontal: false, vertical: keepsLines)
                 Image(systemName: "chevron.down").font(NotchTextStyle.footnote.font).imageScale(.small)
