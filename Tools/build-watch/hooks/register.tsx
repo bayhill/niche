@@ -410,10 +410,11 @@ const ESTIMATE_SURE = 2
  *
  * - The median of the newest builds here (this platform, sort and place) of the same class (target built before or
  *   not), once there are two; one alone is a guess. With the class known but none of it here, all here as a guess:
- *   a cold build is never given a warm-built estimate as if it were sure. With the class unknown, all here, once
- *   there are two.
+ *   a cold build is never given a warm-built estimate as if it were sure. With the class unknown, all here: sure
+ *   once there are two and none here was told apart (package scripts, installs), else a guess.
  * - With none here, the nearest that has some, each a guess: the other place, then the older history without places
- *   (version 2: sure once it has two), the last build of the platform anywhere, a fixed guess.
+ *   (version 2: sure once it has two, but never for a build known to be cold), the last build of the platform
+ *   anywhere, a fixed guess.
  * - `coldMs`: here, the builds with nothing built before, for a build that outruns a warm estimate.
  * - `tailMs`: here, how long from "Built" to the end (install, open).
  * - `tasksTotal`: here, the Gradle task lines of the same class, when they agree (within a tenth).
@@ -545,8 +546,9 @@ export function taskLines(text: string): number {
  *   ios/App.xcworkspace, never one in a worktree or a project inside it) and that has built products at all: warm
  *   with an app built for the configuration and target (iphoneos or iphonesimulator), else cold.
  * - Android: in android/app/build/outputs/apk, an .apk named for the variant (`app-staging-debug.apk`, flavours a
- *   folder deeper); with no such folder, unknown. Matched by name only, inside that folder: the project's path is
- *   never read as a pattern.
+ *   folder deeper): warm with one, cold only when the folder holds no .apk at all. With no such folder, or only
+ *   other .apks in it (another variant's, or a flavour's under another name), unknown. Matched by name only, inside
+ *   that folder: the project's path is never read as a pattern.
  */
 export function coldCheckScript(): string {
   return [

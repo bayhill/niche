@@ -65,12 +65,14 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   the folder whose `info.plist` names this project's workspace and that has built products, and whether it holds an
   app for the configuration and for a phone or the Simulator; for Android, whether `android/app/build/outputs/apk`
   holds an `.apk` named for the variant (`app-staging-debug.apk` for `stagingDebug`). It says it can't tell, and the
-  build is kept as neither, unless it is sure: no such folder (a build folder set elsewhere), a configuration it can't
-  read from the build's own step (`--mode "$MODE"`), or a package script (`npm run ios:dev`), whose builds are also
-  kept apart from both places, since it may build for either. The estimate is then the median of this project's own
-  recent builds of the same platform, sort, place (a phone or tablet, or a Simulator or emulator) and start (built
-  before or not), sure once there are two; one of its own start goes before many of the other, as a guess. With none
-  here, the nearest history, as a guess (the older history without places is sure once it has two). A guess's ring
+  build is kept as neither, unless it is sure: no such folder (a build folder set elsewhere), an Android folder that
+  holds only other `.apk`s (another variant's, or a flavour's under another name), a configuration it can't read from
+  the build's own step (`--mode "$MODE"`), or a package script (`npm run ios:dev`), whose builds are also kept apart
+  from both places, since it may build for either. The estimate is then the median of this project's own recent
+  builds of the same platform, sort, place (a phone or tablet, or a Simulator or emulator) and start (built before or
+  not), sure once there are two; one of its own start goes before many of the other, as a guess. A build whose start
+  it can't tell goes by all of them, as a guess where some were told apart. With none here, the nearest history, as a
+  guess (the older history without places is sure once it has two, never for a build known to be cold). A guess's ring
   follows `1 - e^(-elapsed / estimate)`, about 63% at its estimate. While a build runs, the ring moves on by what it
   shows when that is further than its time: once built (seen compiling first, so an "Installing the app" before
   Gradle starts is no build done), the project's own time from there to the end; for Gradle, its task lines of the

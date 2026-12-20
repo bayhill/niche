@@ -11,8 +11,9 @@ import NotchCore
 // `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), a
 // request's `version`, and the request kind `ask-start` (a plugin that does not know a kind ignores the request).
 // Niche no longer sends `ask-start`; the plugin still answers it, for older Niche builds. A build's
-// `revisedEstimateMs` is also optional: what the plugin has learnt of the build since it started (a cold build, a
-// task count), while `estimateMs` stays the one it started with; missing or `null`, there is none.
+// `revisedEstimateMs` is also optional: what the plugin has settled of the build since it started (once built, its
+// time so far and the project's usual time from there; past a warm estimate, the project's own cold time), while
+// `estimateMs` stays the one it started with; missing or `null`, there is none.
 //
 // The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
 // version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
