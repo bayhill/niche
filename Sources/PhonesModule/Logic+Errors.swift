@@ -9,7 +9,7 @@ extension PhonesLogic {
     static let connectSlow = "The phone took too long to answer. Unlock it, then try again."
     static let connectUnreachableWifi = "The Mac can't reach the phone. Unlock it and check it's on the Mac's Wi‑Fi, then try again."
     static let connectUnreachableCable = "The Mac can't reach the phone. Unlock it and check the cable, then try again."
-    static let connectNoApp = "The app isn't on the phone. Build it to the phone once, then try again."
+    static let connectNoApp = "The app isn't on the phone. Build it to the phone once, then run it again."
     static let connectUnauthorized = "The phone is asking whether to allow USB debugging. Allow it, then try again."
 
     /// `launchError`: what `devicectl device process launch` said, as something a person can act on.

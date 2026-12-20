@@ -279,6 +279,39 @@ struct PhonesCardTests {
         #expect(row(PhonesLogic.connectLocked)?.buttons.map(\.title) == ["Try Again"])
     }
 
+    /// A failed opening that Try Again can't help still leaves something to press: Run, as on a phone not live, since
+    /// another project's app may well be on the phone. One that Try Again can help keeps it, and offers no Run.
+    @Test func aFailureTryAgainCantHelpStillOffersRun() {
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop"),
+                       AppServer(port: 8082, pid: 2, folder: "/w/b", branch: "HB-1")]
+        let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
+        func row(_ error: String, on servers: [AppServer]) -> PhonesCardModel.Row? {
+            let record = ConnectRecord(phoneID: "P1", status: .failed, port: 8081, at: now, error: error)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: ["P1": record], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        for error in [PhonesLogic.connectNoApp, PhonesCopy.noAdb, PhonesCopy.unknownServer] {
+            let failed = row(error, on: servers)
+            // Still the failure: its mark, its short line, its sentence in the tooltip; no Try Again.
+            #expect(failed?.mark == .dot(.problem, pulsing: false) && failed?.detail == PhonesCopy.Failure(error).line)
+            #expect(failed?.help == error && failed?.buttons.isEmpty == true)
+            // Nor does its sentence ask for one.
+            #expect(failed?.help?.contains("try again") == false)
+            // Run, as a phone not live has it: a menu of both projects.
+            #expect(failed?.offersRun == true && failed?.menuTitle == PhonesCopy.run && failed?.runsAtOnce == false)
+            #expect(failed?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])
+        }
+        // With one project, one click runs it.
+        #expect(row(PhonesLogic.connectNoApp, on: [servers[0]])?.runsAtOnce == true)
+        // With no server at all, nothing to run, and still the failure's line.
+        let alone = row(PhonesLogic.connectNoApp, on: [])
+        #expect(alone?.offersRun == false && alone?.choices.isEmpty == true && alone?.detail == PhonesCopy.Failure.noApp.line)
+        // One Try Again can help is as it was: Try Again, and no Run.
+        let locked = row(PhonesLogic.connectLocked, on: servers)
+        #expect(locked?.buttons.map(\.title) == ["Try Again"] && locked?.detail == PhonesCopy.Failure.locked.line)
+        #expect(locked?.offersRun == false && locked?.choices.isEmpty == true && locked?.menuTitle == nil)
+    }
+
     @Test func aPhoneIsLiveFromWhicheverServerItIsOn() {
         let build = SessionFile.Build(platform: .iOS, target: "Test iPhone", status: .done, startedAt: ms(now) - 900_000,
                                       endedAt: ms(now) - 800_000)

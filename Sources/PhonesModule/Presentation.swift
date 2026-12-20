@@ -324,7 +324,7 @@ enum PhonesCopy {
     }
 
     static let noMacName = "The Mac's network name isn't known yet. Wait a moment, then try again."
-    static let noAdb = "Android's adb wasn't found. Install the Android platform tools, then try again."
+    static let noAdb = "Android's adb wasn't found. Install the Android platform tools, then run the app again."
     static let unknownApp = "Which app is this project's isn't known yet. Build it to the phone once."
     /// A Connect to a server whose folder holds no React Native app and no session: which app it serves can't be told.
     static let unknownServer = "This dev server's folder has no React Native app, so which app to open isn't known."
@@ -782,13 +782,21 @@ struct PhonesReading {
             let failure = PhonesCopy.Failure(reason)
             // The full sentence, and the tool's own line, in the tooltip.
             let help = [PhonesCopy.naming(reason, for: phone.kind), record?.detail].compactMap { $0 }.joined(separator: "\n")
+            let detail = PhonesCopy.naming(failure.line, for: phone.kind)
+            // Nothing Try Again can help: Run stays, as on a phone that is not live, since another project's app may
+            // well be on the phone.
+            guard failure.canRetry else {
+                var row = notLive()
+                row.mark = .dot(.problem, pulsing: false)
+                row.detail = detail
+                row.help = help
+                return row
+            }
             return Card.Row(
-                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name,
-                detail: PhonesCopy.naming(failure.line, for: phone.kind),
-                // Only where it can help, and while its server still runs: on a server that has gone it could only
-                // fail again.
+                id: phone.id, mark: .dot(.problem, pulsing: false), title: phone.name, detail: detail,
+                // Only while its server still runs: on a server that has gone it could only fail again.
                 buttons: record.flatMap { r in
-                    failure.canRetry && servers.contains(where: { $0.port == r.port })
+                    servers.contains(where: { $0.port == r.port })
                         ? [Card.Button(title: "Try Again", action: .tryAgain(phoneID: phone.id, port: r.port))] : nil
                 } ?? [],
                 help: help, link: via
