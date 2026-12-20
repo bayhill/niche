@@ -450,12 +450,13 @@ struct TwoBuildsCardTests {
         #expect(!PhonesTimers.isStuck(elapsed: 2_399, estimate: 1_200))
     }
 
-    /// The plugin's revised estimate says when a build is stuck, while the ring keeps to the first one.
+    /// The plugin's revised estimate says when a build is stuck, while the ring keeps to the first one: 451 s on the
+    /// first 150 s waits at 95%, where the revised 600 s would draw 75%.
     @Test func aRevisedEstimateSaysWhenItIsStuck() {
         var slow = running(.iOS, since: 451, estimate: 150)
         slow.revisedEstimateMs = 600_000
         let line = card(snapshot([session(builds: [slow])]), at: 0).build
-        #expect(line?.canDismiss == false && line?.state == .running(progress: nil))
+        #expect(line?.canDismiss == false && line?.state == .running(progress: 0.95))
     }
 
     /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.
