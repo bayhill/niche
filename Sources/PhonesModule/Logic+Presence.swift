@@ -25,9 +25,10 @@ struct Presence: Sendable, Equatable, Codable {
     var needsReload = false
     /// The connections it held while live, by `appConnections`' names: followed while one of them stays open. On
     /// Android one that reconnects is taken in, and it is `nil` until the app has been seen with a live app's count
-    /// of them (an unlisted Android app: adb's two, `unlistedAndroidConnections`): only then does losing them mean
-    /// anything (an app that never opens Fast Refresh's would always look out of date). On an iPhone or iPad it is
-    /// what the app held when first seen or when it last loaded, and only shrinks (`follow`).
+    /// of them (an unlisted Android app: adb's two, `unlistedAndroidConnections`), or, where its downloads are read,
+    /// with a sign of a load: only then does losing them mean anything (an app that never opens Fast Refresh's would
+    /// always look out of date). On an iPhone or iPad it is what the app held when first seen or when it last loaded,
+    /// and only shrinks (`follow`).
     var held: Set<String>?
     /// Since when none it held is open, while read.
     var shortSince: Date?
@@ -297,7 +298,9 @@ extension PhonesLogic {
                 let pagesNow = pages(of: phone, in: targets, known: known, phones: phones)
                 guard var seen = mine[port] else {
                     var first = Presence(pid: pid, at: now, branch: branches[port])
-                    if opened { first.held = mineNow }
+                    // Unlisted, what it holds is followed from here, but not where its downloads are read: there only
+                    // a load makes it held (below), and a connection still carrying its code counts once it has.
+                    if opened, bytes == nil { first.held = mineNow }
                     if connectionsRead { first.connectionsReadAt = now }
                     if let counted = connections[phone.id]?[port] {
                         first.opened = Dictionary(uniqueKeysWithValues: counted.map { ($0, seenAt) })
