@@ -48,13 +48,16 @@ additions it has had.
 
 ## Build estimates
 
-The plugin keeps, in Claude Code's plugin store, a short history of build times per project, platform and kind
-(`historyKey`), and the last whole build's time per platform as a new project's first guess (`lastBuildKey`). The kinds
+The plugin keeps, in Claude Code's plugin store, a short history of builds per project, platform, kind and place (a
+phone, or a Simulator or emulator), each with whether its target was built before (`historyKeyV3`); the older times
+without places, read only where the new history has none (`historyKey`); and the last whole build's time per platform
+as a new project's first guess (`lastBuildKey`). The kinds
 are an assemble-only build, a build that also installs and opens the app (each in debug or release), and an install of
 an app already built (`--binary-path`), which never feeds a whole build's guess. A guess that sorts a command into the
 wrong kind saves its time to the wrong history, and every later estimate inherits the error. When stored times become
-wrong, bump the version in the keys (`historyKey` and `lastBuildKey` in `register.tsx`, currently v2) rather than
-trying to clean the old ones.
+wrong, bump the version in the keys (`historyKeyV3`, currently v3, and `lastBuildKey`, currently v2, in `register.tsx`)
+rather than trying to clean the old ones, and drop the read of the history before it (`historyKey`), or its times come
+back.
 
 When you change how a command is classified, test commands that should *not* match as well as those that should:
 quoted text and heredocs, comments, paths that contain a tool's name, chained steps (`&&`, `;`, `|`), groups
