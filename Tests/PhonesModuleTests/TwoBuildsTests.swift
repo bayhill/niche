@@ -422,6 +422,14 @@ struct TwoBuildsCardTests {
         #expect(!PhonesTimers.isStuck(elapsed: 2_399, estimate: 1_200))
     }
 
+    /// The plugin's revised estimate says when a build is stuck, while the ring keeps to the first one.
+    @Test func aRevisedEstimateSaysWhenItIsStuck() {
+        var slow = running(.iOS, since: 451, estimate: 150)
+        slow.revisedEstimateMs = 600_000
+        let line = card(snapshot([session(builds: [slow])]), at: 0).build
+        #expect(line?.canDismiss == false && line?.state == .running(progress: nil))
+    }
+
     /// A build the person stopped is no failure: a quiet line to dismiss, no row, no Ask Claude, nothing in the wing.
     @Test func aStoppedBuildIsNotAFailure() {
         var stopped = failed(.iOS, started: 60, ended: 5)
