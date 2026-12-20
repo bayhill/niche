@@ -33,12 +33,9 @@ public struct Phone: Sendable, Equatable, Identifiable {
     /// An Android device adb lists as unauthorized: attached, and asking on its own screen whether to allow this Mac
     /// to debug it. Nothing can be sent to it until that is allowed.
     public var needsApproval: Bool
-    /// The server on `livePort` restarted while the app stayed open: it is attached again, but saved changes no
-    /// longer reach it until it reloads.
+    /// Saved changes no longer reach the app on `livePort` until it reloads: its Fast Refresh connection is gone
+    /// (the server restarted, the cable was pulled, a phone on Wi‑Fi slept), though it is attached again.
     public var needsReload: Bool
-    /// A hint, never shown as a state: its app left `livePort`'s list and came back without Niche restarting it, so
-    /// Fast Refresh may be gone. Only makes Restart App stand out.
-    public var cameBack: Bool
     /// While `needsReload` holds: the branch the app loaded its code from, which may not be the server's now.
     public var loadedBranch: String?
     /// When the app arrived on `livePort` (its stay there began), where the readings saw it.
@@ -56,10 +53,10 @@ public struct Phone: Sendable, Equatable, Identifiable {
 
     public init(
         name: String, kind: PhoneKind, id: String, link: PhoneLink, livePort: Int? = nil, needsApproval: Bool = false,
-        needsReload: Bool = false, cameBack: Bool = false
+        needsReload: Bool = false
     ) {
         self.name = name; self.kind = kind; self.id = id; self.link = link; self.livePort = livePort
-        self.needsApproval = needsApproval; self.needsReload = needsReload; self.cameBack = cameBack
+        self.needsApproval = needsApproval; self.needsReload = needsReload
     }
 }
 
