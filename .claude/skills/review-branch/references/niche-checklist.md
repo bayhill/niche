@@ -53,7 +53,9 @@ Start from the list of changed files (`--name-status`), untracked ones included.
      sides' tests change, and the header comment of `Contract.swift` lists the addition. (#27, #35)
    - `Tools/build-watch`'s layout and `scripts/bundle.sh`.
    - `Support/ClaudePlugin` and `Sources/ClaudeAgentsModule`. A changed plugin needs a new version in its
-     `plugins/niche-bridge/.claude-plugin/plugin.json`, or installed copies never update. (#21)
+     `plugins/niche-bridge/.claude-plugin/plugin.json`: Niche refreshes the installed folder at each start, but
+     Claude Code before 2.1.339 keeps running its cached copy until the version differs
+     (`ClaudePluginInstaller.prepare`). (#21)
    - `Sources/NotchCore/ClaudePluginInstaller.swift` and its tests for both plugins.
    - A protocol in `NotchCore` and its fake in `Sources/NotchCoreTesting`.
 5. **README and the other documents still tell the truth.** Search them for every feature, button, setting, file,

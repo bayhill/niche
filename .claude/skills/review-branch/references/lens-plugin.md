@@ -28,5 +28,6 @@ Read `.claude/rules/build-watch.md` at head first. CI does not run the plugin's 
 - **Packaging.** `scripts/bundle.sh` copies this whole folder into the app and removes only the paths on the `rm -rf`
   line under its BuildWatchPlugin block. Any other new file ships to users and changes the plugin's version hash.
 - **The bridge plugin** (`Support/ClaudePlugin`): a change needs a new version in
-  `plugins/niche-bridge/.claude-plugin/plugin.json`, or installed
-  copies never update; its script is quick, since it runs on every hook event. (#21)
+  `plugins/niche-bridge/.claude-plugin/plugin.json`, or Claude Code before 2.1.339 keeps running its cached copy
+  (Niche refreshes the installed folder itself, `ClaudePluginInstaller.prepare`); its script is quick, since it
+  runs on every hook event. (#21)

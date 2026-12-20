@@ -7,8 +7,8 @@ argument-hint: "[base branch] [--fix]"
 # Review a branch before its pull request
 
 Find what the reviewer would find, before they have to. The developer runs this on their own
-branch; it reads, checks, reports, and only then offers to fix. It never commits, pushes or opens the pull request
-unless asked.
+branch; it reads, checks, reports, and only then offers to fix. It never commits or pushes unless asked, and never
+opens the pull request.
 
 In `${CLAUDE_SKILL_DIR}/references/`: `niche-checklist.md` (what the session checks itself), `lens-code.md` and
 `lens-plugin.md` (how to read the code), `reviewers.md` (briefs for reviewer agents). Open each only at the step
@@ -31,7 +31,7 @@ the checked-out branch, and let the developer switch to it or ask for `review-pr
 git fetch -q origin
 git status --short -uall                                  # every untracked file by name; keep this output: step 6 compares with it
 gh pr view --json number,baseRefName,author,reviewRequests   # this branch's pull request; "no pull requests found" is fine
-gh pr list --state open --json number,headRefName
+gh pr list --state open --json number,headRefName,isCrossRepository
 gh api user --jq .login                                   # who is running this; asks for permission
 ```
 
@@ -39,7 +39,9 @@ gh api user --jq .login                                   # who is running this;
 - **The base**, in this order: the one named in the arguments; this branch's pull request's `baseRefName`; the open
   pull request this branch is stacked on (its tip is an ancestor of `HEAD`:
   `git log --oneline HEAD..origin/<headRefName>` prints nothing; with several, the one with the fewest lines in
-  `git log --oneline origin/<it>..HEAD`); else `origin/main`, never a local `main`.
+  `git log --oneline origin/<it>..HEAD`); else `origin/main`, never a local `main`. Leave out a pull request from
+  a fork (`isCrossRepository`): its branch is not on `origin`, so the command fails, and a failure is not "prints
+  nothing".
 - **Before falling back to `origin/main`**, check the open pull requests' branches once more: if the merge base of
   `HEAD` with one of them is not on `origin/main` (`git log --oneline origin/main..<that merge base>` prints
   something), the branch shares unmerged commits with it. Say so and ask which base is meant.
