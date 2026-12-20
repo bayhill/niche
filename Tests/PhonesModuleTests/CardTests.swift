@@ -373,7 +373,7 @@ struct PhonesCardTests {
                   PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart,
                   PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]
-        texts += [PhonesCopy.Failure.locked, .slow, .unreachable, .allow, .noApp, .other(canRetry: true)].map(\.line)
+        texts += [PhonesCopy.Failure.locked, .slow, .unreachable, .allow, .noApp, .timedOut, .other(canRetry: true)].map(\.line)
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]
