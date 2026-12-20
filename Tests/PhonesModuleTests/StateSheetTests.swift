@@ -77,22 +77,26 @@ struct PhonesStateSheetTests {
         let single = row(phone, [one])
         #expect(single?.buttons.isEmpty == true && single?.menuTitle == PhonesCopy.run && single?.runsAtOnce == true)
         #expect(single?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081)])
+        #expect(single?.menuHelp == PhonesCopy.Help.run("develop", on: "Pixel 8"))
         let both = row(phone, [one, two])
         #expect(both?.buttons.isEmpty == true && both?.menuTitle != nil && both?.runsAtOnce == false)
         #expect(both?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])
-        #expect(none?.detail != single?.detail)
-        // Live on one: the menu holds only the other, and Restart goes to the one it is on.
+        // Both say Not live: what differs is whether there is something to run.
+        #expect(none?.detail == PhonesCopy.notLive && single?.detail == PhonesCopy.notLive)
+        // Live on one: Run too, the menu holding only the other under a header that says it restarts the app, and
+        // Restart goes to the one it is on.
         var live = phone
         live.livePort = 8081
         let onOne = row(live, [one, two])
-        #expect(onOne?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && onOne?.menuTitle != both?.menuTitle)
+        #expect(onOne?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && onOne?.menuTitle == PhonesCopy.run)
+        #expect(onOne?.menuHeader == PhonesCopy.restartWith && both?.menuHeader == nil)
         #expect(onOne?.restart?.action == .show(phoneID: "P1", port: 8081))
         #expect(row(live, [one])?.menuTitle == nil)
-        // Out of date with one other project: still the Switch To menu, which names it, never one click beside Restart.
+        // Out of date with one other project: still the Run menu, which names it, never one click beside Restart.
         var stale = live
         stale.needsReload = true
         let staleOnOne = row(stale, [one, two])
-        #expect(staleOnOne?.menuTitle == PhonesCopy.switchTo && staleOnOne?.choices.count == 1 && staleOnOne?.runsAtOnce == false)
+        #expect(staleOnOne?.menuTitle == PhonesCopy.run && staleOnOne?.choices.count == 1 && staleOnOne?.runsAtOnce == false)
         // Run is set where the row is made, not read from the title: only a phone not live offers it.
         #expect(single?.offersRun == true && both?.offersRun == true && staleOnOne?.offersRun == false && onOne?.offersRun == false)
         // Its menu on the button line, beside Restart; Run's at the end of the name's line.
@@ -119,7 +123,7 @@ struct PhonesStateSheetTests {
         // Restart App on the project it is on, and no other button.
         #expect(row(live)?.restart?.action == .show(phoneID: "P1", port: 8081) && row(live)?.restart?.prominent == false)
         #expect(row(live)?.buttons.isEmpty == true)
-        // Switch To keeps the other projects, under the header that says choosing one restarts the app.
+        // Its Run menu keeps the other projects, under the header that says choosing one restarts the app.
         #expect(row(live)?.choices.map(\.action) == [.show(phoneID: "P1", port: 8082)] && row(live)?.menuHeader != nil)
         #expect(row(live, [one])?.choices.isEmpty == true)
         // Flagged: saved changes no longer reach it. Restart App stands out, alone.

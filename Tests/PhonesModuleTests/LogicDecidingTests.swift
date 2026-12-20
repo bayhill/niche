@@ -248,5 +248,9 @@ struct LogicDecidingTests {
         #expect(settled(failed, served: [8082], after: 60) == failed)
         #expect(settled(failed, served: [8082], after: 121) == nil)
         #expect(settled(launching, served: [8082], after: 600) == launching)
+        // A release build is what is on the phone, not a moment: it stays while its server runs.
+        var release = failed
+        release.isRelease = true
+        #expect(settled(release, served: [8082], after: 3600) == release)
     }
 }

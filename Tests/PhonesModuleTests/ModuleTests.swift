@@ -482,7 +482,8 @@ struct PhonesModuleTests {
             "xcrun devicectl device process launch --terminate-existing --device \(udid) harbourApp -- -RCT_jsLocation danas-macbook-air.local:8082",
         ])
         #expect(rig.module.connects[udid]?.status == .connecting)
-        #expect(rig.module.card.rows.first?.detail == "Opening the app with HB-1205…")
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.opening)
+        #expect(rig.module.card.rows.first?.help?.contains("HB-1205") == true)
     }
 
     @Test func anIPhoneWithNoStoredIDIsFoundByTheProjectName() async throws {
@@ -496,7 +497,9 @@ struct PhonesModuleTests {
         #expect(record.status == .failed && record.error == "The phone is locked. Unlock it, then try again.")
         #expect(record.detail == "ERROR: The device is locked.")
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.detail == "The phone is locked. Unlock it, then try again.")
+        // The short line, and the full sentence and the tool's own line in the tooltip.
+        #expect(row.detail == "Phone is locked")
+        #expect(row.help == "The phone is locked. Unlock it, then try again.\nERROR: The device is locked.")
         #expect(row.buttons.map(\.title) == ["Try Again"])
     }
 
@@ -560,13 +563,14 @@ struct PhonesModuleTests {
 
         // The reading finds 8082 gone (and, here, 8081 too: the module's own readings hold no servers).
         rig.module.apply(phones: phones, macName: "danas-macbook-air.local")
+        // The server gone, the phone is simply not live: nothing to try again.
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.detail == PhonesCopy.serverStopped && row.buttons.isEmpty)
+        #expect(row.detail == PhonesCopy.notLive && row.buttons.isEmpty)
 
         rig.clock.advance(11)
         rig.module.apply(phones: phones, macName: "danas-macbook-air.local")
         #expect(rig.module.connects[udid] == nil)
-        #expect(rig.module.card.rows.first?.detail != PhonesCopy.serverStopped)
+        #expect(rig.module.card.rows.first?.detail == PhonesCopy.notLive)
     }
 
     /// Pressed for a server that has gone by the time the Connect asks it: said as such, never as a folder with no app.
@@ -578,10 +582,10 @@ struct PhonesModuleTests {
         #expect(tools.lines("xcrun").isEmpty)
         #expect(rig.module.connects[udid]?.error == PhonesCopy.serverStopped)
         let row = try #require(rig.module.card.rows.first)
-        #expect(row.detail == PhonesCopy.serverStopped && row.buttons.isEmpty)
+        #expect(row.detail == PhonesCopy.notLive && row.buttons.isEmpty)
     }
 
-    @Test func aReleaseCopyStopsTheConnectAndOffersTheDebugBuild() async throws {
+    @Test func aReleaseCopyStopsTheConnectAndSaysSo() async throws {
         let tools = Tools()
         tools.answer("adb -s RF8T1 shell pm list packages", Fixtures.adbPackageList)
         tools.answer("adb -s RF8T1 shell dumpsys package", Fixtures.dumpsysRelease)
@@ -592,15 +596,9 @@ struct PhonesModuleTests {
             "adb -s RF8T1 shell dumpsys package com.example.harbourapp",
         ])
         #expect(rig.module.connects["RF8T1"]?.isRelease == true)
+        // Said, with nothing to press: the debug build is the project's to build.
         let row = try #require(rig.module.card.rows.first { $0.id == "RF8T1" })
-        let button = try #require(row.buttons.first)
-        #expect(button.title == "Put the Debug Build Back" && button.action == .debugBack(phoneID: "RF8T1", port: 8082))
-
-        rig.module.perform(button.action)
-        #expect(rig.module.connects["RF8T1"] == nil)
-        let files = try FileManager.default.contentsOfDirectory(at: rig.paths.requests(for: "s1"), includingPropertiesForKeys: nil)
-        let request = try BuildWatchJSON.decodeRequest(Data(contentsOf: try #require(files.first)))
-        #expect(request == BuildWatchRequest(kind: .debugBack, serial: "RF8T1", port: 8082, at: rig.clock.now.milliseconds))
+        #expect(row.detail == PhonesCopy.releaseLine && row.buttons.isEmpty)
     }
 
     @Test func anIOSBuildThatFinishesConnectsItsPhoneOnce() async throws {

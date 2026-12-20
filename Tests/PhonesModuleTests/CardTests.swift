@@ -45,9 +45,9 @@ struct PhonesCardTests {
         let card = module.card
         #expect(card.build?.state != nil && card.build?.text.hasPrefix("iOS for Test iPhone · 0:4") == true)
         #expect(card.rows.map(\.title) == ["Test iPhone", "Pixel 8"])
-        // Live: the line names its project, a menu holds the other ones, no buttons. A build on its way to it is
-        // its server's to say.
-        #expect(card.rows[0].detail == "Live from HB-1204" && card.rows[0].buttons.isEmpty)
+        // Live, with a build on its way to it: an old build shows, still live; a menu holds the other projects, no
+        // buttons.
+        #expect(card.rows[0].detail == PhonesCopy.oldBuild && card.rows[0].buttons.isEmpty)
         #expect(card.rows[0].liveFrom == "HB-1204")
         #expect(card.rows[0].choices.map(\.title) == ["develop"])
         #expect(card.rows[1].detail == "Live from develop" && card.rows[1].choices.map(\.title) == ["HB-1204"])
@@ -103,7 +103,7 @@ struct PhonesCardTests {
             now: now, rules: .standard
         )
         #expect(dismissed.build == nil)
-        #expect(dismissed.rows.last?.buttons.map(\.title) == ["Put the Debug Build Back"])
+        #expect(dismissed.rows.last?.detail == PhonesCopy.releaseLine && dismissed.rows.last?.buttons.isEmpty == true)
     }
 
     /// A session with no server gets no line of its own.
@@ -179,18 +179,137 @@ struct PhonesCardTests {
         #expect(page.builds.count == 1 && page.builds.first?.row == nil, "no can't-reach warning for a Simulator")
     }
 
-    /// Stale: what to do first, so a cut line keeps it; back from another branch, both branches.
+    /// Two servers on one branch: a phone's Run menu shows each one's port, grey at the item's right edge, so
+    /// the two can be told apart; its line doesn't. On branches of their own, no port.
+    @Test func twoServersOnOneBranchAreToldApartByPort() {
+        func row(_ second: String) -> PhonesCardModel.Row? {
+            let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "scan"),
+                           AppServer(port: 8082, pid: 2, folder: "/w/b", branch: second)]
+            let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        let twins = row("scan")
+        #expect(twins?.detail == "Live from scan" && twins?.liveFrom == "scan" && twins?.liveFromBadge == "8081")
+        #expect(twins?.choices.map(\.title) == ["scan"] && twins?.choices.map(\.badge) == ["8082"])
+        let apart = row("main")
+        #expect(apart?.detail == "Live from scan" && apart?.liveFromBadge == nil)
+        #expect(apart?.choices.map(\.title) == ["main"] && apart?.choices.map(\.badge) == [nil])
+    }
+
+    /// Live while a build for it runs: what it shows is the app built before. A build for another device, one to a
+    /// Simulator, or one lost, changes nothing.
+    @Test func aLivePhoneWithABuildOnItsWayShowsAnOldBuild() {
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
+        let phone = Phone(name: "Test iPad", kind: .iPad, id: "I1", link: .cable, livePort: 8081)
+        func row(_ build: SessionFile.Build?, dismissed: Bool = false) -> PhonesCardModel.Row? {
+            let sessions = build.map { [SessionFile(sessionID: "s1", cwd: "/w/a", branch: "login-colours", isAppFolder: true,
+                                                    updatedAt: ms(now), build: $0)] } ?? []
+            let keys = dismissed ? Set(sessions.flatMap { s in s.allBuilds.map(s.buildKey) }) : []
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: sessions, checkedAt: now),
+                                   connects: [:], dismissed: keys, now: now, rules: .standard).rows.first
+        }
+        let toIt = SessionFile.Build(platform: .iOS, target: "Test iPad", status: .running, startedAt: ms(now) - 60_000)
+        #expect(row(toIt)?.detail == PhonesCopy.oldBuild && row(toIt)?.mark == .dot(.live, pulsing: false))
+        // Dismissed with its ×: no longer shown, nor said.
+        #expect(row(toIt, dismissed: true)?.detail == PhonesCopy.live("login-colours"))
+        #expect(row(toIt)?.help == PhonesCopy.Help.oldBuild("login-colours", phone: "Test iPad", via: "cable"))
+        var done = toIt
+        done.status = .done
+        done.endedAt = ms(now) - 1_000
+        var elsewhere = toIt
+        elsewhere.target = "Other iPhone"
+        var simulator = toIt
+        simulator.onSimulator = true
+        var lost = toIt
+        lost.isLost = true
+        for build in [nil, done, elsewhere, simulator, lost] {
+            #expect(row(build)?.detail == "Live from login-colours")
+        }
+    }
+
+    /// Stale: one short line whichever branch the app last loaded; the branches go to the tooltip.
     @Test func aStaleRowLeadsWithTheRestart() {
         let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "login-colours")]
-        func detail(loaded: String?) -> String? {
+        func row(loaded: String?) -> PhonesCardModel.Row? {
             var phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable, livePort: 8081, needsReload: true)
             phone.loadedBranch = loaded
             return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
-                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first?.detail
+                                   connects: [:], dismissed: [], now: now, rules: .standard).rows.first
         }
-        #expect(detail(loaded: "login-colours") == "Restart to see changes from login-colours")
-        #expect(detail(loaded: nil) == "Restart to see changes from login-colours")
-        #expect(detail(loaded: "main") == "Restart to run login-colours · still on main")
+        for loaded in ["login-colours", nil, "main"] { #expect(row(loaded: loaded)?.detail == PhonesCopy.stale) }
+        #expect(row(loaded: "main")?.help == PhonesCopy.Help.stale(running: "login-colours", still: "main"))
+        #expect(row(loaded: "login-colours")?.help != row(loaded: "main")?.help)
+        #expect(row(loaded: "login-colours")?.help == PhonesCopy.Help.stale("login-colours", phone: "Test iPhone", via: "cable"))
+        // An iPad's says tablet, not phone.
+        var iPad = Phone(name: "Test iPad", kind: .iPad, id: "I1", link: .cable, livePort: 8081, needsReload: true)
+        iPad.loadedBranch = "login-colours"
+        let tablet = PhonesCardModel(snapshot: Snapshot(phones: [iPad], servers: servers, sessions: [], checkedAt: now),
+                                     connects: [:], dismissed: [], now: now, rules: .standard).rows.first
+        #expect(tablet?.help?.contains("the tablet slept") == true && tablet?.help?.contains("phone") == false)
+    }
+
+    /// A failed opening: one short line per kind of fix, and Try Again only where it can help.
+    @Test func aFailedOpeningSaysTheFixInShort() {
+        typealias F = PhonesCopy.Failure
+        #expect(F(PhonesLogic.connectLocked) == .locked && F(PhonesLogic.connectSlow) == .slow)
+        #expect(F(PhonesLogic.connectUnreachableCable) == .unreachable && F(PhonesLogic.connectUnreachableWifi) == .unreachable)
+        #expect(F(PhonesLogic.connectUnauthorized) == .allow)
+        // Which app is the project's not known yet: it may well be on the phone, so not "isn't on the phone".
+        #expect(F(PhonesLogic.connectNoApp) == .noApp && F(PhonesCopy.unknownApp) == .other(canRetry: true))
+        #expect(F(PhonesCopy.noAdb) == .other(canRetry: false) && F(PhonesCopy.unknownServer) == .other(canRetry: false))
+        // Opened, but it never reached its dev server: not "Couldn't open the app", as it is open.
+        #expect(F(PhonesLogic.connectTimedOut) == .timedOut && F.timedOut.canRetry && F("Something new") == .other(canRetry: true))
+        #expect(!F.noApp.canRetry && !F.other(canRetry: false).canRetry && F.locked.canRetry && F.slow.canRetry && F.unreachable.canRetry)
+        // Seven lines in all, none with a separator.
+        let lines = Set([F.locked, .slow, .unreachable, .allow, .noApp, .timedOut, .other(canRetry: true)].map(\.line))
+        #expect(lines.count == 7 && lines.allSatisfy { !$0.contains("·") })
+        #expect(PhonesCopy.naming(F.locked.line, for: .iPad) == "Tablet is locked")
+
+        // On the row: the short line, the sentence in the tooltip, and no Try Again for an app not on the phone.
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop")]
+        let phone = Phone(name: "Test iPhone", kind: .iPhone, id: "U1", link: .cable)
+        func row(_ error: String) -> PhonesCardModel.Row? {
+            let record = ConnectRecord(phoneID: "U1", status: .failed, port: 8081, at: now, error: error)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: ["U1": record], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        #expect(row(PhonesLogic.connectNoApp)?.detail == F.noApp.line && row(PhonesLogic.connectNoApp)?.buttons.isEmpty == true)
+        #expect(row(PhonesLogic.connectNoApp)?.help == PhonesLogic.connectNoApp)
+        #expect(row(PhonesLogic.connectLocked)?.buttons.map(\.title) == ["Try Again"])
+    }
+
+    /// A failed opening that Try Again can't help still leaves something to press: Run, as on a phone not live, since
+    /// another project's app may well be on the phone. One that Try Again can help keeps it, and offers no Run.
+    @Test func aFailureTryAgainCantHelpStillOffersRun() {
+        let servers = [AppServer(port: 8081, pid: 1, folder: "/w/a", branch: "develop"),
+                       AppServer(port: 8082, pid: 2, folder: "/w/b", branch: "HB-1")]
+        let phone = Phone(name: "Pixel 8", kind: .android, id: "P1", link: .cable)
+        func row(_ error: String, on servers: [AppServer]) -> PhonesCardModel.Row? {
+            let record = ConnectRecord(phoneID: "P1", status: .failed, port: 8081, at: now, error: error)
+            return PhonesCardModel(snapshot: Snapshot(phones: [phone], servers: servers, sessions: [], checkedAt: now),
+                                   connects: ["P1": record], dismissed: [], now: now, rules: .standard).rows.first
+        }
+        for error in [PhonesLogic.connectNoApp, PhonesCopy.noAdb, PhonesCopy.unknownServer] {
+            let failed = row(error, on: servers)
+            // Still the failure: its mark, its short line, its sentence in the tooltip; no Try Again.
+            #expect(failed?.mark == .dot(.problem, pulsing: false) && failed?.detail == PhonesCopy.Failure(error).line)
+            #expect(failed?.help == error && failed?.buttons.isEmpty == true)
+            // Nor does its sentence ask for one.
+            #expect(failed?.help?.contains("try again") == false)
+            // Run, as a phone not live has it: a menu of both projects.
+            #expect(failed?.offersRun == true && failed?.menuTitle == PhonesCopy.run && failed?.runsAtOnce == false)
+            #expect(failed?.choices.map(\.action) == [.show(phoneID: "P1", port: 8081), .show(phoneID: "P1", port: 8082)])
+        }
+        // With one project, one click runs it.
+        #expect(row(PhonesLogic.connectNoApp, on: [servers[0]])?.runsAtOnce == true)
+        // With no server at all, nothing to run, and still the failure's line.
+        let alone = row(PhonesLogic.connectNoApp, on: [])
+        #expect(alone?.offersRun == false && alone?.choices.isEmpty == true && alone?.detail == PhonesCopy.Failure.noApp.line)
+        // One Try Again can help is as it was: Try Again, and no Run.
+        let locked = row(PhonesLogic.connectLocked, on: servers)
+        #expect(locked?.buttons.map(\.title) == ["Try Again"] && locked?.detail == PhonesCopy.Failure.locked.line)
+        #expect(locked?.offersRun == false && locked?.choices.isEmpty == true && locked?.menuTitle == nil)
     }
 
     @Test func aPhoneIsLiveFromWhicheverServerItIsOn() {
@@ -246,12 +365,15 @@ struct PhonesCardTests {
         }
         texts += [PhonesCopy.Guide.intro, PhonesCopy.Guide.close] + PhonesCopy.Guide.steps
         texts += [PhonesCopy.Help.run("develop", on: "Pixel 8"), PhonesCopy.Help.runMenu(on: "Pixel 8"),
-                  PhonesCopy.Help.switchMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
+                  PhonesCopy.Help.restartWithMenu(on: "Pixel 8"), PhonesCopy.Help.restart(on: "Pixel 8", code: "develop"),
                   PhonesCopy.Help.live("develop", phone: "Pixel 8", via: "cable"), PhonesCopy.Help.notLive(phone: "Pixel 8", via: "cable"),
                   PhonesCopy.Help.noServer, PhonesCopy.Help.approval, PhonesCopy.Help.releaseCopy,
-                  PhonesCopy.Help.ready(["develop on 8081"]),
-                  PhonesCopy.stale("develop"), PhonesCopy.restart, PhonesCopy.switchTo, PhonesCopy.restartWith,
-                  PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable")]
+                  PhonesCopy.Help.ready(["develop on 8081"]), PhonesCopy.oldBuild,
+                  PhonesCopy.Help.oldBuild("develop", phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.stale, PhonesCopy.opening, PhonesCopy.releaseLine, PhonesCopy.restart,
+                  PhonesCopy.restartWith, PhonesCopy.Help.stale("develop", phone: "Pixel 8", via: "cable"),
+                  PhonesCopy.Help.stale(running: "HB-1204", still: "develop"), PhonesCopy.Help.opening("develop")]
+        texts += [PhonesCopy.Failure.locked, .slow, .unreachable, .allow, .noApp, .timedOut, .other(canRetry: true)].map(\.line)
         texts += PhoneLink.allCases.map(PhonesCopy.link)
         // A failed Connect's words, for every tool answer they know and one they don't.
         texts += [PhonesLogic.connectTimedOut, PhonesLogic.connectFailed]

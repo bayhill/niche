@@ -10,10 +10,10 @@ import NotchCore
 // `onSimulator` (it went to a Simulator or an emulator, not a phone; missing reads as false), a request's
 // `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), a
 // request's `version`, and the request kind `ask-start` (a plugin that does not know a kind ignores the request).
-// Niche no longer sends `ask-start`; the plugin still answers it, for older Niche builds. A build's
-// `revisedEstimateMs` is also optional: what the plugin has settled of the build since it started (once built, its
-// time so far and the project's usual time from there; past a warm estimate, the project's own cold time), while
-// `estimateMs` stays the one it started with; missing or `null`, there is none.
+// Niche no longer sends `ask-start`, nor `debug-back` (Put the Debug Build Back); the plugin still answers both, for
+// older Niche builds. A build's `revisedEstimateMs` is also optional: what the plugin has settled of the build since
+// it started (once built, its time so far and the project's usual time from there; past a warm estimate, the
+// project's own cold time), while `estimateMs` stays the one it started with; missing or `null`, there is none.
 //
 // The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
 // version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
@@ -202,7 +202,9 @@ public struct SessionFile: Codable, Sendable, Equatable {
         public var estimateIsGuess: Bool
         /// A better estimate the plugin learnt while the build ran, in milliseconds; `estimateMs` stays the first.
         public var revisedEstimateMs: Double?
-        /// 0...1, or `nil` when it cannot be told.
+        /// How far a running build is, 0 to 0.95, from the plugin's reading of its output: never back, and never past
+        /// 0.95 before it ends. `nil` until the plugin has read some of the output, and for a build whose output it
+        /// can't read, such as one in the foreground.
         public var progress: Double?
         /// The build's own error line, for whoever fixes it. Niche words the failure from `errorKind`.
         public var error: String?
@@ -341,7 +343,8 @@ public struct BuildWatchRequest: Codable, Sendable, Equatable {
     public enum Kind: String, Codable, Sendable, CaseIterable {
         /// "Ask Claude to Fix It": the session's failed build (`platform`'s).
         case askFix = "ask-fix"
-        /// "Put the Debug Build Back": the phone has a release copy.
+        /// From an older Niche's "Put the Debug Build Back", which this one no longer offers: the phone has a release
+        /// copy; its Claude is asked, in the plugin's own words, to install the branch's debug build.
         case debugBack = "debug-back"
         /// Dismiss the session's finished or failed build (`platform`'s).
         case dismissBuild = "dismiss-build"

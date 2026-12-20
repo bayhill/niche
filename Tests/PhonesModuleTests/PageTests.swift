@@ -116,8 +116,11 @@ struct PhonesPageTests {
         )
         #expect(page.pluginNote == PhonesCopy.pluginNote)
         #expect(page.builds.isEmpty)
-        // A release copy: only a session's plugin can put the debug build back, so no button offers it.
-        #expect(page.connected[1].detail == PhonesCopy.releaseCopy && page.connected[1].buttons.isEmpty)
+        // A release copy: said, with Run as on a phone not live, for once a debug build is on it or another project;
+        // the tooltip says what to do, once.
+        #expect(page.connected[1].detail == PhonesCopy.releaseLine && page.connected[1].buttons.isEmpty)
+        #expect(page.connected[1].menuTitle == PhonesCopy.run && page.connected[1].runsAtOnce)
+        #expect(page.connected[1].help == PhonesCopy.Help.releaseCopy && page.connected[1].mark == .dot(.problem, pulsing: false))
         let card = PhonesCardModel(
             snapshot: Snapshot(phones: phones, servers: servers, checkedAt: now), connects: release, dismissed: [],
             now: now, rules: .standard

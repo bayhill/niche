@@ -279,7 +279,7 @@ What it changes on the Mac:
   over mDNS and connects to by itself, may be connected again by adb soon after, so Disconnect may not stick for it;
   this is untested, for want of such a phone. Niche starts nothing itself: no
   dev server, no build. It writes a heartbeat and request files under `build-watch/` in the
-  Application Support folder for the build-watch plugin (Ask Claude to fix it, Put the debug build back), which the plugin turns into a prompt of its own words in that session. It removes what the two leave
+  Application Support folder for the build-watch plugin (Ask Claude to fix it, Dismiss); the plugin turns the first into a prompt of its own words in that session. It removes what the two leave
   over there once a day old, and keeps under `phones/` the app ids it has learned per phone, which dev server
   process and branch each phone's app last loaded from, the connections that app held to it (the Mac's network
   interface and the phone's address and port) and, for an iPhone or iPad, its page ids on that server, so a restart

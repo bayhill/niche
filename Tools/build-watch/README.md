@@ -79,8 +79,8 @@ or for every session, by naming the folder in `CLAUDE_CODE_PLUGIN_DIRS` under `e
   project's usual count. It never goes back, and waits at 95% until the build ends. The estimate it started with
   stays in Niche's status file; one revised on what is settled (built, or past a warm estimate onto the project's own
   cold time) goes beside it, so a ring drawn from the first never jumps back.
-- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It, Put the Debug Build Back, Dismiss,
-  and Ask Claude to Start It from an older Niche) and acts on those that are recent, of a known kind and carry no free text; all but
+- **Answers Niche.** Reads the request files Niche leaves (Ask Claude to Fix It and Dismiss; from an older Niche,
+  also Put the Debug Build Back and Ask Claude to Start It) and acts on those that are recent, of a known kind and carry no free text; all but
   Dismiss become a prompt in the session, in the plugin's own words. Ask Claude to Start It is held to the button's
   limits where it arrives: once a minute at most, and not while a server serves the window, read afresh then.
 

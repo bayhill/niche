@@ -88,9 +88,11 @@ public struct GlassMenuButton: View {
     public struct Choice: Identifiable {
         public let id: String
         public let title: String
+        /// Grey, at the item's right edge: what tells it from another of the same title.
+        public let badge: String?
         public let action: () -> Void
-        public init(_ title: String, id: String? = nil, action: @escaping () -> Void) {
-            self.title = title; self.id = id ?? title; self.action = action
+        public init(_ title: String, id: String? = nil, badge: String? = nil, action: @escaping () -> Void) {
+            self.title = title; self.id = id ?? title; self.badge = badge; self.action = action
         }
     }
 
@@ -122,7 +124,9 @@ public struct GlassMenuButton: View {
         .fixedSize()
     }
 
-    private var items: some View { ForEach(choices) { choice in Button(choice.title, action: choice.action) } }
+    private var items: some View {
+        ForEach(choices) { choice in Button(choice.title, action: choice.action).badge(choice.badge.map(Text.init)) }
+    }
 }
 
 /// An icon button: a circle of the system's Liquid Glass (`.glass`), or `plain`, borderless with a hover fill, for

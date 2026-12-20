@@ -220,8 +220,9 @@ extension PhonesLogic {
 
     /// The Connects kept after a round, at `at`. A failed one, or one whose wait ran out, says so for
     /// `PhonesTimers.failedConnect`. One whose server no longer runs settles at once: under way, or failed in the
-    /// last `PhonesTimers.serverStopped` (most likely for that), it says `serverStopped` for that long, with nothing to
-    /// try again; older, it goes, and the row goes back to where the phone stands.
+    /// last `PhonesTimers.serverStopped` (most likely for that), it is kept that long, and its row says Not live, with
+    /// nothing to try again; older, it goes, and the row goes back to where the phone stands. A release build, its server running,
+    /// stays: it is what is on the phone.
     nonisolated static func settledConnects(_ connects: [String: ConnectRecord], servedPorts: Set<Int>, at: Date) -> [String: ConnectRecord] {
         connects.compactMapValues { record in
             if !servedPorts.contains(record.port) {
@@ -237,7 +238,9 @@ extension PhonesLogic {
                     idsBefore: record.idsBefore
                 )
             }
-            if record.isLaunching { return record }
+            // A release build stays until the app changes (a debug build makes it live) or another Connect: it is
+            // what is on the phone, not a moment that passes.
+            if record.isLaunching || record.isRelease { return record }
             let shownFor = at.timeIntervalSince(record.at) - (record.status == .connecting ? PhonesTimers.connect : 0)
             return shownFor <= PhonesTimers.failedConnect ? record : nil
         }

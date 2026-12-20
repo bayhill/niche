@@ -14,14 +14,6 @@ extension PhonesModule {
             guard let phone = snapshot.phones.first(where: { $0.id == phoneID }), beginConnect(phone, to: port) else { return }
             let project = project(forPort: port)
             runAction { await $0.runConnect(phone, to: port, project: project) }
-        case .debugBack(let phoneID, let port):
-            // The row stays until a session has the request: else the button would vanish and nothing happen.
-            guard let session = session(forPort: port) else {
-                log?.notice("no session to ask for the debug build on port \(port, privacy: .public)")
-                return
-            }
-            guard send(.debugBack, to: session.sessionID, serial: phoneID, port: port) != nil else { return }
-            connects[phoneID] = nil
         case .askFix(let sessionID, let platform):
             guard send(.askFix, to: sessionID, serial: nil, port: nil, platform: platform) != nil else { return }
             dismissBuild(of: sessionID, platform: platform)
@@ -75,12 +67,6 @@ extension PhonesModule {
             dismissed.insert(session.buildKey(build))
         }
         updateActivity()
-    }
-
-    /// The session whose app a port's server runs (`PhonesLogic.project(of:sessions:)`), or `nil`.
-    func session(forPort port: Int) -> SessionFile? {
-        guard let server = snapshot.servers.first(where: { $0.port == port }) else { return nil }
-        return PhonesLogic.project(of: server, sessions: snapshot.sessions)
     }
 
     /// The app a port's server runs: its session's, else the one its folder's package.json names (no plugin
