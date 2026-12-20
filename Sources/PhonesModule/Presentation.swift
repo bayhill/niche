@@ -153,6 +153,9 @@ enum PhonesCopy {
         static func restart(on phone: String, code: String) -> String {
             "Quits and reopens the app on \(phone), connected to \(code), so the latest changes show. Unlock it first."
         }
+        static func inNativeFolder(_ folder: String, port: Int, of app: String) -> String {
+            "Started in \(app)/\(folder), where imports set from the folder it starts in (such as ~/) may not resolve, so an app that loads from it can show an error. If it does, stop it and start it again from the \(app) folder, on port \(port)."
+        }
         static func live(_ code: String, phone: String, via: String) -> String {
             "The app on \(phone) runs the code from \(code) and shows changes as they are saved. Connected by \(via)."
         }
@@ -177,6 +180,10 @@ enum PhonesCopy {
     static func stale(running new: String, still old: String) -> String { "Restart to run \(new) · still on \(old)" }
     /// Live, from whichever server it is: a phone has no server it ought to be on.
     static func live(_ code: String) -> String { "Live from \(code)" }
+    /// A server's line when it runs in its app's `ios` or `android` folder: the place named as its tooltip names it.
+    static func inNativeFolder(_ folder: String, of app: String) -> String { "in \(app)/\(folder)" }
+    /// A phone not live: what opens its app on a project, a button for one, a menu for more.
+    static let run = "Run"
     /// A device's menu: stop listing it until it next comes into reach.
     static let hide = "Hide"
     /// An Android device's menu, on adb over Wi‑Fi: end that connection.
@@ -242,7 +249,7 @@ enum PhonesCopy {
     /// An Android phone that has not yet allowed this Mac to debug it.
     static let approval = "Tap Allow on the phone's USB debugging prompt"
     /// A phone in reach whose app follows no project, with one to run beside it.
-    static let notLive = "Not showing live changes"
+    static let notLive = "Not live"
     /// A phone in reach with no project to run.
     static let nothingToRun = "No live build"
     /// The page's servers column with nothing in it, centered as the devices column's empty state: what is missing,
@@ -374,6 +381,15 @@ struct PhonesCardModel: Sendable, Equatable {
         /// A section header over the menu's choices: "Restart With Another Project" over Switch To, none over Run.
         var menuHeader: String?
         var menuHelp: String?
+        /// Its `choices` are Run's, for a phone not live: at the row's end, and one click with one project to run. Not
+        /// Switch To's, which stays a menu on the button line however few there are: beside Restart, one click would
+        /// move the phone without naming where. Set where the row is made, not read from the menu's title.
+        var offersRun = false
+        /// Run with one project to run: no choice to make, so one click runs it, and its label and tooltip say which.
+        var runsAtOnce: Bool { offersRun && choices.count == 1 }
+        /// Its menu goes on the button line, beside Restart, not at the end of the name's: a phone out of date, whose
+        /// menu moves it to another project, which in a narrow column would leave the name a few characters.
+        var menuOnButtonLine: Bool { !offersRun && liveFrom == nil && !choices.isEmpty }
         /// A live phone: the project it is live from, which the page's status line offers as the chosen one of
         /// its menu, beside `choices`.
         var liveFrom: String?
@@ -519,7 +535,9 @@ struct PhonesReading {
                 // Where it goes and how long it has run, "Android for Pixel 8 · 2:26": no phase, no estimate, which
                 // the ring alone shows.
                 text: "\(b.platform.label)\(place) · \(PhonesCopy.clock(elapsed))",
-                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: estimate), target: named,
+                // Stuck by the best estimate there is: a cold build the plugin knows to be slow is not stuck yet.
+                canDismiss: PhonesTimers.isStuck(elapsed: elapsed, estimate: (b.revisedEstimateMs ?? b.estimateMs ?? 0) / 1000),
+                target: named,
                 elapsed: PhonesCopy.clock(elapsed)
             )
             guard cantReach, let name = b.target else { return (line, nil) }
@@ -667,15 +685,13 @@ struct PhonesReading {
                     buttons: [], help: PhonesCopy.Help.noServer, link: via
                 )
             }
-            // One Run button for the one project, a Run menu for more.
-            let run = others.count == 1 ? choices.map {
-                Card.Button(title: "Run \($0.title)", action: $0.action, help: PhonesCopy.Help.run($0.title, on: phone.name))
-            } : []
-            let menu = others.count > 1
+            // Run, at the row's end: a button for the one project, which its tooltip names, a menu for more.
+            let menuHelp = choices.count == 1
+                ? PhonesCopy.Help.run(choices[0].title, on: phone.name) : PhonesCopy.Help.runMenu(on: phone.name)
             return Card.Row(
-                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: run,
-                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: menu ? choices : [],
-                menuTitle: menu ? "Run" : nil, menuHelp: PhonesCopy.Help.runMenu(on: phone.name)
+                id: phone.id, mark: .dot(.off, pulsing: false), title: phone.name, detail: PhonesCopy.notLive, buttons: [],
+                help: PhonesCopy.Help.notLive(phone: phone.name, via: via), link: via, choices: choices,
+                menuTitle: PhonesCopy.run, menuHelp: menuHelp, offersRun: true
             )
         }
     }
@@ -735,12 +751,28 @@ extension PhonesCardModel {
             // By name alone: a port says nothing on a card, and the pointer gives it. A server something is building
             // for leads, saying so, with working's pulsing dot.
             let building = reading.servers.filter { !reading.building(on: $0).isEmpty }
-            let ready = reading.servers.filter { reading.building(on: $0).isEmpty }
+            // Started in its app's ios or android folder, with no phone live on it: said where, as on the page, rather
+            // than ready to run.
+            let misplaced = reading.servers.filter { server in
+                reading.building(on: server).isEmpty && server.misplacedIn != nil
+                    && PhonesPageModel.livePhones(on: server, in: snapshot).isEmpty
+            }
+            let ready = reading.servers.filter { reading.building(on: $0).isEmpty && !misplaced.contains($0) }
             let parts = building.map { "\(PhonesCopy.building(reading.building(on: $0))) for \(reading.branch(of: $0))" }
+                + misplaced.compactMap { server in
+                    server.misplacedIn.map { "\(reading.branch(of: server)) \(PhonesCopy.inNativeFolder($0.folder, of: $0.app))" }
+                }
                 + (ready.isEmpty ? [] : ["Ready to run: " + ready.map(reading.branch(of:)).joined(separator: " · ")])
+            // Ready ones only, then each misplaced one's warning: none is listed as ready above its own.
+            let runnable = reading.servers.filter { !misplaced.contains($0) }
+            let warnings = misplaced.compactMap { server in
+                server.misplacedIn.map { PhonesCopy.Help.inNativeFolder($0.folder, port: server.port, of: $0.app) }
+            }
             self.servers = ServerLine(
-                text: parts.joined(separator: " · "), tone: building.isEmpty ? .live : .working,
-                help: PhonesCopy.Help.ready(reading.servers.map { "\(reading.branch(of: $0)) on \($0.port)" })
+                text: parts.joined(separator: " · "),
+                tone: !building.isEmpty ? .working : !misplaced.isEmpty ? .problem : .live,
+                help: ((runnable.isEmpty ? [] : [PhonesCopy.Help.ready(runnable.map { "\(reading.branch(of: $0)) on \($0.port)" })])
+                    + warnings).joined(separator: "\n")
             )
         } else {
             self.servers = nil
@@ -751,6 +783,12 @@ extension PhonesCardModel {
 /// Everything the page draws (its tab's page, about 652×184 and up to 872×281): every phone, every build, every app server
 /// with its branch and its session. The columns scroll; nothing is cut for room.
 struct PhonesPageModel: Sendable, Equatable {
+    /// The phones live on `server`, for the page and the widget alike. A phone the server restarted under is on it but
+    /// not live: its row asks for a restart of the app.
+    static func livePhones(on server: AppServer, in snapshot: Snapshot) -> [Phone] {
+        snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }
+    }
+
     /// One dev server: the name its phones' rows call it by, its port and its branch, whether a phone is live on it
     /// (its tone; which one is the phone's row's to say), and the builds running for it, which it shows in its own row rather than on a line of their own.
     struct Server: Sendable, Equatable, Identifiable {
@@ -764,6 +802,8 @@ struct PhonesPageModel: Sendable, Equatable {
         var building: [String] = []
         /// How long its first build has run, "1:32", at the end of its name's line.
         var elapsed: String?
+        /// What the pointer says over it, when there is more to say than its lines.
+        var help: String?
         var id: Int { port }
     }
 
@@ -820,7 +860,7 @@ struct PhonesPageModel: Sendable, Equatable {
         builds = all.filter { $0.port == nil }.map(\.build)
         servers = reading.servers.map { server in
             // A phone the server restarted under is on it, but not live: its row asks for a restart of the app.
-            let live = snapshot.phones.filter { $0.link != .off && $0.livePort == server.port && !$0.needsReload }.map(\.name)
+            let live = Self.livePhones(on: server, in: snapshot).map(\.name)
             // The same name its phones' rows use, and nothing of its branch beyond that.
             let title = reading.branch(of: server)
             // With no session to name it, the app in its folder.
@@ -831,14 +871,18 @@ struct PhonesPageModel: Sendable, Equatable {
             // estimate. While it builds, the port joins the first build's line, "Building for Pixel 8, port 8083".
             var building = mine.map { $0.target.map { "Building for \($0)" } ?? "Building \($0.platform.label)" }
             if !building.isEmpty { building[0] += ", port \(server.port)" }
-            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [project].compactMap(\.self))
+            // Started in its app's ios or android folder, where its code may not build: said where it is.
+            let misplaced = server.misplacedIn.map { PhonesCopy.inNativeFolder($0.folder, of: $0.app) }
+            let detail = ((building.isEmpty ? ["port \(server.port)"] : []) + [misplaced ?? project].compactMap(\.self))
                 .joined(separator: " · ")
             // Working while any build for it runs, a lost one or one with a warning line too, which keep a line of
             // their own: the card says "Building …" for those, so the row must not say off or live.
             let isBuilding = all.contains { $0.running == server.port }
-            let tone: PhonesCardModel.Tone = isBuilding ? .working : live.isEmpty ? .off : .live
+            // A phone live on it says its code built after all: live, not a problem.
+            let tone: PhonesCardModel.Tone = isBuilding ? .working : !live.isEmpty ? .live : misplaced != nil ? .problem : .off
             return Server(port: server.port, title: title, detail: detail, tone: tone, builds: mine, building: building,
-                          elapsed: mine.first?.elapsed)
+                          elapsed: mine.first?.elapsed,
+                          help: server.misplacedIn.map { PhonesCopy.Help.inNativeFolder($0.folder, port: server.port, of: $0.app) })
         }
         let empty = visible.isEmpty ? PhonesCopy.empty(missing: snapshot.missingTools) : nil
         emptyTitle = empty?.title

@@ -47,6 +47,8 @@ struct ContractTests {
         let old = try build("")
         #expect(!old.estimateIsGuess && old.outcome == nil && !old.onSimulator, "an older plugin's build is a phone's")
         #expect(try build(#", "onSimulator": true"#).onSimulator)
+        #expect(old.revisedEstimateMs == nil, "an older plugin's build has no revised estimate")
+        #expect(try build(#", "estimateMs": 60000, "revisedEstimateMs": 240000"#).revisedEstimateMs == 240_000)
         let stopped = try BuildWatchJSON.decodeSession(Data(#"{ "version": 1, "sessionId": "s", "cwd": "/tmp/x", "updatedAt": 1, "build": { "platform": "iOS", "status": "failed", "startedAt": 1, "errorKind": "stopped" } }"#.utf8)).build
         #expect(stopped?.isStopped == true)
     }

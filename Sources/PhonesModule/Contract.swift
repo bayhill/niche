@@ -10,7 +10,10 @@ import NotchCore
 // `onSimulator` (it went to a Simulator or an emulator, not a phone; missing reads as false), a request's
 // `platform` (which of those builds an `ask-fix` or `dismiss-build` means; `null` is the most recent one), a
 // request's `version`, and the request kind `ask-start` (a plugin that does not know a kind ignores the request).
-// Niche no longer sends `ask-start`; the plugin still answers it, for older Niche builds.
+// Niche no longer sends `ask-start`; the plugin still answers it, for older Niche builds. A build's
+// `revisedEstimateMs` is also optional: what the plugin has settled of the build since it started (once built, its
+// time so far and the project's usual time from there; past a warm estimate, the project's own cold time), while
+// `estimateMs` stays the one it started with; missing or `null`, there is none.
 //
 // The version is checked on both sides. Niche skips a session file whose `version` is not 1, and logs each such
 // version once; the plugin ignores a request whose `version` is not 1. A missing `version` reads as 1 on both sides,
@@ -197,6 +200,8 @@ public struct SessionFile: Codable, Sendable, Equatable {
         public var estimateMs: Double?
         /// The estimate is a guess: the folder has not built this sort of build before. Missing reads as false.
         public var estimateIsGuess: Bool
+        /// A better estimate the plugin learnt while the build ran, in milliseconds; `estimateMs` stays the first.
+        public var revisedEstimateMs: Double?
         /// 0...1, or `nil` when it cannot be told.
         public var progress: Double?
         /// The build's own error line, for whoever fixes it. Niche words the failure from `errorKind`.
@@ -213,17 +218,18 @@ public struct SessionFile: Codable, Sendable, Equatable {
             platform: Platform, target: String? = nil, phase: String? = nil, status: Status, startedAt: Double,
             endedAt: Double? = nil, estimateMs: Double? = nil, progress: Double? = nil, error: String? = nil,
             errorKind: BuildErrorKind? = nil, port: Int? = nil, isLost: Bool = false, estimateIsGuess: Bool = false,
-            outcome: Outcome? = nil, onSimulator: Bool = false
+            outcome: Outcome? = nil, onSimulator: Bool = false, revisedEstimateMs: Double? = nil
         ) {
             self.platform = platform; self.target = target; self.phase = phase; self.status = status
             self.startedAt = startedAt; self.endedAt = endedAt; self.estimateMs = estimateMs; self.progress = progress
             self.error = error; self.errorKind = errorKind; self.port = port; self.isLost = isLost
             self.estimateIsGuess = estimateIsGuess; self.outcome = outcome; self.onSimulator = onSimulator
+            self.revisedEstimateMs = revisedEstimateMs
         }
 
         enum CodingKeys: String, CodingKey {
             case platform, target, phase, status, startedAt, endedAt, estimateMs, estimateIsGuess, progress, error,
-                errorKind, port, isLost, outcome, onSimulator
+                errorKind, port, isLost, outcome, onSimulator, revisedEstimateMs
         }
 
         public init(from decoder: any Decoder) throws {
@@ -244,6 +250,7 @@ public struct SessionFile: Codable, Sendable, Equatable {
             estimateIsGuess = try c.decodeIfPresent(Bool.self, forKey: .estimateIsGuess) ?? false
             outcome = try c.decodeIfPresent(Outcome.self, forKey: .outcome)
             onSimulator = try c.decodeIfPresent(Bool.self, forKey: .onSimulator) ?? false
+            revisedEstimateMs = try c.decodeIfPresent(Double.self, forKey: .revisedEstimateMs)
         }
 
         public func encode(to encoder: any Encoder) throws {
@@ -263,6 +270,7 @@ public struct SessionFile: Codable, Sendable, Equatable {
             try c.encode(estimateIsGuess, forKey: .estimateIsGuess)
             try c.encode(outcome, forKey: .outcome)
             try c.encode(onSimulator, forKey: .onSimulator)
+            try c.encode(revisedEstimateMs, forKey: .revisedEstimateMs)
         }
 
         public var startedDate: Date { Date(milliseconds: startedAt) }
